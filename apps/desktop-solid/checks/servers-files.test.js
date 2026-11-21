@@ -8,6 +8,7 @@ import {
   diffChanges, effectiveValue, parseProperties, propertyDef, valueProblem, weakeningKeys,
 } from '../src/features/servers/properties-model';
 import { capabilitiesForRole } from '../src/features/servers/capabilities';
+import { restoreTrashBatch, trashPaths } from '../src/features/servers/files-trash';
 
 const api = () => createFixtureServers({ latencyMs: 0 });
 const ID = 'fixture-survival';
@@ -56,6 +57,54 @@ describe('[paths] game-root segments', () => {
 });
 
 describe('[files] fixture semantics', () => {
+  test('bulk trash records files and recursive folders in one batch and undo restores each receipt', async () => {
+    const servers = api();
+    const results = await trashPaths(servers, ID, [
+      { path: 'config/c2me.toml', directory: false },
+      { path: 'config/chunky', directory: true },
+      { path: 'config/spark.toml', directory: false, expectedSha256: '0'.repeat(64) },
+      { path: 'not-here.txt', directory: false },
+    ], next);
+    expect(results.map(({ path, ok }) => [path, ok])).toEqual([
+      ['config/c2me.toml', true], ['config/chunky', true], ['config/spark.toml', false], ['not-here.txt', false],
+    ]);
+    expect(results[2].reason).toMatchObject({ reason: 'file_conflict' });
+    const { items } = await servers.trashList(ID, null);
+    const rows = results.slice(0, 2).map(({ trashId }) => items.find(({ id }) => id === trashId));
+    expect(rows[0]).toMatchObject({ directory: false, batchId: expect.any(String) });
+    expect(rows[1]).toMatchObject({ directory: true, batchId: rows[0].batchId });
+    await expect(servers.fileReadText(ID, 'config/chunky/config.json')).rejects.toMatchObject({ code: 'not_found' });
+    expect(await restoreTrashBatch(servers, ID, results, next)).toEqual([]);
+    expect((await servers.fileReadText(ID, 'config/chunky/config.json')).text).toContain('continueOnRestart');
+    expect((await servers.fileReadText(ID, 'config/c2me.toml')).text).toContain('version');
+  });
+
+  test('bulk trash falls back only for a missing endpoint and retains file validators', async () => {
+    const targets = [{ path: 'readme.txt', directory: false }, { path: 'config', directory: true }];
+    for (const error of [{ code: 'not_found' }, { code: 'unsupported', reason: 'not_supported' }, { code: 'forbidden' }, { code: 'outcome_unknown', reason: 'recovery_required' }]) {
+      const calls = [];
+      const client = {
+        fileSha256: async () => 'a'.repeat(64),
+        fileDeleteBatch: async (_id, items) => {
+          calls.push(items);
+          throw error;
+        },
+        fileDelete: async (_id, path, hash) => {
+          calls.push([path, hash]);
+          return { trashId: path };
+        },
+      };
+      const results = await trashPaths(client, ID, targets, next);
+      expect(calls[0]).toEqual([{ path: 'readme.txt', expectedSha256: 'a'.repeat(64) }, { path: 'config', recursive: true }]);
+      if (error.code === 'not_found' || error.reason === 'not_supported') {
+        expect(results.every(({ ok }) => ok)).toBe(true);
+        expect(calls.slice(1)).toEqual([['readme.txt', 'a'.repeat(64)], ['config', null]]);
+      } else {
+        expect(calls).toHaveLength(1);
+        expect(results).toEqual(targets.map(({ path }) => ({ path, ok: false, reason: error })));
+      }
+    }
+  });
   test('listing exposes confirmed-edit documents to owners', async () => {
     const servers = api();
     const root = await servers.filesList(ID, '', null);

@@ -21,6 +21,8 @@ export interface BackupProfile {
   onMutation: 'warn' | 'fail-world' | 'fail-any';
   warnSeconds: number;
   maxSnapshots: number | null;
+  maxSnapshotBytes?: number | null;
+  maxCollectionBytes?: number | null;
 }
 
 export type BackupJobKind = 'backup' | 'verify' | 'restore' | 'restore_in_place';
@@ -58,6 +60,13 @@ export interface BackupOverview {
   recoveryRequired: boolean;
 }
 
+export interface BackupProfileStorage {
+  name: string;
+  collectionBytes: number;
+  maxSnapshotBytes: number | null;
+  maxCollectionBytes: number | null;
+}
+
 export interface BackupStorage {
   repositoryBytes: number;
   restorePoints: number;
@@ -65,17 +74,26 @@ export interface BackupStorage {
   freeBytes: number | null;
   limits: { maxSnapshots: number | null; maxRepositoryBytes: number | null; minFreeBytes: number };
   stopped: 'backup_snapshot_limit_reached' | 'backup_storage_limit_reached' | 'backup_disk_space_low' | null;
+  profiles: BackupProfileStorage[];
 }
 
 // ------------------------------------------------------------------ access
 
 export interface RoleSummary { id: string; name: string; rank: number; builtin: boolean; capabilities: { capability: string; scope: string }[] }
+export interface RolesView { version: string; roles: RoleSummary[] }
+export interface RoleCapabilityInfo { id: string; label: string; description: string; group: string; delegable: boolean }
+export interface RoleDraft { name: string; rank: number; capabilities: { capability: string; scope: '*' }[] }
+export type RolePatch = Partial<RoleDraft>;
+export interface RoleWriteOutcome { version: string; role: RoleSummary }
+export interface RoleDeleteOutcome { version: string; id: string }
+export interface RoleOverride { capability: string; effect: 'allow' | 'deny' }
 
 export interface ServerUser {
   id: string;
   displayName: string;
   minecraftAccounts: { uuid: string; name: string | null }[];
   roles: { role: RoleSummary; expiresAtMs: number | null }[];
+  overrides: RoleOverride[];
   rank: number;
   deviceCount: number;
   /** An owner of the Vesta Server this server runs on; absent or null elsewhere. Changed only on the machine page. */
@@ -149,6 +167,16 @@ export const serversManageNative = {
   /** GET users (offset paging). */
   users: (connectionId: ConnectionId, offset: number) => call<{ users: ServerUser[]; nextOffset: number | null }>('server_users', { connectionId, offset }),
   roles: (connectionId: ConnectionId) => call<RoleSummary[]>('server_roles', { connectionId }),
+  rolesView: (connectionId: ConnectionId) => call<RolesView>('server_roles_view', { connectionId }),
+  roleCapabilities: (connectionId: ConnectionId) => call<RoleCapabilityInfo[]>('server_role_capabilities', { connectionId }),
+  roleCreate: (connectionId: ConnectionId, draft: RoleDraft, expectedVersion: string, intentId: string) =>
+    call<RoleWriteOutcome>('server_role_create', { connectionId, draft, expectedVersion, intentId }),
+  roleUpdate: (connectionId: ConnectionId, roleId: string, patch: RolePatch, expectedVersion: string, intentId: string) =>
+    call<RoleWriteOutcome>('server_role_update', { connectionId, roleId, patch, expectedVersion, intentId }),
+  roleDelete: (connectionId: ConnectionId, roleId: string, expectedVersion: string, intentId: string) =>
+    call<RoleDeleteOutcome>('server_role_delete', { connectionId, roleId, expectedVersion, intentId }),
+  userOverrides: (connectionId: ConnectionId, userId: string, overrides: RoleOverride[], expectedVersion: string, intentId: string) =>
+    call<ServerUser>('server_user_overrides', { connectionId, userId, overrides, expectedVersion, intentId }),
   /** PUT users/{id}/roles. */
   userRoles: (connectionId: ConnectionId, userId: string, add: string[], remove: string[], expectedVersion: string, intentId: string) =>
     call<ServerUser>('server_user_roles', { connectionId, userId, add, remove, expectedVersion, intentId }),

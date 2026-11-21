@@ -321,12 +321,15 @@ export function createFixtureServers(options: { seeded?: boolean; latencyMs?: nu
     if (!active && target.ticker) { clearInterval(target.ticker); target.ticker = undefined; }
   };
 
-  const manage = createManageFixtures({ server, requireOnline, requireCapability, record, publish, wait } as unknown as ManageHost);
+  const manage = createManageFixtures({ server, requireOnline, requireCapability, record, publish, wait,
+    backupFailed: (id: ConnectionId, profile: string, errorCode: string): void => { backupFailed(id, profile, errorCode); },
+  } as unknown as ManageHost);
   /** The fixture caller is always `p-self`; ranks come from the access fixture's users. */
   const principals = async (id: ConnectionId) => {
     const { users } = await manage.users(id, 0);
     return { selfId: 'p-self', ranks: Object.fromEntries(users.map((user) => [user.id, user.rank])) };
   };
+  const { backupFailed, ...automationCommands } = createAutomationFixtures({ server, requireCapability, wait, principals });
 
   const hosting = createHostingFixtures({ server, requireCapability, wait, datapackOperation: (id: ConnectionId, command: string) => { const target = server(id); const operation = record(target, 'console.command', { kind: 'console.command', command }); setTimeout(() => advance(target, operation, 'succeeded'), 400); return operation; } });
   const content = createContentFixtures({ server, wait, software: id => hosting.contentTarget(id).software, minecraftVersion: id => hosting.contentTarget(id).minecraftVersion });
@@ -698,7 +701,7 @@ export function createFixtureServers(options: { seeded?: boolean; latencyMs?: nu
     ...manage,
     ...createBrandingFixtures({ server, requireCapability, wait, devices: manage.devices } as never),
     // Workflows and run history.
-    ...createAutomationFixtures({ server, requireCapability, wait, principals }),
+    ...automationCommands,
     // World, server software and SFTP.
     ...createMetricsFixtures({ server, requireOnline, requireCapability }),
     ...hosting,

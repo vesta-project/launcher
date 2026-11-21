@@ -3,7 +3,7 @@
 // create-never-upserts, trash on delete/overwrite, upload limits, protected admission
 // documents, weakening confirmation). Wired into `fixtures.ts` with one spread.
 import type {
-  ConnectionId, FileChange, FileEntry, LogPage, Page, PropertiesUpdateResult, PropertyValue, ServerCommandError,
+  ConnectionId, FileChange, FileDeleteBatch, FileEntry, LogPage, Page, PropertiesUpdateResult, PropertyValue, ServerCommandError,
   ServerSnapshot, TextFile, TrashEntry, UploadCandidate, UploadProgress,
 } from './native';
 import { rawProtectedFile } from './native-files';
@@ -21,7 +21,7 @@ export interface FileFixtureContext<T extends { snapshot: ServerSnapshot }> {
 }
 
 type FileCommands = Pick<ServersApi,
-  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'trashList' | 'trashRestore'
+  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'fileDeleteBatch' | 'fileSha256' | 'trashList' | 'trashRestore'
   | 'uploadPick' | 'uploadDropped' | 'uploadBegin' | 'uploadChunk' | 'uploadFinish' | 'uploadAbort' | 'fileDownload' | 'logTail' | 'logLines'
   | 'propertiesGet' | 'propertiesUpdate'>;
 
@@ -42,7 +42,7 @@ interface FileNode {
 
 interface Root {
   nodes: Map<string, FileNode>;
-  trash: (TrashEntry & { node: FileNode })[];
+  trash: (TrashEntry & { nodes: [string, FileNode][] })[];
   uploads: Map<string, { path: string; candidate: UploadCandidate; offset: number; expectedSha256: string | null }>;
   /** Intent id → canonical payload and result, like the agent's idempotency receipts. */
   intents: Map<string, { payload: string; result: unknown }>;
@@ -226,8 +226,11 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
     root.intents.set(intentId, { payload: JSON.stringify(payload), result: structuredClone(result) });
     return result;
   };
-  const toTrash = async (root: Root, path: string, node: FileNode) => {
-    const entry = { id: id('trash'), path, sha256: await nodeHash(path, node), size: String(node.size), trashedAtMs: Date.now(), expiresAtMs: Date.now() + 7 * DAY, node };
+  const toTrash = async (root: Root, path: string, node: FileNode, batchId: string | null = null, nodes: [string, FileNode][] = [[path, node]]) => {
+    const directory = node.kind === 'directory';
+    const hash = directory ? await sha256(JSON.stringify(nodes.map(([name, item]) => [name, item.size]))) : await nodeHash(path, node);
+    const size = nodes.reduce((total, [, item]) => total + item.size, 0);
+    const entry = { id: id('trash'), path, sha256: hash, size: String(size), trashedAtMs: Date.now(), expiresAtMs: Date.now() + 7 * DAY, directory, batchId, nodes };
     root.trash.unshift(entry);
     return entry.id;
   };
@@ -385,13 +388,47 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       root.nodes.delete(path);
       return remember(root, intentId, payload, { trashId: await toTrash(root, path, node) });
     },
+    async fileSha256(connectionId, path) {
+      await ctx.wait();
+      const { target, root } = open(connectionId);
+      ctx.requireCapability(target, 'files.read');
+      checkPath(path);
+      return nodeHash(path, file(root, path));
+    },
+    async fileDeleteBatch(connectionId, items, intentId) {
+      await ctx.wait();
+      const { target, root } = open(connectionId);
+      ctx.requireCapability(target, 'files.delete');
+      if (!items.length || items.length > 100) fail('invalid_input');
+      const payload = { op: 'deleteBatch', items };
+      const replayed = replay<FileDeleteBatch>(root, intentId, payload);
+      if (replayed) return replayed;
+      const batchId = id('batch');
+      const results: FileDeleteBatch['results'] = [];
+      for (const item of items) {
+        const { path } = item;
+        const node = root.nodes.get(path);
+        const nodes = node ? [...root.nodes].filter(([name]) => name === path || (item.recursive && name.startsWith(`${path}/`))) : [];
+        const errorCode = !path || !splitPath(path) ? 'file_path_invalid'
+          : isProtectedPath(path) || nodes.some(([name]) => isProtectedPath(name)) ? 'file_path_protected'
+          : !node ? 'file_not_found'
+          : item.recursive && node.kind !== 'directory' ? 'file_not_directory'
+          : !item.recursive && node.kind !== 'file' ? 'file_not_regular'
+          : !item.recursive && await nodeHash(path, node) !== item.expectedSha256 ? 'file_conflict'
+          : null;
+        if (errorCode || !node) { results.push({ path, trashId: null, errorCode }); continue; }
+        for (const [name] of nodes) root.nodes.delete(name);
+        results.push({ path, trashId: await toTrash(root, path, node, batchId, nodes), errorCode: null });
+      }
+      return remember(root, intentId, payload, { batchId, results });
+    },
 
     async trashList(connectionId, cursor): Promise<Page<TrashEntry>> {
       await ctx.wait();
       const { target, root } = open(connectionId);
       ctx.requireCapability(target, 'files.read');
       const start = cursor ? Number(cursor) : 0;
-      const items = root.trash.filter((entry) => entry.expiresAtMs > Date.now()).slice(start, start + 50).map((entry): TrashEntry => ({ id: entry.id, path: entry.path, sha256: entry.sha256, size: entry.size, trashedAtMs: entry.trashedAtMs, expiresAtMs: entry.expiresAtMs }));
+      const items = root.trash.filter((entry) => entry.expiresAtMs > Date.now()).slice(start, start + 50).map(({ nodes, ...entry }): TrashEntry => entry);
       return { items, nextCursor: start + 50 < root.trash.length ? String(start + 50) : null };
     },
 
@@ -409,8 +446,8 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       if (root.nodes.has(entry.path)) fail('stale_target');
       parentExists(root, entry.path);
       root.trash.splice(index, 1);
-      root.nodes.set(entry.path, entry.node);
-      return remember(root, intentId, payload, await change(entry.path, entry.node));
+      for (const [path, node] of entry.nodes) root.nodes.set(path, node);
+      return remember(root, intentId, payload, { sha256: entry.sha256, size: entry.size, trashId: null });
     },
 
     async uploadPick() {

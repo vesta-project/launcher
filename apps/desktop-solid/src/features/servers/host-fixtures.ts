@@ -10,6 +10,7 @@
 //   vesta.fixtures.remove = 'busy' (the server has a job running, so removing it waits) | 'old' (a machine that can't remove from here)
 //                           | 'basic' (removes, but has no removed list, deleting for good or storage yet)
 import { createCreateFixtures, realFixtureClock, type FixtureClock } from './fixtures-create';
+import type { OnAgentStart } from './native-presence';
 import type { hostsNative, Folder, FolderCheck, HostDevice, HostDiscovery, HostInfo, HostServer, HostStorage, ImportJob, ImportReview, LinkResult, NewDeviceSignIn, RemovedServer, ServerRestored, VestaHost } from './native-hosts';
 
 export type HostsApi = typeof hostsNative;
@@ -145,6 +146,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   }
   const offline = options.hosts === 'offline';
   const signInPolicy = new Map<string, NewDeviceSignIn>();
+  const startupDefaults = new Map<string, OnAgentStart>();
   const jobs = new Map<string, FixtureJob>();
   const links = new Map<string, { state: string; polls: number }>();
   let checks = 0;
@@ -274,12 +276,13 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     },
     info: async (hostId): Promise<HostInfo> => {
       const found = await need(hostId);
-      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: 'primary_owner', revision: '1', newDeviceSignIn: signInPolicy.get(hostId) ?? 'account',
+      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: 'primary_owner', revision: '1', newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous',
         ...(capabilities().includes('removed-server-retention') ? { removedServerRetentionDays: retention.get(hostId) ?? 7 } : {}) };
     },
     update: async (hostId, body) => {
       const found = await need(hostId);
       await clock.wait(300);
+      if (body.defaultOnAgentStart !== undefined && !['restore_previous', 'stay_stopped', 'sleep', 'start'].includes(body.defaultOnAgentStart)) return reject('invalid_input', 'invalid_request');
       if (body.name !== undefined) {
         const name = body.name.replace(/\s+/g, ' ').trim();
         if (!name || new TextEncoder().encode(name).length > 63) return reject('invalid_input', 'invalid_request');
@@ -293,7 +296,8 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
         if (!Number.isInteger(days) || days < 1 || days > 365) return reject('invalid_input', 'invalid_request');
         retention.set(hostId, days);
       }
-      return { hostId, name: found.name, newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', revision: '2' };
+      if (body.defaultOnAgentStart !== undefined) startupDefaults.set(hostId, body.defaultOnAgentStart);
+      return { hostId, name: found.name, newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous', revision: '2' };
     },
     owners: async (hostId) => {
       const found = await need(hostId);

@@ -2,10 +2,10 @@
 // and template validation.
 import type { ConnectionId, ServerCommandError } from './native';
 import { motdProblems, parseMotd, fillPlaceholders, MOTD_PLACEHOLDERS } from './motd-model';
-import { PRESENCE_STATES, SLEEP_BOUNDS, type MotdDocument, type MotdPreview, type PresenceState, type SleepPolicy, type SleepPolicyView, type SleepBlocker } from './native-presence';
+import { PRESENCE_STATES, SLEEP_BOUNDS, type MotdDocument, type MotdPreview, type OnAgentStart, type PresenceState, type SleepPolicy, type SleepPolicyView, type SleepBlocker, type StartupPatch, type StartupSettings } from './native-presence';
 
 interface PresenceHost {
-  server(id: ConnectionId): { snapshot: { status: { state: string; playerCount: number | null; sleepAvailable?: boolean | null; onAgentStart?: SleepPolicy['onAgentStart']; sleepBlocker?: SleepBlocker | null } | null } };
+  server(id: ConnectionId): { snapshot: { status: { state: string; playerCount: number | null; sleepAvailable?: boolean | null; onAgentStart?: OnAgentStart | null; sleepBlocker?: SleepBlocker | null } | null } };
   requireCapability(target: unknown, capability: string): void;
   wait(ms?: number): Promise<unknown>;
 }
@@ -34,6 +34,9 @@ function seedDocument(): MotdDocument {
 }
 
 export function createPresenceFixtures(host: PresenceHost) {
+  const startup = new Map<ConnectionId, StartupSettings>();
+  const startupOf = (id: ConnectionId): StartupSettings =>
+    startup.get(id) ?? { version: '1', onAgentStart: 'restore_previous', startDelaySeconds: 0, lastStartup: null };
   const sleep = new Map<ConnectionId, SleepPolicyView>();
   const motd = new Map<ConnectionId, { document: MotdDocument; revision: string | null }>();
   const sleepOf = (id: ConnectionId) => {
@@ -46,7 +49,7 @@ export function createPresenceFixtures(host: PresenceHost) {
       : status.playerCount === null ? { reason: 'player_count_unknown' }
       : status.playerCount > 0 ? { reason: 'players_online' }
       : { reason: 'counting_down', remainingSeconds: value.policy.idleSeconds };
-    if (status) { status.sleepBlocker = clone(value.sleepBlocker); status.sleepAvailable = value.policy.offlineStatus; status.onAgentStart = value.policy.onAgentStart ?? 'stay_stopped'; }
+    if (status) { status.sleepBlocker = clone(value.sleepBlocker); status.sleepAvailable = value.policy.offlineStatus; status.onAgentStart = startup.get(id)?.onAgentStart ?? value.policy.onAgentStart ?? 'stay_stopped'; }
     return value;
   };
   const motdOf = (id: ConnectionId) => {
@@ -62,6 +65,28 @@ export function createPresenceFixtures(host: PresenceHost) {
     }
   };
   return {
+    async startup(connectionId: ConnectionId) {
+      await host.wait();
+      host.requireCapability(host.server(connectionId), 'status.view');
+      return clone(startupOf(connectionId));
+    },
+    async updateStartup(connectionId: ConnectionId, patch: StartupPatch, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const target = host.server(connectionId);
+      host.requireCapability(target, 'config.edit');
+      const current = startupOf(connectionId);
+      if (current.version !== expectedVersion) fail('stale_target');
+      if (patch.onAgentStart === undefined && patch.startDelaySeconds === undefined) fail('invalid_input');
+      const onAgentStart = patch.onAgentStart ?? current.onAgentStart;
+      const startDelaySeconds = patch.startDelaySeconds ?? current.startDelaySeconds;
+      if (!['restore_previous', 'stay_stopped', 'sleep', 'start'].includes(onAgentStart)
+        || !Number.isInteger(startDelaySeconds) || startDelaySeconds < 0 || startDelaySeconds > 3600) fail('invalid_input');
+      host.requireCapability(target, onAgentStart === 'stay_stopped' || onAgentStart === 'sleep' ? 'lifecycle.stop' : 'lifecycle.start');
+      const updated = { ...current, onAgentStart, startDelaySeconds, version: String(Number(current.version) + 1) };
+      startup.set(connectionId, updated);
+      if (target.snapshot.status) target.snapshot.status.onAgentStart = onAgentStart;
+      return clone(updated);
+    },
     async sleepPolicy(connectionId: ConnectionId) {
       await host.wait();
       host.requireCapability(host.server(connectionId), 'config.view');

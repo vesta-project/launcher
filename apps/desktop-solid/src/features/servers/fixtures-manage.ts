@@ -5,25 +5,26 @@
 import type { ConnectionId, ServerCommandError, ServerOperation } from './native';
 import type {
   AccessSources, BackupJob, BackupOverview, BackupSnapshot, BackupStorage, Invitation, IssuedInvitation,
-  PackOutcome, RoleSummary, ServerDevice, ServerUser,
+  PackOutcome, RoleCapabilityInfo, RoleDraft, RoleOverride, RolePatch, RoleSummary, ServerDevice, ServerUser,
 } from './native-manage';
-import { capabilitiesForRole } from './capabilities';
-import type { BackupConfiguration, BackupConfigDraft, BackupConfigOutcome, BackupProfileConfig } from './native-backups-config';
+import { capabilitiesForRole, gate } from './capabilities';
+import type { BackupConfiguration, BackupConfigDraft, BackupConfigOutcome, BackupPolicy, BackupPolicyDraft, BackupPolicyOutcome, BackupProfileConfig } from './native-backups-config';
 import type { BackupHistory, BackupPoint } from './native-backup-history';
 
 export interface ManageHost {
   /** Throws `not_found` for unknown connections. */
   server(id: ConnectionId): {
-    snapshot: { backupsConfigured?: boolean | null; status: { state: string } | null; pack: { hostedRevision: string | null; minimumRevision: string | null; status: 'published' | 'unpublished' } | null; connection: { role: string | null; signInMethod?: string } };
+    snapshot: { backupsConfigured?: boolean | null; capabilities: import('./native').CapabilityView; status: { state: string } | null; pack: { hostedRevision: string | null; minimumRevision: string | null; status: 'published' | 'unpublished' } | null; connection: { role: string | null; signInMethod?: string } };
   };
   requireOnline(target: ReturnType<ManageHost['server']>): void;
   requireCapability(target: ReturnType<ManageHost['server']>, capability: string): void;
   record(target: ReturnType<ManageHost['server']>, intent: string, summary?: ServerOperation['summary']): ServerOperation;
   publish(target: ReturnType<ManageHost['server']>): void;
+  backupFailed(id: ConnectionId, profile: string, errorCode: string): void;
   wait(ms?: number): Promise<unknown>;
 }
 
-const fail = (code: ServerCommandError['code']): never => { throw { code, retryAfterMs: null } satisfies ServerCommandError; };
+const fail = (code: ServerCommandError['code'], reason?: string): never => { throw { code, reason, retryAfterMs: null } satisfies ServerCommandError; };
 const hex = (length: number) => Array.from({ length }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
 const clone = <T,>(value: T): T => structuredClone(value);
 const version = () => `v${hex(8)}`;
@@ -36,6 +37,11 @@ const builtinRoles: RoleSummary[] = [
   capabilities: (capabilitiesForRole(id as string) ?? ['public.info']).map((capability) => ({ capability, scope: '*' })),
 }));
 const roleById = (roles: RoleSummary[], id: string) => roles.find((role) => role.id === id) ?? fail('not_found');
+const roleCatalog: RoleCapabilityInfo[] = [...(capabilitiesForRole('owner') ?? []), 'owner.recovery', 'agent.install'].map((id) => {
+  const [group, action = id] = id.split('.');
+  const label = action.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+  return { id, label, group: group!, description: `${label} in ${group}`, delegable: !['credentials.manage', 'security.manage', 'backups.configure', 'backups.restore', 'recovery.export', 'owner.recovery', 'agent.install', 'access-sources.manage', 'devices.revoke'].includes(id) };
+});
 
 interface ManageState {
   profiles: BackupProfileConfig[];
@@ -54,6 +60,7 @@ interface ManageState {
   recoveryRequired: boolean;
   pendingRestore: Map<string, { expiresAtMs: number }>;
   roles: RoleSummary[];
+  roleVersion: number;
   users: ServerUser[];
   devices: ServerDevice[];
   invitations: Invitation[];
@@ -66,7 +73,7 @@ function seed(): ManageState {
   const roles = clone(builtinRoles);
   const user = (id: string, name: string, roleId: string, devices: number): ServerUser => ({
     id, displayName: name, minecraftAccounts: [{ uuid: crypto.randomUUID(), name }],
-    roles: [{ role: roleById(roles, roleId), expiresAtMs: null }], rank: roleById(roles, roleId).rank, deviceCount: devices, version: version(),
+    roles: [{ role: roleById(roles, roleId), expiresAtMs: null }], overrides: [], rank: roleById(roles, roleId).rank, deviceCount: devices, version: '1',
   });
   return {
     backupRevision: null,
@@ -109,6 +116,7 @@ function seed(): ManageState {
     recoveryRequired: false,
     pendingRestore: new Map(),
     roles,
+    roleVersion: 1,
     users: [user('p-self', 'PlayerOne', 'owner', 2), user('p-rae', 'RedstoneRae', 'maintainer', 1), user('p-kai', 'Kai_builds', 'moderator', 1), user('p-alex', 'Alex', 'player', 1), user('p-mia', 'MiaCrafts', 'pack-user', 1), user('p-oak', 'OakLeaf', 'pack-user', 2), user('p-zed', 'zed_mines', 'pack-user', 1)],
     devices: [
       { id: 'd-self', name: 'This computer', revoked: false, current: true, userId: 'p-self', userName: 'PlayerOne', lastSeenAtMs: now },
@@ -158,8 +166,50 @@ export function createManageFixtures(host: ManageHost) {
     setTimeout(() => { created.state = 'succeeded'; created.finishedAtMs = Date.now(); onDone?.(); }, 2400);
   };
   const knownProfile = (id: ConnectionId, profile: string) => { if (!state(id).profiles.some((entry) => entry.name === profile)) fail('not_found'); };
+  const bumpRoles = (current: ManageState) => {
+    const revision = String(++current.roleVersion);
+    for (const user of current.users) user.version = revision;
+    return revision;
+  };
+  const viewRoles = (id: ConnectionId) => {
+    const target = host.server(id);
+    if (!['principals.view', 'roles.create', 'roles.manage', 'roles.assign', 'roles.revoke'].some((cap) => gate(target.snapshot.capabilities, cap) === 'allowed')) fail('forbidden', 'management_forbidden');
+    return state(id);
+  };
+  const editable = (connectionId: ConnectionId, current: ManageState, expected: string, role?: RoleSummary) => {
+    const target = host.server(connectionId);
+    host.requireOnline(target);
+    if (!role || gate(target.snapshot.capabilities, 'roles.manage') !== 'allowed') host.requireCapability(target, 'roles.create');
+    if (String(current.roleVersion) !== expected) fail('stale_target', 'precondition_failed');
+    if (role && (role.builtin || role.rank >= callerRank(connectionId))) fail('forbidden', 'management_forbidden');
+  };
+  const validateGrants = (connectionId: ConnectionId, grants: readonly { capability: string }[]) => {
+    if (new Set(grants.map((grant) => grant.capability)).size !== grants.length) fail('invalid_input', 'invalid_request');
+    for (const { capability } of grants) {
+      const entry = roleCatalog.find((row) => row.id === capability) ?? fail('invalid_input', 'invalid_request');
+      if (!entry.delegable) fail('forbidden', 'management_forbidden');
+      host.requireCapability(host.server(connectionId), capability);
+    }
+  };
+  const validateRole = (connectionId: ConnectionId, role: RoleSummary) => {
+    if (!role.name.trim() || !Number.isInteger(role.rank) || role.rank < 1 || role.rank > 79 || role.capabilities.some((grant) => grant.scope !== '*')) fail('invalid_input', 'invalid_request');
+    if (role.rank >= callerRank(connectionId)) fail('forbidden', 'management_forbidden');
+    validateGrants(connectionId, role.capabilities);
+  };
+  const collectionBytes = (current: ManageState, name: string) => (current.snapshots[name]?.length ?? 0) * 41_200_000;
 
   return {
+    async backupPolicy(connectionId: ConnectionId): Promise<BackupPolicy> {
+      await host.wait();
+      host.requireCapability(host.server(connectionId), 'backups.view');
+      const current = state(connectionId);
+      return clone({ source: current.backupRevision === null ? 'host_config' : 'stored', revision: current.backupRevision, profiles: current.profiles, limits: current.backupLimits });
+    },
+    async backupPolicyUpdate(connectionId: ConnectionId, draft: BackupPolicyDraft, expectedRevision: number | null, intentId: string): Promise<BackupPolicyOutcome> {
+      const limits = draft.limits ?? { maxSnapshots: null, maxRepositoryBytes: null, minFreeBytes: 1_073_741_824 };
+      const { revision } = await this.backupConfigure(connectionId, { profiles: draft.profiles, limits, initializeRepository: false }, expectedRevision, intentId);
+      return { source: 'stored', revision };
+    },
     async backupConfiguration(connectionId: ConnectionId): Promise<BackupConfiguration> {
       await host.wait();
       const target = host.server(connectionId);
@@ -185,6 +235,7 @@ export function createManageFixtures(host: ManageHost) {
           || !['warn', 'fail-world', 'fail-any'].includes(p.onMutation)
           || ![p.keepTotal ?? 0, p.keepHourly ?? 0, p.keepLast, p.keepDaily, p.keepWeekly, p.keepMonthly].every((v) => bounded(v, 1000))
           || !bounded(p.warnSeconds, 600) || (p.maxSnapshots !== null && (!bounded(p.maxSnapshots, 4294967295) || p.maxSnapshots === 0))
+          || [p.maxSnapshotBytes, p.maxCollectionBytes].some((v) => v != null && (!Number.isSafeInteger(v) || v <= 0))
           || p.include.length > 64 || !p.include.every(relative) || p.exclude.length > 64
           || p.exclude.some((s) => !s || s.length > 512 || /[\x00-\x1f]/.test(s) || /^[!#\\]/.test(s) || s.split('/').includes('..'))) fail('invalid_input');
       }
@@ -218,7 +269,8 @@ export function createManageFixtures(host: ManageHost) {
       const current = state(connectionId);
       const restorePoints = Object.values(current.snapshots).flat().filter((entry) => !entry.safety).length;
       return { repositoryBytes: current.repositoryInitialized ? 3_410_000_000 : 0, restorePoints, safetySnapshots: Object.values(current.snapshots).flat().filter((entry) => entry.safety).length,
-        freeBytes: 182_000_000_000, limits: clone(current.backupLimits), stopped: null };
+        freeBytes: 182_000_000_000, limits: clone(current.backupLimits), stopped: null,
+        profiles: current.profiles.map(({ name, maxSnapshotBytes, maxCollectionBytes }) => ({ name, collectionBytes: collectionBytes(current, name), maxSnapshotBytes: maxSnapshotBytes ?? null, maxCollectionBytes: maxCollectionBytes ?? null })) };
     },
     async backupRun(connectionId: ConnectionId, profile: string, _intentId: string): Promise<BackupJob> {
       await host.wait();
@@ -227,8 +279,17 @@ export function createManageFixtures(host: ManageHost) {
       host.requireCapability(target, 'backups.create');
       knownProfile(connectionId, profile);
       const created = job(connectionId, profile, 'backup');
-      if (state(connectionId).profiles.find((entry) => entry.name === profile)?.mode === 'stopped' && target.snapshot.status?.state !== 'stopped') {
-        setTimeout(() => { created.state = 'failed'; created.errorCode = 'backup_requires_stopped_server'; created.finishedAtMs = Date.now(); }, 600);
+      const current = state(connectionId);
+      const settings = current.profiles.find((entry) => entry.name === profile)!;
+      const errorCode = settings.mode === 'stopped' && target.snapshot.status?.state !== 'stopped' ? 'backup_requires_stopped_server'
+        : settings.maxSnapshotBytes != null && settings.maxSnapshotBytes < 184_320_000 ? 'backup_snapshot_size_limit_reached'
+        : settings.maxCollectionBytes != null && settings.maxCollectionBytes < 41_200_000 ? 'backup_collection_limit_reached'
+        : null;
+      if (errorCode) {
+        setTimeout(() => {
+          created.state = 'failed'; created.errorCode = errorCode; created.finishedAtMs = Date.now();
+          host.backupFailed(connectionId, profile, errorCode);
+        }, 600);
         return clone(created);
       }
       progress(created, () => {
@@ -349,6 +410,59 @@ export function createManageFixtures(host: ManageHost) {
       host.requireCapability(host.server(connectionId), 'principals.view');
       return clone(state(connectionId).roles);
     },
+    async rolesView(connectionId: ConnectionId) {
+      await host.wait();
+      const current = viewRoles(connectionId);
+      return { roles: clone(current.roles), version: String(current.roleVersion) };
+    },
+    async roleCapabilities(connectionId: ConnectionId) {
+      await host.wait();
+      viewRoles(connectionId);
+      return clone(roleCatalog);
+    },
+    async roleCreate(connectionId: ConnectionId, draft: RoleDraft, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const current = state(connectionId);
+      editable(connectionId, current, expectedVersion);
+      const role: RoleSummary = { ...clone(draft), id: crypto.randomUUID(), builtin: false };
+      validateRole(connectionId, role);
+      current.roles.push(role);
+      return { role: clone(role), version: bumpRoles(current) };
+    },
+    async roleUpdate(connectionId: ConnectionId, roleId: string, patch: RolePatch, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const current = state(connectionId);
+      const role = roleById(current.roles, roleId);
+      editable(connectionId, current, expectedVersion, role);
+      const updated = { ...role, ...clone(patch) };
+      validateRole(connectionId, updated);
+      Object.assign(role, updated);
+      for (const user of current.users) if (user.roles.some((assignment) => assignment.role.id === roleId)) user.rank = role.rank;
+      return { role: clone(role), version: bumpRoles(current) };
+    },
+    async roleDelete(connectionId: ConnectionId, roleId: string, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const current = state(connectionId);
+      editable(connectionId, current, expectedVersion, roleById(current.roles, roleId));
+      if (current.users.some((user) => user.roles.some((assignment) => assignment.role.id === roleId))) fail('conflict', 'role_in_use');
+      current.roles = current.roles.filter((role) => role.id !== roleId);
+      return { id: roleId, version: bumpRoles(current) };
+    },
+    async userOverrides(connectionId: ConnectionId, userId: string, overrides: RoleOverride[], expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const target = host.server(connectionId);
+      host.requireOnline(target);
+      host.requireCapability(target, 'roles.manage');
+      const current = state(connectionId);
+      const user = current.users.find((entry) => entry.id === userId) ?? fail('not_found');
+      if (user.version !== expectedVersion) fail('stale_target', 'precondition_failed');
+      if (!user.roles.length || user.rank >= callerRank(connectionId)) fail('forbidden', 'management_forbidden');
+      if (overrides.some((override) => !['allow', 'deny'].includes(override.effect))) fail('invalid_input', 'invalid_request');
+      validateGrants(connectionId, overrides);
+      user.overrides = clone(overrides);
+      bumpRoles(current);
+      return clone(user);
+    },
     async userRoles(connectionId: ConnectionId, userId: string, add: string[], remove: string[], expectedVersion: string, _intentId: string): Promise<ServerUser> {
       await host.wait();
       const target = host.server(connectionId);
@@ -363,10 +477,12 @@ export function createManageFixtures(host: ManageHost) {
         const role = roleById(current.roles, id);
         if (role.rank >= rank || id === 'owner' || id === 'administrator') fail('forbidden');
       }
-      user.roles = user.roles.filter((entry) => !remove.includes(entry.role.id));
-      for (const id of add) if (!user.roles.some((entry) => entry.role.id === id)) user.roles.push({ role: roleById(current.roles, id), expiresAtMs: null });
-      user.rank = Math.max(0, ...user.roles.map((entry) => entry.role.rank));
-      user.version = version();
+      if (add.length > 1 || remove.length > 1) fail('invalid_input', 'invalid_request');
+      const role = add[0] ? roleById(current.roles, add[0]) : null;
+      if (user.roles[0]?.role.id !== role?.id) user.overrides = [];
+      user.roles = role ? [{ role, expiresAtMs: null }] : [];
+      user.rank = role?.rank ?? 0;
+      bumpRoles(current);
       host.record(target, 'access.roles');
       return clone(user);
     },

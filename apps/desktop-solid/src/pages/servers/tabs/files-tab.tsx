@@ -5,7 +5,7 @@ import {
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { EmptyState } from '../../../components/empty-state';
 import { SelectionBar } from '../../../components/selection-bar';
-import { trashPaths, type TrashResult } from '../../../features/servers/files-trash';
+import { restoreTrashBatch, trashPaths, type TrashResult } from '../../../features/servers/files-trash';
 import { Icon } from '../../../components/icon';
 import { route } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
@@ -91,37 +91,45 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   };
   const selectAll = (on: boolean) => { anchor = null; setPicked(new Set<string>(on ? selectable() : [])); };
 
-  // ---- Moving rows to the trash. Trash is restorable, so nothing asks first: the rows leave
-  // at once and one Undo toast brings back the whole batch until the request is sent.
+  // Rows leave optimistically. The Undo action uses the receipts for every item moved.
   const [trashFailed, setTrashFailed] = createSignal<{ moved: number; failed: { name: string; message: string }[] } | null>(null, { name: 'server-files:trash-failed' });
-  const trashNow = (items: FileEntry[]) => {
+  const trashNow = async (items: FileEntry[]) => {
     if (!items.length) return;
     const connection = untrack(id), parent = untrack(directory);
     const names = new Set(items.map((entry) => entry.name));
-    const paths = items.map((entry) => (parent ? `${parent}/${entry.name}` : entry.name));
-    const settle = () => { for (const path of paths) pendingTrash.delete(path); };
-    toast.undo({
-      title: items.length === 1 ? t('server-files.moved-to-trash', { name: items[0]!.name }) : t('server-files.trashed-count', { count: items.length }),
-      undoLabel: t('common.undo'),
-      apply: () => {
-        for (const path of paths) pendingTrash.add(path);
-        setEntries((current) => current.filter((entry) => !names.has(entry.name)));
-        setPicked((current) => new Set([...current].filter((name) => !names.has(name))));
-      },
-      rollback: () => { settle(); if (untrack(directory) === parent) void load(parent); },
-      commit: async () => {
-        let results: TrashResult[];
-        try { results = await serverCommand((client) => trashPaths(client, connection, paths, newIntentId)); }
-        catch (reason) { results = paths.map((path) => ({ path, ok: false as const, reason })); }
-        settle();
+    const targets = items.map((entry) => ({ path: pathOf(entry), directory: entry.kind === 'directory' }));
+    for (const { path } of targets) pendingTrash.add(path);
+    setEntries((current) => current.filter((entry) => !names.has(entry.name)));
+    setPicked((current) => new Set([...current].filter((name) => !names.has(name))));
+    let results: TrashResult[];
+    try { results = await serverCommand((client) => trashPaths(client, connection, targets, newIntentId)); }
+    catch (reason) { results = targets.map(({ path }) => ({ path, ok: false, reason })); }
+    for (const { path } of targets) pendingTrash.delete(path);
+    invalidateListings(connection);
+
+    const failed = results.filter((result) => !result.ok);
+    const moved = results.filter((result) => result.ok);
+    if (failed.length) {
+      if (untrack(id) === connection && untrack(directory) === parent) void load(parent, false, true);
+      setTrashFailed({ moved: moved.length, failed: failed.map((result) => ({ name: baseName(result.path), message: t(errorMessage(result.reason)) })) });
+    }
+    if (!moved.length) return;
+    const undo = async () => {
+      try {
+        const [failure] = await serverCommand((client) => restoreTrashBatch(client, connection, moved, newIntentId));
+        if (failure && !failure.ok) toast.show({ title: t(errorMessage(failure.reason)), tone: 'danger' });
+      } catch (reason) {
+        toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
+      } finally {
         invalidateListings(connection);
-        const failed = results.filter((result) => !result.ok);
-        if (!failed.length) return;
-        // The ones that stayed come back into the list, and one summary says why.
-        if (untrack(directory) === parent) void load(parent, false, true);
-        setTrashFailed({ moved: results.length - failed.length, failed: failed.map((result) => ({ name: baseName(result.path), message: t(errorMessage(result.ok ? null : result.reason)) })) });
-      },
-      onError: (reason) => toast.show({ title: t(errorMessage(reason)), tone: 'danger' }),
+        if (untrack(id) === connection && untrack(directory) === parent) void load(parent, false, true);
+      }
+    };
+    toast.show({
+      title: moved.length === 1 ? t('server-files.moved-to-trash', { name: baseName(moved[0]!.path) }) : t('server-files.trashed-count', { count: moved.length }),
+      actions: gate(untrack(() => props.snapshot.capabilities), 'files.create') === 'allowed'
+        ? [{ label: t('common.undo'), onClick: () => void undo() }]
+        : undefined,
     });
   };
   /** The row whose control has focus, for Delete with nothing selected. */

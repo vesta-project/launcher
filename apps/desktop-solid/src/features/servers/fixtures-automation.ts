@@ -104,6 +104,7 @@ function seed(): AutomationState {
     const last = attempts.at(-1);
     state.runs.push({
       id, workflowId: source.id, workflowRevision: source.revision, executionPrincipalId: source.executionPrincipalId, trigger,
+      triggerEvent: trigger.kind === 'event' ? trigger.event : null,
       state: outcome.state, currentStep: last?.[0] ?? 0, attempt: last?.[2]?.attempt ?? 0, nextWakeAtMs: null, startedAtMs,
       finishedAtMs: outcome.finishedAfterMs === null ? null : startedAtMs + outcome.finishedAfterMs, outcomeCode: outcome.code, definition: clone(source.definition),
     });
@@ -197,7 +198,7 @@ export function createAutomationFixtures(host: AutomationHost) {
   const summary = ({ definition, ...rest }: WorkflowDetail): WorkflowSummary => ({ ...clone(rest), trigger: clone(definition.trigger) });
   const runSummary = ({ definition: _definition, ...rest }: RunDetail): RunSummary => clone(rest);
 
-  /** Plays a manual run forward: each step succeeds a moment later, following its branches. */
+  /** Plays a fixture run forward: each step succeeds a moment later, following its branches. */
   const play = (current: AutomationState, run: RunDetail) => {
     const advance = (index: number) => {
       if (run.state !== 'running') return;
@@ -210,7 +211,11 @@ export function createAutomationFixtures(host: AutomationHost) {
         if (run.state !== 'running') return;
         record.state = 'succeeded';
         record.finishedAtMs = Date.now();
-        record.output = step.action.kind === 'clean_trash' ? { removed: 3, freed_bytes: 1_048_576 } : step.action.kind === 'console_command' ? { stdin_written: true } : null;
+        record.output = step.action.kind === 'clean_trash' ? { removed: 3, freed_bytes: 1_048_576 }
+          : step.action.kind === 'console_command' ? { stdin_written: true }
+          : step.action.kind === 'notify' && run.triggerEvent?.kind === 'backup_failed' && run.triggerEvent.errorCode
+            ? { body: step.action.body.replaceAll('{{backup_error_code}}', run.triggerEvent.errorCode) }
+            : null;
         const branch = step.onSuccess;
         if (branch.kind === 'end') { run.state = 'succeeded'; run.outcomeCode = 'completed'; run.finishedAtMs = Date.now(); return; }
         const target = branch.kind === 'goto' ? run.definition.steps.findIndex((entry) => entry.id === branch.stepId) : index + 1;
@@ -219,8 +224,29 @@ export function createAutomationFixtures(host: AutomationHost) {
     };
     setTimeout(() => advance(0), 300);
   };
+  const startRun = (current: AutomationState, workflow: WorkflowDetail, trigger: RunTrigger) => {
+    const run: RunDetail = {
+      id: `run-${String(++current.sequence).padStart(6, '0')}`, workflowId: workflow.id,
+      workflowRevision: workflow.revision, executionPrincipalId: workflow.executionPrincipalId,
+      trigger, triggerEvent: trigger.kind === 'event' ? trigger.event : null, state: 'running', currentStep: 0,
+      attempt: 0, nextWakeAtMs: null, startedAtMs: Date.now(), finishedAtMs: null, outcomeCode: null,
+      definition: clone(workflow.definition),
+    };
+    current.runs.push(run);
+    play(current, run);
+    return run.id;
+  };
 
   return {
+    backupFailed(connectionId: ConnectionId, profile: string, errorCode: string) {
+      const current = state(connectionId);
+      for (const workflow of current.workflows) {
+        const { trigger } = workflow.definition;
+        if (workflow.enabled && trigger.kind === 'backup_failed' && (trigger.profile === null || trigger.profile === profile)) {
+          startRun(current, workflow, { kind: 'event', event: { kind: 'backup_failed', profile, errorCode } });
+        }
+      }
+    },
     async automationSelf(connectionId: ConnectionId) {
       await host.wait();
       host.server(connectionId);
@@ -294,14 +320,7 @@ export function createAutomationFixtures(host: AutomationHost) {
         await authorize(connectionId, [target.executionPrincipalId]);
         if (!target.enabled || target.definition.trigger.kind !== 'manual') fail('conflict');
         if (current.runs.some((run) => run.workflowId === workflowId && (run.state === 'running' || run.state === 'suspended'))) return { workflowId, runId: null, skipped: true };
-        const run: RunDetail = {
-          id: `run-${String(++current.sequence).padStart(6, '0')}`, workflowId, workflowRevision: target.revision, executionPrincipalId: target.executionPrincipalId,
-          trigger: { kind: 'manual' }, state: 'running', currentStep: 0, attempt: 0, nextWakeAtMs: null, startedAtMs: Date.now(), finishedAtMs: null, outcomeCode: null,
-          definition: clone(target.definition),
-        };
-        current.runs.push(run);
-        play(current, run);
-        return { workflowId, runId: run.id, skipped: false };
+        return { workflowId, runId: startRun(current, target, { kind: 'manual' }), skipped: false };
       });
     },
     async automationWorkflowRuns(connectionId: ConnectionId, workflowId: string, after: string | null, newest = false): Promise<Paged<RunSummary>> {

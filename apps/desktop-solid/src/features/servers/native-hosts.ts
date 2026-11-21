@@ -1,16 +1,18 @@
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
 import { invoke } from '@tauri-apps/api/core';
+import type { OnAgentStart } from './native-presence';
 export interface ServerRef { hostId: string; serverId: string }
 export const hostConnectionId = (ref: ServerRef) => `${ref.hostId}:${ref.serverId}`;
 export interface VestaHost { id: string; name: string; fingerprint: string; endpoints: string[]; deviceId: string; keyReference: string; accountId: string; authRevision: string }
 export interface HostDiscovery { hostId: string; name: string | null; fingerprint: string; address: string; state: 'claimed' | 'unclaimed' | null }
 /** `newDeviceSignIn` is only sent to owners: `account` lets a new device sign in with its Minecraft account, `approval` needs a link code. */
 /** `newDeviceSignIn` and `removedServerRetentionDays` are only sent to owners (the second by newer machines). */
-export interface HostInfo { hostId: string; name: string; fingerprint: string; endpoints: unknown[]; authGeneration: string; capabilities: string[]; role: string; revision: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number }
+export interface HostInfo { hostId: string; name: string; fingerprint: string; endpoints: unknown[]; authGeneration: string; capabilities: string[]; role: string; revision: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number; defaultOnAgentStart?: OnAgentStart }
 export type NewDeviceSignIn = 'account' | 'approval';
 /** `name` is the last Minecraft name the machine verified for that account, or null. */
 export interface HostOwner { accountId: string; role: 'primary_owner' | 'owner'; name: string | null }
-export interface HostUpdate { name?: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number }
+export interface HostUpdate { name?: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number; defaultOnAgentStart?: OnAgentStart }
+export interface HostUpdateOutcome extends HostUpdate { hostId: string; name: string; newDeviceSignIn: NewDeviceSignIn; revision: string }
 /** `software`, `minecraftVersion` and `iconEtag` are absent on older machines; null means unknown or no icon. */
 export interface HostServer { serverId: string; name: string; gamePort: number; state: string; role: string; software?: { kind: string; version: string | null } | null; minecraftVersion?: string | null; iconEtag?: string | null }
 export interface HostDevice { deviceId: string; name: string; accountId: string; revoked: boolean; createdAt: string }
@@ -118,7 +120,7 @@ export const hostsNative = {
   servers: (hostId: string) => invoke<{ servers: HostServer[]; nextCursor: string | null }>('host_servers', { hostId }),
   info: (hostId: string) => request<HostInfo>(hostId, 'info'),
   /** Owners only: rename the machine or change how new devices get in. */
-  update: (hostId: string, body: HostUpdate) => request<{ hostId: string; name: string; newDeviceSignIn: NewDeviceSignIn; revision: string }>(hostId, 'update', { body }),
+  update: (hostId: string, body: HostUpdate) => request<HostUpdateOutcome>(hostId, 'update', { body }),
   owners: (hostId: string) => request<{ owners: HostOwner[] }>(hostId, 'owners'),
   devices: (hostId: string) => request<{ devices: HostDevice[]; nextCursor: string | null }>(hostId, 'devices'),
   linkCode: (hostId: string, targetAccountId: string) => request<{ linkId: string; code: string; expiresAt: string }>(hostId, 'link_code', { body: { targetAccountId } }),

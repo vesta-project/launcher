@@ -520,7 +520,14 @@ export interface TrashEntry {
   size: string;
   trashedAtMs: number;
   expiresAtMs: number;
+  directory: boolean;
+  batchId: string | null;
 }
+export type FileDeleteItem =
+  | { path: string; expectedSha256: string; recursive?: false }
+  | { path: string; recursive: true; expectedSha256?: never };
+export interface FileDeleteResult { path: string; trashId: string | null; errorCode: string | null }
+export interface FileDeleteBatch { batchId: string; results: FileDeleteResult[] }
 
 /** A local file chosen in the native picker. Native code keeps its path. */
 export interface UploadCandidate {
@@ -595,6 +602,10 @@ function serversFilesNative() {
     /** DELETE /files?path with `If-Match` — moves a regular file to trash; `files.delete`. Null validator as for rename. */
     fileDelete: (connectionId: ConnectionId, path: string, expectedSha256: string | null, intentId: string) =>
       call<{ trashId: string }>('server_file_delete', { connectionId, path, expectedSha256, intentId }),
+    fileSha256: (connectionId: ConnectionId, path: string) =>
+      call<string>('server_file_sha256', { connectionId, path }),
+    fileDeleteBatch: (connectionId: ConnectionId, items: FileDeleteItem[], intentId: string) =>
+      call<FileDeleteBatch>('server_file_delete_batch', { connectionId, items, intentId }),
     /** GET /trash?cursor — only entries this principal and device created. */
     trashList: (connectionId: ConnectionId, cursor: string | null) =>
       call<Page<TrashEntry>>('server_trash_list', { connectionId, cursor }),

@@ -9,6 +9,32 @@ import { createAutomationFixtures } from '../src/features/servers/fixtures-autom
 const draft = (overrides = {}) => ({ ...templateDraft('nightly-backup', { name: 'Nightly', principalId: 'p-self', offsetMinutes: 600 }), ...overrides });
 const paths = (problems) => problems.map((problem) => problem.path);
 const wire = (overrides = {}) => fromEditorDraft(draft(overrides));
+
+test('a preview backup limit failure admits workflows for the matching profile', async () => {
+  const client = createFixtureServers({ latencyMs: 0 });
+  const id = 'fixture-survival';
+  const policy = await client.backupPolicy(id);
+  const profiles = policy.profiles.map((profile) => profile.name === 'daily' ? { ...profile, maxSnapshotBytes: 1024 } : profile);
+  const saved = await client.backupPolicyUpdate(id, { profiles, limits: policy.limits }, policy.revision, 'set-limit');
+  expect(saved).toMatchObject({ source: 'stored', revision: expect.any(Number) });
+  expect((await client.backupStorage(id)).profiles).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'daily', collectionBytes: expect.any(Number), maxSnapshotBytes: 1024 }),
+  ]));
+  const watch = async (profile) => {
+    const definition = wire().definition;
+    definition.trigger = { kind: 'backup_failed', profile };
+    return client.automationWorkflowCreate(id, { ...wire(), definition }, true, `watch-${profile}`);
+  };
+  const matched = await watch('daily');
+  const unmatched = await watch('before-updates');
+  const submitted = await client.backupRun(id, 'daily', 'backup-run');
+  await Bun.sleep(700);
+  const overview = await client.backups(id, null);
+  expect(overview.jobs.find((job) => job.id === submitted.id)).toMatchObject({ state: 'failed', errorCode: 'backup_snapshot_size_limit_reached' });
+  const runs = await client.automationWorkflowRuns(id, matched.workflowId, null);
+  expect(runs.items[0].triggerEvent).toEqual({ kind: 'backup_failed', profile: 'daily', errorCode: 'backup_snapshot_size_limit_reached' });
+  expect((await client.automationWorkflowRuns(id, unmatched.workflowId, null)).items).toEqual([]);
+});
 test('new-player template uses a distinct first-visit trigger with named history', () => {
   const template = templateDraft('announce-join', { name: 'Welcome', principalId: 'p-self', offsetMinutes: 0 });
   expect(template.trigger.kind).toBe('player_first_joined');

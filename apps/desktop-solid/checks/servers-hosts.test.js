@@ -346,6 +346,13 @@ describe('[hosts] servers list', () => {
 });
 
 describe('[hosts] machine settings', () => {
+  test('preview host settings retain the default startup action', async () => {
+    const api = createHostFixtures({ hosts: 'one' });
+    const [host] = await api.list();
+    expect((await api.info(host.id)).defaultOnAgentStart).toBe('restore_previous');
+    expect((await api.update(host.id, { defaultOnAgentStart: 'sleep' })).defaultOnAgentStart).toBe('sleep');
+    expect((await api.info(host.id)).defaultOnAgentStart).toBe('sleep');
+  });
   test('a machine name is tidied and must fit in 63 bytes', () => {
     expect(tidyHostName('  attic\u200b  pc \n')).toBe('attic pc');
     expect(hostNameProblem('   ')).toBe('empty');

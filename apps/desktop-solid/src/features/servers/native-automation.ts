@@ -111,13 +111,16 @@ export interface WorkflowDetail extends WorkflowSummary {
 export type AutomationEventKind =
   | 'agent_started' | 'server_started' | 'server_stopped' | 'server_crashed' | 'player_count_zero'
   | 'first_player_joined' | 'player_first_joined' | 'update_available' | 'backup_completed' | 'backup_failed';
+export type AutomationEvent =
+  | { kind: 'backup_failed'; profile?: string | null; errorCode?: string | null }
+  | { kind: Exclude<AutomationEventKind, 'backup_failed'>; profile?: string | null; player?: string; uuid?: string };
 
 /** What admitted a run. Native passes unknown shapes through as `{ kind: 'other' }`. */
 export type RunTrigger =
   | { kind: 'manual' }
   /** Scheduled occurrence (cron or interval), epoch ms. */
   | { kind: 'schedule'; occurrenceMs: number }
-  | { kind: 'event'; event: { kind: AutomationEventKind; profile?: string | null; player?: string; uuid?: string } }
+  | { kind: 'event'; event: AutomationEvent }
   | { kind: 'other' };
 
 /**
@@ -132,6 +135,7 @@ export interface RunSummary {
   workflowRevision: number;
   executionPrincipalId: string;
   trigger: RunTrigger;
+  triggerEvent?: AutomationEvent | null;
   state: RunState | (string & {});
   currentStep: number;
   attempt: number;

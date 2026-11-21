@@ -26,6 +26,9 @@ export interface BackupConfiguration {
   scheduleOwner: 'automation';
 }
 export interface BackupConfigOutcome { revision: number }
+export type BackupPolicy = Pick<BackupConfiguration, 'source' | 'revision' | 'profiles' | 'limits'>;
+export interface BackupPolicyDraft { profiles: BackupProfileConfig[]; limits?: BackupStorage['limits'] }
+export interface BackupPolicyOutcome { source: 'stored'; revision: number }
 
 /** Safe wizard defaults include every world (including custom level-name) and all game configs. */
 export const defaultBackupProfile = (name = 'daily'): BackupProfileConfig => ({
@@ -33,6 +36,9 @@ export const defaultBackupProfile = (name = 'daily'): BackupProfileConfig => ({
   onMutation: 'fail-world', warnSeconds: 60, maxSnapshots: null, include: [], exclude: [],
 });
 export const serversBackupsConfigNative = {
+  backupPolicy: (connectionId: ConnectionId) => invoke<BackupPolicy>('server_backup_policy', { connectionId }),
+  backupPolicyUpdate: (connectionId: ConnectionId, draft: BackupPolicyDraft, expectedRevision: number | null, intentId: string) =>
+    invoke<BackupPolicyOutcome>('server_backup_policy_update', { connectionId, draft, expectedRevision, intentId }),
   backupConfiguration: (connectionId: ConnectionId) => invoke<BackupConfiguration>('server_backup_configuration', { connectionId }),
   /** Saves the complete set with optimistic concurrency. Reuse intentId only for the identical retry. */
   backupConfigure: (connectionId: ConnectionId, draft: BackupConfigDraft, expectedRevision: number | null, intentId: string) =>

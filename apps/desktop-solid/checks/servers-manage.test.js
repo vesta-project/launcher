@@ -3,6 +3,29 @@ import { readFileSync } from 'node:fs';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 import { createManageFixtures } from '../src/features/servers/fixtures-manage';
 
+test('preview role edits enforce the shared version and retain custom IDs across renames', async () => {
+  const client = createFixtureServers({ latencyMs: 0 });
+  const id = 'fixture-survival';
+  const initial = await client.rolesView(id);
+  expect(await client.roleCapabilities(id)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'files.read', delegable: true }),
+    expect.objectContaining({ id: 'backups.configure', delegable: false }),
+  ]));
+  const added = await client.roleCreate(id, { name: 'Support', rank: 30, capabilities: [{ capability: 'files.read', scope: '*' }] }, initial.version, 'create-role');
+  const edited = await client.roleUpdate(id, added.role.id, { name: 'Helpers' }, added.version, 'rename-role');
+  expect(edited.role).toMatchObject({ id: added.role.id, name: 'Helpers', builtin: false });
+  await expect(client.roleDelete(id, added.role.id, added.version, 'stale-delete')).rejects.toMatchObject({ code: 'stale_target' });
+  const { users } = await client.users(id, 0);
+  const kai = users.find((user) => user.id === 'p-kai');
+  const assigned = await client.userRoles(id, kai.id, [edited.role.id], ['moderator'], kai.version, 'assign-custom');
+  const overrides = [{ capability: 'files.delete', effect: 'deny' }];
+  const updated = await client.userOverrides(id, kai.id, overrides, assigned.version, 'override-custom');
+  expect(updated.overrides).toEqual(overrides);
+  await expect(client.roleDelete(id, added.role.id, updated.version, 'delete-in-use')).rejects.toMatchObject({ code: 'conflict', reason: 'role_in_use' });
+  const cleared = await client.userRoles(id, kai.id, [], [edited.role.id], updated.version, 'clear-role');
+  expect(cleared.overrides).toEqual([]);
+  expect((await client.roleDelete(id, edited.role.id, cleared.version, 'delete-role')).id).toBe(edited.role.id);
+});
 const api = () => createFixtureServers({ latencyMs: 0 });
 const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

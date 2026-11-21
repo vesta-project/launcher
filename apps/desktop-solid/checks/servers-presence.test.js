@@ -2,6 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { fillPlaceholders, motdProblems, parseMotd } from '../src/features/servers/motd-model';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 
+test('preview startup settings support a versioned delay and action', async () => {
+  const client = createFixtureServers({ latencyMs: 0 });
+  const id = 'fixture-survival';
+  const before = await client.startup(id);
+  expect(before).toMatchObject({ onAgentStart: 'restore_previous', startDelaySeconds: 0 });
+  const after = await client.updateStartup(id, { onAgentStart: 'start', startDelaySeconds: 45 }, before.version, 'startup');
+  expect(after).toMatchObject({ onAgentStart: 'start', startDelaySeconds: 45 });
+  expect(await client.startup(id)).toEqual(after);
+  await expect(client.updateStartup(id, { startDelaySeconds: 0 }, before.version, 'stale')).rejects.toMatchObject({ code: 'stale_target' });
+});
 describe('[motd] server-list text renders like Minecraft', () => {
   test('colour codes reset styles; style codes stack; §r resets', () => {
     const segments = parseMotd('§a§lGreen bold§r plain §cred');

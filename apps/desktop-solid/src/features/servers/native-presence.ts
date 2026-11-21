@@ -6,6 +6,21 @@ import type { ConnectionId } from './native';
 
 const call = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
 
+export type OnAgentStart = 'restore_previous' | 'stay_stopped' | 'sleep' | 'start';
+export interface StartupReport {
+  atMs: number;
+  appliedAction: Exclude<OnAgentStart, 'restore_previous'>;
+  outcome: 'pending' | 'applied' | 'already_running' | 'failed';
+  errorCode: string | null;
+}
+export interface StartupSettings {
+  version: string;
+  onAgentStart: OnAgentStart;
+  startDelaySeconds: number;
+  lastStartup: StartupReport | null;
+}
+export type StartupPatch = Partial<Pick<StartupSettings, 'onAgentStart' | 'startDelaySeconds'>>;
+
 export interface SleepPolicy {
   /** Null/absent inherits host.toml; an explicit value persists with this policy. */
   onAgentStart?: 'stay_stopped' | 'sleep' | 'start' | null;
@@ -69,6 +84,9 @@ export interface MotdPreview {
 }
 
 export const serversPresenceNative = {
+  startup: (connectionId: ConnectionId) => call<StartupSettings>('server_startup', { connectionId }),
+  updateStartup: (connectionId: ConnectionId, patch: StartupPatch, expectedVersion: string, intentId: string) =>
+    call<StartupSettings>('server_startup_update', { connectionId, patch, expectedVersion, intentId }),
   /** GET sleep/policy → policy plus its revision (starts at 0). */
   sleepPolicy: (connectionId: ConnectionId) => call<SleepPolicyView>('server_sleep_policy', { connectionId }),
   /** PUT sleep/policy; a stale revision rejects with `stale_target`. */
