@@ -771,15 +771,18 @@ export function outputPreview(output: unknown, max = 160): string | null {
 
 export interface OutputField { label: string; value: string | boolean }
 
+/** Output keys that only carry an internal hash, which means nothing to a person. */
+const HIDDEN_OUTPUT = new Set(['snapshot', 'snapshot_id', 'snapshotId']);
+
 /** Flat step output as readable label/value pairs; null when there is nothing worth showing.
- * Nested values keep a compact JSON preview so nothing the agent reported is hidden. */
+ * Nested values keep a compact JSON preview. Backup snapshot hashes are left out. */
 export function outputFields(output: unknown, max = 6): OutputField[] | null {
   if (output === null || output === undefined) return null;
   if (typeof output !== 'object' || Array.isArray(output)) {
     const preview = outputPreview(output);
     return preview ? [{ label: '', value: preview }] : null;
   }
-  const entries = Object.entries(output as Record<string, unknown>).filter(([, value]) => value !== null && value !== undefined);
+  const entries = Object.entries(output as Record<string, unknown>).filter(([key, value]) => value !== null && value !== undefined && !HIDDEN_OUTPUT.has(key));
   if (!entries.length) return null;
   return entries.slice(0, max).map(([key, value]) => ({
     label: key.replace(/[_-]+/g, ' ').replace(/^./, (first) => first.toUpperCase()),

@@ -303,9 +303,9 @@ test("step output renders as readable fields", async () => {
   expect(outputFields({})).toBeNull();
   expect(outputFields({ stdin_written: true })).toEqual([{ label: "Stdin written", value: true }]);
   expect(outputFields({ snapshot: "77ad", files_changed: 208, extra: { a: 1 } })).toEqual([
-    { label: "Snapshot", value: "77ad" },
     { label: "Files changed", value: "208" },
     { label: "Extra", value: '{"a":1}' },
   ]);
+  expect(outputFields({ snapshot: "77ad" })).toBeNull();
   expect(outputFields("done")).toEqual([{ label: "", value: "done" }]);
 });
