@@ -44,7 +44,8 @@ export function ConfirmDialog(props: {
 
 /**
  * Leaving with unsaved edits. "Don't save" sits apart at the start so it isn't hit by
- * habit, then Keep editing and Save, the same in every editor.
+ * habit, then Keep editing and Save, the same in every editor. Medium width so the three
+ * actions never crowd each other.
  */
 export function UnsavedChangesDialog(props: {
   open: boolean;
@@ -63,7 +64,7 @@ export function UnsavedChangesDialog(props: {
     <Dialog
       open={props.open}
       onOpenChange={(open) => { if (!open) props.onKeepEditing(); }}
-      size={props.size ?? 'sm'}
+      size={props.size ?? 'md'}
       closeLabel={t('nav.close')}
       title={props.title}
       description={props.description}

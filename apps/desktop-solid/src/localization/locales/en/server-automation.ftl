@@ -346,7 +346,7 @@ server-automation-timeout-after = Times out after { $time }
 server-automation-advanced = Advanced
 server-automation-step-removed = Removed “{ $name }”
 server-automation-leave-title = Save changes to { $name }?
-server-automation-leave-description = You changed this workflow but haven't saved it. Changes you don't save are lost.
-server-automation-leave-description-invalid = You changed this workflow but haven't saved it, and it has problems to fix before it can be saved. Changes you don't save are lost.
+server-automation-leave-description = Leave now and your changes are lost.
+server-automation-leave-description-invalid = It has problems to fix before it can save. Leave now and your changes are lost.
 
 server-automation-no-backup-profiles = Set up a backup profile in Backups first.

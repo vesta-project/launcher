@@ -128,6 +128,11 @@
     padding-inline: var(--dialog-padding);
   }
 
+  /* With no body, the footer keeps the same distance from the text above it as a body would. */
+  :where([data-vesta='dialog-header'], [data-vesta='dialog-description']) + :where([data-vesta='dialog-footer']) {
+    margin-block-start: calc(var(--dialog-gap) * 2);
+  }
+
   /* A way out that isn't Cancel (Don't save) sits apart, at the start. */
   :where([data-vesta='dialog-footer']) > :where([data-dialog-start]) {
     margin-inline-end: auto;
