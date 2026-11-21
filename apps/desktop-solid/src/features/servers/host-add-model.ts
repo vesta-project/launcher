@@ -600,26 +600,22 @@ const createSteps = (mode: Exclude<AddMode, 'import'>): PhaseStep[] => [
   { id: 'start', label: 'server-add.phase.start', phases: ['starting'] },
 ];
 
-/** What the machine works through, in order, for this way of adding a server. Every way ends by starting it. */
-export const phaseSteps = (mode: AddMode): PhaseStep[] => (mode === 'import' ? importSteps : createSteps(mode));
+/** Show startup as a separate step only for a job that is actually starting. */
+export const phaseSteps = (mode: AddMode, starting = false): PhaseStep[] => {
+  const steps = mode === 'import' ? importSteps : createSteps(mode);
+  return starting ? steps : steps.slice(0, -1);
+};
 
 /**
- * Which step the machine is on. Once installed (`ready`) the server starts on its own, so
- * `ready` and `starting` are the last step and only `online` counts every step as done.
+ * Which step the machine is on. Registration completes the install.
  */
 export function phaseAt(mode: AddMode, phase: string | null | undefined, state: ImportJob['state'] | undefined): number {
-  const steps = phaseSteps(mode);
-  if (state === 'online') return steps.length;
-  if (state === 'ready' || state === 'starting') return steps.length - 1;
+  const steps = phaseSteps(mode, state === 'starting');
+  if (state === 'online' || state === 'ready') return steps.length;
+  if (state === 'starting') return steps.length - 1;
   const at = steps.findIndex((step) => step.phases.includes(phase ?? ''));
   return at < 0 ? 0 : at;
 }
-
-/**
- * Installed and not started yet, with no start failure. Newer machines move on to `starting`
- * by themselves; older ones wait here for a start, which the launcher then sends once.
- */
-export const awaitingStart = (job: Pick<ImportJob, 'state' | 'error'> | null | undefined) => job?.state === 'ready' && !job.error;
 
 /** Progress within the current step, when the machine reports any. */
 export function phaseProgress(progress: ImportJob['progress'] | null | undefined): { percent: number | null; bytes: boolean; files: boolean } {
@@ -632,7 +628,7 @@ export function phaseProgress(progress: ImportJob['progress'] | null | undefined
 /** The whole job as one number, for a banner: finished steps plus the share of the current one. */
 export function overallPercent(mode: AddMode, job: Pick<ImportJob, 'phase' | 'state' | 'progress'> | null | undefined): number {
   if (!job) return 0;
-  const steps = phaseSteps(mode).length;
+  const steps = phaseSteps(mode, job.state === 'starting').length;
   const at = phaseAt(mode, job.phase, job.state);
   if (at >= steps) return 100;
   return Math.floor(((at + (phaseProgress(job.progress).percent ?? 0) / 100) / steps) * 100);

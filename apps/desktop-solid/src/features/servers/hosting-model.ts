@@ -164,9 +164,13 @@ export function bindProblem(value: string): MessageId | null {
 /** Owner-reserved actions: shown for owners and while the role is unknown; the agent decides. */
 export const mayOwn = (role: string | null | undefined) => !role || roleKey(role) === 'owner';
 
-/** World and software changes need Minecraft positively stopped, on a reachable agent. */
+/** A sleeping game is stopped. Waking and starting can precede process creation. */
 export const gameStopped = (snapshot: Pick<ServerSnapshot, 'state' | 'status'>) =>
-  snapshot.state.phase === 'online' && snapshot.status?.state === 'stopped';
+  snapshot.state.phase === 'online' && snapshot.status?.state === 'stopped'
+    && snapshot.status.lifecycle !== 'starting' && snapshot.status.lifecycle !== 'waking';
+
+export const softwareChangeAllowed = (snapshot: Pick<ServerSnapshot, 'state' | 'status'>) =>
+  gameStopped(snapshot) && snapshot.status?.lifecycle !== 'sleeping';
 
 /** SFTP's well-known port; links leave it out. */
 export const SFTP_DEFAULT_PORT = 22;

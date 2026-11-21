@@ -89,8 +89,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
             <MenuItem onSelect={() => void updateServer(id(), { pinned: !props.snapshot.connection.pinned })}>
               {props.snapshot.connection.pinned ? t('common.unpin') : t('servers.pin')}
             </MenuItem>
-            {/* Beside Sleep or Wake, a full Stop (listener off too) lives here, as in AMP. */}
-            <Show when={controls().stop}>
+            <Show when={controls().stop && !sleeping()}>
               <MenuSeparator />
               <MenuItem
                 icon={<Icon name="icons/actions/stop" />}
@@ -177,6 +176,11 @@ function LifecycleBar(props: { snapshot: ServerSnapshot; lifecycle: Lifecycle })
       <Show when={controls().restart}>
         <Button variant="outline" icon={<Icon name="icons/actions/reload" />} disabled={!!busy() || pending('restart')} onClick={() => void submit('restart')}>
           {t('servers.lifecycle.restart')}
+        </Button>
+      </Show>
+      <Show when={props.snapshot.status?.lifecycle === 'sleeping' && controls().stop}>
+        <Button variant="outline" icon={<Icon name="icons/actions/stop" />} disabled={!!busy() || pending('stop')} onClick={() => void submit('stop')}>
+          {t('servers.lifecycle.stop')}
         </Button>
       </Show>
       <Show when={startProgress()}>

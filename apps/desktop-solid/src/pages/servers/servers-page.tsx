@@ -211,7 +211,7 @@ function MachineState(props: { hostId: string }) {
 
 function showAddJob(task: AddTask | undefined, registered: boolean) {
   if (!task || task.job?.state === 'cancelled') return false;
-  return !registered || !task.job || ['applying', 'interrupted', 'starting'].includes(task.job.state) || task.job.state === 'ready' && task.mode !== 'import' && !task.job.error && !task.error;
+  return !registered || !task.job || ['applying', 'interrupted', 'starting'].includes(task.job.state);
 }
 
 function ServerDestination(props: { id: string }) {

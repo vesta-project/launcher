@@ -990,7 +990,7 @@ export function ProgressStep(props: { hostId: string; machine: string; task: Add
   const state = () => job().state;
   const facts = () => (job().review ? reviewFacts(props.task.mode, job().review!, props.task.name) : null);
   const name = () => facts()?.name || props.task.name || props.machine;
-  const steps = () => phaseSteps(props.task.mode);
+  const steps = () => phaseSteps(props.task.mode, state() === 'starting');
   const at = () => phaseAt(props.task.mode, job().phase, state());
   const busy = () => props.task.sending !== null;
   const importing = () => props.task.mode === 'import';
@@ -1015,12 +1015,11 @@ export function ProgressStep(props: { hostId: string; machine: string; task: Add
   const finish = () => { clearAdd(props.hostId); transitionTo('/servers'); };
   /** The server installed but did not start, or the start could not be sent: try starting it again. */
   const startProblem = () => (state() === 'ready' && !importing() ? job().error ?? (props.task.sending ? null : props.task.error) : null);
-  // New servers can start after installation. Imported servers finish at registration.
-  const working = () => state() === 'applying' || state() === 'interrupted' || state() === 'starting' || (state() === 'ready' && !importing() && !startProblem());
+  const working = () => state() === 'applying' || state() === 'interrupted' || state() === 'starting';
   const line = () => t(
     state() === 'online' ? 'server-add.progress.online-line'
       : importing() ? (state() === 'ready' ? 'server-add.progress.copied-line' : 'server-add.progress.copy-line')
-      : 'server-add.progress.line',
+      : state() === 'ready' ? 'server-add.progress.installed-line' : 'server-add.progress.line',
     { name: props.machine },
   );
 
@@ -1057,7 +1056,7 @@ export function ProgressStep(props: { hostId: string; machine: string; task: Add
         <Match when={startProblem()}>
           {(problem) => <p data-vesta="server-callout" data-tone="warning" role="alert">{t(addProblem(problem(), props.task.mode))}</p>}
         </Match>
-        <Match when={state() === 'starting' || state() === 'ready' && !importing()}>
+        <Match when={state() === 'starting'}>
           <p data-vesta="add-note">{t('vesta-server.import.starting')}</p>
         </Match>
         <Match when={state() === 'cancelled'}>
@@ -1090,10 +1089,10 @@ export function ProgressStep(props: { hostId: string; machine: string; task: Add
             <Button variant="ghost" disabled={busy() || opening()} onClick={() => void open()}>{t('server-add.progress.view')}</Button>
             <Button tone="accent" disabled={busy()} icon={<Icon name="icons/actions/refresh" />} onClick={() => void startAdd(props.hostId)}>{t('server-add.progress.try-again')}</Button>
           </Match>
-          <Match when={state() === 'starting' || state() === 'ready' && !importing()}>
+          <Match when={state() === 'starting'}>
             <Button variant="ghost" onClick={() => transitionTo('/servers')}>{t('vesta-server.import.close')}</Button>
           </Match>
-          <Match when={state() === 'online' || state() === 'ready' && importing()}>
+          <Match when={state() === 'online' || state() === 'ready'}>
             <Show when={props.task.mode === 'new'}>
               <Button variant="ghost" icon={<Icon name="icons/content/modpack" />} disabled={opening()} onClick={() => void browsePacks()}>{t('server-add.progress.browse-packs')}</Button>
             </Show>

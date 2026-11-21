@@ -151,7 +151,7 @@ export interface ServerStatus {
   playerRosterRevision?: string | null;
   /** Null/absent on older agents. Explanation only; state/lifecycle are unchanged. */
   sleepAvailable?: boolean | null;
-  onAgentStart?: 'stay_stopped' | 'sleep' | 'start' | null;
+  onAgentStart?: 'restore_previous' | 'stay_stopped' | 'sleep' | 'start' | null;
   sleepBlocker?: import('./native-presence').SleepBlocker | null;
   uptimeSeconds: string | null;
   readiness: Readiness;

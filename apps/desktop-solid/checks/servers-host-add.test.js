@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ADD_BLOCKERS, awaitingStart, CREATE_ERRORS, CREATE_WARNINGS, acknowledgedWarnings, acknowledgements, addProblem, addSupport, buildOptions, chosenBuild, experimentalChoice,
+  ADD_BLOCKERS, CREATE_ERRORS, CREATE_WARNINGS, acknowledgedWarnings, acknowledgements, addProblem, addSupport, buildOptions, chosenBuild, experimentalChoice,
   folderVerdict, formatMemory, keepKind, localDefaults, memoryBudget, memoryOverFree, memoryRange, needsBuild, needsFreshPlan, notOffered, overallPercent, phaseAt, phaseProgress, phaseSteps, readDefaults,
   readNearby, readResources, readRestoreSources, recommendedBuild, reviewFacts, reviewProblems, settingsProblem, softwareChoice, softwareKinds, startVersion,
   supportedModes, unavailableKinds, versionOptions, waitingFor,
@@ -233,22 +233,22 @@ describe('[add] one review', () => {
 
 describe('[add] progress', () => {
   test('phases read in order, with byte or file progress and a whole job percentage', () => {
-    expect(phaseSteps('new').map((step) => step.id)).toEqual(['prepare', 'java', 'software', 'install', 'finish', 'start']);
-    expect(phaseSteps('import').map((step) => step.id)).toEqual(['check', 'copy', 'finish', 'start']);
+    expect(phaseSteps('new').map((step) => step.id)).toEqual(['prepare', 'java', 'software', 'install', 'finish']);
+    expect(phaseSteps('import').map((step) => step.id)).toEqual(['check', 'copy', 'finish']);
+    expect(phaseSteps('new', true).at(-1)?.id).toBe('start');
     expect(phaseAt('new', 'downloading_software', 'applying')).toBe(2);
-    // Installed runs straight on into starting: ready and starting are the last step, online is done.
+    // Registration completes the install. Startup is only shown after a start request.
     expect(phaseAt('new', 'registering', 'ready')).toBe(5);
     expect(phaseAt('new', 'starting', 'starting')).toBe(5);
-    expect(phaseAt('new', 'starting', 'online')).toBe(6);
-    expect(awaitingStart({ state: 'ready', error: null })).toBe(true);
-    expect(awaitingStart({ state: 'ready', error: 'start_failed' })).toBe(false);
-    expect(awaitingStart({ state: 'starting', error: null })).toBe(false);
+    expect(phaseAt('new', 'starting', 'online')).toBe(5);
     expect(phaseAt('import', 'copy', 'applying')).toBe(1);
     expect(phaseProgress({ bytesDone: 25, bytesTotal: 100, filesDone: 0, filesTotal: 0 })).toEqual({ percent: 25, bytes: true, files: false });
     expect(phaseProgress({ bytesDone: 0, bytesTotal: 0, filesDone: 1, filesTotal: 4 })).toEqual({ percent: 25, bytes: false, files: true });
     expect(phaseProgress(null).percent).toBeNull();
-    expect(overallPercent('new', { phase: 'downloading_software', state: 'applying', progress: { bytesDone: 50, bytesTotal: 100, filesDone: 0, filesTotal: 0 } })).toBe(41);
-    expect(overallPercent('new', { phase: 'registering', state: 'ready', progress: null })).toBe(83);
+    expect(overallPercent('new', { phase: 'downloading_software', state: 'applying', progress: { bytesDone: 50, bytesTotal: 100, filesDone: 0, filesTotal: 0 } })).toBe(50);
+    for (const mode of ['new', 'restore', 'import']) {
+      expect(overallPercent(mode, { phase: 'registering', state: 'ready', progress: null })).toBe(100);
+    }
     expect(overallPercent('new', { phase: 'starting', state: 'online', progress: null })).toBe(100);
   });
 });
@@ -363,7 +363,7 @@ describe('[add] store', () => {
     }
   }, 30_000);
 
-  test('an older machine that stops at ready is started once, and the job follows on to online', async () => {
+  test('create finishes at ready and polling never starts Minecraft', async () => {
     const store = await import('../src/features/servers/hosts-store');
     const activity = await import('../src/features/activity/activity-store');
     await store.refreshHosts();
@@ -373,8 +373,8 @@ describe('[add] store', () => {
     let starts = 0;
     client.createStart = async (...args) => { starts += 1; return start(...args); };
     try {
-      const body = { kind: 'new', name: 'Autostart', minecraftVersion: '1.21.4', software: { kind: 'vanilla', build: null, loaderVersion: null }, gamePort: 25580, memoryMiB: 2048, eulaAccepted: false };
-      await store.planAdd(hostId, { mode: 'new', body }, 'Autostart');
+      const body = { kind: 'new', name: 'Installed', minecraftVersion: '1.21.4', software: { kind: 'vanilla', build: null, loaderVersion: null }, gamePort: 25580, memoryMiB: 2048, eulaAccepted: false };
+      await store.planAdd(hostId, { mode: 'new', body }, 'Installed');
       await until(() => store.addTask(hostId)?.job?.review?.confirmation, 20_000);
       const destination = await store.applyAdd(hostId, store.addTask(hostId).job.review.warnings);
       expect(destination).toBeTruthy();
@@ -384,12 +384,13 @@ describe('[add] store', () => {
       expect(activity.activities().find((entry) => entry.id === activityId)).toMatchObject({
         state: 'running', target: { route: `/servers/${destination}` },
       });
-      await until(() => store.addTask(hostId)?.job?.state === 'online', 40_000);
-      expect(starts).toBe(1);
+      await until(() => store.addTask(hostId)?.job?.state === 'ready', 40_000);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(starts).toBe(0);
       expect(store.activeAdds().some((task) => task.hostId === hostId)).toBe(false);
       expect(activity.activities().find((entry) => entry.id === activityId)?.state).toBe('done');
       const { serverSnapshot } = await import('../src/features/servers/store');
-      await until(() => serverSnapshot(destination)?.connection.name === 'Autostart');
+      await until(() => serverSnapshot(destination)?.connection.name === 'Installed');
     } finally {
       client.createStart = start;
       store.clearAdd(hostId);

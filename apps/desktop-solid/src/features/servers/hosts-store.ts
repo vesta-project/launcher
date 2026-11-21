@@ -6,7 +6,7 @@ import { createSignal, onCleanup } from 'solid-js';
 import { toServerError } from './errors';
 import { receiveActivity } from '../activity/activity-store';
 import { formatActivityText } from '../activity/activity-text';
-import { awaitingStart, overallPercent, type AddMode } from './host-add-model';
+import { overallPercent, type AddMode } from './host-add-model';
 import { importBusy, keepKey } from './host-model';
 import {
   hostConnectionId, hostsNative, type CreateJob, type CreatePlan, type HostDiscovery, type HostInfo, type HostServer, type ImportJob, type ImportPlan, type VestaHost,
@@ -180,13 +180,12 @@ const setAdds = (next: Record<string, AddTask>) => {
   setAddsSignal(next);
 };
 export const addTask = (hostId: string): AddTask | undefined => adds()[hostId];
-const PAST_REVIEW: readonly string[] = ['applying', 'interrupted', 'ready', 'starting'];
+const PAST_REVIEW: readonly string[] = ['applying', 'interrupted', 'starting'];
 export const addConnectionId = (task: AddTask) => task.serverId ? hostConnectionId({ hostId: task.hostId, serverId: task.serverId }) : null;
 export const activeAdds = () => Object.values(adds()).filter(isActiveAdd);
 export function isActiveAdd(task: AddTask | undefined) {
   return !!task?.serverId && !['not_found', 'forbidden'].includes(task.error?.code ?? '')
-    && PAST_REVIEW.includes(task.job?.state ?? 'applying')
-    && !(task.job?.state === 'ready' && (task.mode === 'import' || task.job.error || task.error));
+    && PAST_REVIEW.includes(task.job?.state ?? 'applying');
 }
 export const serverAddJobs = () => Object.values(adds()).filter((task) => task.serverId && task.error?.code !== 'not_found');
 export const serverAddJob = (id: string) => serverAddJobs().find((task) => addConnectionId(task) === id);
@@ -197,7 +196,7 @@ function publishAddActivity(task: AddTask) {
   const id = addConnectionId(task);
   if (!id || !task.jobId) return;
   const job = task.job;
-  const state = job?.state === 'online' || job?.state === 'ready' && (task.mode === 'import' || job.error || task.error) ? 'done'
+  const state = job?.state === 'online' || job?.state === 'ready' ? 'done'
     : job?.state === 'failed' || job?.state === 'interrupted' || task.error?.code === 'not_found' || task.error?.code === 'forbidden' ? 'failed'
     : job?.state === 'cancelled' ? 'cancelled' : 'running';
   receiveActivity({
@@ -248,8 +247,6 @@ export const POLL_MS = 2000;
 const polls = new Map<string, ReturnType<typeof setTimeout>>();
 const lastRead = new Map<string, number>();
 /** Jobs seen installed but not started, and jobs the launcher already started itself. */
-const readyReads = new Map<string, boolean>();
-const autoStarted = new Set<string>();
 
 const readJob = (client: HostsApi, task: AddTask): Promise<AddJob> =>
   (task.mode === 'import' ? client.importJob(task.hostId, task.jobId!) : client.createJob(task.hostId, task.jobId!));
@@ -276,19 +273,6 @@ function poll(hostId: string, delay = POLL_MS) {
       const job = await hostCommand((client) => readJob(client, task));
       update(hostId, (current) => (current.jobId === task.jobId ? { ...current, job, serverId: job.serverId ?? current.serverId, error: null } : current));
       if (addState[hostId]?.jobId !== task.jobId) return;
-      if (task.mode !== 'import' && awaitingStart(job)) {
-        // Newer machines start the server right after installing it. One that is still
-        // waiting at the next read stops there (older machines): start it, once.
-        if (readyReads.get(task.jobId!) && !autoStarted.has(task.jobId!) && !addState[hostId]?.sending) {
-          autoStarted.add(task.jobId!);
-          void startAdd(hostId);
-        } else if (!autoStarted.has(task.jobId!)) {
-          readyReads.set(task.jobId!, true);
-          poll(hostId);
-        }
-        return;
-      }
-      readyReads.delete(task.jobId!);
       if (job.state === 'online' || job.state === 'ready') void refreshAddedServer(hostId);
       if (importBusy(job.state)) poll(hostId);
     } catch (reason) {

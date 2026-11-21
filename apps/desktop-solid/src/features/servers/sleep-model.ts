@@ -56,8 +56,8 @@ export function sleepingMessage(policy: Pick<SleepPolicy, 'offlineStatus' | 'wak
   return policy?.offlineStatus && policy.wakeOnJoin ? 'servers.minecraft.sleeping-wakes' : 'servers.minecraft.sleeping';
 }
 
-export type AgentStartChoice = NonNullable<SleepPolicy['onAgentStart']>;
-export const AGENT_START_CHOICES: readonly AgentStartChoice[] = ['stay_stopped', 'sleep', 'start'];
+export type AgentStartChoice = NonNullable<ServerStatus['onAgentStart']>;
+export const AGENT_START_CHOICES: readonly AgentStartChoice[] = ['restore_previous', 'stay_stopped', 'sleep', 'start'];
 
 /**
  * The startup choice to show: the saved one, else what the agent reports it inherits from

@@ -9,7 +9,7 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import {
-  gameStopped, jobActive, jobPollDelay, jobStepMessage, launchSummary, reasonMessage, softwareName, softwareRestoreKind, warningCopy,
+  gameStopped, jobActive, jobPollDelay, jobStepMessage, launchSummary, reasonMessage, softwareChangeAllowed, softwareName, softwareRestoreKind, warningCopy,
 } from '../../../features/servers/hosting-model';
 import type { SoftwareId, SoftwareJob, SoftwareLaunch, SoftwarePlan, SoftwareState } from '../../../features/servers/hosting-native';
 import { compareGameVersions } from '../../../features/browse/browse-model';
@@ -52,7 +52,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   const [restoring, setRestoring] = createSignal(false, { name: 'server-software:restoring' });
   /** The job this view accepted or found running; its outcome is shown once it ends. */
   const [followed, setFollowed] = createSignal<string | null>(null, { name: 'server-software:followed' });
-  const stopped = () => gameStopped(props.snapshot);
+  const stopped = () => softwareChangeAllowed(props.snapshot);
   const latest = () => jobs.value()?.[0];
   const busy = () => jobActive(latest());
 
@@ -241,7 +241,7 @@ export function ChangeFlow(props: {
     : software() === start.software && minecraft() === start.minecraft && (!softwareVersionKind(software()) || selectedRelease() === installedRelease()) ? 'same' : 'changed';
   const blocker = () => changeBlocker({
     available: props.state.available, recoveryRequired: props.state.recoveryRequired,
-    stopped: gameStopped(props.snapshot), jobRunning: props.jobRunning,
+    stopped: softwareChangeAllowed(props.snapshot), jobRunning: props.jobRunning,
   });
   const reviewing = () => !!plan();
   // The editor is mounted only while Minecraft is stopped.
@@ -266,7 +266,7 @@ export function ChangeFlow(props: {
   const legacy = () => !!plan()?.warnings.includes('legacy_checksum');
   const otherWarnings = () => plan()?.warnings.filter((code) => code !== 'legacy_checksum') ?? [];
   const compat = () => (plan() ? javaCompatibility(plan()!) : null);
-  const canApply = () => !!plan() && !busy() && gameStopped(props.snapshot) && compat()?.state !== 'incompatible'
+  const canApply = () => !!plan() && !busy() && softwareChangeAllowed(props.snapshot) && compat()?.state !== 'incompatible'
     && (!plan()!.warnings.length || acknowledged()) && (!legacy() || legacyAcknowledged());
 
   const pick = (value: string) => { setSoftware(value as SoftwareId); setError(null); };
@@ -390,7 +390,7 @@ export function ChangeFlow(props: {
             <Show when={legacy()}>
               <Checkbox checked={legacyAcknowledged()} onChange={setLegacyAcknowledged} disabled={busy()} label={t('server-hosting.warning-legacy-checksum')} />
             </Show>
-            <Hint when={!gameStopped(props.snapshot)}>{t('server-hosting.stop-first')}</Hint>
+            <Hint when={!softwareChangeAllowed(props.snapshot)}>{t('server-hosting.stop-first')}</Hint>
             <div data-vesta="server-software-actions">
               <Button tone="accent" disabled={!canApply()} onClick={() => void apply()}>{t('server-hosting.apply')}</Button>
               <Button variant="ghost" disabled={busy()} onClick={() => { setPlan(null); setError(null); }}>{t('server-hosting.back')}</Button>
@@ -487,14 +487,14 @@ function RestoreDialog(props: { snapshot: ServerSnapshot; state: SoftwareState; 
       footer={
         <>
           <Button variant="ghost" disabled={busy()} onClick={props.onClose}>{t('common.cancel')}</Button>
-          <Button tone="accent" disabled={busy() || !gameStopped(props.snapshot)} onClick={() => void restore()}>{t(softwareRestoreKind(props.state) === 'software' ? 'server-hosting.restore' : 'server-hosting.recover-launch-action')}</Button>
+          <Button tone="accent" disabled={busy() || !softwareChangeAllowed(props.snapshot)} onClick={() => void restore()}>{t(softwareRestoreKind(props.state) === 'software' ? 'server-hosting.restore' : 'server-hosting.recover-launch-action')}</Button>
         </>
       }
     >
       <div data-vesta="server-hosting-form">
         <Show when={softwareRestoreKind(props.state) === 'software'}><p data-vesta="server-hosting-hint">{t('server-hosting.restore-description', { name: launchText(props.state.current) })}</p></Show>
         <p data-vesta="server-callout" data-tone="warning">{t('server-hosting.restore-world-warning')}</p>
-        <Hint when={!gameStopped(props.snapshot)}>{t('server-hosting.stop-first')}</Hint>
+        <Hint when={!softwareChangeAllowed(props.snapshot)}>{t('server-hosting.stop-first')}</Hint>
         <HostingError error={error()} />
       </div>
     </Dialog>

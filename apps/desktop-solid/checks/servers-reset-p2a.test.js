@@ -115,6 +115,7 @@ describe('[sleep] plain-language copy', () => {
   test('startup choice shows the saved value, else the inherited one; sleep needs the responder', () => {
     expect(agentStartChoice({ onAgentStart: 'start' }, { onAgentStart: 'sleep' })).toBe('start');
     expect(agentStartChoice({ onAgentStart: null }, { onAgentStart: 'sleep' })).toBe('sleep');
+    expect(agentStartChoice({ onAgentStart: null }, { onAgentStart: 'restore_previous' })).toBe('restore_previous');
     expect(agentStartChoice(undefined, null)).toBe('stay_stopped');
     expect(agentStartAllowed('sleep', { offlineStatus: false })).toBe(false);
     expect(agentStartAllowed('sleep', { offlineStatus: true })).toBe(true);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 import {
-  bindProblem, gameStopped, hasOwnKey, hostOf, jobActive, jobPollDelay, launchSummary, mayOwn, portProblem,
+  bindProblem, gameStopped, hasOwnKey, hostOf, jobActive, jobPollDelay, launchSummary, mayOwn, portProblem, softwareChangeAllowed,
   publicKeyProblem, reasonMessage, sftpLoopbackOnly, softwareRestoreKind, warningCopy,
 } from '../src/features/servers/hosting-model';
 import { visibleSections } from '../src/features/servers/shell-model';
@@ -144,6 +144,11 @@ describe('[sftp] off by default, public keys only, opened natively', () => {
   test('stopped-state helper needs a reachable agent', () => {
     expect(gameStopped({ state: { phase: 'online' }, status: { state: 'stopped' } })).toBe(true);
     expect(gameStopped({ state: { phase: 'backoff' }, status: { state: 'stopped' } })).toBe(false);
+    const asleep = { state: { phase: 'online' }, status: { state: 'stopped', lifecycle: 'sleeping' } };
+    expect(gameStopped(asleep)).toBe(true);
+    expect(softwareChangeAllowed(asleep)).toBe(false);
+    expect(gameStopped({ ...asleep, status: { state: 'stopped', lifecycle: 'waking' } })).toBe(false);
+    expect(softwareChangeAllowed({ ...asleep, status: { state: 'stopped', lifecycle: 'offline' } })).toBe(true);
   });
 });
 

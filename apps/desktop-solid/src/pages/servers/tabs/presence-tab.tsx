@@ -36,6 +36,7 @@ const problemMessages: Record<MotdProblem, MessageId> = {
 };
 
 const agentStartLabels: Record<AgentStartChoice, MessageId> = {
+  restore_previous: 'servers.presence.agent-start-restore-previous',
   stay_stopped: 'servers.presence.agent-start-stay-stopped', sleep: 'servers.presence.agent-start-sleep', start: 'servers.presence.agent-start-start',
 };
 
@@ -141,7 +142,9 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
     if (props.snapshot.state.phase !== 'online' || (status?.state === 'stopped' && status.lifecycle !== 'sleeping')) return null;
     return sleepBlockerCopy(liveBlocker(status?.sleepBlocker, saved.sleepBlocker, true), status?.lifecycle ?? undefined, props.snapshot.statusObservedAtMs, now());
   };
-  const agentStart = () => agentStartChoice(policy(), props.snapshot.status);
+  const agentStart = () => sleepDraft()?.onAgentStart === null && sleepBase?.onAgentStart != null
+    ? 'restore_previous'
+    : agentStartChoice(policy(), props.snapshot.status);
 
   // The server list message sits beside Sleep on wide panes.
   const statusPanel = () => (
@@ -263,7 +266,11 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
                 <SettingRow label={t('servers.presence.agent-start')}
                   description={current().offlineStatus ? t('servers.presence.agent-start-help') : `${t('servers.presence.agent-start-help')} ${t('servers.presence.agent-start-sleep-needs')}`}>
                   <Select size="sm" aria-label={t('servers.presence.agent-start')} disabled={!canEdit()} value={agentStart()}
-                    onChange={(value) => { if (value !== agentStart()) patchSleep({ onAgentStart: value as AgentStartChoice }); }}
+                    onChange={(value) => {
+                      if (value === agentStart()) return;
+                      const choice = value as AgentStartChoice;
+                      patchSleep({ onAgentStart: choice === 'restore_previous' ? null : choice });
+                    }}
                     options={AGENT_START_CHOICES.map((choice) => ({ value: choice, label: t(agentStartLabels[choice]), disabled: !agentStartAllowed(choice, current()) }))} />
                 </SettingRow>
               </div>

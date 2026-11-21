@@ -777,6 +777,7 @@ servers-sleep-blocker-warned-minutes = Players were notified. Sleeping in { $cou
 servers-presence-sleep-now = Right now
 servers-presence-agent-start = When Vesta Server starts
 servers-presence-agent-start-help = What Minecraft does when Vesta Server starts, for example after the computer restarts.
+servers-presence-agent-start-restore-previous = Restore previous state
 servers-presence-agent-start-stay-stopped = Stay stopped
 servers-presence-agent-start-sleep = Sleep
 servers-presence-agent-start-start = Start Minecraft
