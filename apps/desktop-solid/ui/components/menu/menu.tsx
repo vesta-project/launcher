@@ -18,6 +18,8 @@ export interface MenuProps {
   placement?: Placement;
   /** Open as wide as the trigger, for a row that drops its own list (an account switcher). */
   sameWidth?: boolean;
+  /** Return focus to the trigger on close. Off for items that move focus somewhere else on purpose. Defaults to true. */
+  restoreFocus?: boolean;
 }
 
 export function Menu(props: MenuProps) {
@@ -33,7 +35,7 @@ export function Menu(props: MenuProps) {
     >
       <KobalteMenu.Trigger as={props.trigger} />
       <KobalteMenu.Portal mount={mount}>
-        <KobalteMenu.Content data-vesta="menu">{props.children}</KobalteMenu.Content>
+        <KobalteMenu.Content data-vesta="menu" onCloseAutoFocus={(event: Event) => { if (props.restoreFocus === false) event.preventDefault(); }}>{props.children}</KobalteMenu.Content>
       </KobalteMenu.Portal>
     </KobalteMenu>
   );
