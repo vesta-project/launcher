@@ -4212,6 +4212,7 @@ export const messageIds = [
   "vesta-server.host.servers",
   "vesta-server.host.servers-count",
   "vesta-server.host.this-device",
+  "vesta-server.host.open-server",
   "vesta-server.host.unlink",
   "vesta-server.host.unlink-help",
   "vesta-server.host.unlink-title",

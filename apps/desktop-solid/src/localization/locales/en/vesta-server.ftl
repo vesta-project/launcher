@@ -145,6 +145,7 @@ vesta-server-host-servers-count = { $count ->
 vesta-server-host-add-server = Add server
 vesta-server-host-devices = Devices
 vesta-server-host-this-device = This device
+vesta-server-host-open-server = Open
 vesta-server-host-unlink = Unlink
 vesta-server-host-unlink-title = Unlink { $name }?
 vesta-server-host-unlink-help = It's signed out right away. The account keeps its access and can sign in again.

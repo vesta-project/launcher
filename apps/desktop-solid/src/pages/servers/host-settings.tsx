@@ -15,12 +15,13 @@ import { toServerError } from '../../features/servers/errors';
 import { canManageHost, formatCode, hostIdOf, hostNameProblem, hostRoleLabel, importProblem, tidyHostName } from '../../features/servers/host-model';
 import { forgetHost, hostCommand, hostInfo, hostProblem, loadHostInfo, refreshHosts, vestaHost } from '../../features/servers/hosts-store';
 import type { HostDevice, HostOwner, VestaHost } from '../../features/servers/native-hosts';
-import type { ServerCommandError } from '../../features/servers/native';
+import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
 import { refreshServers, serverSnapshots, useServersClock } from '../../features/servers/store';
 import { Card as Panel } from '../settings/parts';
 import { ServerErrorNote } from './parts';
 import { RemovedServersPanel } from './host-removed';
 import { StoragePanel } from './host-storage';
+import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 import { hostHas } from '../../features/servers/host-removed';
 import { SettingsColumns } from './settings-parts';
 import '../library/instance/settings-tab.css';
@@ -160,11 +161,22 @@ function HostSettingsContent(props: { host: VestaHost }) {
             <SettingRow label={t('vesta-server.host.role')}>
               <span data-vesta="server-setting-value">{role() ? t(hostRoleLabel(role())) : t('vesta-server.host.checking')}</span>
             </SettingRow>
-            <SettingRow label={t('vesta-server.host.servers')} description={t('vesta-server.host.servers-count', { count: servers().length })}>
-              <Show when={owner()}>
-                <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} onClick={() => transitionTo(`/servers/host/${id()}/add`)}>{t('vesta-server.host.add-server')}</Button>
-              </Show>
-            </SettingRow>
+          </Panel>
+
+          {/* The machine's servers. Owners add one here, or remove one with the same dialog as the
+              server's own settings and header menu. */}
+          <Panel title={t('vesta-server.host.servers')} description={t('vesta-server.host.servers-count', { count: servers().length })} action={
+            <Show when={owner()}>
+              <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} onClick={() => transitionTo(`/servers/host/${id()}/add`)}>{t('vesta-server.host.add-server')}</Button>
+            </Show>
+          }>
+            <Show when={servers().length}>
+              <ul data-vesta="vesta-devices">
+                <For each={servers()} keyed={(snapshot) => snapshot.connection.id}>
+                  {(snapshot) => <HostServerRow snapshot={snapshot()} />}
+                </For>
+              </ul>
+            </Show>
           </Panel>
 
           <Show when={owner()}>
@@ -273,6 +285,22 @@ function HostSettingsContent(props: { host: VestaHost }) {
 const LINK_POLL_MS = 2000;
 
 /** Shows a link code, then asks to approve the device that used it. */
+/** One of the machine's servers: its name opens it, and owners can remove it from the machine. */
+function HostServerRow(props: { snapshot: ServerSnapshot }) {
+  const [removing, setRemoving] = createSignal(false, { name: 'host-settings:removing-server' });
+  return (
+    <li>
+      <Icon name="icons/rail/servers" size={16} />
+      <span data-vesta="vesta-device-name">{props.snapshot.connection.name}</span>
+      <Button size="sm" variant="ghost" onClick={() => transitionTo(`/servers/${props.snapshot.connection.id}`)}>{t('vesta-server.host.open-server')}</Button>
+      <Show when={machineRemoval(props.snapshot)}>
+        <Button size="sm" variant="ghost" tone="danger" onClick={() => setRemoving(true)}>{t('servers.host-remove.action')}</Button>
+      </Show>
+      <HostRemoveDialog snapshot={props.snapshot} open={removing()} onOpenChange={setRemoving} />
+    </li>
+  );
+}
+
 function LinkDeviceDialog(props: { host: VestaHost; onClose: () => void }) {
   const now = useServersClock();
   const [issued, setIssued] = createSignal<{ linkId: string; code: string; expiresAt: string } | null>(null, { name: 'link-device:issued' });

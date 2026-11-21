@@ -13,6 +13,7 @@ import { hostHas, retentionDays } from '../../features/servers/host-removed';
 import { ensureHostInfo, hostInfo, hostOffersRemove, purgeHostServer, removeHostServer, restoreHostServer, vestaHost } from '../../features/servers/hosts-store';
 import { refreshServers } from '../../features/servers/store';
 import { daysLabel } from './host-removed';
+import { SettingsPanel } from './settings-parts';
 import { hideServer, removeServer } from '../../features/servers/store';
 
 /** How long the server's machine keeps removed servers, as words ("7 days"). */
@@ -152,7 +153,10 @@ export function machineRemoval(snapshot: ServerSnapshot): string | null {
   return vestaHost(ref.hostId)?.name ?? t('servers.host-remove.your-machine');
 }
 
-/** Settings > General: one quiet row at the end, for owners of the server's Vesta Server. */
+/**
+ * Settings > General: the server's danger panel, last on the page, for owners of its Vesta Server.
+ * The header menu's "Remove from" and the Host page open this same dialog.
+ */
 export function HostRemoveRow(props: { snapshot: ServerSnapshot }) {
   const [open, setOpen] = createSignal(false, { name: 'host-remove:row-open' });
   const olderHost = () => {
@@ -167,16 +171,20 @@ export function HostRemoveRow(props: { snapshot: ServerSnapshot }) {
   return (
     <Show when={machineRemoval(props.snapshot) ?? (open() ? shown() : null)} fallback={
       <Show when={olderHost()}>
-        {(machine) => <SettingRow label={t('servers.host-remove.setting')} description={t(removeProblemLines.older, { machine: machine() })} children={null} />}
+        {(machine) => (
+          <SettingsPanel title={t('vesta-server.host.danger')} danger name="remove">
+            <SettingRow label={t('servers.host-remove.setting')} description={t(removeProblemLines.older, { machine: machine() })} children={null} />
+          </SettingsPanel>
+        )}
       </Show>
     }>
       {(machine) => (
-        <div data-vesta="host-remove-row">
+        <SettingsPanel title={t('vesta-server.host.danger')} danger name="remove">
           <SettingRow label={t('servers.host-remove.setting')} description={t('servers.host-remove.setting-help', { machine: machine(), time: keptFor(machineRef(props.snapshot)?.hostId) })}>
             <Button size="sm" variant="outline" tone="danger" onClick={() => { setShown(machine()); setOpen(true); }}>{t('servers.host-remove.action')}</Button>
           </SettingRow>
           <HostRemoveDialog snapshot={props.snapshot} open={open()} onOpenChange={setOpen} />
-        </div>
+        </SettingsPanel>
       )}
     </Show>
   );

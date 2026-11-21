@@ -151,16 +151,15 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
             </div>
           </div>
         </Show>
-        <Show when={gate(props.snapshot.capabilities, 'storage.view') === 'allowed'}>
+      </SettingsPanel>
+      <Show when={gate(props.snapshot.capabilities, 'storage.view') === 'allowed'}>
+        <SettingsPanel title={t('vesta-server.storage.title')} name="storage">
           <div data-vesta="server-setting-block">
-            <div data-vesta="setting-row-copy">
-              <span data-vesta="setting-row-label">{t('vesta-server.storage.title')}</span>
-            </div>
             <ServerStorageDetail connectionId={props.snapshot.connection.id} />
           </div>
-        </Show>
-        <HostRemoveRow snapshot={props.snapshot} />
-      </SettingsPanel>
+        </SettingsPanel>
+      </Show>
+      <HostRemoveRow snapshot={props.snapshot} />
     </SettingsPage>
   );
 }
