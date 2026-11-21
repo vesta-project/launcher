@@ -782,6 +782,36 @@ servers-presence-agent-start-stay-stopped = Stay stopped
 servers-presence-agent-start-sleep = Sleep
 servers-presence-agent-start-start = Start Minecraft
 servers-presence-agent-start-sleep-needs = Sleep at startup needs "Answer the server list while asleep".
+servers-startup-title = Startup
+servers-startup-help = What Minecraft does when Vesta Server starts, for example after the computer restarts.
+servers-startup-action = When Vesta Server starts
+servers-startup-action-help = Restore previous state picks up where it left off.
+servers-startup-delay = Wait before starting
+servers-startup-delay-help = Tip: give each server a different wait so they don't all start at once.
+servers-startup-delay-none = Start right away
+servers-startup-delay-seconds = { $count ->
+    [one] Wait 1 second
+   *[other] Wait { $count } seconds
+  }
+servers-startup-delay-minutes = { $count ->
+    [one] Wait 1 minute
+   *[other] Wait { $count } minutes
+  }
+servers-startup-delay-custom = Custom wait
+servers-startup-delay-seconds-label = Seconds to wait
+servers-startup-seconds = seconds
+servers-startup-last = Last time Vesta Server started
+servers-startup-last-none = Nothing yet. You'll see what happened after the next start.
+servers-startup-report-started = Started Minecraft.
+servers-startup-report-slept = Went to sleep.
+servers-startup-report-stopped = Kept Minecraft stopped.
+servers-startup-report-already-running = Minecraft was already running.
+servers-startup-report-pending-start = Waiting to start Minecraft.
+servers-startup-report-pending = Getting ready.
+servers-startup-report-start-failed = Couldn't start Minecraft.
+servers-startup-report-sleep-failed = Couldn't go to sleep.
+servers-startup-report-stop-failed = Couldn't keep Minecraft stopped.
+servers-startup-report-unknown = Something happened this launcher doesn't know about yet.
 
 servers-graphs-range = Time range
 servers-graphs-range-15m = 15 min

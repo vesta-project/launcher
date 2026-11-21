@@ -36,7 +36,9 @@ function seedDocument(): MotdDocument {
 export function createPresenceFixtures(host: PresenceHost) {
   const startup = new Map<ConnectionId, StartupSettings>();
   const startupOf = (id: ConnectionId): StartupSettings =>
-    startup.get(id) ?? { version: '1', onAgentStart: 'restore_previous', startDelaySeconds: 0, lastStartup: null };
+    startup.get(id) ?? { version: '1', onAgentStart: 'restore_previous', startDelaySeconds: 0,
+      // A believable last start for previews: Minecraft came back up after a restart a while ago.
+      lastStartup: { atMs: Date.now() - 3 * 3_600_000, appliedAction: 'start', outcome: 'applied', errorCode: null } };
   const sleep = new Map<ConnectionId, SleepPolicyView>();
   const motd = new Map<ConnectionId, { document: MotdDocument; revision: string | null }>();
   const sleepOf = (id: ConnectionId) => {

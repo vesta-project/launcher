@@ -47,6 +47,8 @@ export const PLAYER_LIST_RESOURCES = ['whitelist', 'operators', 'bans'] as const
 export const brandingResource = serverResource('branding', (id) => serverCommand((client) => client.branding(id)));
 export const propertiesResource = serverResource('properties', (id) => serverCommand((client) => client.propertiesGet(id)));
 export const sleepPolicyResource = serverResource('sleep-policy', (id) => serverCommand((client) => client.sleepPolicy(id)));
+/** Startup action, wait and the last startup report (newer Vesta Servers). */
+export const startupResource = serverResource('startup', (id) => serverCommand((client) => client.startup(id)));
 export const motdPolicyResource = serverResource('motd-policy', (id) => serverCommand((client) => client.motdPolicy(id)));
 export const usersResource = serverResource('users', async (id) => (await serverCommand((client) => client.users(id, 0))).users);
 export const rolesResource = serverResource('roles', (id) => serverCommand((client) => client.roles(id)));

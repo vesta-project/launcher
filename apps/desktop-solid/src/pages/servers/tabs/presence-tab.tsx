@@ -10,11 +10,14 @@ import { stableConnectionId } from '../../../features/servers/connection-id';
 import { newIntentId } from '../../../features/servers/model';
 import { motdProblems, type MotdProblem } from '../../../features/servers/motd-model';
 import { seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { motdPolicyResource, sleepPolicyResource } from '../../../features/servers/server-resources';
+import { motdPolicyResource, sleepPolicyResource, startupResource } from '../../../features/servers/server-resources';
+import { DELAY_PRESETS, ON_AGENT_START, STARTUP_DELAY_MAX, delayText, delayValid, isPresetDelay, onAgentStartLabels, startupReportCopy } from '../../../features/servers/startup-model';
+import { age } from '../../../features/servers/model';
+import { serverErrorPresentation } from '../../../features/servers/errors';
 import { putSnapshot, serverCommand, useServersClock } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import {
-  PRESENCE_STATES, SLEEP_BOUNDS, type MotdDocument, type MotdPreview as AgentPreview, type PresenceState, type SleepPolicy, type StatePresentation,
+  PRESENCE_STATES, SLEEP_BOUNDS, type MotdDocument, type MotdPreview as AgentPreview, type OnAgentStart, type PresenceState, type SleepPolicy, type StartupPatch, type StatePresentation,
 } from '../../../features/servers/native-presence';
 import { AGENT_START_CHOICES, agentStartAllowed, agentStartChoice, liveBlocker, sleepBlockerCopy, type AgentStartChoice } from '../../../features/servers/sleep-model';
 import { Icon } from '../../../components/icon';
@@ -61,6 +64,21 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
   const [sleepError, setSleepError] = createSignal<ServerCommandError | null>(null, { name: 'server-sleep:error' });
   const [motdError, setMotdError] = createSignal<ServerCommandError | null>(null, { name: 'server-motd:error' });
   const [busy, setBusy] = createSignal(false, { name: 'server-presence:busy' });
+  // Startup has its own read and revision on newer Vesta Servers. Older ones keep the choice
+  // inside the sleep policy, so the row stays there for them.
+  const startup = useServerResource(id, startupResource);
+  const [startupDraft, setStartupDraft] = createSignal<StartupPatch | null>(null, { name: 'server-startup:draft' });
+  const [startupError, setStartupError] = createSignal<ServerCommandError | null>(null, { name: 'server-startup:error' });
+  const [customDelay, setCustomDelay] = createSignal(false, { name: 'server-startup:custom-delay' });
+  const legacyStartup = () => { const code = startup.error()?.code; return code === 'unsupported' || code === 'not_found'; };
+  const startupView = () => { const saved = startup.value(); return saved ? { ...saved, ...startupDraft() } : undefined; };
+  const startupDirty = () => {
+    const saved = startup.value(), view = startupView();
+    return !!startupDraft() && !!saved && !!view && (view.onAgentStart !== saved.onAgentStart || view.startDelaySeconds !== saved.startDelaySeconds);
+  };
+  const patchStartup = (next: StartupPatch) => setStartupDraft({ ...startupDraft(), ...next });
+  const canStartupAction = (choice: OnAgentStart) =>
+    gate(props.snapshot.capabilities, choice === 'stay_stopped' || choice === 'sleep' ? 'lifecycle.stop' : 'lifecycle.start') === 'allowed';
 
   let sleepBase: SleepPolicy | undefined;
   let motdBase: MotdDocument | undefined;
@@ -70,7 +88,7 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
   const motdDirty = () => !!motdDraft() && !!motd.value() && !sameJson(document(), motd.value()!.document);
   const presentation = () => document()?.states[state()];
   const problems = createMemo(() => motdProblems(presentation()?.template ?? ''), { name: 'server-motd:problems' });
-  const dirtyCount = () => Number(sleepDirty()) + Number(motdDirty());
+  const dirtyCount = () => Number(sleepDirty()) + Number(motdDirty()) + Number(startupDirty());
 
   const patchSleep = (next: Partial<SleepPolicy>) => { const current = policy(); if (current) { if (!sleepDraft()) sleepBase = sleep.value()?.policy; sleepRevision.begin(); setSleepDraft({ ...(sleepDraft() ?? current), ...next }); } };
   const patchDocument = (next: Partial<MotdDocument>) => { const current = document(); if (current) { if (!motdDraft()) motdBase = motd.value()?.document; motdRevision.begin(); setChecked(null); setMotdDraft({ ...(motdDraft() ?? current), ...next }); } };
@@ -115,10 +133,29 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
         if ((reason as ServerCommandError).code === 'stale_target' || (reason as ServerCommandError).code === 'conflict') void motd.refresh();
       }
     }
+    const startupSaved = startup.value();
+    const startupNext = startupView();
+    if (startupDirty() && startupSaved && startupNext) {
+      setStartupError(null);
+      const patch: StartupPatch = {};
+      if (startupNext.onAgentStart !== startupSaved.onAgentStart) patch.onAgentStart = startupNext.onAgentStart;
+      if (startupNext.startDelaySeconds !== startupSaved.startDelaySeconds) patch.startDelaySeconds = startupNext.startDelaySeconds;
+      try {
+        const next = await serverCommand((client) => client.updateStartup(id(), patch, startupSaved.version, newIntentId()));
+        seedServerResource(id(), startupResource, next);
+        void serverCommand((client) => client.snapshot(id(), true)).then(putSnapshot).catch(() => {});
+        setStartupDraft(null); setCustomDelay(false);
+        saved++;
+      } catch (reason) {
+        setStartupError(reason as ServerCommandError);
+        // Someone saved first: their settings load under this draft, which stays to save again.
+        if ((reason as ServerCommandError).code === 'stale_target' || (reason as ServerCommandError).code === 'conflict') void startup.refresh();
+      }
+    }
     setBusy(false);
     if (saved) toast.show({ title: t('servers.presence.saved'), tone: 'success' });
   };
-  const discard = () => { sleepRevision.reset(); motdRevision.reset(); setSleepDraft(null); setMotdDraft(null); setChecked(null); };
+  const discard = () => { sleepRevision.reset(); motdRevision.reset(); setSleepDraft(null); setMotdDraft(null); setStartupDraft(null); setCustomDelay(false); setChecked(null); };
   const check = async () => {
     const current = document();
     if (!current) return;
@@ -145,6 +182,67 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
   const agentStart = () => sleepDraft()?.onAgentStart === null && sleepBase?.onAgentStart != null
     ? 'restore_previous'
     : agentStartChoice(policy(), props.snapshot.status);
+
+  /** Startup: the action, the wait before it, and what happened last time. */
+  const startupPanel = () => {
+    const report = () => startupReportCopy(startup.value()?.lastStartup);
+    const reason = (code: string) => t(serverErrorPresentation({ code: 'internal', reason: code }).message);
+    const offlineStatus = () => policy()?.offlineStatus ?? true;
+    const showCustom = () => customDelay() || !isPresetDelay(startupView()?.startDelaySeconds ?? 0);
+    return (
+      <SettingsPanel title={t('servers.startup.title')} name="startup" description={t('servers.startup.help')}>
+        <ServerErrorNote error={startupError() ?? startup.error()} onRetry={() => void startup.refresh()} />
+        <Show when={startupView()} fallback={<Show when={!startup.error()}><Skeleton height={120} radius={0} /></Show>}>
+          {(current) => (
+            <div data-vesta="settings-panel-body">
+              <SettingRow label={t('servers.startup.action')}
+                description={offlineStatus() ? t('servers.startup.action-help') : t('servers.startup.action-help') + ' ' + t('servers.presence.agent-start-sleep-needs')}>
+                <Select size="sm" aria-label={t('servers.startup.action')} disabled={!canEdit()} value={current().onAgentStart}
+                  onChange={(value) => { if (value !== current().onAgentStart) patchStartup({ onAgentStart: value as OnAgentStart }); }}
+                  options={ON_AGENT_START.map((choice) => ({ value: choice, label: t(onAgentStartLabels[choice]),
+                    disabled: !canStartupAction(choice) || (choice === 'sleep' && !offlineStatus()) }))} />
+              </SettingRow>
+              <SettingRow label={t('servers.startup.delay')} description={t('servers.startup.delay-help')}>
+                <span data-vesta="server-startup-delay">
+                  <Select size="sm" aria-label={t('servers.startup.delay')} disabled={!canEdit()}
+                    value={showCustom() ? 'custom' : String(current().startDelaySeconds)}
+                    onChange={(value) => {
+                      if (value === 'custom') { setCustomDelay(true); return; }
+                      setCustomDelay(false);
+                      patchStartup({ startDelaySeconds: Number(value) });
+                    }}
+                    options={[...DELAY_PRESETS.map((seconds) => { const text = delayText(seconds); return { value: String(seconds), label: t(text.message, { count: text.count }) }; }),
+                      { value: 'custom', label: t('servers.startup.delay-custom') }]} />
+                  <Show when={showCustom()}>
+                    <NumberField size="sm" aria-label={t('servers.startup.delay-seconds-label')} disabled={!canEdit()} value={current().startDelaySeconds} min={0} max={STARTUP_DELAY_MAX}
+                      onChange={(value: number) => { const seconds = Math.round(value); if (delayValid(seconds)) patchStartup({ startDelaySeconds: seconds }); }} />
+                    <span data-vesta="server-muted">{t('servers.startup.seconds')}</span>
+                  </Show>
+                </span>
+              </SettingRow>
+              <SettingRow label={t('servers.startup.last')} description={report() ? undefined : t('servers.startup.last-none')}>
+                <Show when={report()}>
+                  {(copy) => {
+                    const when = () => age(startup.value()?.lastStartup?.atMs ?? now(), now());
+                    return (
+                      <span data-vesta="server-startup-report" data-tone={copy().tone} role="status">
+                        <Icon name={copy().tone === 'danger' ? 'icons/controls/warning' : copy().tone === 'success' ? 'icons/controls/success' : 'icons/status/info'} size={14} />
+                        <span>
+                          {t(copy().message)}
+                          <Show when={copy().errorCode}>{(code) => <> {reason(code())}</>}</Show>
+                        </span>
+                        <small>{t('servers.ago', { time: t(when().message, { count: when().count }) })}</small>
+                      </span>
+                    );
+                  }}
+                </Show>
+              </SettingRow>
+            </div>
+          )}
+        </Show>
+      </SettingsPanel>
+    );
+  };
 
   // The server list message sits beside Sleep on wide panes.
   const statusPanel = () => (
@@ -244,11 +342,11 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
                 </Show>
                 <SettingRow label={t('servers.presence.offline-status')} description={t('servers.presence.offline-status-help')}>
                   <Toggle size="sm" aria-label={t('servers.presence.offline-status')} disabled={!canEdit()} checked={current().offlineStatus}
-                    onChange={(value: boolean) => patchSleep({
+                    onChange={(value: boolean) => { if (!value && startupView()?.onAgentStart === 'sleep') patchStartup({ onAgentStart: 'stay_stopped' }); patchSleep({
                       offlineStatus: value, wakeOnJoin: value && current().wakeOnJoin,
                       // The agent refuses to sleep at startup without the responder.
                       ...(value || agentStart() !== 'sleep' ? {} : { onAgentStart: 'stay_stopped' as const }),
-                    })} />
+                    }); }} />
                 </SettingRow>
                 <SettingRow label={t('servers.presence.wake')} description={current().offlineStatus ? t('servers.presence.wake-help') : t('servers.presence.wake-needs')}>
                   <Toggle size="sm" aria-label={t('servers.presence.wake')} disabled={!canEdit() || !current().offlineStatus} checked={current().wakeOnJoin}
@@ -263,6 +361,7 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
                     </SettingRow>
                   </div>
                 </Show>
+                <Show when={legacyStartup()}>
                 <SettingRow label={t('servers.presence.agent-start')}
                   description={current().offlineStatus ? t('servers.presence.agent-start-help') : `${t('servers.presence.agent-start-help')} ${t('servers.presence.agent-start-sleep-needs')}`}>
                   <Select size="sm" aria-label={t('servers.presence.agent-start')} disabled={!canEdit()} value={agentStart()}
@@ -273,10 +372,12 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
                     }}
                     options={AGENT_START_CHOICES.map((choice) => ({ value: choice, label: t(agentStartLabels[choice]), disabled: !agentStartAllowed(choice, current()) }))} />
                 </SettingRow>
+                </Show>
               </div>
             )}
           </Show>
         </SettingsPanel>
+        <Show when={!legacyStartup()}>{startupPanel()}</Show>
       </SettingsColumns>
     </SettingsPage>
   );

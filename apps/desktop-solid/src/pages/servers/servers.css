@@ -674,6 +674,24 @@
   :where([data-vesta="server-sleep-now"][data-kind="asleep"]) > [data-vesta="icon"],
   :where([data-vesta="server-sleep-now"][data-kind="counting"]) > [data-vesta="icon"] { color: var(--server-sleep-tone); }
   :where([data-vesta="server-sleep-now-label"]) { color: var(--vesta-color-text-muted); }
+
+  /* Startup: the wait picker with its custom seconds, and last startup's report. */
+  :where([data-vesta="server-startup-delay"]) { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-startup-delay"]) > :where([data-vesta="field"]) { inline-size: 104px; }
+  :where([data-vesta="server-startup-report"]) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-1-5) var(--vesta-space-2);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    text-align: end;
+  }
+  :where([data-vesta="server-startup-report"]) > small { color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-startup-report"]) > [data-vesta="icon"] { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-startup-report"][data-tone="success"]) > [data-vesta="icon"] { color: var(--vesta-color-success-text); }
+  :where([data-vesta="server-startup-report"][data-tone="danger"]) > [data-vesta="icon"] { color: var(--vesta-color-danger-text); }
 }
 @layer launcher {
   /* Overview graphs (D9): one card per reported metric, one accent line each, recessive grid. */

@@ -1,7 +1,7 @@
 // `/servers/host/<hostId>`: the machine itself. Name (owners rename it), address, your role,
 // owners, linked devices, whether new devices need approval, Link a device, Add server, and
 // forgetting the machine in this launcher.
-import { Badge, Button, Dialog, IconButton, Switch, TextField } from '@vesta/ui';
+import { Badge, Button, Dialog, IconButton, Select, Switch, TextField } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { Board } from '../../components/board';
 import { EmptyState } from '../../components/empty-state';
@@ -14,6 +14,8 @@ import { age } from '../../features/servers/model';
 import { toServerError } from '../../features/servers/errors';
 import { canManageHost, formatCode, hostIdOf, hostNameProblem, hostRoleLabel, importProblem, tidyHostName } from '../../features/servers/host-model';
 import { forgetHost, hostCommand, hostInfo, hostProblem, loadHostInfo, refreshHosts, vestaHost } from '../../features/servers/hosts-store';
+import { ON_AGENT_START, onAgentStartLabels } from '../../features/servers/startup-model';
+import type { OnAgentStart } from '../../features/servers/native-presence';
 import type { HostDevice, HostOwner, VestaHost } from '../../features/servers/native-hosts';
 import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
 import { refreshServers, serverSnapshots, useServersClock } from '../../features/servers/store';
@@ -56,7 +58,7 @@ function HostSettingsContent(props: { host: VestaHost }) {
   const [owners, setOwners] = createSignal<HostOwner[] | null>(null, { name: 'host-settings:owners' });
   const [renaming, setRenaming] = createSignal(false, { name: 'host-settings:renaming' });
   const [draft, setDraft] = createSignal('', { name: 'host-settings:name-draft' });
-  const [saving, setSaving] = createSignal<'name' | 'approval' | null>(null, { name: 'host-settings:saving' });
+  const [saving, setSaving] = createSignal<'name' | 'approval' | 'startup' | null>(null, { name: 'host-settings:saving' });
   const nameProblem = () => hostNameProblem(draft());
   /** Bumped when a restore or delete changes what the machine stores, so Storage reads again. */
   const [changes, setChanges] = createSignal(0, { name: 'host-settings:changes' });
@@ -103,6 +105,17 @@ function HostSettingsContent(props: { host: VestaHost }) {
     setError(null);
     try {
       await hostCommand((client) => client.update(id(), { newDeviceSignIn: on ? 'approval' : 'account' }));
+      await loadHostInfo(id());
+    } catch (reason) { setError(toServerError(reason)); }
+    finally { setSaving(null); }
+  };
+
+  const setStartDefault = async (value: OnAgentStart) => {
+    if (saving() || value === info()?.defaultOnAgentStart) return;
+    setSaving('startup');
+    setError(null);
+    try {
+      await hostCommand((client) => client.update(id(), { defaultOnAgentStart: value }));
       await loadHostInfo(id());
     } catch (reason) { setError(toServerError(reason)); }
     finally { setSaving(null); }
@@ -170,6 +183,16 @@ function HostSettingsContent(props: { host: VestaHost }) {
               <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} onClick={() => transitionTo(`/servers/host/${id()}/add`)}>{t('vesta-server.host.add-server')}</Button>
             </Show>
           }>
+            {/* Owners only, and only on machines that report the default. */}
+            <Show when={owner() && info()?.defaultOnAgentStart}>
+              {(choice) => (
+                <SettingRow label={t('vesta-server.host.start-default')} description={t('vesta-server.host.start-default-help')}>
+                  <Select size="sm" aria-label={t('vesta-server.host.start-default')} value={choice()} disabled={saving() === 'startup'}
+                    onChange={(value) => void setStartDefault(value as OnAgentStart)}
+                    options={ON_AGENT_START.map((entry) => ({ value: entry, label: t(onAgentStartLabels[entry]) }))} />
+                </SettingRow>
+              )}
+            </Show>
             <Show when={servers().length}>
               <ul data-vesta="vesta-devices">
                 <For each={servers()} keyed={(snapshot) => snapshot.connection.id}>
