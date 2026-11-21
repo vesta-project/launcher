@@ -23,6 +23,9 @@ server-automation-footnote = Workflows keep running on the server while this lau
 # Templates
 server-automation-template-nightly = Nightly backup
 server-automation-template-nightly-help = Warn players, back up, then restart
+server-automation-template-retry-backup = Retry a failed backup and alert me
+server-automation-template-retry-backup-help = When a backup fails, try again and tell you if it still can't
+server-automation-placeholder-backup-error = Add why the backup failed:
 server-automation-template-restart = Restart every 6 hours
 server-automation-template-restart-help = A one-minute warning, then a restart
 server-automation-template-announce = Welcome new players
@@ -260,6 +263,7 @@ server-automation-unknown-step = Step not in this run's definition
 server-automation-run-trigger-manual = Started manually
 server-automation-run-trigger-schedule = Scheduled for { $time }
 server-automation-run-trigger-other = Started by Vesta Server
+server-automation-run-backup-reason = Why it failed: { $message }
 server-automation-run-queued = Queued
 server-automation-run-running = Running
 server-automation-run-suspended = Needs attention

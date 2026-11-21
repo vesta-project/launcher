@@ -723,8 +723,22 @@ export const draftProblems = (draft: WorkflowDraft) => workflowProblems(toEditor
 
 // ---------------------------------------------------------------- templates
 
-export type TemplateId = 'nightly-backup' | 'restart-every' | 'announce-join' | 'clean-trash-weekly' | 'blank';
-export const TEMPLATES: TemplateId[] = ['nightly-backup', 'restart-every', 'announce-join', 'clean-trash-weekly', 'blank'];
+export type TemplateId = 'nightly-backup' | 'retry-failed-backup' | 'restart-every' | 'announce-join' | 'clean-trash-weekly' | 'blank';
+export const TEMPLATES: TemplateId[] = ['nightly-backup', 'retry-failed-backup', 'restart-every', 'announce-join', 'clean-trash-weekly', 'blank'];
+
+/** Placeholder a notification can use to say why a backup failed, for "When a backup fails". */
+export const BACKUP_ERROR_PLACEHOLDER = '{{backup_error_code}}';
+/** Placeholders a notification can use under this trigger. */
+export const notifyPlaceholders = (trigger: WorkflowTrigger): string[] => (trigger.kind === 'backup_failed' ? [BACKUP_ERROR_PLACEHOLDER] : []);
+/** Adds a placeholder at the end of a notification body, with a space before it when needed. */
+export const insertPlaceholder = (body: string, placeholder: string) =>
+  body.includes(placeholder) ? body : `${body}${body && !/\s$/.test(body) ? ' ' : ''}${placeholder}`;
+
+/** The failure code behind a run started by "When a backup fails", or null. */
+export function runFailureCode(run: Pick<RunSummary, 'trigger' | 'triggerEvent'>): string | null {
+  const event = run.triggerEvent ?? (run.trigger.kind === 'event' ? run.trigger.event : null);
+  return event?.kind === 'backup_failed' && 'errorCode' in event ? event.errorCode ?? null : null;
+}
 
 const step = (id: string, action: DraftAction, extra: Partial<DraftStep> = {}): DraftStep => ({
   id, action, timeoutSecs: defaultTimeout(action), retries: { maxRetries: 0, backoffSecs: 0 }, onSuccess: { kind: 'next' }, onFailure: { kind: 'fail' }, ...extra,
@@ -748,6 +762,17 @@ export function templateDraft(id: TemplateId, options: { name: string; principal
           step('backup', { kind: 'backup', profile }, { retries: { maxRetries: 1, backoffSecs: 300 }, onFailure: { kind: 'goto', stepId: 'alert' } }),
           step('restart', { kind: 'restart' }, { onSuccess: { kind: 'end' } }),
           step('alert', { kind: 'notify', severity: 'critical', title: 'Nightly backup failed', body: "The nightly backup didn't finish, so the server wasn't restarted." }),
+        ],
+      };
+    case 'retry-failed-backup':
+      return {
+        ...base,
+        trigger: { kind: 'backup_failed', profile: null },
+        steps: [
+          step('heads-up', { kind: 'notify', severity: 'warning', title: 'A backup failed', body: 'A backup failed (' + BACKUP_ERROR_PLACEHOLDER + '). Trying again in 5 minutes.' }),
+          step('wait', { kind: 'delay', secs: 300 }),
+          step('retry', { kind: 'backup', profile }, { onSuccess: { kind: 'end' }, onFailure: { kind: 'goto', stepId: 'alert' } }),
+          step('alert', { kind: 'notify', severity: 'critical', title: 'Backup still failing', body: 'The retry failed too. Check the Backups tab.' }),
         ],
       };
     case 'restart-every':

@@ -6,6 +6,7 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { localOffsetMinutes, stepSummary, templateDraft, triggerSentence, type EditorDraft, type TemplateId } from '../../../features/servers/automation-model';
 import { gate } from '../../../features/servers/capabilities';
+import { serverErrorPresentation } from '../../../features/servers/errors';
 import { peekServerResource, prefetchServerResource, useServerResource } from '../../../features/servers/resources';
 import { backupsResource } from '../../../features/servers/server-resources';
 import type { ConnectionId, ServerSnapshot } from '../../../features/servers/native';
@@ -166,6 +167,8 @@ const outcomes: Record<string, MessageId> = {
 };
 /** A fixed safe code as words, or the code itself when it is new to this launcher. */
 export const outcomeText = (code: string) => (outcomes[code] ? t(outcomes[code]) : code);
+/** Why a backup failed, in words: the run outcomes first, then the shared error copy. */
+export const backupFailureText = (code: string) => (outcomes[code] ? t(outcomes[code]) : t(serverErrorPresentation({ code: 'internal', reason: code }).message));
 
 /** Short weekday names in the user's locale, Sunday = 0. */
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' });

@@ -338,7 +338,7 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
   const details = (index: number, reveal: ProblemArea | null, onClose?: () => void) => (
     <Show when={steps()[index]}>
       {(step) => (
-        <StepDetails step={step()} index={index} steps={steps()} disabled={!canManage()} profiles={people.profiles()} problem={problem} invalidAt={invalidAt}
+        <StepDetails step={step()} index={index} steps={steps()} disabled={!canManage()} profiles={people.profiles()} problem={problem} invalidAt={invalidAt} trigger={draft()?.trigger}
           reveal={reveal} onClose={onClose}
           onChange={(next) => setSteps((current) => current.map((entry, at) => (at === index ? next : entry)))}
           onKind={(kind) => setSteps((current) => changeStepKind(current, index, kind, people.profiles()[0]))}

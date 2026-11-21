@@ -2,7 +2,7 @@ import { Badge, Button, toast } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, untrack, type Accessor } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { t } from '../../../localization';
-import { duration, mergeRunPages, outputFields, pollRunsAfter, RUN_POLL_MS, runTriggerSentence, shownRunDetail, startRunPoll } from '../../../features/servers/automation-model';
+import { duration, mergeRunPages, outputFields, pollRunsAfter, RUN_POLL_MS, runFailureCode, runTriggerSentence, shownRunDetail, startRunPoll } from '../../../features/servers/automation-model';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
@@ -13,7 +13,7 @@ import type { ConnectionId, ServerCommandError, ServerSnapshot } from '../../../
 import type { Paged, RunSummary } from '../../../features/servers/native-automation';
 import { ServerErrorNote } from '../parts';
 import { runPageResource, runStepsResource } from '../automation/resources';
-import { actionIcons, formatDateTime, outcomeText, runState, stepState, stepText } from './automation-shared';
+import { actionIcons, backupFailureText, formatDateTime, outcomeText, runState, stepState, stepText } from './automation-shared';
 
 const elapsed = (seconds: number) => {
   const unit = duration(Math.max(1, Math.round(seconds)));
@@ -118,6 +118,10 @@ function RunRow(props: { snapshot: ServerSnapshot; run: RunSummary; name: string
           </Show>
           <span>{t(trigger().message, { ...trigger().args })}</span>
         </p>
+        {/* Started because a backup failed: why it failed, in words. */}
+        <Show when={runFailureCode(props.run)}>
+          {(code) => <p data-vesta="server-activity-detail">{t("server-automation.run-backup-reason", { message: backupFailureText(code()) })}</p>}
+        </Show>
         <p data-vesta="server-activity-meta">
           <span data-tip={formatDateTime(props.run.startedAtMs)}>{t('servers.ago', { time: t(started().message, { count: started().count }) })}</span>
           <Show when={props.run.finishedAtMs}>{(finished) => <span>{t('server-automation.took', { time: elapsed((finished() - props.run.startedAtMs) / 1000) })}</span>}</Show>

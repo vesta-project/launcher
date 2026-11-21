@@ -10,7 +10,8 @@ import type { MessageId } from '../../../localization/messages';
 import {
   BOUNDS, duration, forwardTargets, stepNotes, type DraftAction, type DraftStep, type ProblemArea,
 } from '../../../features/servers/automation-model';
-import type { ActionKind, FailureBranch, SuccessBranch } from '../../../features/servers/native-automation';
+import type { ActionKind, FailureBranch, SuccessBranch, WorkflowTrigger } from '../../../features/servers/native-automation';
+import { insertPlaceholder, notifyPlaceholders } from '../../../features/servers/automation-model';
 import { ACTION_ORDER, actionIcons, actionLabels, stepText } from '../tabs/automation-shared';
 import { profileOptions, type Problem } from './trigger-editor';
 
@@ -21,6 +22,8 @@ const durationText = (seconds: number) => { const unit = duration(seconds); retu
 
 export function StepDetails(props: {
   step: DraftStep; index: number; steps: DraftStep[]; disabled: boolean; profiles: string[];
+  /** What starts the workflow, for the placeholders a notification can use. */
+  trigger?: WorkflowTrigger;
   problem: Problem; invalidAt: (prefix: string) => boolean;
   /** A group to open on arrival, e.g. when a problem in it was chosen from the summary. */
   reveal?: ProblemArea | null;
@@ -95,7 +98,7 @@ export function StepDetails(props: {
       </header>
 
       <div data-vesta="server-automation-details-fields">
-        <ActionFields action={props.step.action} at={`${at()}.action`} disabled={props.disabled} profiles={props.profiles} problem={props.problem}
+        <ActionFields action={props.step.action} at={`${at()}.action`} disabled={props.disabled} profiles={props.profiles} problem={props.problem} trigger={props.trigger}
           onChange={(action) => props.onChange({ ...props.step, action })} />
       </div>
 
@@ -153,7 +156,7 @@ function Group(props: { title: string; summary: JSX.Element; mono?: boolean; ope
   );
 }
 
-function ActionFields(props: { action: DraftAction; at: string; disabled: boolean; profiles: string[]; problem: Problem; onChange: (action: DraftAction) => void }) {
+function ActionFields(props: { action: DraftAction; at: string; disabled: boolean; profiles: string[]; problem: Problem; trigger?: WorkflowTrigger; onChange: (action: DraftAction) => void }) {
   const kind = () => props.action.kind;
   const as = <K extends DraftAction['kind']>(name: K) => (kind() === name ? (props.action as Extract<DraftAction, { kind: K }>) : null);
   const backup = () => (kind() === 'backup' || kind() === 'verify_backup' ? (props.action as Extract<DraftAction, { kind: 'backup' | 'verify_backup' }>) : null);
@@ -201,6 +204,17 @@ function ActionFields(props: { action: DraftAction; at: string; disabled: boolea
             <div data-problem-path={`${props.at}.body`}>
               <TextArea size="sm" label={t('server-automation.notify-body')} value={notify().body} readOnly={props.disabled} rows={3} error={props.problem(`${props.at}.body`)}
                 onChange={(value: string) => props.onChange({ ...notify(), body: value })} />
+              <For each={props.trigger ? notifyPlaceholders(props.trigger) : []}>
+                {(placeholder) => (
+                  <p data-vesta="server-automation-placeholder">
+                    <span>{t('server-automation.placeholder-backup-error')}</span>
+                    <Button size="sm" variant="ghost" disabled={props.disabled || notify().body.includes(placeholder)}
+                      onClick={() => props.onChange({ ...notify(), body: insertPlaceholder(notify().body, placeholder) })}>
+                      <code>{placeholder}</code>
+                    </Button>
+                  </p>
+                )}
+              </For>
             </div>
           </>
         )}

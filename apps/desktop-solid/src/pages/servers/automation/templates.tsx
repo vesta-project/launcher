@@ -10,6 +10,7 @@ import { TEMPLATES, type TemplateId } from '../../../features/servers/automation
 
 export const templateLabels: Record<TemplateId, { name: MessageId; description: MessageId; icon: string }> = {
   'nightly-backup': { name: 'server-automation.template-nightly', description: 'server-automation.template-nightly-help', icon: 'icons/content/storage' },
+  'retry-failed-backup': { name: 'server-automation.template-retry-backup', description: 'server-automation.template-retry-backup-help', icon: 'icons/actions/reload' },
   'restart-every': { name: 'server-automation.template-restart', description: 'server-automation.template-restart-help', icon: 'icons/actions/reload' },
   'announce-join': { name: 'server-automation.template-announce', description: 'server-automation.template-announce-help', icon: 'icons/content/chat' },
   'clean-trash-weekly': { name: 'server-automation.template-clean-trash', description: 'server-automation.template-clean-trash-help', icon: 'icons/actions/delete' },

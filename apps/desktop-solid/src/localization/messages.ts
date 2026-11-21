@@ -4470,6 +4470,10 @@ export const messageIds = [
   "servers.backup-setup.size-problem",
   "servers.backup-setup.usage",
   "servers.backup-setup.usage-of",
+  "server-automation.template-retry-backup",
+  "server-automation.template-retry-backup-help",
+  "server-automation.placeholder-backup-error",
+  "server-automation.run-backup-reason",
 ] as const;
 
 export type MessageId = (typeof messageIds)[number];
