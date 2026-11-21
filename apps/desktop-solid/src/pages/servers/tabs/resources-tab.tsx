@@ -183,7 +183,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   });
   const refresh = () => invalidateServerResources(id(), CONTENT_RESOURCES);
 
-  // Recover catalogue identities for bundled JARs that arrived as uploads.
+  // Recover catalogue identities for unidentified jars (pack-bundled, uploaded or imported).
   // Identification hashes the current bytes on the server; it never trusts a filename.
   const attemptedIdentification = new Map<string, Set<string>>();
   createEffect(() => ({ server: id(), value: content.value(), allowed: gates()?.identify }), ({ server, value, allowed }) => {

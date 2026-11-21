@@ -11,8 +11,8 @@ test('version display can use recorded identity and prefers verified identity', 
   expect(displayIdentity(item('mods/a.jar'))).toBeNull();
 });
 
-test('recovery is bounded, skips known and unrelated files, and stops admitting work on disposal', async () => {
-  const items = [item('mods/a.jar'), item('mods/b.jar'), item('mods/c.jar'), item('mods/known.jar', { displayProvider: {} }), item('mods/custom.jar', { modpackOwned: false })];
+test('recovery is bounded, skips known and non-jar files, and stops admitting work on disposal', async () => {
+  const items = [item('mods/a.jar'), item('mods/b.jar'), item('mods/c.jar'), item('mods/known.jar', { displayProvider: {} }), item('config/notes.txt')];
   const attempted = new Set();
   const calls = [], replies = [];
   let active = true;
@@ -43,4 +43,11 @@ test('recovery honors the server size limit and rejects unknown sizes', async ()
     item('mods/unknown.jar', { size: 'unknown' }), item('mods/huge.jar', { size: '9007199254740993' })], new Set(), () => true,
   async entry => { calls.push(entry.path); return null; });
   expect(calls).toEqual(['mods/limit.jar']);
+});
+
+test('imported and uploaded jars are identified too, not only pack-bundled ones', async () => {
+  const calls = [];
+  await recoverBundledIdentities([item('plugins/Essentials.jar', { kind: 'plugin', modpackOwned: false }), item('mods/custom.jar', { modpackOwned: false })], new Set(), () => true,
+    async entry => { calls.push(entry.path); return null; });
+  expect(calls).toEqual(['plugins/Essentials.jar', 'mods/custom.jar']);
 });

@@ -3,12 +3,17 @@ import type { ServerContentEntry } from './native-content';
 /** Read-only catalogue identity; mutation code must use the verified provider instead. */
 export const displayIdentity = (entry: Pick<ServerContentEntry, 'provider' | 'displayProvider'>) => entry.provider ?? entry.displayProvider ?? null;
 
-/** Bounded, cancellable recovery; identity is always resolved from the server's file bytes. */
+/**
+ * Bounded, cancellable recovery of catalogue identities for every unidentified mod or plugin jar
+ * (bundled with a pack, uploaded, or brought over by an import), so the Resources tab shows
+ * names, icons and updates without a click per file. Identity is always resolved from the
+ * server's file bytes, never a filename.
+ */
 export async function recoverBundledIdentities(items: readonly ServerContentEntry[], attempted: Set<string>, current: () => boolean,
   identify: (entry: ServerContentEntry) => Promise<unknown>): Promise<boolean> {
   const pending = items.filter(item => {
     const size = Number(item.size);
-    return item.modpackOwned && !item.provider && !item.displayProvider
+    return !item.provider && !item.displayProvider
       && !item.pending && /\.jar(?:\.disabled)?$/.test(item.path) && (item.kind === 'mod' || item.kind === 'plugin')
       && /^\d+$/.test(item.size) && Number.isSafeInteger(size) && size <= 16 * 1024 * 1024
       && !attempted.has(item.path);
