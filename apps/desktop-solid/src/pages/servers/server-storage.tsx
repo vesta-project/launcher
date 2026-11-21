@@ -1,10 +1,12 @@
 // What fills one server's disk: a bar split by part (worlds, backups, mods...) and its biggest
 // folders. Used inside Machine settings > Storage (a server row opens it) and in the server's
 // own settings, for admins who don't own the machine.
+import type { JSX } from '@solidjs/web';
 import { For, Show, createSignal, onSettled } from 'solid-js';
+import { Icon } from '../../components/icon';
 import { t } from '../../localization';
 import { age } from '../../features/servers/model';
-import { formatStorage, partLabels } from '../../features/servers/host-removed';
+import { folderTree, formatStorage, partLabels, type FolderNode } from '../../features/servers/host-removed';
 import type { StorageParts } from '../../features/servers/native-hosts';
 import type { ServerStorageView } from '../../features/servers/native-storage';
 import type { ConnectionId } from '../../features/servers/native';
@@ -13,10 +15,14 @@ import './host-removed.css';
 
 const ORDER: Array<keyof StorageParts> = ['worlds', 'backups', 'content', 'software', 'logs', 'trash', 'other'];
 
-export function ServerStorageDetail(props: { connectionId: ConnectionId; compact?: boolean }) {
+/** `children` follow the breakdown, e.g. the host page's way to remove that server. */
+export function ServerStorageDetail(props: { connectionId: ConnectionId; compact?: boolean; children?: JSX.Element }) {
   const now = useServersClock();
   const [view, setView] = createSignal<ServerStorageView | null>(null, { name: 'server-storage:view' });
   const [failed, setFailed] = createSignal(false, { name: 'server-storage:failed' });
+  /** Top folders opened to show what is inside them. */
+  const [opened, setOpened] = createSignal<string[]>([], { name: 'server-storage:opened' });
+  const toggle = (path: string) => setOpened((current) => (current.includes(path) ? current.filter((entry) => entry !== path) : [...current, path]));
   onSettled(() => {
     void serverCommand((client) => client.storage(props.connectionId)).then(setView, () => setFailed(true));
   });
@@ -64,16 +70,49 @@ export function ServerStorageDetail(props: { connectionId: ConnectionId; compact
             <Show when={!props.compact && value().largest.length}>
               <p data-vesta="server-storage-subhead">{t('vesta-server.storage.largest')}</p>
               <ul data-vesta="server-storage-folders">
-                <For each={value().largest}>
-                  {(folder) => (
-                    <li><span data-vesta="server-storage-path" data-tip-overflow>{folder.path}</span><span data-vesta="server-storage-size">{formatStorage(folder.bytes)}</span></li>
-                  )}
+                <For each={folderTree(value().largest)} keyed={(folder) => folder.path}>
+                  {(folder) => <FolderRow folder={folder()} open={opened().includes(folder().path)} onToggle={() => toggle(folder().path)} />}
                 </For>
               </ul>
             </Show>
+            {props.children}
           </>
         )}
       </Show>
     </div>
+  );
+}
+
+/** A top folder; the distinct places inside it open beneath, indented, biggest first. */
+function FolderRow(props: { folder: FolderNode; open: boolean; onToggle: () => void }) {
+  const label = () => (
+    <>
+      <Show when={props.folder.children.length} fallback={<span data-vesta="server-storage-chevron" aria-hidden="true" />}>
+        <Icon name="icons/controls/chevron-right" size={14} />
+      </Show>
+      <span data-vesta="server-storage-path" data-tip-overflow><Show when={props.folder.parent}><span data-vesta="server-storage-parent">{props.folder.parent}</span></Show>{props.folder.name}</span>
+      <span data-vesta="server-storage-size">{formatStorage(props.folder.bytes)}</span>
+    </>
+  );
+  return (
+    <li data-open={props.open ? '' : undefined}>
+      <Show when={props.folder.children.length} fallback={<div data-vesta="server-storage-folder">{label()}</div>}>
+        <button type="button" data-vesta="server-storage-folder" aria-expanded={props.open ? 'true' : 'false'} onClick={() => props.onToggle()}>{label()}</button>
+      </Show>
+      <Show when={props.open}>
+        <ul data-vesta="server-storage-subfolders">
+          <For each={props.folder.children} keyed={(child) => child.path}>
+            {(child) => (
+              <li>
+                <span data-vesta="server-storage-path" data-tip-overflow>
+                  <Show when={child().parent}><span data-vesta="server-storage-parent">{child().parent}</span></Show>{child().name}
+                </span>
+                <span data-vesta="server-storage-size">{formatStorage(child().bytes)}</span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </li>
   );
 }

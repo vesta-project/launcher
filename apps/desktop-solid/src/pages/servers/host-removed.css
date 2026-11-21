@@ -199,7 +199,7 @@
     border-radius: 2px;
   }
 
-  :where([data-vesta='server-storage-legend'], [data-vesta='server-storage-folders']) :where([data-vesta='server-storage-size']) {
+  :where([data-vesta='server-storage-legend']) :where([data-vesta='server-storage-size']) {
     margin-inline-start: auto;
     color: var(--vesta-color-text);
     font-variant-numeric: tabular-nums;
@@ -221,29 +221,86 @@
     font-weight: var(--vesta-weight-medium);
   }
 
-  :where([data-vesta='server-storage-folders']) {
+  :where([data-vesta='server-storage-folders'], [data-vesta='server-storage-subfolders']) {
     display: flex;
     flex-direction: column;
-    gap: var(--vesta-space-1);
     margin: 0;
     padding: 0;
     font-size: var(--vesta-text-sm);
     list-style: none;
   }
 
-  :where([data-vesta='server-storage-folders']) > li {
+  /* Rows are padded for their hover fill; the list pulls back so names line up with the text above. */
+  :where([data-vesta='server-storage-folders']) {
+    margin-inline: calc(var(--vesta-space-1-5) * -1);
+  }
+
+  /* A top folder: chevron, name, size at the end. The whole row opens it. */
+  :where([data-vesta='server-storage-folder']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--vesta-space-1) var(--vesta-space-1-5);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: var(--vesta-color-text);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  :where(button[data-vesta='server-storage-folder']:hover) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta='server-storage-folder']) > :where([data-vesta='icon'], [data-vesta='server-storage-chevron']) {
+    flex: none;
+    inline-size: 14px;
+    color: var(--vesta-color-text-subtle);
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='server-storage-folders'] > li[data-open]) > :where([data-vesta='server-storage-folder']) > :where([data-vesta='icon']) {
+    transform: rotate(90deg);
+  }
+
+  /* What is inside sits under the name, past the chevron. */
+  :where([data-vesta='server-storage-subfolders']) {
+    padding-inline-start: calc(var(--vesta-space-1-5) + 14px + var(--vesta-space-2));
+    padding-inline-end: var(--vesta-space-1-5);
+    padding-block-end: var(--vesta-space-1);
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta='server-storage-subfolders']) > li {
     display: flex;
     gap: var(--vesta-space-3);
     min-inline-size: 0;
+    padding-block: 2px;
   }
 
   :where([data-vesta='server-storage-path']) {
+    min-inline-size: 0;
     overflow: hidden;
-    color: var(--vesta-color-text-muted);
-    font-family: var(--vesta-font-mono);
-    font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  :where([data-vesta='server-storage-parent']) {
+    color: var(--vesta-color-text-subtle);
+  }
+
+  :where([data-vesta='server-storage-folders']) :where([data-vesta='server-storage-size']) {
+    flex: none;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta='server-storage-subfolders']) :where([data-vesta='server-storage-size']) {
+    color: var(--vesta-color-text-muted);
   }
 
   @container (max-width: 420px) {

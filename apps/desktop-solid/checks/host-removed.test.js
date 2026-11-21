@@ -71,3 +71,34 @@ test('fixture machine: remove keeps the server restorable, restore renames on a 
   const storage = await api.storage('host-people');
   expect(storage.volumes.some((volume) => volumeUse(volume).low)).toBe(true);
 });
+
+test('biggest folders fold pass-through ancestors into their top folder', async () => {
+  const { folderTree } = await import('../src/features/servers/host-removed');
+  const GB = 1024 ** 3;
+  // From a real Paper server: the list repeats every ancestor.
+  const tree = folderTree([
+    { path: 'world', bytes: 9.0 * GB },
+    { path: 'world/dimensions', bytes: 9.0 * GB },
+    { path: 'world/dimensions/minecraft', bytes: 9.0 * GB },
+    { path: 'world/dimensions/minecraft/overworld', bytes: 6.5 * GB },
+    { path: 'world/dimensions/minecraft/overworld/region', bytes: 6.2 * GB },
+    { path: '.trash', bytes: 2.3 * GB },
+    { path: 'world/dimensions/minecraft/the_end', bytes: 2.0 * GB },
+    { path: 'world/dimensions/minecraft/the_end/region', bytes: 2.0 * GB },
+    { path: '.trash/world', bytes: 1.7 * GB },
+    { path: '.trash/world/dimensions', bytes: 1.7 * GB },
+  ]);
+  expect(tree.map((top) => [top.name, top.children.map((child) => `${child.parent}${child.name}`)])).toEqual([
+    ['world', ['dimensions/minecraft/overworld', 'dimensions/minecraft/the_end']],
+    ['.trash', ['world']],
+  ]);
+  expect(tree[0]).toMatchObject({ path: 'world', parent: '', bytes: 9.0 * GB });
+  expect(tree[0].children[0]).toMatchObject({ path: 'world/dimensions/minecraft/overworld', parent: 'dimensions/minecraft/', name: 'overworld' });
+  expect(folderTree([{ path: 'logs\\', bytes: 10 }, { path: 'mods', bytes: 20 }]).map((top) => top.name)).toEqual(['mods', 'logs']);
+});
+
+test('a top folder whose parent is not listed keeps its path', async () => {
+  const { folderTree } = await import('../src/features/servers/host-removed');
+  expect(folderTree([{ path: 'world/region', bytes: 5 }, { path: 'world_nether/DIM-1/region', bytes: 3 }]).map((top) => [top.parent, top.name]))
+    .toEqual([['world/', 'region'], ['world_nether/DIM-1/', 'region']]);
+});

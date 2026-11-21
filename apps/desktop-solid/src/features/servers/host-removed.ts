@@ -102,3 +102,50 @@ export const lifecycleProblemLines: Record<LifecycleProblem, MessageId> = {
   rate: 'vesta-server.storage.rate-limited',
   other: 'vesta-server.removed.error-other',
 };
+
+export interface FolderNode {
+  path: string;
+  /** The folders it sits in, under its top folder (`dimensions/minecraft/`) or from the root for a top folder. */
+  parent: string;
+  name: string;
+  bytes: number;
+  children: FolderNode[];
+}
+
+/** A folder holding at least this share of its parent says nothing new, so it folds into it. */
+const PASS_THROUGH = 0.9;
+
+/**
+ * The server's biggest folders as top folders with the distinct places inside them. The list it
+ * gets repeats every ancestor (`world`, `world/dimensions`, `world/dimensions/minecraft`...), so a
+ * folder that is nearly all of its listed parent is dropped, and what is left hangs under its top
+ * folder, biggest first.
+ */
+export function folderTree(largest: ReadonlyArray<{ path: string; bytes: number }>): FolderNode[] {
+  const clean = largest.map((folder) => ({ path: folder.path.replace(/\\/g, '/').replace(/\/+$/, ''), bytes: folder.bytes }));
+  const byPath = new Map(clean.map((folder) => [folder.path, folder]));
+  const ancestors = (path: string) => {
+    const parts = path.split('/');
+    return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join('/')).filter((candidate) => byPath.has(candidate));
+  };
+  const nearest = (path: string) => ancestors(path).at(-1);
+  const kept = clean.filter((folder) => {
+    const parent = nearest(folder.path);
+    return !parent || folder.bytes < byPath.get(parent)!.bytes * PASS_THROUGH;
+  });
+  const tops = kept.filter((folder) => ancestors(folder.path).length === 0);
+  const node = (folder: { path: string; bytes: number }, top: string): FolderNode => {
+    const relative = folder.path === top ? folder.path : folder.path.slice(top.length + 1);
+    const cut = relative.lastIndexOf('/');
+    return { path: folder.path, parent: relative.slice(0, cut + 1), name: relative.slice(cut + 1), bytes: folder.bytes, children: [] };
+  };
+  return tops
+    .map((top) => ({
+      ...node(top, top.path),
+      children: kept
+        .filter((folder) => folder.path.startsWith(`${top.path}/`))
+        .map((folder) => node(folder, top.path))
+        .sort((a, b) => b.bytes - a.bytes),
+    }))
+    .sort((a, b) => b.bytes - a.bytes);
+}
