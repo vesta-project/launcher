@@ -1,5 +1,5 @@
 import { ResourceImage } from '../../../components/resource-image';
-import { Badge, Button, Checkbox, Dialog, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Switch, TextField, toast } from '@vesta/ui';
+import { Badge, Button, Checkbox, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Switch, TextField, toast } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { navigate } from '../../../app/router';
 import { EmptyState } from '../../../components/empty-state';
@@ -47,7 +47,6 @@ export function ModpackContent() {
   const [query, setQuery] = createSignal('', { name: 'modpack-content:query' });
   const [kind, setKind] = createSignal<EntryFilter>('all', { name: 'modpack-content:kind' });
   const [selected, setSelected] = createSignal<string[]>([], { name: 'modpack-content:selected' });
-  const [removing, setRemoving] = createSignal<string[] | null>(null, { name: 'modpack-content:removing' });
   const [busy, setBusy] = createSignal(false, { name: 'modpack-content:busy' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'modpack-content:error' });
   const [suggestions, setSuggestions] = createSignal<PackSuggestions | null>(null, { name: 'modpack-content:suggestions' });
@@ -126,9 +125,18 @@ export function ModpackContent() {
     } catch (reason) { if (!disposed) setError(reason as ServerCommandError); return false; }
     finally { if (!disposed) { setPendingManifest(null); setBusy(false); } }
   };
+  /** Removing only changes the draft, so it happens at once and Undo puts the entries back where they were. */
   const remove = async (ids: string[]) => {
-    setRemoving(null);
-    if (await save(bulkRemove(manifest(), ids), 'server-pack.removed')) setSelected([]);
+    const drop = new Set(ids);
+    const removed = manifest().entries.flatMap((entry, at) => (drop.has(entry.id) ? [{ entry, at }] : []));
+    if (!removed.length || !await save(bulkRemove(manifest(), ids))) return;
+    setSelected((current) => current.filter((id) => !drop.has(id)));
+    if (disposed) return;
+    toast.show({ title: t('server-pack.removed'), tone: 'neutral', actions: [{ label: t('common.undo'), onClick: () => {
+      const entries = [...manifest().entries];
+      for (const { entry, at } of removed) if (!entries.some((item) => item.id === entry.id)) entries.splice(Math.min(at, entries.length), 0, entry);
+      void save({ ...manifest(), entries });
+    } }] });
   };
   const setRequired = (ids: string[], required: boolean) => void save(bulkSetRequired(manifest(), ids, required));
   const update = (entry: PackEntry) => {
@@ -230,7 +238,7 @@ export function ModpackContent() {
                 {t(entry().required ? 'server-pack.make-optional' : 'server-pack.make-required')}
               </MenuItem>
               <MenuSeparator />
-              <MenuItem disabled={busy()} tone="danger" icon={<Icon name="icons/actions/delete" />} onSelect={() => setRemoving([entry().id])}>{t('server-pack.remove')}</MenuItem>
+              <MenuItem disabled={busy()} tone="danger" icon={<Icon name="icons/actions/delete" />} onSelect={() => void remove([entry().id])}>{t('server-pack.remove')}</MenuItem>
             </Menu>
           </Show>
         </div>
@@ -262,7 +270,7 @@ export function ModpackContent() {
               <Button size="sm" variant="outline" disabled={busy()} onClick={() => setRequired(chosen(), bulkRequiredTarget(manifest().entries, chosen()))}>
                 {t(bulkRequiredTarget(manifest().entries, chosen()) ? 'server-pack.make-required' : 'server-pack.make-optional')}
               </Button>
-              <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={busy()} onClick={() => setRemoving(chosen())}>{t('server-pack.remove-selected')}</Button>
+              <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={busy()} onClick={() => void remove(chosen())}>{t('server-pack.remove-selected')}</Button>
           </SelectionBar>
         </Show>
       </div>
@@ -335,13 +343,6 @@ export function ModpackContent() {
           </div>
         </Show>
       </div>
-
-      <Dialog open={!!removing()} onOpenChange={(open) => { if (!open) setRemoving(null); }} closeLabel={t('nav.close')} size="sm"
-        title={t('server-pack.remove-title', { count: removing()?.length ?? 0 })} description={t('server-pack.remove-description')}
-        footer={<>
-          <Button variant="ghost" onClick={() => setRemoving(null)}>{t('common.cancel')}</Button>
-          <Button tone="danger" onClick={() => { const ids = untrack(removing); if (ids) void remove(ids); }}>{t('server-pack.remove')}</Button>
-        </>} />
     </div>
   );
 }

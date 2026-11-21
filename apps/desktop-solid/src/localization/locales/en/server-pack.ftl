@@ -193,11 +193,7 @@ server-pack-make-required = Make required
 server-pack-make-optional = Make optional
 server-pack-remove = Remove
 server-pack-remove-selected = Remove
-server-pack-remove-title = { $count ->
-    [one] Remove 1 entry from the modpack?
-   *[other] Remove { $count } entries from the modpack?
 }
-server-pack-remove-description = This changes the draft only. Players keep the published pack until you publish.
 server-pack-removed = Removed from the draft
 server-pack-updated = Updated in the draft
 server-pack-update-entry = Update { $name }

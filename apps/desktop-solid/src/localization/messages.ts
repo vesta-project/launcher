@@ -478,8 +478,6 @@ export const messageIds = [
   "server-pack.make-optional",
   "server-pack.remove",
   "server-pack.remove-selected",
-  "server-pack.remove-title",
-  "server-pack.remove-description",
   "server-pack.removed",
   "server-pack.updated",
   "server-pack.update-entry",
