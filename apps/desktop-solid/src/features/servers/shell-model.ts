@@ -263,9 +263,17 @@ export function headerNotice(
   return null;
 }
 
-/** Settings wait for a restart only while Minecraft runs; a stopped server applies them on its next start. */
-export const restartPending = (snapshot: Pick<ServerSnapshot, 'restartRequired' | 'status'>) =>
-  snapshot.restartRequired && !!snapshot.status && snapshot.status.state !== 'stopped';
+/**
+ * Settings wait for a restart only while Minecraft is up and settled. A stopped server applies
+ * them on its next start, and starting, waking or stopping is already on the way, so the header
+ * stays quiet then instead of asking for a restart it can't take.
+ */
+export const restartPending = (snapshot: Pick<ServerSnapshot, 'restartRequired' | 'status'>) => {
+  const status = snapshot.status;
+  if (!snapshot.restartRequired || !status || status.state !== 'running') return false;
+  if (status.lifecycle === 'starting' || status.lifecycle === 'waking') return false;
+  return status.readiness === 'ready' || status.readiness === 'degraded';
+};
 
 /** Supervisor warnings the header strip isn't already showing. */
 export function extraWarnings(snapshot: ServerSnapshot, notice: HeaderNotice | null): MessageId[] {

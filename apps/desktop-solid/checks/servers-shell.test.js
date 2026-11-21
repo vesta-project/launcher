@@ -214,6 +214,19 @@ describe('[shell] one place for connectivity problems', () => {
     expect(headerNotice(stopped, 0)).toBeNull();
   });
 
+  test('a pending restart stays quiet while Minecraft is starting, waking or stopping', () => {
+    for (const patch of [
+      { readiness: 'starting' },
+      { lifecycle: 'starting' },
+      { lifecycle: 'waking' },
+      { state: 'stopping' },
+      { state: 'draining' },
+    ]) {
+      expect(restartPending(snapshot({ restartRequired: true, status: status(patch) }))).toBe(false);
+    }
+    expect(restartPending(snapshot({ restartRequired: true, status: status({ readiness: 'degraded' }) }))).toBe(true);
+  });
+
   test('overview lists only warnings the strip is not already showing', () => {
     const supervisor = { orphanRunning: true, launchUnresolved: true, observationFailed: false, crashRestartEnabled: true, crashLoop: false, restartStateUnsaved: false, recentCrashes: 0, restartPendingMs: null };
     const value = snapshot({ status: status({ supervisor }) });
