@@ -94,6 +94,33 @@ pub async fn server_file_delete(
         .await
 }
 #[tauri::command]
+pub async fn server_file_sha256(
+    manager: Manager<'_>,
+    connection_id: String,
+    path: String,
+) -> Result<String> {
+    manager
+        .files_client(&connection_id)
+        .await?
+        .file_sha256(&path)
+        .await
+}
+
+#[tauri::command]
+pub async fn server_file_delete_batch(
+    manager: Manager<'_>,
+    connection_id: String,
+    items: Vec<FileDeleteItem>,
+    intent_id: String,
+) -> Result<FileDeleteBatch> {
+    manager
+        .files_client(&connection_id)
+        .await?
+        .file_delete_batch(items, &intent_id)
+        .await
+}
+
+#[tauri::command]
 pub async fn server_trash_list(
     manager: Manager<'_>,
     connection_id: String,

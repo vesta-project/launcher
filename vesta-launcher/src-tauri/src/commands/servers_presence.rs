@@ -7,6 +7,48 @@ use vesta_server_client::{branding::*, presence::*, Result};
 type Manager<'a> = State<'a, Arc<ServerManager>>;
 
 #[tauri::command]
+pub async fn server_startup(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<StartupSettings> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.startup().await
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn server_startup_update(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    patch: StartupPatch,
+    expected_version: String,
+    intent_id: String,
+) -> Result<StartupSettings> {
+    let payload = json!({"patch":patch,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "startup",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .update_startup(patch, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn server_sleep_policy(
     app: AppHandle,
     manager: Manager<'_>,

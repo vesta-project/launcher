@@ -35,6 +35,57 @@ dto!(SleepPolicyView {
     revision: i64,
     sleep_blocker: Option<SleepBlocker>
 });
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnAgentStart {
+    RestorePrevious,
+    StayStopped,
+    Sleep,
+    Start,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupAction {
+    StayStopped,
+    Sleep,
+    Start,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupOutcome {
+    Pending,
+    Applied,
+    AlreadyRunning,
+    Failed,
+}
+dto!(StartupReport { at_ms: i64, applied_action: StartupAction, outcome: StartupOutcome, error_code: Option<String> });
+dto!(StartupSettings { version: String, on_agent_start: OnAgentStart, start_delay_seconds: u32, last_startup: Option<StartupReport> });
+dto!(StartupPatch { on_agent_start: Option<OnAgentStart>, start_delay_seconds: Option<u32> });
+
+impl Client {
+    pub async fn startup(&self) -> Result<StartupSettings> {
+        from_wire(self.get("startup", true, "status.view").await?)
+    }
+
+    pub async fn update_startup(
+        &self,
+        patch: StartupPatch,
+        expected: &str,
+        intent: &str,
+    ) -> Result<StartupSettings> {
+        let mut body = json!({"expected_version":expected});
+        if let Some(action) = patch.on_agent_start {
+            body["on_agent_start"] = json!(action);
+        }
+        if let Some(delay) = patch.start_delay_seconds {
+            body["start_delay_seconds"] = json!(delay);
+        }
+        from_wire(
+            self.management_mutate(Method::PATCH, "startup", Some(body), intent, "")
+                .await?,
+        )
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum SleepBlocker {

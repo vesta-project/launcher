@@ -229,6 +229,31 @@ pub struct TrashEntry {
     pub trashed_at_ms: i64,
     #[serde(alias = "expires_at_ms")]
     pub expires_at_ms: i64,
+    #[serde(default)]
+    pub directory: bool,
+    #[serde(alias = "batch_id")]
+    pub batch_id: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileDeleteItem {
+    pub path: String,
+    pub expected_sha256: Option<String>,
+    #[serde(default)]
+    pub recursive: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDeleteResult {
+    pub path: String,
+    pub trash_id: Option<String>,
+    pub error_code: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDeleteBatch {
+    pub batch_id: String,
+    pub results: Vec<FileDeleteResult>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -423,6 +448,10 @@ impl Client {
         }
         Ok(format!("{:x}", hash.finalize()))
     }
+    pub async fn file_sha256(&self, path: &str) -> Result<String> {
+        validate_path(path, false)?;
+        self.mutation_validator(path, None).await
+    }
     async fn intent_validator(
         &self,
         path: &str,
@@ -499,6 +528,51 @@ impl Client {
         )?;
         conditional(&mut input, Some(&hash))?;
         decode(self.file_request(input).await?.json(CHUNK_BYTES).await?)
+    }
+    pub async fn file_delete_batch(
+        &self,
+        items: Vec<FileDeleteItem>,
+        intent: &str,
+    ) -> Result<FileDeleteBatch> {
+        if !(1..=100).contains(&items.len()) || items.iter().any(|item| item.path.len() > 4096) {
+            return Err(invalid());
+        }
+        let mut wire = Vec::with_capacity(items.len());
+        for item in &items {
+            let value = match (item.recursive, item.expected_sha256.as_deref()) {
+                (true, None) => json!({"path":item.path,"recursive":true}),
+                (false, Some(hash)) => {
+                    validate_sha256(hash)?;
+                    json!({"path":item.path,"expected_sha256":hash})
+                }
+                _ => return Err(invalid()),
+            };
+            wire.push(value);
+        }
+        let mut input = request(
+            Method::POST,
+            route("files/delete", &[]),
+            Some(intent),
+            false,
+        )?;
+        json_body(&mut input, json!({"items":wire}))?;
+        let outcome_unknown = |_| Error::new(ErrorCode::OutcomeUnknown);
+        let value = self
+            .file_request(input)
+            .await?
+            .json(CHUNK_BYTES)
+            .await
+            .map_err(outcome_unknown)?;
+        let receipt: FileDeleteBatch = crate::model::from_wire(value).map_err(outcome_unknown)?;
+        if receipt.batch_id.is_empty()
+            || receipt.results.len() != items.len()
+            || receipt.results.iter().zip(items).any(|(row, item)| {
+                row.path != item.path || row.trash_id.is_some() == row.error_code.is_some()
+            })
+        {
+            return Err(Error::new(ErrorCode::OutcomeUnknown));
+        }
+        Ok(receipt)
     }
     pub async fn trash_list(&self, cursor: Option<&str>) -> Result<Page<TrashEntry>> {
         let mut pairs = Vec::new();

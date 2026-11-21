@@ -89,6 +89,8 @@ pub struct RunSummary {
     #[serde(alias = "execution_principal_id")]
     pub execution_principal_id: String,
     pub trigger: RunTrigger,
+    #[serde(default, alias = "trigger_event", deserialize_with = "known_event")]
+    pub trigger_event: Option<AutomationEvent>,
     pub state: String,
     #[serde(alias = "current_step")]
     pub current_step: u32,
@@ -285,10 +287,24 @@ pub enum AutomationEvent {
     ServerCrashed,
     PlayerCountZero,
     FirstPlayerJoined,
-    PlayerFirstJoined { player: String, uuid: String },
+    PlayerFirstJoined {
+        player: String,
+        uuid: String,
+    },
     UpdateAvailable,
-    BackupCompleted { profile: Option<String> },
-    BackupFailed { profile: Option<String> },
+    BackupCompleted {
+        profile: Option<String>,
+    },
+    BackupFailed {
+        profile: Option<String>,
+        #[serde(rename = "errorCode", alias = "error_code")]
+        error_code: Option<String>,
+    },
+}
+fn known_event<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<AutomationEvent>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(deserializer)?).ok())
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(

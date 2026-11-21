@@ -135,6 +135,8 @@ async fn backup_configuration_bridge_maps_closed_drafts_and_preserves_retry_inte
             on_mutation: "fail-world".into(),
             warn_seconds: 60,
             max_snapshots: None,
+            max_snapshot_bytes: Some(1073741824),
+            max_collection_bytes: None,
             include: vec![],
             exclude: vec!["logs/".into()],
         }],
@@ -168,6 +170,13 @@ async fn backup_configuration_bridge_maps_closed_drafts_and_preserves_retry_inte
     assert_eq!(writes[0].key, writes[1].key);
     assert_eq!(writes[0].body, writes[1].body);
     assert_eq!(writes[0].body["profiles"][0]["keep_last"], 7);
+    assert_eq!(
+        writes[0].body["profiles"][0]["max_snapshot_bytes"],
+        1073741824
+    );
+    assert!(writes[0].body["profiles"][0]
+        .get("max_collection_bytes")
+        .is_none());
     assert_eq!(writes[0].body["initialize_repository"], true);
     assert!(draft.wire(Some(9_007_199_254_740_992)).is_err());
 }
@@ -554,6 +563,8 @@ async fn asynchronous_operation_completion_retires_native_list_cache_once() {
 }
 #[path = "support/automation.rs"]
 mod automation_tests;
+#[path = "support/management_extensions.rs"]
+mod management_extensions;
 #[path = "support/presence.rs"]
 mod presence_tests;
 #[derive(Clone, Debug)]
@@ -573,6 +584,8 @@ struct State {
 }
 struct Agent {
     client: Arc<Client>,
+    address: String,
+    fingerprint: String,
     state: Arc<Mutex<State>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -600,8 +613,8 @@ impl Agent {
         .unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint =
-            Endpoint::parse(&format!("https://{}", listener.local_addr().unwrap())).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let endpoint = Endpoint::parse(&format!("https://{address}")).unwrap();
         let state = Arc::new(Mutex::new(State::default()));
         let shared = state.clone();
         let task = tokio::spawn(async move {
@@ -619,7 +632,7 @@ impl Agent {
                 });
             }
         });
-        let transport = Transport::new(endpoint, Some(fingerprint)).unwrap();
+        let transport = Transport::new(endpoint, Some(fingerprint.clone())).unwrap();
         let client = Client::new(
             transport,
             "server-1".into(),
@@ -628,6 +641,8 @@ impl Agent {
         );
         Self {
             client,
+            address,
+            fingerprint,
             state,
             task,
         }
@@ -673,6 +688,15 @@ async fn route(
         body,
         key,
     });
+    if path == "/api/v3/manage/files/download" && full.ends_with("path=readme.txt") {
+        assert_eq!(method, "GET");
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        return Ok(Response::builder()
+            .header("x-vesta-api-version", "3")
+            .header("x-vesta-file-size", "3")
+            .body(Body::from("abc"))
+            .unwrap());
+    }
     if path == "/api/v3/manage/server/icon" {
         assert_eq!(req.headers()["authorization"], "Bearer session");
         let etag = state
@@ -730,6 +754,17 @@ async fn route(
         (
             200,
             json!({"server_id":"server-1","token":"session","expires_at_ms":vesta_server_client::now_ms()+900_000}),
+        )
+    } else if path == "/v1/host" {
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        let (status, value) = state.routes.get(&(method, full)).cloned().unwrap();
+        (
+            status,
+            if status < 300 {
+                value
+            } else {
+                json!({"error":value})
+            },
         )
     } else if path == "/api/v3/status" {
         assert!(req.headers().get("authorization").is_none());

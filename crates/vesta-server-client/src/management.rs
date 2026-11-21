@@ -11,7 +11,8 @@ macro_rules! dto {
     };
 }
 dto!(BackupProfile { name: String, mode: String, keep_total: Option<u64>, keep_hourly: Option<u64>, keep_last: u64, keep_daily: u64,
-    keep_weekly: u64, keep_monthly: u64, on_mutation: String, warn_seconds: u64, max_snapshots: Option<u64> });
+    keep_weekly: u64, keep_monthly: u64, on_mutation: String, warn_seconds: u64, max_snapshots: Option<u64>,
+    max_snapshot_bytes: Option<u64>, max_collection_bytes: Option<u64> });
 dto!(BackupJob { id: String, profile: String, kind: String, state: String,
     requested_by: Option<String>, snapshot_id: Option<String>, error_code: Option<String>,
     created_at_ms: i64, started_at_ms: Option<i64>, finished_at_ms: Option<i64>, result: Option<BackupResult> });
@@ -67,8 +68,20 @@ dto!(BackupSnapshot {
 dto!(BackupSnapshotDetail { id: String, time: String, size_bytes: Option<u64>, added_bytes: Option<u64>, file_count: Option<u64>, tags: Vec<String> });
 dto!(BackupOverview { profiles: Vec<BackupProfile>, jobs: Vec<BackupJob>, next_before: Option<String>, recovery_required: bool });
 dto!(BackupLimits { max_snapshots: Option<u64>, max_repository_bytes: Option<u64>, min_free_bytes: u64 });
-dto!(BackupStorage { repository_bytes: u64, restore_points: u64, safety_snapshots: u64,
-    free_bytes: Option<u64>, limits: BackupLimits, stopped: Option<String> });
+dto!(BackupProfileStorage { name: String, collection_bytes: u64,
+    max_snapshot_bytes: Option<u64>, max_collection_bytes: Option<u64> });
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupStorage {
+    pub repository_bytes: u64,
+    pub restore_points: u64,
+    pub safety_snapshots: u64,
+    pub free_bytes: Option<u64>,
+    pub limits: BackupLimits,
+    pub stopped: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<BackupProfileStorage>,
+}
 dto!(RestorePreparation {
     job: BackupJob,
     expires_at_ms: i64
@@ -78,12 +91,51 @@ dto!(RoleCapability {
     scope: String
 });
 dto!(RoleSummary { id: String, name: String, rank: i32, builtin: bool, capabilities: Vec<RoleCapability> });
+dto!(RolesView { version: String, roles: Vec<RoleSummary> });
+dto!(RoleCapabilityInfo {
+    id: String,
+    label: String,
+    description: String,
+    group: String,
+    delegable: bool
+});
+dto!(RoleWriteOutcome {
+    version: String,
+    role: RoleSummary
+});
+dto!(RoleDeleteOutcome {
+    version: String,
+    id: String
+});
+dto!(RoleDraft { name: String, rank: i32, capabilities: Vec<RoleCapability> });
+dto!(RolePatch { name: Option<String>, rank: Option<i32>, capabilities: Option<Vec<RoleCapability>> });
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverrideEffect {
+    Allow,
+    Deny,
+}
+dto!(RoleOverride {
+    capability: String,
+    effect: OverrideEffect
+});
 dto!(MinecraftAccount { uuid: String, name: Option<String> });
 dto!(RoleAssignment { role: RoleSummary, expires_at_ms: Option<i64> });
-dto!(ServerUser { id: String, display_name: String, minecraft_accounts: Vec<MinecraftAccount>,
-    roles: Vec<RoleAssignment>, rank: i32, device_count: u32, version: String,
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerUser {
+    pub id: String,
+    pub display_name: String,
+    pub minecraft_accounts: Vec<MinecraftAccount>,
+    pub roles: Vec<RoleAssignment>,
+    #[serde(default)]
+    pub overrides: Vec<RoleOverride>,
+    pub rank: i32,
+    pub device_count: u32,
+    pub version: String,
     // Host-backed servers mark the machine's owners; absent elsewhere.
-    machine_owner: Option<bool> });
+    pub machine_owner: Option<bool>,
+}
 dto!(UsersPage { users: Vec<ServerUser>, next_offset: Option<u32> });
 dto!(ServerDevice { id: String, name: String, revoked: bool, current: bool,
     user_id: Option<String>, user_name: Option<String>, last_seen_at_ms: Option<i64> });
@@ -580,6 +632,90 @@ impl Client {
     pub async fn roles(&self) -> Result<Vec<RoleSummary>> {
         let value = self.get("roles", true, "principals.view").await?;
         decode(value["roles"].clone())
+    }
+    pub async fn roles_view(&self) -> Result<RolesView> {
+        decode(self.get("roles", true, "principals.view").await?)
+    }
+    pub async fn role_capabilities(&self) -> Result<Vec<RoleCapabilityInfo>> {
+        let value = self.get("roles/capabilities", true, "").await?;
+        decode(value["capabilities"].clone())
+    }
+    pub async fn role_create(
+        &self,
+        draft: RoleDraft,
+        expected: &str,
+        intent: &str,
+    ) -> Result<RoleWriteOutcome> {
+        decode(self.management_mutate(
+            Method::POST,
+            "roles",
+            Some(json!({"expected_version":expected,"name":draft.name,"rank":draft.rank,"capabilities":draft.capabilities})),
+            intent,
+            "roles.create",
+        ).await?)
+    }
+    pub async fn role_update(
+        &self,
+        id: &str,
+        patch: RolePatch,
+        expected: &str,
+        intent: &str,
+    ) -> Result<RoleWriteOutcome> {
+        let mut body = json!({"expected_version":expected});
+        if let Some(name) = patch.name {
+            body["name"] = json!(name);
+        }
+        if let Some(rank) = patch.rank {
+            body["rank"] = json!(rank);
+        }
+        if let Some(capabilities) = patch.capabilities {
+            body["capabilities"] = json!(capabilities);
+        }
+        decode(
+            self.management_mutate(
+                Method::PATCH,
+                &format!("roles/{}", segment(id)?),
+                Some(body),
+                intent,
+                "",
+            )
+            .await?,
+        )
+    }
+    pub async fn role_delete(
+        &self,
+        id: &str,
+        expected: &str,
+        intent: &str,
+    ) -> Result<RoleDeleteOutcome> {
+        decode(
+            self.management_mutate(
+                Method::DELETE,
+                &format!("roles/{}", segment(id)?),
+                Some(json!({"expected_version":expected})),
+                intent,
+                "",
+            )
+            .await?,
+        )
+    }
+    pub async fn user_overrides(
+        &self,
+        id: &str,
+        overrides: Vec<RoleOverride>,
+        expected: &str,
+        intent: &str,
+    ) -> Result<ServerUser> {
+        decode(
+            self.management_mutate(
+                Method::PUT,
+                &format!("users/{}/overrides", segment(id)?),
+                Some(json!({"expected_version":expected,"overrides":overrides})),
+                intent,
+                "",
+            )
+            .await?,
+        )
     }
     pub async fn user_roles(&self, id: &str, body: Value, intent: &str) -> Result<ServerUser> {
         let value = self

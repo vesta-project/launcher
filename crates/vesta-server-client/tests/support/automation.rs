@@ -14,6 +14,65 @@ fn run() -> Value {
  "trigger":{"kind":"schedule","occurrence":1791115200000_i64},"state":"future_state","current_step":0,"attempt":0,
  "next_wake_at_ms":null,"started_at_ms":1,"finished_at_ms":null,"outcome_code":null})
 }
+
+#[tokio::test]
+async fn backup_failure_workflows_preserve_profile_filter_and_failure_code() {
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let create = "/api/v3/manage/automation/workflows";
+    let update = "/api/v3/manage/automation/workflows/w-1";
+    a.set(
+        "POST",
+        create,
+        json!({"kind":"workflow","workflow_id":"w-1","revision":1}),
+    );
+    a.set(
+        "PUT",
+        update,
+        json!({"kind":"workflow","workflow_id":"w-1","revision":2}),
+    );
+    let mut definition = definition();
+    definition["trigger"] = json!({"kind":"backup_failed","profile":null});
+    definition["steps"][0]["action"] = json!({"kind":"notify","severity":"warning","title":"Backup failed","body":"Backup failed: {{backup_error_code}}"});
+    let mut draft = WorkflowDraft {
+        name: "Backup failure".into(),
+        execution_principal_id: "owner".into(),
+        definition: serde_json::from_value(definition.clone()).unwrap(),
+    };
+    a.client
+        .automation_workflow_create(draft.clone(), true, "backup-failure-create")
+        .await
+        .unwrap();
+    assert_eq!(a.calls(create)[0].body["definition"], definition);
+    draft.definition.trigger = WorkflowTrigger::BackupFailed {
+        profile: Some("daily".into()),
+    };
+    a.client
+        .automation_workflow_update("w-1", 1, draft, "backup-failure-update")
+        .await
+        .unwrap();
+    assert_eq!(
+        a.calls(update)[0].body["definition"]["trigger"],
+        json!({"kind":"backup_failed","profile":"daily"})
+    );
+    let event = json!({"kind":"backup_failed","profile":"daily","error_code":"backup_collection_limit_reached"});
+    let mut detail = run();
+    detail["definition"] = definition;
+    detail["trigger"] = json!({"kind":"event","event":event});
+    detail["trigger_event"] = event;
+    a.set(
+        "GET",
+        "/api/v3/manage/automation/runs/r-1",
+        json!({"run":detail}),
+    );
+    let run = a.client.automation_run("r-1").await.unwrap();
+    let ipc = serde_json::to_value(run).unwrap();
+    assert_eq!(
+        ipc["triggerEvent"]["errorCode"],
+        "backup_collection_limit_reached"
+    );
+    assert_eq!(ipc["trigger"]["event"], ipc["triggerEvent"]);
+}
 #[tokio::test]
 async fn all_automation_routes_use_typed_projections_and_device_intent_keys() {
     let _owner = OWNER.lock().await;

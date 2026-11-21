@@ -7,6 +7,151 @@ use vesta_server_client::{management::*, Result};
 type Manager<'a> = State<'a, Arc<ServerManager>>;
 
 #[tauri::command]
+pub async fn server_roles_view(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<RolesView> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.roles_view().await
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn server_role_capabilities(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<Vec<RoleCapabilityInfo>> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.role_capabilities().await
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn server_role_create(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    draft: RoleDraft,
+    expected_version: String,
+    intent_id: String,
+) -> Result<RoleWriteOutcome> {
+    let payload = json!({"draft":draft,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "roles/create",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .role_create(draft, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn server_role_update(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    role_id: String,
+    patch: RolePatch,
+    expected_version: String,
+    intent_id: String,
+) -> Result<RoleWriteOutcome> {
+    let payload = json!({"role_id":role_id,"patch":patch,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "roles/update",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .role_update(&role_id, patch, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn server_role_delete(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    role_id: String,
+    expected_version: String,
+    intent_id: String,
+) -> Result<RoleDeleteOutcome> {
+    let payload = json!({"role_id":role_id,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "roles/delete",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .role_delete(&role_id, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn server_user_overrides(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    user_id: String,
+    overrides: Vec<RoleOverride>,
+    expected_version: String,
+    intent_id: String,
+) -> Result<ServerUser> {
+    let payload =
+        json!({"user_id":user_id,"overrides":overrides,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "users/overrides",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .user_overrides(&user_id, overrides, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn server_backups(
     app: AppHandle,
     manager: Manager<'_>,
