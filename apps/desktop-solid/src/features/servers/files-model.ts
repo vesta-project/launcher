@@ -219,7 +219,7 @@ export function fileActions(view: CapabilityView | undefined, path: string, entr
   const access = protectedAccess(view, path, entry.protection);
   // Raw protected documents open in the editor (with confirmation) but are never renamed or deleted here.
   const isProtected = access !== 'none';
-  if (entry.kind === 'directory') return { open: can('files.list'), edit: false, rename: false, delete: false, download: false };
+  if (entry.kind === 'directory') return { open: can('files.list'), edit: false, rename: false, delete: !isProtected && can('files.delete'), download: false };
   const read = can('files.read') && access !== 'redirect';
   const mode = openMode(path, entry);
   return {
@@ -398,4 +398,16 @@ export function planUploads(
   const rules = active.length ? uploadProblem(active) : null;
   plan.problem = candidates.length ? rules ?? plan.problem : 'server-files.upload.nothing';
   return plan;
+}
+
+/**
+ * Names from `anchor` to `target` in list order, both included: what Shift+click selects.
+ * Without an anchor still on the list, only `target`.
+ */
+export function selectionRange(order: readonly string[], anchor: string | null, target: string): string[] {
+  const end = order.indexOf(target);
+  if (end < 0) return [];
+  const start = anchor === null ? -1 : order.indexOf(anchor);
+  if (start < 0) return [target];
+  return order.slice(Math.min(start, end), Math.max(start, end) + 1);
 }

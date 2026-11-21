@@ -192,7 +192,7 @@ describe('[capabilities] gating', () => {
     expect(folderActions(view('viewer'))).toEqual({ newFile: false, newFolder: false, upload: false, trash: false });
     expect(fileActions(view('maintainer'), 'config/a.toml', entry)).toEqual({ open: true, edit: true, rename: true, delete: true, download: true });
     expect(fileActions(view('maintainer'), 'server.properties', entry)).toMatchObject({ open: false, rename: false, delete: false });
-    expect(fileActions(view('maintainer'), 'mods', { kind: 'directory', size: '0' })).toMatchObject({ open: true, rename: false, delete: false });
+    expect(fileActions(view('maintainer'), 'mods', { kind: 'directory', size: '0' })).toMatchObject({ open: true, rename: false, delete: true });
   });
   test('read-only grants open but cannot edit; a refusal hides the action', () => {
     const readOnly = { source: 'session', granted: ['files.list', 'files.read'], refused: [] };
