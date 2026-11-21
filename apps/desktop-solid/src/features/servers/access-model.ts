@@ -10,12 +10,11 @@ const NON_MANAGEMENT = new Set(['pack-user', 'player', 'public']);
 /** Any role outside the pack/player/public set manages something, including custom roles. */
 export const isManagement = (user: Pick<ServerUser, 'roles'>) => user.roles.some((entry) => !NON_MANAGEMENT.has(roleKey(entry.role.id)));
 
-export function invitableRoles(roles: readonly RoleSummary[], issuerRank: number, hosted: boolean): RoleSummary[] {
+export function invitableRoles(roles: readonly RoleSummary[], issuerRank: number): RoleSummary[] {
   return roles.filter(({ id, rank }) => rank < issuerRank
     && id !== 'owner'
     && id !== 'public'
-    // Standalone Administrator grants are local-only. A Host owner can invite a server Administrator.
-    && (hosted || id !== 'administrator'));
+    && id !== 'administrator');
 }
 
 export interface AccessPerson {

@@ -584,7 +584,6 @@ servers-access-expires-in = { $count ->
     [one] Expires in { $count } minute
    *[other] Expires in { $count } minutes
   }
-servers-access-invite-role-help = Choose a role below your own.
 servers-access-invite-once = Send this to the person you're inviting. It's shown only once and works once.
 servers-access-pairing-link = Pairing link
 servers-access-invitation-for = Invitation for { $name }

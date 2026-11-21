@@ -230,16 +230,13 @@ const person = (id, roleId, rank) => ({ id, displayName: id, minecraftAccounts: 
 const device = (id, userId, extra = {}) => ({ id, name: id, revoked: false, current: false, userId, userName: userId, lastSeenAtMs: 0, ...extra });
 
 describe('[access] invitation roles', () => {
-  const hosted = [role('owner', 100), role('administrator', 80), role('moderator', 50), role('player', 10)].map((entry) => entry.role);
-
-  test('a Host owner can invite server administrators and each lower server role', () => {
-    expect(invitableRoles(hosted, 100, true).map(({ id }) => id)).toEqual(['administrator', 'moderator', 'player']);
-    expect(invitableRoles(hosted, 80, true).map(({ id }) => id)).toEqual(['moderator', 'player']);
-  });
-
-  test('standalone invitations retain the lower roles and exclude the local-only and public roles', () => {
-    const standalone = [...hosted, role('maintainer', 60).role, role('viewer', 20).role, role('pack-user', 10).role, role('public', 0).role];
-    expect(invitableRoles(standalone, 100, false).map(({ id }) => id)).toEqual(['moderator', 'player', 'maintainer', 'viewer', 'pack-user']);
+  test('invitations offer lower roles and exclude elevated and public roles', () => {
+    const roles = [
+      role('owner', 100), role('administrator', 80), role('maintainer', 60), role('moderator', 40),
+      role('viewer', 20), role('pack-user', 10), role('player', 10), role('public', 1),
+    ].map((entry) => entry.role);
+    expect(invitableRoles(roles, 100).map(({ id }) => id)).toEqual(['maintainer', 'moderator', 'viewer', 'pack-user', 'player']);
+    expect(invitableRoles(roles, 80).map(({ id }) => id)).toEqual(['maintainer', 'moderator', 'viewer', 'pack-user', 'player']);
   });
 });
 

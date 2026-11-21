@@ -3146,7 +3146,6 @@ export const messageIds = [
   "servers.access.create-invite",
   "servers.access.expiry",
   "servers.access.expires-in",
-  "servers.access.invite-role-help",
   "servers.access.invite-once",
   "servers.access.pairing-link",
   "servers.access.invitation-for",

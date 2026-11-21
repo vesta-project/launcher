@@ -350,10 +350,11 @@ function InvitationsView(props: { snapshot: ServerSnapshot }) {
 
 function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; onClose: () => void }) {
   const assignable = createMemo(
-    () => invitableRoles(props.roles, myRank(props.snapshot, props.roles), !!hostIdOf(props.snapshot)),
+    () => invitableRoles(props.roles, myRank(props.snapshot, props.roles)),
     { name: 'server-invite:assignable' },
   );
-  const [role, setRole] = createSignal('player', { name: 'server-invite:role' });
+  // Pack User is the everyday role (it was called Player on Vesta Server); the server accepts both.
+  const [role, setRole] = createSignal('pack-user', { name: 'server-invite:role' });
   const selectedRole = () => (assignable().find((entry) => entry.id === role()) ?? assignable()[0])?.id;
   const [bulk, setBulk] = createSignal(false, { name: 'server-invite:bulk' });
   const [maxUses, setMaxUses] = createSignal('', { name: 'server-invite:max-uses' });
@@ -383,9 +384,8 @@ function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; o
         when={issued()}
         fallback={
           <div data-vesta="server-invite-form">
-            <Select aria-label={t('servers.access.role')} value={selectedRole()} onChange={setRole} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
-            <p data-vesta="server-muted">{t('servers.access.invite-role-help')}</p>
-            <Select aria-label={t('servers.access.expiry')} value={minutes()} onChange={setMinutes}
+            <Select label={t('servers.access.role')} value={selectedRole()} onChange={setRole} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
+            <Select label={t('servers.access.expiry')} value={minutes()} onChange={setMinutes}
               options={['10', '30', '60'].map((value) => ({ value, label: t('servers.access.expires-in', { count: Number(value) }) }))} />
             <SettingRow label={t('servers.access.bulk-invite')}>
               <Toggle aria-label={t('servers.access.bulk-invite')} checked={bulk()} onChange={setBulk} />
