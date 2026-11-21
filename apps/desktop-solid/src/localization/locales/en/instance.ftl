@@ -76,6 +76,7 @@ console-copy-displayed = Copy displayed output
 console-copy-entire = Copy entire log
 console-wrap-lines = Wrap long lines
 console-show-levels-threads = Show levels and threads
+console-show-levels = Show levels
 console-clear-display = Clear display
 console-restore-display = Restore displayed output
 console-open-logs = Open logs folder

@@ -4,7 +4,7 @@
  * Hooks: [data-vesta=console] -toolbar -log -status
  *        -empty; [data-vesta=log-line] (data-level) log-level log-thread log-text
  *        log-truncated; [data-vesta=log-gap] log-gap-detail
- * States: console: data-metadata; log: data-wrap
+ * States: console: data-metadata, data-threads; log: data-wrap
  * Knobs: --console-bg, --console-fg
  *
  * Lines are flush rows with no gaps or stripes, like a real terminal. Only warnings and
@@ -162,15 +162,28 @@
     color: var(--vesta-color-text-muted);
   }
 
+  /* Formats without threads (Paper, Spigot, Velocity) show only the level column. */
   :where([data-vesta="console"][data-metadata] [data-vesta="log-line"]) {
+    grid-template-columns: 8ch 5ch minmax(0, 1fr);
+  }
+
+  :where([data-vesta="console"][data-metadata][data-threads] [data-vesta="log-line"]) {
     grid-template-columns: 8ch 5ch 16ch minmax(0, 1fr);
   }
 
   :where(
       [data-vesta="console"][data-metadata] [data-vesta="log-level"],
-      [data-vesta="console"][data-metadata] [data-vesta="log-thread"]
+      [data-vesta="console"][data-metadata][data-threads] [data-vesta="log-thread"]
     ) {
     display: block;
+  }
+
+  :where([data-vesta="log-line"][data-level="WARN"] [data-vesta="log-level"]) {
+    color: var(--vesta-color-warning-text);
+  }
+
+  :where([data-vesta="log-line"]:is([data-level="ERROR"], [data-level="FATAL"]) [data-vesta="log-level"]) {
+    color: var(--vesta-color-danger-text);
   }
 
   :where([data-vesta="log-line"][data-level="WARN"]) {
@@ -277,7 +290,7 @@
   }
 
   @container pane (max-width: 720px) {
-    :where([data-vesta="console"][data-metadata] [data-vesta="log-line"]) {
+    :where([data-vesta="console"][data-metadata][data-threads] [data-vesta="log-line"]) {
       grid-template-columns: 8ch 5ch minmax(0, 1fr);
     }
 

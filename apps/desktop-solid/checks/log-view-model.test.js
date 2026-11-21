@@ -124,3 +124,54 @@ describe('[log view] filters and counts', () => {
     expect(logText(entries.slice(1, 4))).toBe('[10:00:01] [main/WARN]: slow\n--- Lines skipped ---\n[10:00:02] [main/FATAL]: crashed');
   });
 });
+
+describe('[log view] server log formats', () => {
+  test('Paper and Spigot lines carry time and level in one bracket, with no thread', () => {
+    const raw = [
+      '[23:21:49 WARN]: Found loot table element validation problem in',
+      '{minecraft:entities/villager@minecraft:loot_table}.pools[2].entries[0]: Missing element villager_death:entities',
+      'minecraft:loot_table',
+      '[23:21:51 INFO]: [spark] This server bundles the spark profiler. For more information please visit',
+      'https://docs.papermc.io/paper/profiling',
+      '[23:21:58 INFO]: Done (15.637s)! For help, type "help"',
+      '[23:21:58 WARN]: You are running the latest build for your Minecraft version (26.1.2)',
+      '[23:22:02 ERROR]: Could not pass event PlayerJoinEvent to AxGraves v1.28.1',
+      'java.lang.NullPointerException: null',
+      '\tat com.artillexstudios.axgraves.Listener.onJoin(Listener.java:31)',
+    ];
+    const parsed = raw.map(parseLog);
+    expect(parsed[0]).toMatchObject({ timestamp: '23:21:49', level: 'WARN', thread: '', message: 'Found loot table element validation problem in' });
+    expect(parsed[3]).toMatchObject({ level: 'INFO', thread: '', message: '[spark] This server bundles the spark profiler. For more information please visit' });
+    expect(parsed[7]).toMatchObject({ level: 'ERROR', message: 'Could not pass event PlayerJoinEvent to AxGraves v1.28.1' });
+    expect(groupLogEntries(parsed).map((entry) => entry.level)).toEqual([
+      'WARN', 'WARN', 'WARN', 'INFO', 'INFO', 'INFO', 'WARN', 'ERROR', 'ERROR', 'ERROR',
+    ]);
+    expect(logText(groupLogEntries(parsed))).toBe(raw.join('\n'));
+  });
+
+  test('Velocity plugin tags, BungeeCord and java.util.logging levels', () => {
+    expect(parseLog('[12:00:01 INFO] [luckperms]: Loading configuration...', 0))
+      .toMatchObject({ timestamp: '12:00:01', level: 'INFO', thread: '', message: 'Loading configuration...' });
+    expect(parseLog('[12:00:01 INFO]: Booting up Velocity 3.4.0...', 1))
+      .toMatchObject({ level: 'INFO', message: 'Booting up Velocity 3.4.0...' });
+    expect(parseLog('12:00:02 [WARNING] Forced host not found', 2))
+      .toMatchObject({ timestamp: '12:00:02', level: 'WARN', thread: '', message: 'Forced host not found' });
+    expect(parseLog('[9:05:00 SEVERE]: Error occurred', 3)).toMatchObject({ timestamp: '09:05:00', level: 'ERROR' });
+  });
+
+  test('vanilla, Fabric, Forge and NeoForge headers keep their thread', () => {
+    expect(parseLog('[23:21:51] [Server thread/INFO]: Starting minecraft server version 26.1.2', 0))
+      .toMatchObject({ timestamp: '23:21:51', thread: 'Server thread', level: 'INFO', message: 'Starting minecraft server version 26.1.2' });
+    expect(parseLog('[12:00:00] [main/WARN]: Mod fabric-api uses a deprecated entrypoint', 1))
+      .toMatchObject({ thread: 'main', level: 'WARN' });
+    expect(parseLog('[12:00:00] [modloading-worker-0/INFO] [net.minecraftforge.common.ForgeMod/FORGEMOD]: Forge mod loading', 2))
+      .toMatchObject({ thread: 'modloading-worker-0', level: 'INFO', message: 'Forge mod loading' });
+    expect(parseLog('[21Nov2026 23:21:58.123] [main/ERROR] [net.neoforged.fml.loading.FMLLoader/]: Failed', 3))
+      .toMatchObject({ timestamp: '23:21:58', thread: 'main', level: 'ERROR', message: 'Failed' });
+  });
+
+  test('bracketed text without a time stays raw', () => {
+    expect(parseLog('[Geyser-Spigot] Loading extensions', 0)).toMatchObject({ timestamp: '', level: 'UNKNOWN' });
+    expect(parseLog('[main/INFO] [x]: no time', 1)).toMatchObject({ timestamp: '', level: 'UNKNOWN' });
+  });
+});

@@ -131,6 +131,11 @@ export function LogView(props: LogViewProps) {
   const sourceLines = createMemo(() => groupLogEntries(props.lines(), continuations), {
     name: "log-view:source-lines",
   });
+  /** Some formats (Paper, Spigot, Velocity) name no thread, so the thread column stays out. */
+  const hasThreads = createMemo(
+    () => sourceLines().some((entry) => !isGap(entry) && entry.thread !== ""),
+    { name: "log-view:has-threads" },
+  );
   const visible = createMemo(
     () => {
       const filter = filterState();
@@ -265,6 +270,7 @@ export function LogView(props: LogViewProps) {
     <div
       data-vesta="console"
       data-metadata={metadata() ? "" : undefined}
+      data-threads={hasThreads() ? "" : undefined}
     >
       <header data-vesta="console-toolbar">
         <div data-vesta="console-search-group">
@@ -334,7 +340,7 @@ export function LogView(props: LogViewProps) {
             {t("console.wrap-lines")}
           </MenuCheckboxItem>
           <MenuCheckboxItem checked={metadata()} onChange={setMetadata}>
-            {t("console.show-levels-threads")}
+            {hasThreads() ? t("console.show-levels-threads") : t("console.show-levels")}
           </MenuCheckboxItem>
           <MenuSeparator />
           <MenuItem onSelect={() => props.onClearDisplay()}>

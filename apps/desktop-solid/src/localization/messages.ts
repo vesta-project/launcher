@@ -2260,6 +2260,7 @@ export const messageIds = [
   "console.copy-entire",
   "console.wrap-lines",
   "console.show-levels-threads",
+  "console.show-levels",
   "console.clear-display",
   "console.restore-display",
   "console.open-logs",
