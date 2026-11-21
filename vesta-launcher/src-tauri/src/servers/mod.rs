@@ -1002,18 +1002,23 @@ impl ServerManager {
                 return Err(error);
             }
         };
-        // Followers of one refresh consume its last observation, no extra HTTP.
-        if snapshot.status_observed_at_ms.is_some_and(|at| {
-            at >= vesta_server_client::now_ms() - started.elapsed().as_millis() as i64 - 250
-        }) {
+        // A manual refresh also reloads the Host's server-specific grants.
+        // Background status observations continue to share a recent result.
+        let refresh_host_access = interactive && snapshot.connection.sign_in_method == "host";
+        if !refresh_host_access
+            && snapshot.status_observed_at_ms.is_some_and(|at| {
+                at >= vesta_server_client::now_ms() - started.elapsed().as_millis() as i64 - 250
+            })
+        {
             return Ok(());
         }
         let result = async {
             // Learn effective access before requesting any privileged metadata.
             // Minecraft enrollment can be player-only, with no management grants.
-            if !slot
-                .capabilities_loaded
-                .load(std::sync::atomic::Ordering::Relaxed)
+            if refresh_host_access
+                || !slot
+                    .capabilities_loaded
+                    .load(std::sync::atomic::Ordering::Relaxed)
             {
                 snapshot.capabilities = client
                     .capabilities(snapshot.connection.role.as_deref())
