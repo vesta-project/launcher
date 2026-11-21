@@ -381,8 +381,7 @@ function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; o
         when={issued()}
         fallback={
           <div data-vesta="server-invite-form">
-            <Toggle checked={bulk()} onChange={setBulk} aria-label={t('servers.access.bulk-invite')} />
-            <span>{t('servers.access.bulk-invite')}</span>
+            <Toggle label={t('servers.access.bulk-invite')} checked={bulk()} onChange={setBulk} />
             <Show when={bulk()}><TextField label={t('servers.access.max-uses')} value={maxUses()} onChange={setMaxUses} type="number" min="1" /></Show>
             <Select aria-label={t('servers.access.role')} value={role() || assignable()[0]?.id} onChange={setRole} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
             <Select aria-label={t('servers.access.expiry')} value={minutes()} onChange={setMinutes}
