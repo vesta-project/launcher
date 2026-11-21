@@ -56,6 +56,8 @@ server-add-import-change = Choose another
 
 server-add-new-action = Create server
 server-add-review-checking = Checking with { $name }
+server-add-review-checking-files = { $name } is checking the folder's files
+server-add-review-checking-count = { $done } of { $total }
 server-add-review-subtitle = { $software } on { $name }
 server-add-review-minecraft = Minecraft { $version }
 server-add-review-software-build = { $software } build { $version }

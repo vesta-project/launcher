@@ -2,7 +2,7 @@
 // machine's own suggestions, so the quickest path is Continue, tick the EULA, Create. Restore
 // and Import share the same settings, the same review and the same progress screen. The job
 // itself lives in hosts-store, so leaving this page never stops the machine.
-import { Button, Checkbox, Combobox, NumberField, SegmentedControl, Select, Switch as Toggle, TextField } from '@vesta/ui';
+import { Button, Checkbox, Combobox, NumberField, Progress, SegmentedControl, Select, Switch as Toggle, TextField } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { Board } from '../../components/board';
@@ -785,7 +785,15 @@ function ReviewStep(props: { hostId: string; machine: string; task: AddTask; onE
       <div data-vesta="server-add-panel">
         <AddHeader kind={null} name={props.task.name || props.machine} line={t('server-add.on-machine', { name: props.machine })} />
         <Show when={props.task.job?.state === 'planning' || !props.task.job?.review} fallback={null}>
-          <Working label={t('server-add.review.checking', { name: props.machine })} />
+          {/* Importing reads and checksums every file first, which takes a while for a big folder. */}
+          <Show when={props.task.job?.progress && props.task.job.progress.filesTotal > 0 ? props.task.job.progress : null}
+            fallback={<Working label={t('server-add.review.checking', { name: props.machine })} />}>
+            {(progress) => (
+              <Progress size="sm" value={(progress().bytesTotal > 0 ? progress().bytesDone / progress().bytesTotal : progress().filesDone / progress().filesTotal) * 100}
+                label={t('server-add.review.checking-files', { name: props.machine })}
+                valueLabel={t('server-add.review.checking-count', { done: progress().filesDone.toLocaleString(), total: progress().filesTotal.toLocaleString() })} />
+            )}
+          </Show>
         </Show>
         <Show when={props.task.error}>{(error) => <p data-vesta="server-callout" data-tone="warning" role="alert">{t(addProblem(error(), props.task.mode))}</p>}</Show>
         <footer data-vesta="add-footer">

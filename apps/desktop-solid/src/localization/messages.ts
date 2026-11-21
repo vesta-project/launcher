@@ -4012,6 +4012,8 @@ export const messageIds = [
   "server-add.review.backup",
   "server-add.review.before",
   "server-add.review.checking",
+  "server-add.review.checking-files",
+  "server-add.review.checking-count",
   "server-add.review.fix-first",
   "server-add.review.free",
   "server-add.review.from",
