@@ -9,7 +9,7 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import {
   changeStepKind, followIndex, fromEditorDraft, insertStep, problemArea, removeStep, renameStep, reorderSteps, toEditorDraft,
-  workflowProblems, type DraftStep, type EditorDraft, type Problem, type ProblemArea,
+  workflowProblems, TEMPLATE_PROFILE, type DraftStep, type EditorDraft, type Problem, type ProblemArea,
 } from '../../../features/servers/automation-model';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
@@ -58,7 +58,8 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
   const detail = useServerResource(id, workflowResource, { args: () => props.workflowId, enabled: () => !isNew });
   const people = useAutomationPeople(id, () => props.snapshot, { users: () => true, profiles: () => canManage() });
   const [base, setBase] = createSignal<WorkflowDetail | null>(null, { name: 'server-automation-editor:base' });
-  const initialDraft = isNew ? takeHandOff() ?? keptDraft(untrack(id), 'new')?.draft ?? null : null;
+  // A new workflow starts from what was handed over (template, duplicate), what was left unsaved, or blank.
+  const initialDraft = isNew ? takeHandOff() ?? keptDraft(untrack(id), 'new')?.draft ?? draftFromTemplate(untrack(id), 'blank', '') : null;
   const [draft, setDraft] = createSignal<EditorDraft | null>(initialDraft, { name: 'server-automation-editor:draft' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-automation-editor:error' });
   const [stale, setStale] = createSignal(false, { name: 'server-automation-editor:stale' });
@@ -89,10 +90,6 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
   const setSteps = (update: (steps: DraftStep[]) => DraftStep[]) => setDraft((current) => (current ? { ...current, steps: update(current.steps) } : current));
   const steps = () => draft()?.steps ?? [];
 
-  // A new workflow starts from what was handed over (template, duplicate) or what was left unsaved.
-  if (isNew && !initialDraft) {
-    void draftFromTemplate(untrack(id), 'blank', '').then((blank) => { if (!untrack(draft)) setDraft(blank); });
-  }
   // An existing workflow follows its cached definition; someone else's save marks the edits stale.
   createEffect(() => detail.value(), (value) => {
     if (!value) return;
@@ -115,6 +112,20 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
     const current = untrack(draft);
     if (self && current && !current.executionPrincipalId) setDraft({ ...current, executionPrincipalId: self });
   }, { name: 'server-automation-editor:fill-principal' });
+  // A template picked before the backup profiles were known names a placeholder; use the server's first.
+  // Only the first answer counts, so a profile you pick later is never swapped out.
+  if (isNew) {
+    let filled = false;
+    createEffect(() => people.profiles(), (profiles) => {
+      const current = untrack(draft);
+      const first = profiles[0];
+      if (filled || !current || !first) return;
+      filled = true;
+      if (profiles.includes(TEMPLATE_PROFILE)) return;
+      if (!current.steps.some((entry) => entry.action.kind === 'backup' && entry.action.profile === TEMPLATE_PROFILE)) return;
+      setDraft({ ...current, steps: current.steps.map((entry) => (entry.action.kind === 'backup' && entry.action.profile === TEMPLATE_PROFILE ? { ...entry, action: { ...entry.action, profile: first } } : entry)) });
+    }, { name: 'server-automation-editor:fill-profile' });
+  }
 
   const select = (index: number | null) => setPanel(index === null ? null : { index, reveal: null });
 

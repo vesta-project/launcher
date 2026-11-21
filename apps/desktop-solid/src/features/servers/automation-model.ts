@@ -730,10 +730,13 @@ const step = (id: string, action: DraftAction, extra: Partial<DraftStep> = {}): 
   id, action, timeoutSecs: defaultTimeout(action), retries: { maxRetries: 0, backoffSecs: 0 }, onSuccess: { kind: 'next' }, onFailure: { kind: 'fail' }, ...extra,
 });
 
+/** The backup profile a template names before the server's own profiles are known. */
+export const TEMPLATE_PROFILE = 'daily';
+
 /** A starting point for a new workflow. Step text is user content and stays editable. */
 export function templateDraft(id: TemplateId, options: { name: string; principalId: string; offsetMinutes: number; profile?: string }): EditorDraft {
   const base = { name: options.name, executionPrincipalId: options.principalId, enabled: true, missedPolicy: { kind: 'skip_and_notify' } as MissedPolicy };
-  const profile = options.profile ?? 'daily';
+  const profile = options.profile ?? TEMPLATE_PROFILE;
   switch (id) {
     case 'nightly-backup':
       return {

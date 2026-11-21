@@ -1,5 +1,5 @@
 import { Badge, Button, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Switch, Tooltip, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { route } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
@@ -20,7 +20,7 @@ import { AutomationEmpty, TemplateMenuItems, templateLabels } from '../automatio
 import { DeleteWorkflowDialog, WorkflowEditor } from './automation-editor';
 import { RunList, useRunPolling } from './automation-runs';
 import {
-  decodeItem, draftFromTemplate, dropKeptDraft, encodeItem, handOffDraft, keptDraft, principalName, runState, triggerIcon, triggerText,
+  decodeItem, draftFromTemplate, dropKeptDraft, encodeItem, handOffDraft, keptDraft, principalName, runState, triggerIcon, triggerText, warmTemplateDefaults,
   useAutomationPeople, type AutomationPeople,
 } from './automation-shared';
 import '../../library/instance/settings-tab.css';
@@ -63,14 +63,14 @@ function AutomationHome(props: { snapshot: ServerSnapshot }) {
   const lastRuns = createMemo(() => lastRunByWorkflow(runs.value()?.items ?? []), { name: 'server-automation:last-runs' });
   const nameOf = (workflowId: string) => workflows.value()?.find((entry) => entry.id === workflowId)?.name ?? null;
 
-  const start = async (template: TemplateId) => {
-    setBusy('new');
-    try {
-      dropKeptDraft(id(), 'new');
-      handOffDraft(await draftFromTemplate(id(), template, template === 'blank' ? '' : t(templateLabels[template].name)));
-      transitionTo(`/servers/${id()}/automation/new`);
-    } finally { setBusy(null); }
+  // Opens the editor at once with what is cached. Waiting on the Host here left the click
+  // looking dead (and every template disabled) while a slow read was in flight.
+  const start = (template: TemplateId) => {
+    dropKeptDraft(id(), 'new');
+    handOffDraft(draftFromTemplate(id(), template, template === 'blank' ? '' : t(templateLabels[template].name)));
+    transitionTo(`/servers/${id()}/automation/new`);
   };
+  createEffect(() => canManage(), (manage) => { if (manage) warmTemplateDefaults(id()); }, { name: 'server-automation:warm-templates' });
   const edit = (workflow: WorkflowSummary) => transitionTo(`/servers/${id()}/automation/${encodeItem(workflow.id)}`);
   const duplicate = async (workflow: WorkflowSummary) => {
     setBusy(workflow.id);
@@ -122,8 +122,8 @@ function AutomationHome(props: { snapshot: ServerSnapshot }) {
         <span data-vesta="server-toolbar-spacer" />
         <PaneRefreshButton busy={workflows.refreshing() || runs.refreshing()} onClick={refresh} />
         <Show when={canManage() && !empty()}>
-          <Menu placement="bottom-end" trigger={(menu) => <Button {...menu} size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} disabled={busy() === 'new'}>{t('server-automation.new')}</Button>}>
-            <TemplateMenuItems onPick={(template) => void start(template)} />
+          <Menu placement="bottom-end" trigger={(menu) => <Button {...menu} size="sm" tone="accent" icon={<Icon name="icons/actions/add" />}>{t('server-automation.new')}</Button>}>
+            <TemplateMenuItems onPick={start} />
           </Menu>
         </Show>
       </div>
@@ -139,7 +139,7 @@ function AutomationHome(props: { snapshot: ServerSnapshot }) {
           <ServerErrorNote error={workflows.error()} onRetry={() => void workflows.refresh()} />
           <Show when={workflows.value()} fallback={<Show when={!workflows.error()}><p data-vesta="server-muted">{t('servers.loading')}</p></Show>}>
             {(list) => (
-              <Show when={list().length} fallback={<AutomationEmpty canManage={canManage()} busy={busy() === 'new'} onPick={(template) => void start(template)} />}>
+              <Show when={list().length} fallback={<AutomationEmpty canManage={canManage()} onPick={start} />}>
                 <ul data-vesta="server-automation-list" aria-label={t('server-automation.workflows')}>
                   <For each={list()} keyed={(workflow) => workflow.id}>
                     {(workflow) => (

@@ -250,16 +250,12 @@ export function BackupSetup(props: { snapshot: ServerSnapshot; onEnabled: (profi
 /** After setup: offer the nightly Automation template (pre-filled with the new profile). */
 export function BackupsEnabled(props: { snapshot: ServerSnapshot; profile: string; onDismiss: () => void; onRun: () => void }) {
   const canSchedule = () => gate(props.snapshot.capabilities, 'automation.manage') === 'allowed';
-  const [busy, setBusy] = createSignal(false, { name: 'server-backup-setup:scheduling' });
-  const schedule = async () => {
+  const schedule = () => {
     const id = props.snapshot.connection.id;
-    setBusy(true);
-    try {
-      const draft = await draftFromTemplate(id, 'nightly-backup', t(templateLabels['nightly-backup'].name));
-      // The template picks the first profile it finds; use the one just turned on.
-      handOffDraft({ ...draft, steps: draft.steps.map((step) => (step.action.kind === 'backup' ? { ...step, action: { ...step.action, profile: props.profile } } : step)) });
-      transitionTo(`/servers/${id}/automation/new`);
-    } finally { setBusy(false); }
+    const draft = draftFromTemplate(id, 'nightly-backup', t(templateLabels['nightly-backup'].name));
+    // The template picks the first profile it finds; use the one just turned on.
+    handOffDraft({ ...draft, steps: draft.steps.map((step) => (step.action.kind === 'backup' ? { ...step, action: { ...step.action, profile: props.profile } } : step)) });
+    transitionTo(`/servers/${id}/automation/new`);
   };
   return (
     <div data-vesta="server-callout" data-tone="success" role="status" data-server-backups-enabled>
@@ -270,7 +266,7 @@ export function BackupsEnabled(props: { snapshot: ServerSnapshot; profile: strin
           <Button size="sm" variant="outline" onClick={props.onRun}>{t('servers.backups.run')}</Button>
         </Show>
         <Show when={canSchedule()}>
-          <Button size="sm" tone="accent" icon={<Icon name="icons/content/timer" />} disabled={busy()} onClick={() => void schedule()}>{t('servers.backup-setup.schedule')}</Button>
+          <Button size="sm" tone="accent" icon={<Icon name="icons/content/timer" />} onClick={schedule}>{t('servers.backup-setup.schedule')}</Button>
         </Show>
       </div>
     </div>

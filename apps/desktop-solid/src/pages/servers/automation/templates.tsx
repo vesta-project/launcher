@@ -41,7 +41,7 @@ export function TemplateMenuItems(props: { onPick: (template: TemplateId) => voi
  * No workflows yet: what automation is for, then concrete starting points in place of the
  * list. People who can't create workflows are told who can instead.
  */
-export function AutomationEmpty(props: { canManage: boolean; busy: boolean; onPick: (template: TemplateId) => void }) {
+export function AutomationEmpty(props: { canManage: boolean; onPick: (template: TemplateId) => void }) {
   return (
     <EmptyState
       variant="inline"
@@ -53,12 +53,11 @@ export function AutomationEmpty(props: { canManage: boolean; busy: boolean; onPi
         label: t(templateLabels[template].name),
         description: t(templateLabels[template].description),
         icon: templateLabels[template].icon,
-        disabled: props.busy,
         onSelect: () => props.onPick(template),
       })) : undefined}
     >
       <Show when={props.canManage}>
-        <Button variant="outline" icon={<Icon name="icons/actions/add" />} disabled={props.busy} onClick={() => props.onPick('blank')}>{t('server-automation.start-scratch')}</Button>
+        <Button variant="outline" icon={<Icon name="icons/actions/add" />} onClick={() => props.onPick('blank')}>{t('server-automation.start-scratch')}</Button>
       </Show>
     </EmptyState>
   );

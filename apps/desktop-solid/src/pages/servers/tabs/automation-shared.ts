@@ -6,7 +6,7 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { localOffsetMinutes, stepSummary, templateDraft, triggerSentence, type EditorDraft, type TemplateId } from '../../../features/servers/automation-model';
 import { gate } from '../../../features/servers/capabilities';
-import { readServerResource, useServerResource } from '../../../features/servers/resources';
+import { peekServerResource, prefetchServerResource, useServerResource } from '../../../features/servers/resources';
 import { backupsResource } from '../../../features/servers/server-resources';
 import type { ConnectionId, ServerSnapshot } from '../../../features/servers/native';
 import type { ActionKind, TriggerKind, WorkflowTrigger } from '../../../features/servers/native-automation';
@@ -38,12 +38,15 @@ export function principalName(people: AutomationPeople, principalId: string) {
   return people.users().find((user) => user.id === principalId)?.displayName ?? t('server-automation.someone-else');
 }
 
-/** A template as a draft for this server: you run it, at this computer's offset, with the first backup profile. */
-export async function draftFromTemplate(id: ConnectionId, template: TemplateId, name: string): Promise<EditorDraft> {
-  const [self, backups] = await Promise.all([
-    readServerResource(id, automationSelfResource).catch(() => null),
-    readServerResource(id, backupsResource).catch(() => null),
-  ]);
+/**
+ * A template as a draft for this server: you run it, at this computer's offset, with the first
+ * backup profile. Built from what is already cached, so picking a template opens the editor at
+ * once even when the Host is slow to answer. The editor fills in your principal and backup
+ * profile when they arrive.
+ */
+export function draftFromTemplate(id: ConnectionId, template: TemplateId, name: string): EditorDraft {
+  const self = peekServerResource(id, automationSelfResource);
+  const backups = peekServerResource(id, backupsResource);
   return templateDraft(template, { name, principalId: self?.principalId ?? '', offsetMinutes: localOffsetMinutes(), profile: backups?.profiles[0]?.name });
 }
 
@@ -178,4 +181,10 @@ export function stepText(action: Parameters<typeof stepSummary>[0]) {
 export function triggerText(trigger: WorkflowTrigger) {
   const sentence = triggerSentence(trigger, weekdayName);
   return t(sentence.message, sentence.args);
+}
+
+/** Reads what a template draft needs ahead of the pick, so it is usually cached by then. */
+export function warmTemplateDefaults(id: ConnectionId) {
+  prefetchServerResource(id, automationSelfResource);
+  prefetchServerResource(id, backupsResource);
 }
