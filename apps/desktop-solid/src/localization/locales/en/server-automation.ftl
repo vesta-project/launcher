@@ -344,11 +344,7 @@ server-automation-select-step-view = Choose a step to see what it does.
 server-automation-timing-failure = Timing and failure
 server-automation-timeout-after = Times out after { $time }
 server-automation-advanced = Advanced
-server-automation-remove-title = Remove “{ $name }”?
-server-automation-remove-referenced = { $count ->
-    [one] Step { $name } jumps to this step. After removing it, that jump goes back to its default: continue, or stop as failed.
-   *[other] Steps { $name } jump to this step. After removing it, those jumps go back to their defaults: continue, or stop as failed.
-  }
+server-automation-step-removed = Removed “{ $name }”
 server-automation-leave-title = Save changes to { $name }?
 server-automation-leave-description = You changed this workflow but haven't saved it. Changes you don't save are lost.
 server-automation-leave-description-invalid = You changed this workflow but haven't saved it, and it has problems to fix before it can be saved. Changes you don't save are lost.

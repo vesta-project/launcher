@@ -4,11 +4,11 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled
 import { navigate, setLeaveGuard } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
-import { ConfirmDialog, UnsavedChangesDialog } from '../../../components/confirm-dialog';
+import { UnsavedChangesDialog } from '../../../components/confirm-dialog';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import {
-  changeStepKind, followIndex, fromEditorDraft, insertStep, problemArea, removeStep, renameStep, reorderSteps, stepReferences, toEditorDraft,
+  changeStepKind, followIndex, fromEditorDraft, insertStep, problemArea, removeStep, renameStep, reorderSteps, toEditorDraft,
   workflowProblems, type DraftStep, type EditorDraft, type Problem, type ProblemArea,
 } from '../../../features/servers/automation-model';
 import { gate } from '../../../features/servers/capabilities';
@@ -68,7 +68,6 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
   const [deleting, setDeleting] = createSignal(false, { name: 'server-automation-editor:deleting' });
   const [panel, setPanel] = createSignal<Panel | null>(null, { name: 'server-automation-editor:panel' });
   const [triggerOpen, setTriggerOpen] = createSignal(false, { name: 'server-automation-editor:trigger-open' });
-  const [removing, setRemoving] = createSignal<number | null>(null, { name: 'server-automation-editor:removing' });
   const [leaving, setLeaving] = createSignal<string | null>(null, { name: 'server-automation-editor:leaving' });
   const [narrow, setNarrow] = createSignal(false, { name: 'server-automation-editor:narrow' });
   const intents = new IntentMemo();
@@ -255,22 +254,28 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
     setSteps((current) => insertStep(current, at, kind, people.profiles()[0]));
     select(at);
   };
+  /**
+   * Removing only changes the unsaved draft, so it happens at once. Undo brings the step back
+   * with the jumps that pointed at it, or just the step if the list changed in between.
+   */
   const remove = (index: number) => {
-    setSteps((current) => removeStep(current, index));
-    setRemoving(null);
+    const before = steps();
+    const step = before[index];
+    if (!step) return;
+    const after = removeStep(before, index);
+    setSteps(() => after);
     const open = panel();
     if (open) setPanel(open.index === index ? null : { index: open.index > index ? open.index - 1 : open.index, reveal: null });
-  };
-  /** Removing a step other steps jump to asks first: those jumps fall back to their defaults. */
-  const askRemove = (index: number) => {
-    const step = steps()[index];
-    if (step && stepReferences(steps(), step.id).some((from) => from !== index)) setRemoving(index);
-    else remove(index);
-  };
-  const referencing = () => {
-    const index = removing();
-    const step = index === null ? null : steps()[index];
-    return step ? stepReferences(steps(), step.id).filter((from) => from !== index).map((from) => from + 1) : [];
+    toast.show({ title: t('server-automation.step-removed', { name: stepText(step.action) }), tone: 'neutral', actions: [{ label: t('common.undo'), onClick: () => {
+      setSteps((current) => {
+        if (current === after) return before;
+        if (current.some((entry) => entry.id === step.id)) return current;
+        const next = [...current];
+        next.splice(Math.min(index, next.length), 0, step);
+        return next;
+      });
+      select(index);
+    } }] });
   };
 
   // ------------------------------------------------------------ problems
@@ -326,7 +331,7 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
           onChange={(next) => setSteps((current) => current.map((entry, at) => (at === index ? next : entry)))}
           onKind={(kind) => setSteps((current) => changeStepKind(current, index, kind, people.profiles()[0]))}
           onRename={(value) => setSteps((current) => renameStep(current, index, value))}
-          onRemove={() => askRemove(index)} onMove={(by) => reorder(index, index + by)} />
+          onRemove={() => remove(index)} onMove={(by) => reorder(index, index + by)} />
       )}
     </Show>
   );
@@ -452,10 +457,6 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
             transitionTo(listPath());
           }} />}
       </Show>
-      <ConfirmDialog open={removing() !== null} tone="danger" confirmLabel={t('server-automation.remove-step')}
-        title={t('server-automation.remove-title', { name: removing() !== null && steps()[removing()!] ? stepText(steps()[removing()!]!.action) : '' })}
-        description={referencing().length ? t('server-automation.remove-referenced', { count: referencing().length, name: referencing().join(', ') }) : undefined}
-        onCancel={() => setRemoving(null)} onConfirm={() => { const index = removing(); if (index !== null) remove(index); }} />
 
       <UnsavedChangesDialog open={!!leaving()} title={t('server-automation.leave-title', { name: draft()?.name || t('server-automation.new-title') })}
         description={t(problems().length ? 'server-automation.leave-description-invalid' : 'server-automation.leave-description')}
