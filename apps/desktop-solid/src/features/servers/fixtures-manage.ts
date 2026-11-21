@@ -7,7 +7,7 @@ import type {
   AccessSources, BackupJob, BackupOverview, BackupSnapshot, BackupStorage, Invitation, IssuedInvitation,
   PackOutcome, RoleCapabilityInfo, RoleDraft, RoleOverride, RolePatch, RoleSummary, ServerDevice, ServerUser,
 } from './native-manage';
-import { capabilitiesForRole, gate } from './capabilities';
+import { capabilitiesForRole, gate, roleKey } from './capabilities';
 import type { BackupConfiguration, BackupConfigDraft, BackupConfigOutcome, BackupPolicy, BackupPolicyDraft, BackupPolicyOutcome, BackupProfileConfig } from './native-backups-config';
 import type { BackupHistory, BackupPoint } from './native-backup-history';
 
@@ -154,7 +154,7 @@ export function createManageFixtures(host: ManageHost) {
     return value;
   };
   const callerRank = (id: ConnectionId) => {
-    const role = host.server(id).snapshot.connection.role ?? 'public';
+    const role = roleKey(host.server(id).snapshot.connection.role ?? 'public');
     return builtinRoles.find((entry) => entry.id === role)?.rank ?? 1;
   };
   const job = (id: ConnectionId, profile: string, kind: BackupJob['kind'], requestedBy = 'PlayerOne'): BackupJob => {

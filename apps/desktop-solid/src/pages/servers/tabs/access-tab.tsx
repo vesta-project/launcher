@@ -22,7 +22,7 @@ import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts'
 import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
 import { ExceptionsEditor, RolesView, assignableRoles, myRank } from './access-roles';
-import { roleCatalogResource } from '../../../features/servers/server-resources';
+import { roleCatalogResource, rolesViewResource } from '../../../features/servers/server-resources';
 import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
 import type { RoleOverride } from '../../../features/servers/native-manage';
 
@@ -62,8 +62,12 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
 
 /** Roles from the shared cache; an unavailable list offers nothing rather than guessing. */
 function useRoles(snapshot: () => ServerSnapshot) {
-  const roles = useServerResource(stableConnectionId(snapshot), rolesResource);
-  return () => roles.value() ?? [];
+  // The versioned list is what role edits write, so custom roles show up as soon as they're
+  // saved; older Vesta Servers without it keep the plain list.
+  const id = stableConnectionId(snapshot);
+  const view = useServerResource(id, rolesViewResource);
+  const legacy = useServerResource(id, rolesResource, { enabled: () => !!view.error() });
+  return () => view.value()?.roles ?? legacy.value() ?? [];
 }
 
 /**
