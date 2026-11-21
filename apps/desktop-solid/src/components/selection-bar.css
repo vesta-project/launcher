@@ -1,0 +1,22 @@
+/* SelectionBar: clear, count, then bulk actions pushed to the end. */
+@layer launcher {
+  :where([data-vesta="selection-bar"]) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="selection-bar-count"]) {
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="selection-bar-actions"]) {
+    display: flex;
+    gap: var(--vesta-space-2);
+    margin-inline-start: auto;
+  }
+}

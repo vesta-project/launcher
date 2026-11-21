@@ -25,6 +25,7 @@ import { projectPath } from "../../../features/browse/browse-model";
 import { prefetchProject } from "../../../features/browse/browse-projects";
 import { createSearchQuery } from "../../../components/search-query";
 import { EmptyState } from "../../../components/empty-state";
+import { SelectionBar } from "../../../components/selection-bar";
 import { VirtualList } from "../../../components/virtual-list";
 import { Icon } from "../../../components/icon";
 import {
@@ -454,16 +455,7 @@ function ResourceList(props: {
             </div>
           }
         >
-          <div data-vesta="resources-selection" class="resources-bar">
-            <IconButton
-              size="sm"
-              variant="ghost"
-              label={t("resources.clear-selection")}
-              icon={<Icon name="icons/actions/close" />}
-              onClick={clear}
-            />
-            <strong>{t("resources.selected", { count: count() })}</strong>
-            <span data-vesta="resources-selection-actions">
+          <SelectionBar label={t("resources.selected", { count: count() })} clearLabel={t("resources.clear-selection")} onClear={clear}>
               <Show when={selectedUpdates().length}>
                 <Button
                   size="sm"
@@ -500,8 +492,7 @@ function ResourceList(props: {
               >
                 {t("resources.remove-selected")}
               </Button>
-            </span>
-          </div>
+          </SelectionBar>
         </Show>
       </div>
 

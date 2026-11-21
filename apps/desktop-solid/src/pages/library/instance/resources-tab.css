@@ -48,17 +48,6 @@
     );
   }
 
-  :where([data-vesta="resources-selection"] > strong) {
-    font-size: var(--vesta-text-sm);
-    font-variant-numeric: tabular-nums;
-  }
-
-  :where([data-vesta="resources-selection-actions"]) {
-    display: flex;
-    gap: var(--vesta-space-2);
-    margin-inline-start: auto;
-  }
-
   .resources-type {
     flex: none;
     inline-size: 140px;

@@ -3,6 +3,7 @@ import { Badge, Button, Checkbox, Dialog, IconButton, Menu, MenuItem, MenuSepara
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { navigate } from '../../../app/router';
 import { EmptyState } from '../../../components/empty-state';
+import { SelectionBar } from '../../../components/selection-bar';
 import { Icon } from '../../../components/icon';
 import { VirtualList } from '../../../components/virtual-list';
 import { projectPath, sourceById } from '../../../features/browse/browse-model';
@@ -257,16 +258,12 @@ export function ModpackContent() {
             </Show>
           </div>
         }>
-          <div data-vesta="resources-selection" class="resources-bar">
-            <IconButton size="sm" variant="ghost" label={t('server-pack.clear-selection')} icon={<Icon name="icons/actions/close" />} onClick={() => setSelected([])} />
-            <strong>{t('server-pack.selected', { count: chosen().length })}</strong>
-            <span data-vesta="resources-selection-actions">
+          <SelectionBar label={t('server-pack.selected', { count: chosen().length })} clearLabel={t('server-pack.clear-selection')} onClear={() => setSelected([])}>
               <Button size="sm" variant="outline" disabled={busy()} onClick={() => setRequired(chosen(), bulkRequiredTarget(manifest().entries, chosen()))}>
                 {t(bulkRequiredTarget(manifest().entries, chosen()) ? 'server-pack.make-required' : 'server-pack.make-optional')}
               </Button>
               <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={busy()} onClick={() => setRemoving(chosen())}>{t('server-pack.remove-selected')}</Button>
-            </span>
-          </div>
+          </SelectionBar>
         </Show>
       </div>
 
