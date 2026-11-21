@@ -106,15 +106,10 @@
     font-size: var(--vesta-text-xs);
   }
 
-  :where([data-vesta="backup-commit-meta"] code) {
-    color: var(--vesta-color-text-subtle, var(--vesta-color-text-muted));
-    font-family: var(--vesta-font-mono);
-  }
-
   :where([data-vesta="backup-commit-kept"]) {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--vesta-space-1);
     color: var(--vesta-color-accent-text);
     font-size: var(--vesta-text-xs);
   }

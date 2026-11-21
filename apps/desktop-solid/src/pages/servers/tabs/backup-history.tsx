@@ -129,7 +129,6 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
               <p data-vesta="backup-commit-meta">
                 <span>{new Date(point().time).toLocaleString()}</span>
                 <Show when={point().label}><span>{when(point().time)}</span></Show>
-                <code>{point().id.slice(0, 8)}</code>
               </p>
             </div>
             <Show when={canRestore() && naming() === null}>

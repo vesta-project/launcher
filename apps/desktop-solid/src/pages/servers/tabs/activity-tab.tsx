@@ -11,6 +11,7 @@ import { useServerResource } from '../../../features/servers/resources';
 import { operationsResource, operationHistoryResource } from '../../../features/servers/server-resources';
 import type { ServerOperation, ServerSnapshot } from '../../../features/servers/native';
 import { ServerErrorNote } from '../parts';
+import { PaneRefreshButton } from '../refresh-button';
 
 const stateTone = (operation: ServerOperation): Tone => {
   if (operation.reconciling) return 'warning';
@@ -98,7 +99,7 @@ export function ActivityTab(props: { snapshot: ServerSnapshot }) {
           ]}
         />
         <span data-vesta="server-toolbar-spacer" />
-        <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/refresh" />} disabled={refreshing()} onClick={() => void refresh()}>{t('servers.refresh')}</Button>
+        <PaneRefreshButton busy={refreshing()} onClick={() => void refresh()} />
       </div>
       <div data-vesta="server-pane-body">
         <ServerErrorNote error={cursor() ? history.error() : tasks.error()} onRetry={() => void refresh()} />

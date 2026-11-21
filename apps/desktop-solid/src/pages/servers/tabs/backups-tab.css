@@ -28,7 +28,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: var(--vesta-space-4) var(--vesta-space-6, 32px);
+    gap: var(--vesta-space-4) var(--vesta-space-6);
     padding: var(--vesta-space-3) var(--vesta-space-4);
   }
 
@@ -135,7 +135,7 @@
 
   :where([data-vesta="backup-advanced"]):hover { color: var(--vesta-color-text); }
   :where([data-vesta="backup-advanced"]):focus-visible { outline: 2px solid var(--vesta-color-accent); outline-offset: 1px; }
-  :where([data-vesta="backup-advanced"]) > :first-child { transition: rotate 120ms ease; }
+  :where([data-vesta="backup-advanced"]) > :first-child { transition: rotate var(--vesta-duration-fast) var(--vesta-ease-standard); }
   :where([data-vesta="backup-advanced"][aria-expanded="true"]) > :first-child { rotate: 90deg; }
 
   :where([data-vesta="backup-form-actions"]) {
@@ -150,7 +150,7 @@
   :where([data-vesta="backup-location"]) {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--vesta-space-1-5);
     min-inline-size: 0;
     margin: 0;
     color: var(--vesta-color-text-muted);

@@ -334,6 +334,10 @@
     padding: var(--instance-pane-padding-block) var(--instance-gutter);
   }
   :where([data-vesta="server-toolbar-spacer"]) { flex: 1; }
+  /* A row's primary action (Run now) shows on hover or keyboard focus, like the play button on cards. */
+  :where([data-row-reveal]) { opacity: 0; transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard); }
+  :where(:is([data-vesta="server-automation-row"], [data-vesta="server-file-row"]):is(:hover, :focus-within)) :where([data-row-reveal]) { opacity: 1; }
+  @media (hover: none) { :where([data-row-reveal]) { opacity: 1; } }
 
   /* Scrolling column: children keep their height (see instance-settings-scroll). */
   :where([data-vesta="server-pane-body"]) > * { flex-shrink: 0; }

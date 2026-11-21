@@ -17,19 +17,15 @@ import type { ServerCommandError, ServerSnapshot } from '../../../features/serve
 import type { BackupJob } from '../../../features/servers/native-manage';
 import type { BackupPoint } from '../../../features/servers/backup-graph-model';
 import { BackupHistory } from './backup-history';
+import { formatBytes } from '../../../features/servers/files-model';
 import { ServerErrorNote } from '../parts';
+import { PaneRefreshButton } from '../refresh-button';
 import { backupsConfigured } from '../../../features/servers/shell-model';
 import { BackupProfilesEditor, BackupSetup, BackupsEnabled, retentionSummary, retentionText as retention } from './backup-profiles';
 import '../../library/instance/settings-tab.css';
 
-const bytes = (value: number | null | undefined) => {
-  if (value === null || value === undefined) return '—';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let amount = value;
-  let unit = 0;
-  while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++; }
-  return `${amount >= 100 || unit === 0 ? Math.round(amount) : amount.toFixed(1)} ${units[unit]}`;
-};
+/** Same units as the Files tab, so a size reads the same everywhere on a server. */
+const bytes = (value: number | null | undefined) => (value === null || value === undefined ? '' : formatBytes(value));
 
 const jobTone = (job: BackupJob): Tone =>
   job.state === 'succeeded' ? 'success' : job.state === 'failed' || job.state === 'recovery_required' ? 'danger' : job.state === 'uncertain' ? 'warning' : 'accent';
@@ -134,9 +130,8 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
   return (
     <div data-vesta="server-activity">
       <div data-vesta="pane-toolbar">
-        <span data-vesta="server-toolbar-title">{t('servers.tab.backups')}</span>
         <span data-vesta="server-toolbar-spacer" />
-        <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/refresh" />} disabled={loading()} onClick={() => void refresh()}>{t('servers.refresh')}</Button>
+        <PaneRefreshButton busy={loading()} onClick={() => void refresh()} />
       </div>
       <div data-vesta="instance-settings-scroll">
         <ServerErrorNote error={error()} onRetry={() => void refresh()} />
@@ -289,15 +284,15 @@ function RestoreDialog(props: { snapshot: ServerSnapshot; profile: string; point
     finally { setBusy(false); }
   };
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')} dismissible={!busy()}
       open
-      onOpenChange={(open) => { if (!open) props.onClose(); }}
+      onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
       title={t('servers.backups.restore-title')}
       description={t('servers.backups.restore-description', { time: new Date(props.point.time).toLocaleString() })}
       size="sm"
       footer={
         <>
-          <Button variant="ghost" onClick={props.onClose}>{t('common.cancel')}</Button>
+          <Button variant="ghost" disabled={busy()} onClick={props.onClose}>{t('common.cancel')}</Button>
           <Show
             when={prepared()}
             fallback={<Button tone="danger" variant="outline" disabled={busy() || !stopped()} onClick={() => void prepare()}>{t('servers.backups.prepare')}</Button>}

@@ -14,6 +14,7 @@ import { serverCommand, useServersClock } from '../../../features/servers/store'
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { RunSummary, WorkflowSummary } from '../../../features/servers/native-automation';
 import { ServerErrorNote } from '../parts';
+import { PaneRefreshButton } from '../refresh-button';
 import { invalidateAutomation, runPageResource, workflowResource, workflowsResource } from '../automation/resources';
 import { AutomationEmpty, TemplateMenuItems, templateLabels } from '../automation/templates';
 import { DeleteWorkflowDialog, WorkflowEditor } from './automation-editor';
@@ -119,9 +120,9 @@ function AutomationHome(props: { snapshot: ServerSnapshot }) {
         <SegmentedControl aria-label={t('server-automation.view')} value={view()} onChange={(value) => choose(value as 'workflows' | 'runs')}
           options={[{ value: 'workflows', label: t('server-automation.workflows') }, { value: 'runs', label: t('server-automation.recent-runs') }]} />
         <span data-vesta="server-toolbar-spacer" />
-        <Button variant="ghost" icon={<Icon name="icons/actions/refresh" />} disabled={workflows.refreshing() || runs.refreshing()} onClick={refresh}>{t('servers.refresh')}</Button>
+        <PaneRefreshButton busy={workflows.refreshing() || runs.refreshing()} onClick={refresh} />
         <Show when={canManage() && !empty()}>
-          <Menu placement="bottom-end" trigger={(menu) => <Button {...menu} tone="accent" icon={<Icon name="icons/actions/add" />} disabled={busy() === 'new'}>{t('server-automation.new')}</Button>}>
+          <Menu placement="bottom-end" trigger={(menu) => <Button {...menu} size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} disabled={busy() === 'new'}>{t('server-automation.new')}</Button>}>
             <TemplateMenuItems onPick={(template) => void start(template)} />
           </Menu>
         </Show>
@@ -198,7 +199,7 @@ function WorkflowRow(props: {
       <div data-vesta="server-automation-row-actions">
         <Show when={manual() && props.canManage}>
           <Tooltip content={t('server-automation.run-needs-enabled')} disabled={props.workflow.enabled} trigger={(tooltip) => (
-            <span {...tooltip}>
+            <span {...tooltip} data-row-reveal>
               <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/play" />} disabled={!props.workflow.enabled || props.busy} onClick={() => props.onRun()}>{t('server-automation.run-now')}</Button>
             </span>
           )} />
