@@ -1,6 +1,6 @@
 import { refreshUnedited } from '../../../features/servers/edit-revision';
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
-import { Badge, Button, NumberField, SegmentedControl, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
+import { Badge, Button, NumberField, SegmentedControl, Select, Skeleton, Switch, TextArea, TextField, toast } from '@vesta/ui';
 import { For, Show, createMemo, createSignal, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from '../../../components/icon';
@@ -9,13 +9,16 @@ import { formatList, t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import {
   MAX_KEEP, MAX_PROFILES, diffCount, draftDiff, editDraft, keepsEverything, nextProfileName, parseList, profileProblems, retentionAdvanced,
-  retentionForm, setupDraft, suggestedProfile, withRetention, type ProfileProblem, type Retention, type RetentionForm,
+  retentionForm, setupDraft, sizeBytes, sizeParts, SIZE_UNITS, suggestedProfile, usageShare, withRetention,
+  type ProfileProblem, type Retention, type RetentionForm, type SizeUnit,
 } from '../../../features/servers/backup-setup-model';
+import { formatBytes } from '../../../features/servers/files-model';
+import type { BackupProfileStorage } from '../../../features/servers/native-manage';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { IntentMemo } from '../../../features/servers/model';
 import { invalidateServerResources, useServerResource } from '../../../features/servers/resources';
-import { backupConfigResource } from '../../../features/servers/server-resources';
+import { backupConfigResource, backupStorageResource } from '../../../features/servers/server-resources';
 import { serverCommand } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { BackupConfigDraft, BackupConfiguration, BackupProfileConfig } from '../../../features/servers/native-backups-config';
@@ -43,6 +46,7 @@ const problemText: Record<ProfileProblem, MessageId> = {
   'keep-range': 'servers.backup-setup.keep-range',
   include: 'servers.backup-setup.include-problem',
   exclude: 'servers.backup-setup.exclude-problem',
+  'size-limit': 'servers.backup-setup.size-problem',
 };
 
 /** One "keep" rule: the words before the count, the field it writes and the unit after it. */
@@ -60,7 +64,48 @@ const LEGACY: readonly KeepRule[] = [
 ];
 
 /** Name, mode, retention and scope of one profile, grouped by what gets copied and kept. */
-function ProfileFields(props: { connectionId: string; row: Row; others: readonly BackupProfileConfig[]; readOnly?: boolean; onChange: (patch: Partial<Row>) => void }) {
+/**
+ * One optional size limit: off means unlimited. Turning it on starts from `fallback`; the
+ * number and unit stay as typed until they make a usable size.
+ */
+function SizeLimitField(props: { label: string; value: number | null; fallback: number; disabled?: boolean; onChange: (bytes: number | null) => void }) {
+  const parts = () => sizeParts(props.value);
+  const [unit, setUnit] = createSignal<SizeUnit>(untrack(() => parts()?.unit ?? 'GB'), { name: 'server-backup-size:unit' });
+  const shownUnit = () => parts()?.unit ?? unit();
+  return (
+    <div data-vesta="backup-size-limit">
+      <Switch size="sm" label={props.label} checked={props.value !== null} disabled={props.disabled}
+        onChange={(on: boolean) => props.onChange(on ? props.fallback : null)} />
+      <Show when={parts()}>
+        {(current) => (
+          <span data-vesta="backup-size-input">
+            <NumberField size="sm" aria-label={props.label} value={current().value} min={1} step={current().unit === 'GB' ? 0.5 : 50} disabled={props.disabled}
+              onChange={(next: number) => { const bytes = sizeBytes(next, shownUnit()); if (bytes) props.onChange(bytes); }} />
+            <Select size="sm" aria-label={t('servers.backup-setup.size-unit')} value={shownUnit()} disabled={props.disabled}
+              options={SIZE_UNITS.map((entry) => ({ value: entry, label: entry }))}
+              onChange={(next) => { setUnit(next as SizeUnit); const bytes = sizeBytes(current().value, next as SizeUnit); if (bytes) props.onChange(bytes); }} />
+          </span>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** A profile's stored size against its limit, styled like the Storage panel's meter. */
+export function ProfileUsage(props: { used: number; limit: number | null }) {
+  return (
+    <Show when={usageShare(props.used, props.limit) !== null} fallback={<span data-vesta="backup-form-help">{t('servers.backup-setup.usage', { value: formatBytes(props.used) })}</span>}>
+      <div data-vesta="server-backup-meter" role="meter" aria-valuenow={props.used} aria-valuemin={0} aria-valuemax={props.limit ?? 0} aria-label={t('servers.backup-setup.max-collection')}>
+        <span data-vesta="server-backup-meter-track" data-full={usageShare(props.used, props.limit)! >= 0.9 ? '' : undefined}>
+          <span style={{ 'inline-size': `${usageShare(props.used, props.limit)! * 100}%` }} />
+        </span>
+        <small>{t('servers.backup-setup.usage-of', { value: formatBytes(props.used), limit: formatBytes(props.limit ?? 0) })}</small>
+      </div>
+    </Show>
+  );
+}
+
+function ProfileFields(props: { connectionId: string; row: Row; others: readonly BackupProfileConfig[]; readOnly?: boolean; usage?: BackupProfileStorage; onChange: (patch: Partial<Row>) => void }) {
   const profile = () => fromRow(props.row);
   const problems = () => profileProblems(profile(), props.others);
   const has = (problem: ProfileProblem) => problems().includes(problem);
@@ -151,6 +196,21 @@ function ProfileFields(props: { connectionId: string; row: Row; others: readonly
           <Show when={!has('keep-range') && keepsEverything(props.row.profile)}>
             <p data-vesta="server-callout" data-tone="warning">{t('servers.backup-setup.keeps-everything')}</p>
           </Show>
+        </div>
+
+        <div data-vesta="backup-form-field">
+          <span data-vesta="backup-form-label">{t('servers.backup-setup.size-limits')}</span>
+          <div data-vesta="backup-size-limits">
+            <SizeLimitField label={t('servers.backup-setup.max-snapshot')} value={props.row.profile.maxSnapshotBytes ?? null} fallback={5 * 1024 ** 3}
+              disabled={props.readOnly} onChange={(maxSnapshotBytes) => patch({ maxSnapshotBytes })} />
+            <SizeLimitField label={t('servers.backup-setup.max-collection')} value={props.row.profile.maxCollectionBytes ?? null} fallback={20 * 1024 ** 3}
+              disabled={props.readOnly} onChange={(maxCollectionBytes) => patch({ maxCollectionBytes })} />
+          </div>
+          <Show when={props.usage}>
+            {(usage) => <ProfileUsage used={usage().collectionBytes} limit={props.row.profile.maxCollectionBytes ?? null} />}
+          </Show>
+          <span data-vesta="backup-form-help">{t('servers.backup-setup.size-help')}</span>
+          <Show when={has('size-limit')}><span role="alert">{t('servers.backup-setup.size-problem')}</span></Show>
         </div>
       </div>
     </div>
@@ -281,6 +341,8 @@ export function BackupsEnabled(props: { snapshot: ServerSnapshot; profile: strin
 export function BackupProfilesEditor(props: { snapshot: ServerSnapshot; actions: (name: string) => JSX.Element; details?: (name: string) => JSX.Element }) {
   const connection = stableConnectionId(() => props.snapshot);
   const config = useServerResource(connection, backupConfigResource);
+  const storage = useServerResource(connection, backupStorageResource);
+  const usageOf = (name: string) => storage.value()?.profiles?.find((entry) => entry.name === name);
   const base = createMemo(() => { const value = config.value(); return value ? editDraft(value) : null; }, { name: 'server-backup-config:base' });
   const [rows, rawSetRows] = createSignal<Row[] | null>(null, { name: 'server-backup-config:rows' });
   const editRevision = useEditRevision(() => config.value()?.revision);
@@ -387,6 +449,9 @@ export function BackupProfilesEditor(props: { snapshot: ServerSnapshot; actions:
                           </Show>
                         </span>
                         <span data-vesta="setting-row-description">{retentionText(row().profile)}</span>
+                        <Show when={!isOpen() && !!row().profile.maxCollectionBytes && usageOf(row().profile.name)}>
+                          {(usage) => <ProfileUsage used={usage().collectionBytes} limit={row().profile.maxCollectionBytes ?? null} />}
+                        </Show>
                       </div>
                       <div data-vesta="setting-row-control">
                         <Show when={saved() && !count()}>{props.actions(row().profile.name)}</Show>
@@ -398,7 +463,7 @@ export function BackupProfilesEditor(props: { snapshot: ServerSnapshot; actions:
                     </div>
                     <Show when={isOpen()}>
                       <div data-vesta="settings-reveal">
-                        <ProfileFields connectionId={props.snapshot.connection.id} row={row()} others={others(row().key)} onChange={(patch) => edit(row().key, patch)} />
+                        <ProfileFields connectionId={props.snapshot.connection.id} row={row()} others={others(row().key)} usage={usageOf(renamed(row()) ?? row().profile.name)} onChange={(patch) => edit(row().key, patch)} />
                         <Show when={renamed(row())}>
                           {(old) => <p data-vesta="server-callout" data-tone="neutral">{t('servers.backup-setup.rename-note', { name: old() })}</p>}
                         </Show>

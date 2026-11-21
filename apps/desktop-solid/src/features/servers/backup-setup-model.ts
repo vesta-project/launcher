@@ -72,7 +72,7 @@ export function nextProfileName(taken: readonly string[]): string {
   }
 }
 
-export type ProfileProblem = 'name' | 'name-taken' | 'keep-range' | 'include' | 'exclude';
+export type ProfileProblem = 'name' | 'name-taken' | 'keep-range' | 'include' | 'exclude' | 'size-limit';
 
 const control = (text: string) => [...text].some((char) => char.charCodeAt(0) < 0x20);
 const relativePath = (path: string) => path.length > 0 && path.length <= 512 && !path.startsWith('/') && !control(path)
@@ -96,6 +96,7 @@ export function profileProblems(profile: BackupProfileConfig, others: readonly B
   if (!retentionValid(profile)) problems.push('keep-range');
   if (profile.include.length > 64 || !profile.include.every(relativePath)) problems.push('include');
   if (profile.exclude.length > 64 || !profile.exclude.every(excludePattern)) problems.push('exclude');
+  if (![profile.maxSnapshotBytes, profile.maxCollectionBytes].every(sizeLimitValid)) problems.push('size-limit');
   return problems;
 }
 
@@ -124,4 +125,35 @@ const normalize = (profile: BackupProfileConfig) => ({
   name: profile.name, mode: profile.mode, keepTotal: profile.keepTotal ?? 0, keepHourly: profile.keepHourly ?? 0, keepLast: profile.keepLast, keepDaily: profile.keepDaily, keepWeekly: profile.keepWeekly,
   keepMonthly: profile.keepMonthly, onMutation: profile.onMutation, warnSeconds: profile.warnSeconds, maxSnapshots: profile.maxSnapshots,
   include: profile.include, exclude: profile.exclude,
+  maxSnapshotBytes: profile.maxSnapshotBytes ?? null, maxCollectionBytes: profile.maxCollectionBytes ?? null,
 });
+
+// ------------------------------------------------------------- size limits
+
+/** Units the size fields offer, in the same binary steps the launcher shows sizes in. */
+export type SizeUnit = 'MB' | 'GB';
+export const SIZE_UNITS: readonly SizeUnit[] = ['MB', 'GB'];
+const UNIT_BYTES: Record<SizeUnit, number> = { MB: 1024 ** 2, GB: 1024 ** 3 };
+
+/** Null or absent is unlimited; a limit is a positive whole number of bytes. */
+export const sizeLimitValid = (bytes: number | null | undefined) => bytes == null || (Number.isSafeInteger(bytes) && bytes > 0);
+
+/** A limit as a number and unit for the fields: whole gigabytes read as GB, anything else as MB. */
+export function sizeParts(bytes: number | null | undefined): { value: number; unit: SizeUnit } | null {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes >= UNIT_BYTES.GB) {
+    const value = Math.round((bytes / UNIT_BYTES.GB) * 10) / 10;
+    if (Math.round(value * UNIT_BYTES.GB) === bytes || bytes % UNIT_BYTES.MB !== 0) return { value, unit: 'GB' };
+  }
+  return { value: Math.round((bytes / UNIT_BYTES.MB) * 10) / 10, unit: 'MB' };
+}
+
+/** The bytes a typed size means, or null when it isn't a usable limit. */
+export function sizeBytes(value: number, unit: SizeUnit): number | null {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const bytes = Math.round(value * UNIT_BYTES[unit]);
+  return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
+}
+
+/** How full a profile is against its storage limit, 0 to 1, or null when it has none. */
+export const usageShare = (used: number, limit: number | null | undefined) => (limit && limit > 0 ? Math.min(1, Math.max(0, used / limit)) : null);

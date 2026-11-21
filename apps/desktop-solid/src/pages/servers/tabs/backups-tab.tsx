@@ -21,7 +21,7 @@ import { formatBytes } from '../../../features/servers/files-model';
 import { ServerErrorNote } from '../parts';
 import { PaneRefreshButton } from '../refresh-button';
 import { backupsConfigured } from '../../../features/servers/shell-model';
-import { BackupProfilesEditor, BackupSetup, BackupsEnabled, retentionSummary, retentionText as retention } from './backup-profiles';
+import { BackupProfilesEditor, BackupSetup, BackupsEnabled, ProfileUsage, retentionSummary, retentionText as retention } from './backup-profiles';
 import '../../library/instance/settings-tab.css';
 
 /** Same units as the Files tab, so a size reads the same everywhere on a server. */
@@ -52,6 +52,8 @@ const backupErrors: Record<string, MessageId> = {
   backup_disk_space_low: 'servers.backups.error-disk',
   backup_storage_limit_reached: 'servers.backups.error-storage',
   backup_snapshot_limit_reached: 'servers.backups.error-count',
+  backup_snapshot_size_limit_reached: 'servers.backups.error-snapshot-size',
+  backup_collection_limit_reached: 'servers.backups.error-collection',
   backup_confirmation_expired: 'servers.error.confirmation-expired',
 };
 
@@ -166,6 +168,9 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
                           <Badge size="sm" variant="soft" tone="neutral">{t(profile.mode === 'online' ? 'servers.backups.mode-online' : 'servers.backups.mode-stopped')}</Badge>
                         </span>
                         <span data-vesta="setting-row-description" data-tip={retention(profile)}>{retentionSummary(profile)}</span>
+                        <Show when={!!profile.maxCollectionBytes && storage()?.profiles?.find((entry) => entry.name === profile.name)}>
+                          {(usage) => <ProfileUsage used={usage().collectionBytes} limit={profile.maxCollectionBytes ?? null} />}
+                        </Show>
                       </div>
                       <div data-vesta="setting-row-control">{profileActions(profile.name)}</div>
                     </div>

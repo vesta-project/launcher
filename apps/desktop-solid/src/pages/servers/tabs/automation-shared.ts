@@ -161,6 +161,8 @@ const outcomes: Record<string, MessageId> = {
   backup_requires_stopped_server: 'servers.backups.error-stopped',
   backup_storage_limit_reached: 'servers.backups.error-storage',
   backup_snapshot_limit_reached: 'servers.backups.error-count',
+  backup_snapshot_size_limit_reached: 'servers.backups.error-snapshot-size',
+  backup_collection_limit_reached: 'servers.backups.error-collection',
 };
 /** A fixed safe code as words, or the code itself when it is new to this launcher. */
 export const outcomeText = (code: string) => (outcomes[code] ? t(outcomes[code]) : code);

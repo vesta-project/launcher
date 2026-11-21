@@ -4460,6 +4460,16 @@ export const messageIds = [
   "servers.startup.report-sleep-failed",
   "servers.startup.report-stop-failed",
   "servers.startup.report-unknown",
+  "servers.backups.error-snapshot-size",
+  "servers.backups.error-collection",
+  "servers.backup-setup.size-limits",
+  "servers.backup-setup.max-snapshot",
+  "servers.backup-setup.max-collection",
+  "servers.backup-setup.size-unit",
+  "servers.backup-setup.size-help",
+  "servers.backup-setup.size-problem",
+  "servers.backup-setup.usage",
+  "servers.backup-setup.usage-of",
 ] as const;
 
 export type MessageId = (typeof messageIds)[number];

@@ -41,6 +41,8 @@ export const knownServerErrors: Record<string, { message: MessageId; action: Rec
   backup_source_incomplete: { message: 'servers.cause.backup-incomplete', action: 'fix_input' },
   backup_state_unavailable: { message: 'servers.cause.backup-unavailable', action: 'retry' },
   backup_storage_limit_reached: { message: 'servers.cause.storage-limit', action: 'fix_input' },
+  backup_snapshot_size_limit_reached: { message: 'servers.backups.error-snapshot-size', action: 'fix_input' },
+  backup_collection_limit_reached: { message: 'servers.backups.error-collection', action: 'fix_input' },
   backup_storage_unavailable: { message: 'servers.cause.backup-unavailable', action: 'retry' },
   backup_too_large: { message: 'servers.cause.request-size', action: 'fix_input' },
   backup_unavailable: { message: 'servers.cause.backup-unavailable', action: 'retry' },
