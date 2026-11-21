@@ -40,7 +40,8 @@ const roleById = (roles: RoleSummary[], id: string) => roles.find((role) => role
 const roleCatalog: RoleCapabilityInfo[] = [...(capabilitiesForRole('owner') ?? []), 'owner.recovery', 'agent.install'].map((id) => {
   const [group, action = id] = id.split('.');
   const label = action.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
-  return { id, label, group: group!, description: `${label} in ${group}`, delegable: !['credentials.manage', 'security.manage', 'backups.configure', 'backups.restore', 'recovery.export', 'owner.recovery', 'agent.install', 'access-sources.manage', 'devices.revoke'].includes(id) };
+  const title = group!.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
+  return { id, label, group: title, description: `${label} in ${title.toLowerCase()}.`, delegable: !['credentials.manage', 'security.manage', 'backups.configure', 'backups.restore', 'recovery.export', 'owner.recovery', 'agent.install', 'access-sources.manage', 'devices.revoke'].includes(id) };
 });
 
 interface ManageState {

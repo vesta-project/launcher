@@ -8,11 +8,11 @@ import { PlayerHead } from '../../../components/player-head';
 import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
-import { gate, roleKey } from '../../../features/servers/capabilities';
+import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { age, newIntentId, roleLabel } from '../../../features/servers/model';
-import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { invalidateServerResources, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { accessSourcesResource, devicesResource, invitationsResource, rolesResource, usersResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
@@ -21,8 +21,12 @@ import { Sensitive, ServerErrorNote } from '../parts';
 import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
 import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
+import { ExceptionsEditor, RolesView, assignableRoles, myRank } from './access-roles';
+import { roleCatalogResource } from '../../../features/servers/server-resources';
+import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
+import type { RoleOverride } from '../../../features/servers/native-manage';
 
-type View = 'people' | 'invitations' | 'rules';
+type View = 'people' | 'roles' | 'invitations' | 'rules';
 
 /** Owner remains a special grant, offered only for Microsoft-linked users below. */
 const LOCAL_ONLY = new Set(['owner']);
@@ -34,6 +38,7 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
   const views = (): { value: View; label: MessageId }[] => [
     // People and their devices are one view: devices sit under the person they belong to.
     ...(can('principals.view') || can('devices.revoke') ? [{ value: 'people' as const, label: 'servers.access.people' as MessageId }] : []),
+    ...(can('roles.create') || can('roles.manage') ? [{ value: 'roles' as const, label: 'server-roles.tab' as MessageId }] : []),
     ...(can('invitations.create') ? [{ value: 'invitations' as const, label: 'servers.access.invitations' as MessageId }] : []),
     ...(can('access-sources.manage') ? [{ value: 'rules' as const, label: 'servers.access.rules' as MessageId }] : []),
   ];
@@ -47,14 +52,13 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
         </div>
       </Show>
       <Show when={view() === 'people'}><PeopleView snapshot={props.snapshot} /></Show>
+      <Show when={view() === 'roles'}><RolesView snapshot={props.snapshot} /></Show>
       <Show when={view() === 'invitations'}><InvitationsView snapshot={props.snapshot} /></Show>
       <Show when={view() === 'rules'}><RulesView snapshot={props.snapshot} /></Show>
     </SettingsPage>
   );
 }
 
-/** Rank of this device's role, used to offer only roles the server would accept. */
-const myRank = (snapshot: ServerSnapshot, roles: RoleSummary[]) => Math.max(0, ...roles.filter(role => (snapshot.capabilities.roles ?? [roleKey(snapshot.connection.role)]).includes(role.id)).map(role => role.rank));
 
 /** Roles from the shared cache; an unavailable list offers nothing rather than guessing. */
 function useRoles(snapshot: () => ServerSnapshot) {
@@ -79,7 +83,7 @@ function PeopleView(props: { snapshot: ServerSnapshot }) {
   const [peopleView, setPeopleView] = createSignal('people', { name: 'server-access:people-view' });
   const packUsers = () => groups().packUsers;
   const showPack = () => packUsers().length > 0 && peopleView() === 'pack';
-  const canManage = () => can('principals.manage');
+  const canManage = () => can('principals.manage') || can('roles.manage');
   const saved = (next: ServerUser) => seedServerResource(id(), usersResource, (users.value() ?? []).map((entry) => (entry.id === next.id ? next : entry)));
   const renamed = (device: ServerDevice, name: string) =>
     seedServerResource(id(), devicesResource, (devices.value() ?? []).map((entry) => (entry.id === device.id ? { ...entry, name } : entry)));
@@ -187,6 +191,7 @@ function PersonRow(props: {
               }>
                 {(name) => <span data-rank="high">{t('servers.access.machine-owner', { name: name() })}</span>}
               </Show>
+              <Show when={user()?.overrides?.length}>{(exceptions) => <span>{t('server-roles.exceptions-count', { count: exceptions() })}</span>}</Show>
               <span>{t('servers.access.devices-count', { count: count() })}</span>
             </span>
           </div>
@@ -269,26 +274,87 @@ function RenameDialog(props: { snapshot: ServerSnapshot; device: ServerDevice; o
   );
 }
 
+/**
+ * One person's role and, for people who manage roles, their exceptions on top of it. A role
+ * change and exception edits save separately: changing the role clears exceptions on the server.
+ */
 function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: RoleSummary[]; onClose: () => void; onSaved: (user: ServerUser) => void }) {
-  const assignable = () => props.roles.filter((role) => (role.rank < myRank(props.snapshot, props.roles) && role.id !== 'owner') || ((props.snapshot.capabilities.roles ?? []).includes('owner') && props.user.minecraftAccounts.length > 0 && ['owner', 'administrator'].includes(role.id)));
-  const current = () => props.user.roles.find((entry) => !LOCAL_ONLY.has(entry.role.id))?.role.id ?? '';
+  const id = stableConnectionId(() => props.snapshot);
+  const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
+  const canExceptions = () => can('roles.manage');
+  const catalog = useServerResource(id, roleCatalogResource, { enabled: canExceptions });
+  // The person as last read; a 412 re-reads them and the draft stays on top.
+  const [user, setUser] = createSignal(untrack(() => props.user), { name: 'server-role:user' });
+  const assignable = () => assignableRoles(props.snapshot, props.roles, user());
+  const current = () => user().roles.find((entry) => !LOCAL_ONLY.has(entry.role.id))?.role.id ?? '';
   const [choice, setChoice] = createSignal(untrack(current), { name: 'server-role:choice' });
+  const [overrides, setOverrides] = createSignal<RoleOverride[]>(untrack(() => props.user.overrides ?? []), { name: 'server-role:overrides' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-role:error' });
+  const [busy, setBusy] = createSignal(false, { name: 'server-role:busy' });
+  const roleChanged = () => !!choice() && choice() !== current();
+  const exceptionsChanged = () => !roleChanged() && !sameOverrides(overrides(), user().overrides ?? []);
+  const role = () => props.roles.find((entry) => entry.id === current()) ?? user().roles[0]?.role ?? null;
   const save = async () => {
-    const remove = props.user.roles.map((entry) => entry.role.id).filter((role) => role !== choice() && assignable().some((entry) => entry.id === role));
+    if (busy()) return;
+    setBusy(true); setError(null);
+    const connection = id();
     try {
-      const next = await serverCommand((client) => client.userRoles(props.snapshot.connection.id, props.user.id, choice() ? [choice()] : [], remove, props.user.version, newIntentId()));
+      let next: ServerUser;
+      if (roleChanged()) {
+        const remove = user().roles.map((entry) => entry.role.id).filter((entry) => entry !== choice() && assignable().some((option) => option.id === entry));
+        next = await serverCommand((client) => client.userRoles(connection, user().id, [choice()], remove, user().version, newIntentId()));
+      } else {
+        next = await serverCommand((client) => client.userOverrides(connection, user().id, overrides(), user().version, newIntentId()));
+      }
       props.onSaved(next);
       props.onClose();
-    } catch (reason) { setError(reason as ServerCommandError); }
+    } catch (reason) {
+      const failure = reason as ServerCommandError;
+      setError(failure);
+      if (roleFailure(failure) === 'changed') {
+        invalidateServerResources(connection, [usersResource.name]);
+        const fresh = (await readServerResource(connection, usersResource).catch(() => null))?.find((entry) => entry.id === user().id);
+        if (fresh) { setUser(fresh); props.onSaved(fresh); }
+      }
+    } finally { setBusy(false); }
+  };
+  const failureCopy = (failure: ServerCommandError) => {
+    const kind = roleFailure(failure);
+    return kind === 'changed' ? t('server-roles.changed') : kind === 'too-high' ? t('server-roles.too-high') : null;
   };
   return (
-    <Dialog closeLabel={t('nav.close')} open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.role-title', { name: props.user.displayName })} size="sm"
-      footer={<><Button variant="ghost" onClick={props.onClose}>{t('common.cancel')}</Button><Button tone="accent" disabled={!choice() || choice() === current()} onClick={() => void save()}>{t('servers.save')}</Button></>}
+    <Dialog closeLabel={t('nav.close')} open dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
+      title={t('servers.access.role-title', { name: user().displayName })} size={canExceptions() ? 'md' : 'sm'}
+      footer={<><Button variant="ghost" disabled={busy()} onClick={props.onClose}>{t('common.cancel')}</Button><Button tone="accent" disabled={busy() || !(roleChanged() || exceptionsChanged())} onClick={() => void save()}>{t('servers.save')}</Button></>}
     >
-      <Select aria-label={t('servers.access.role')} value={choice()} onChange={setChoice} options={assignable().map((role) => ({ value: role.id, label: role.name }))} />
-      <p data-vesta="server-muted">{t('servers.access.role-help')}</p>
-      <ServerErrorNote error={error()} />
+      <div data-vesta="server-role-editor">
+        <Show when={can('principals.manage')} fallback={<p><strong>{role()?.name ?? ''}</strong></p>}>
+          <Select label={t('server-roles.person-role')} value={choice()} onChange={setChoice} disabled={busy()} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
+          <p data-vesta="server-muted">{t('servers.access.role-help')}</p>
+        </Show>
+        <Show when={canExceptions()}>
+          <section data-vesta="server-role-abilities" aria-label={t('server-roles.exceptions')}>
+            <h4 data-vesta="backup-form-label">{t('server-roles.exceptions')}</h4>
+            <p data-vesta="server-muted">{t('server-roles.exceptions-help')}</p>
+            <Show when={roleChanged()} fallback={
+              <Show when={current()} fallback={<p data-vesta="server-muted">{t('server-roles.exceptions-need-role')}</p>}>
+                <Show when={catalog.value()} fallback={<ServerErrorNote error={catalog.error()} onRetry={() => void catalog.refresh()} />}>
+                  {(list) => <ExceptionsEditor catalog={list()} role={role()} value={overrides()} disabled={busy()} holds={can} onChange={setOverrides} />}
+                </Show>
+              </Show>
+            }>
+              <p data-vesta="server-callout" data-tone="warning" role="status">{t('server-roles.exceptions-cleared')}</p>
+            </Show>
+          </section>
+        </Show>
+        <Show when={error()}>
+          {(failure) => (
+            <Show when={failureCopy(failure())} fallback={<ServerErrorNote error={failure()} />}>
+              {(copy) => <p data-vesta="server-callout" data-tone="warning" role="status">{copy()}</p>}
+            </Show>
+          )}
+        </Show>
+      </div>
     </Dialog>
   );
 }
