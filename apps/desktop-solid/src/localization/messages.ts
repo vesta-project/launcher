@@ -70,6 +70,8 @@ export const messageIds = [
   "servers.access.invite-many",
   "servers.access.sync-whitelist",
   "servers.access.sync-whitelist-help",
+  "servers.access.sync-whitelist-owners",
+  "servers.access.sync-whitelist-owners-help",
   "servers.host-remove.action",
   "servers.host-remove.description",
   "servers.host-remove.done",

@@ -425,6 +425,8 @@ const sourceRows: { key: 'anonymous' | 'newUser' | 'whitelist' | 'password'; lab
 
 function RulesView(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
+  const hosted = () => !!hostIdOf(props.snapshot);
+  const whitelistLabel = () => t(hosted() ? 'servers.access.sync-whitelist-owners' : 'servers.access.sync-whitelist');
   const sources = useServerResource(id, accessSourcesResource);
   const [busy, setBusy] = createSignal(false, { name: 'server-access:sources-busy' });
   const update = async (patch: Partial<Omit<AccessSources, 'version'>>) => {
@@ -443,20 +445,24 @@ function RulesView(props: { snapshot: ServerSnapshot }) {
       <Show when={sources.value()}>
         {(current) => (
           <div data-vesta="settings-panel-body">
-            <SettingRow label={t('servers.access.rule-whitelist-sync')} description={t('servers.access.rule-whitelist-sync-help')}>
-              <Toggle size="sm" aria-label={t('servers.access.rule-whitelist-sync')} disabled={busy()} checked={current().whitelistEnabled} onChange={(value: boolean) => void update({ whitelistEnabled: value })} />
+            <Show when={!hosted()}>
+              <SettingRow label={t('servers.access.rule-whitelist-sync')} description={t('servers.access.rule-whitelist-sync-help')}>
+                <Toggle size="sm" aria-label={t('servers.access.rule-whitelist-sync')} disabled={busy()} checked={current().whitelistEnabled} onChange={(value: boolean) => void update({ whitelistEnabled: value })} />
+              </SettingRow>
+            </Show>
+            <SettingRow label={whitelistLabel()} description={t(hosted() ? 'servers.access.sync-whitelist-owners-help' : 'servers.access.sync-whitelist-help')}>
+              <Toggle size="sm" aria-label={whitelistLabel()} disabled={busy()} checked={current().syncWhitelist ?? false} onChange={(value: boolean) => void update({ syncWhitelist: value })} />
             </SettingRow>
-            <SettingRow label={t('servers.access.sync-whitelist')} description={t('servers.access.sync-whitelist-help')}>
-              <Toggle size="sm" aria-label={t('servers.access.sync-whitelist')} disabled={busy()} checked={current().syncWhitelist ?? false} onChange={(value: boolean) => void update({ syncWhitelist: value })} />
-            </SettingRow>
-            <For each={sourceRows}>
-              {(row) => (
-                <SettingRow label={t(row.label)} description={t(row.help)}>
-                  <Select size="sm" aria-label={t(row.label)} disabled={busy()} value={current()[row.key]} onChange={(value) => void update({ [row.key]: value })}
-                    options={SAFE_SOURCE_ROLES.map((role) => ({ value: role, label: roleLabel(role) }))} />
-                </SettingRow>
-              )}
-            </For>
+            <Show when={!hosted()}>
+              <For each={sourceRows}>
+                {(row) => (
+                  <SettingRow label={t(row.label)} description={t(row.help)}>
+                    <Select size="sm" aria-label={t(row.label)} disabled={busy()} value={current()[row.key]} onChange={(value) => void update({ [row.key]: value })}
+                      options={SAFE_SOURCE_ROLES.map((role) => ({ value: role, label: roleLabel(role) }))} />
+                  </SettingRow>
+                )}
+              </For>
+            </Show>
           </div>
         )}
       </Show>

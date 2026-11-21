@@ -908,6 +908,8 @@ servers-access-invite-many = Share this invitation with multiple people until it
 
 servers-access-sync-whitelist = Add Vesta players to the Minecraft whitelist
 servers-access-sync-whitelist-help = When the whitelist is enabled, add Microsoft accounts with play access and remove automatic entries when access is revoked. Banned players stay blocked.
+servers-access-sync-whitelist-owners = Automatically whitelist Host owners
+servers-access-sync-whitelist-owners-help = Add verified Minecraft accounts of Host owners to this server’s whitelist. Banned owners stay blocked.
 
 ## Onboarding: add, host or connect
 servers-host-install = Install Vesta Server
