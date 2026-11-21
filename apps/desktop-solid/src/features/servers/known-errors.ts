@@ -8,6 +8,9 @@ export const knownServerErrors: Record<string, { message: MessageId; action: Rec
   rank: { message: 'servers.cause.owner-only', action: 'none' },
   self: { message: 'servers.cause.owner-only', action: 'none' },
   conflict: { message: 'servers.cause.refresh-changed', action: 'refresh' },
+  // A changed server-port another server or program on the machine already uses.
+  game_port_in_use: { message: 'servers.cause.port-in-use', action: 'fix_input' },
+  port_state_unknown: { message: 'servers.cause.port-unknown', action: 'retry' },
   actor_mismatch: { message: 'servers.cause.permission-denied', action: 'none' },
   admin_reserved: { message: 'servers.cause.owner-only', action: 'none' },
   admission_data_malformed: { message: 'servers.cause.access-data-invalid', action: 'none' },

@@ -123,6 +123,8 @@ export const messageIds = [
   "servers.cause.archive-corrupt",
   "servers.cause.audit-unavailable",
   "servers.cause.refresh-changed",
+  "servers.cause.port-in-use",
+  "servers.cause.port-unknown",
   "servers.cause.already-submitted",
   "servers.cause.capacity",
   "servers.cause.busy",
