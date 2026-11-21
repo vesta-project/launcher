@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  cronFromSchedule, cronProblem, draftProblems, formatOffset, fromEditorDraft, moveStep, newStep, parseCron, removeStep, renameStep,
+  cronFromSchedule, cronProblem, draftProblems, flowLinks, formatOffset, fromEditorDraft, moveStep, newStep, parseCron, removeStep, renameStep,
   runTriggerSentence, scheduleFromCron, stepRows, stepSummary, templateDraft, toEditorDraft, triggerSentence, workflowProblems,
 } from '../src/features/servers/automation-model';
 import { createFixtureServers } from '../src/features/servers/fixtures';
@@ -185,6 +185,23 @@ describe('[validation] definitions follow the agent bounds', () => {
     expect(removed[2].onFailure).toEqual({ kind: 'fail' });
     expect(workflowProblems({ ...base, steps: removed })).toEqual([]);
     expect(newStep('delay', [{ id: 'wait' }]).id).toBe('wait-2');
+  });
+  test('the flow breaks after a step that finishes and draws jumps in lanes', () => {
+    // Nightly: 3 jumps to 5 if it fails, 4 finishes.
+    const nightly = flowLinks(draft().steps);
+    expect(nightly.continues).toEqual([true, true, true, false, true]);
+    expect(nightly.jumps).toEqual([{ from: 2, to: 4, on: 'failure', lane: 0 }]);
+    expect(nightly.lanes).toBe(1);
+    // A success jump to the very next step is just the line; a failure one is still drawn.
+    const steps = draft().steps.map((step, index) => (index === 0 ? { ...step, onSuccess: { kind: 'goto', stepId: 'wait' }, onFailure: { kind: 'goto', stepId: 'wait' } } : step));
+    const adjacent = flowLinks(steps);
+    expect(adjacent.continues[0]).toBe(true);
+    expect(adjacent.jumps.map((jump) => [jump.from, jump.to, jump.on])).toEqual([[0, 1, 'failure'], [2, 4, 'failure']]);
+    // Overlapping jumps take separate lanes, the shorter one nearest the cards.
+    const crossing = draft().steps.map((step, index) => (index === 1 ? { ...step, onFailure: { kind: 'goto', stepId: 'alert' } } : step));
+    const lanes = flowLinks(crossing);
+    expect(lanes.jumps).toEqual([{ from: 1, to: 4, on: 'failure', lane: 1 }, { from: 2, to: 4, on: 'failure', lane: 0 }]);
+    expect(flowLinks(crossing, 1).jumps.every((jump) => jump.lane === 0)).toBe(true);
   });
   test('editor drafts round-trip to the wire shape', () => {
     const value = wire({ steps: [{ ...newStep('script_preset', []), action: { kind: 'script_preset', preset: 'p', params: [['b', '2'], ['a', '1']] } }] });

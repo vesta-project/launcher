@@ -494,6 +494,52 @@ export function incomingJumps(steps: readonly DraftStep[], index: number): { fro
   return found;
 }
 
+/** A jump drawn beside the step list. `lane` 0 sits nearest the cards. */
+export interface FlowJump { from: number; to: number; on: 'success' | 'failure'; lane: number }
+
+/**
+ * How the steps connect, for drawing the flow: `continues[i]` is true when step i moves on to
+ * the very next step when it succeeds, so the line between them is drawn. Every other way
+ * forward is a jump. Success jumps to the next step are just the line, while failure jumps are
+ * always drawn, since failing otherwise stops the run. Jumps get lanes so that ones spanning
+ * the same steps never share one; shorter jumps sit nearer the cards. Past `maxLanes` they
+ * share the outermost lane.
+ */
+export function flowLinks(steps: readonly DraftStep[], maxLanes = 4): { continues: boolean[]; jumps: FlowJump[]; lanes: number } {
+  const position = new Map(steps.map((step, index) => [step.id, index]));
+  const next = (id: string | null, index: number) => id !== null && position.get(id) === index + 1;
+  const continues = steps.map((step, index) => {
+    const success = step.onSuccess;
+    if (success.kind === 'next') return true;
+    if (success.kind === 'goto') return next(success.stepId, index);
+    if (success.kind === 'if_output_equals') return success.otherwise === null || next(success.otherwise, index) || next(success.thenStep, index);
+    return false;
+  });
+  const found: Omit<FlowJump, 'lane'>[] = [];
+  steps.forEach((step, from) => {
+    const add = (id: string | null, on: FlowJump['on']) => {
+      const to = id === null ? undefined : position.get(id);
+      if (to === undefined || to === from || (on === 'success' && to === from + 1)) return;
+      if (!found.some((jump) => jump.from === from && jump.to === to && jump.on === on)) found.push({ from, to, on });
+    };
+    const success = step.onSuccess;
+    if (success.kind === 'goto') add(success.stepId, 'success');
+    if (success.kind === 'if_output_equals') { add(success.thenStep, 'success'); add(success.otherwise, 'success'); }
+    if (step.onFailure.kind === 'goto') add(step.onFailure.stepId, 'failure');
+  });
+  const span = (jump: Omit<FlowJump, 'lane'>) => Math.abs(jump.to - jump.from);
+  const lanes: [number, number][][] = [];
+  const placed = new Map<Omit<FlowJump, 'lane'>, number>();
+  for (const jump of [...found].sort((a, b) => span(a) - span(b) || a.from - b.from)) {
+    const low = Math.min(jump.from, jump.to), high = Math.max(jump.from, jump.to);
+    let lane = lanes.findIndex((taken) => taken.every(([start, end]) => high < start || low > end));
+    if (lane === -1) lane = lanes.length < maxLanes ? lanes.length : maxLanes - 1;
+    (lanes[lane] ??= []).push([low, high]);
+    placed.set(jump, lane);
+  }
+  return { continues, jumps: found.map((jump) => ({ ...jump, lane: placed.get(jump)! })), lanes: lanes.length };
+}
+
 /** The id an action kind starts with, e.g. `wait` for a delay. */
 export const stepIdBase = (kind: ActionKind) => actionIds[kind];
 
