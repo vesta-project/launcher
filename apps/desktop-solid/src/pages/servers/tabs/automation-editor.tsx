@@ -359,7 +359,7 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
             </Show>
           }>
             <Menu placement="bottom-end" restoreFocus={false} trigger={(menu) => (
-              <Button {...menu} variant="ghost" size="sm" class="server-automation-problems-button"
+              <Button {...menu} variant="ghost" size="sm" class="server-automation-problems-button" data-keep-label=""
                 icon={<span data-vesta="server-automation-dirty-dot" data-tone="danger" aria-hidden="true" />}>
                 {t('server-automation.problems', { count: problems().length })}
               </Button>

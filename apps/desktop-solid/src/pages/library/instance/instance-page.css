@@ -57,6 +57,27 @@
     background: var(--instance-bar-bg);
   }
 
+  /*
+   * In a narrow pane, toolbar buttons that have an icon show only the icon, so the title or
+   * trail beside them keeps its room. The label stays for screen readers. A button whose
+   * words are the point (a problem count) opts out with data-keep-label.
+   */
+  @container pane (max-width: 600px) {
+    :where([data-vesta="pane-toolbar"]) :where([data-vesta="button"]:has(> [data-vesta="button-icon"]):not([data-keep-label])) {
+      aspect-ratio: 1;
+      justify-content: center;
+      padding-inline: 0;
+    }
+    :where([data-vesta="pane-toolbar"]) :where([data-vesta="button"]:has(> [data-vesta="button-icon"]):not([data-keep-label])) > :where([data-vesta="button-label"]) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
   .instance-tabs [data-vesta="tab"] {
     position: relative;
     flex: none;

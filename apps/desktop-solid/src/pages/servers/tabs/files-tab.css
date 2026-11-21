@@ -16,9 +16,21 @@
     min-block-size: 0;
   }
 
+  /*
+   * The trail takes the free space and stays on one line. Parent folders give way first and
+   * the current folder last, so a narrow pane still says where you are.
+   */
   :where(.server-files-crumbs) {
-    min-inline-size: 0;
+    flex: 1 1 0;
+    min-inline-size: 64px;
     overflow: clip visible;
+  }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-list"]) { flex-wrap: nowrap; }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-item"]) { flex: 0 100 auto; }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-item"]:last-child) { flex: 0 1 auto; }
+  @container pane (max-width: 600px) {
+    /* The game root keeps its folder icon; its name comes back when there is room. */
+    :where(.server-files-crumbs) :where([data-vesta="server-files-root"]) { font-size: 0; gap: 0; }
   }
 
   :where([data-vesta="server-files-root"]) {
