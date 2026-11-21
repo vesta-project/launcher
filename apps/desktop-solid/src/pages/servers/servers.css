@@ -450,6 +450,10 @@
   /* Invitations */
   :where([data-vesta="server-invite-form"]) { display: grid; gap: var(--vesta-space-3); }
   :where([data-vesta="server-invite-form"]) > p { margin: 0; font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-invite-form"]) > [data-vesta="setting-row"] {
+    min-block-size: 32px;
+    padding-inline: 0;
+  }
   :where([data-vesta="server-invite-result"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); }
   :where([data-vesta="server-invite-result"]) p { margin: 0; color: var(--vesta-color-text-muted); }
   :where([data-vesta="server-invite-value"]) {

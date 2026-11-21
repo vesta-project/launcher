@@ -19,7 +19,7 @@ import type { ServerCommandError, ServerSnapshot } from '../../../features/serve
 import type { AccessSources, Invitation, IssuedInvitation, RoleSummary, ServerDevice, ServerUser } from '../../../features/servers/native-manage';
 import { Sensitive, ServerErrorNote } from '../parts';
 import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
-import { activeDevices, deviceNameProblem, groupAccess, renamable, type AccessPerson } from '../../../features/servers/access-model';
+import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
 
 type View = 'people' | 'invitations' | 'rules';
@@ -348,13 +348,13 @@ function InvitationsView(props: { snapshot: ServerSnapshot }) {
   );
 }
 
-/**
- * Invite only to roles people can't reach on their own: never public, nor the roles anonymous
- * and new users get automatically (known when this device can read the rules).
- */
 function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; onClose: () => void }) {
-  const assignable = () => props.roles.filter((role) => role.rank < myRank(props.snapshot, props.roles) && !['owner', 'administrator', 'public'].includes(role.id));
+  const assignable = createMemo(
+    () => invitableRoles(props.roles, myRank(props.snapshot, props.roles), !!hostIdOf(props.snapshot)),
+    { name: 'server-invite:assignable' },
+  );
   const [role, setRole] = createSignal('player', { name: 'server-invite:role' });
+  const selectedRole = () => (assignable().find((entry) => entry.id === role()) ?? assignable()[0])?.id;
   const [bulk, setBulk] = createSignal(false, { name: 'server-invite:bulk' });
   const [maxUses, setMaxUses] = createSignal('', { name: 'server-invite:max-uses' });
   const [minutes, setMinutes] = createSignal('30', { name: 'server-invite:minutes' });
@@ -362,8 +362,10 @@ function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; o
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-invite:error' });
   const [busy, setBusy] = createSignal(false, { name: 'server-invite:busy' });
   const create = async () => {
+    const grant = selectedRole();
+    if (!grant) return;
     setBusy(true); setError(null);
-    try { setIssued(await serverCommand((client) => client.createInvitation(props.snapshot.connection.id, role() || assignable()[0]!.id, Number(minutes()), newIntentId(), bulk(), bulk() && maxUses() ? Number(maxUses()) : null))); }
+    try { setIssued(await serverCommand((client) => client.createInvitation(props.snapshot.connection.id, grant, Number(minutes()), newIntentId(), bulk(), bulk() && maxUses() ? Number(maxUses()) : null))); }
     catch (reason) { setError(reason as ServerCommandError); }
     finally { setBusy(false); }
   };
@@ -381,12 +383,14 @@ function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; o
         when={issued()}
         fallback={
           <div data-vesta="server-invite-form">
-            <Toggle label={t('servers.access.bulk-invite')} checked={bulk()} onChange={setBulk} />
-            <Show when={bulk()}><TextField label={t('servers.access.max-uses')} value={maxUses()} onChange={setMaxUses} type="number" min="1" /></Show>
-            <Select aria-label={t('servers.access.role')} value={role() || assignable()[0]?.id} onChange={setRole} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
+            <Select aria-label={t('servers.access.role')} value={selectedRole()} onChange={setRole} options={assignable().map((entry) => ({ value: entry.id, label: entry.name }))} />
+            <p data-vesta="server-muted">{t('servers.access.invite-role-help')}</p>
             <Select aria-label={t('servers.access.expiry')} value={minutes()} onChange={setMinutes}
               options={['10', '30', '60'].map((value) => ({ value, label: t('servers.access.expires-in', { count: Number(value) }) }))} />
-            <p data-vesta="server-muted">{t('servers.access.invite-role-help')}</p>
+            <SettingRow label={t('servers.access.bulk-invite')}>
+              <Toggle aria-label={t('servers.access.bulk-invite')} checked={bulk()} onChange={setBulk} />
+            </SettingRow>
+            <Show when={bulk()}><TextField label={t('servers.access.max-uses')} value={maxUses()} onChange={setMaxUses} type="number" min="1" /></Show>
           </div>
         }
       >

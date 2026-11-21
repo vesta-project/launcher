@@ -2,13 +2,21 @@
 // nested under them; pack users (who only download the pack through Vesta) folded into one
 // group. Plain Minecraft players are never recorded, so they never appear here.
 import { roleKey } from './capabilities';
-import type { ServerDevice, ServerUser } from './native-manage';
+import type { RoleSummary, ServerDevice, ServerUser } from './native-manage';
 
 /** Roles that don't manage the server: pack downloads and public/player access. */
 const NON_MANAGEMENT = new Set(['pack-user', 'player', 'public']);
 
 /** Any role outside the pack/player/public set manages something, including custom roles. */
 export const isManagement = (user: Pick<ServerUser, 'roles'>) => user.roles.some((entry) => !NON_MANAGEMENT.has(roleKey(entry.role.id)));
+
+export function invitableRoles(roles: readonly RoleSummary[], issuerRank: number, hosted: boolean): RoleSummary[] {
+  return roles.filter(({ id, rank }) => rank < issuerRank
+    && id !== 'owner'
+    && id !== 'public'
+    // Standalone Administrator grants are local-only. A Host owner can invite a server Administrator.
+    && (hosted || id !== 'administrator'));
+}
 
 export interface AccessPerson {
   /** The user id, or `device-owner:<name>` for devices whose user isn't in the list. */

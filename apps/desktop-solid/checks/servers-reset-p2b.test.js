@@ -13,7 +13,7 @@ import {
 } from '../src/features/servers/protected-edit';
 import { capabilitiesForRole } from '../src/features/servers/capabilities';
 import { createFixtureServers } from '../src/features/servers/fixtures';
-import { deviceNameProblem, groupAccess, isManagement, renamable, sortDevices } from '../src/features/servers/access-model';
+import { deviceNameProblem, groupAccess, invitableRoles, isManagement, renamable, sortDevices } from '../src/features/servers/access-model';
 
 const caps = (granted) => ({ source: 'session', granted, refused: [] });
 const running = { state: { phase: 'online' }, status: { state: 'running', generation: 'g1' }, capabilities: caps(['config.edit', 'console.write']) };
@@ -228,6 +228,20 @@ describe('[protected files] edit state machine', () => {
 const role = (id, rank) => ({ role: { id, name: id, rank, builtin: true, capabilities: [] }, expiresAtMs: null });
 const person = (id, roleId, rank) => ({ id, displayName: id, minecraftAccounts: [], roles: [role(roleId, rank)], rank, deviceCount: 0, version: 'v' });
 const device = (id, userId, extra = {}) => ({ id, name: id, revoked: false, current: false, userId, userName: userId, lastSeenAtMs: 0, ...extra });
+
+describe('[access] invitation roles', () => {
+  const hosted = [role('owner', 100), role('administrator', 80), role('moderator', 50), role('player', 10)].map((entry) => entry.role);
+
+  test('a Host owner can invite server administrators and each lower server role', () => {
+    expect(invitableRoles(hosted, 100, true).map(({ id }) => id)).toEqual(['administrator', 'moderator', 'player']);
+    expect(invitableRoles(hosted, 80, true).map(({ id }) => id)).toEqual(['moderator', 'player']);
+  });
+
+  test('standalone invitations retain the lower roles and exclude the local-only and public roles', () => {
+    const standalone = [...hosted, role('maintainer', 60).role, role('viewer', 20).role, role('pack-user', 10).role, role('public', 0).role];
+    expect(invitableRoles(standalone, 100, false).map(({ id }) => id)).toEqual(['moderator', 'player', 'maintainer', 'viewer', 'pack-user']);
+  });
+});
 
 describe('[access] grouping', () => {
   const users = [person('zoe', 'moderator', 40), person('me', 'owner', 100), person('pat', 'pack-user', 10), person('ann', 'player', 5), person('cus', 'builders', 30)];
