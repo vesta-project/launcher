@@ -76,7 +76,7 @@ function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onClose: ()
   };
 
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')}
       open
       size="sm"
       onOpenChange={(next) => { if (!next) props.onClose(); }}
@@ -269,7 +269,7 @@ function KeysPanel(props: { snapshot: ServerSnapshot; status: SftpStatus }) {
   };
   const revoke = (key: SftpKey) => {
     const connection = id();
-    toast.undo({ title: t('server-hosting.key-revoke'), undoLabel: 'Undo',
+    toast.undo({ title: t('server-hosting.key-revoke'), undoLabel: t('common.undo'),
       apply: () => seedServerResource(connection, sftpKeysResource, (keys.value() ?? []).map(entry => entry.id === key.id ? { ...entry, revokedAtMs: Date.now() } : entry)),
       rollback: () => invalidateServerResources(connection, [sftpKeysResource.name]),
       commit: () => serverCommand(client => client.sftpKeyRevoke(connection, key.id, newIntentId())),

@@ -5,6 +5,7 @@
  *          [data-vesta=dialog-header] [data-vesta=dialog-title] [data-vesta=dialog-description]
  *          [data-vesta=dialog-body] [data-vesta=dialog-footer]
  * States:  data-size (sm | md | lg), data-expanded, data-closed
+ * Footer:  a child marked [data-dialog-start] sits at the start, apart from the actions
  * Knobs:   --dialog-width, --dialog-padding, --dialog-gap, --dialog-margin (window edge spacing)
  */
 @layer ui.tokens, ui.base, ui.components;
@@ -125,7 +126,11 @@
     justify-content: flex-end;
     gap: var(--vesta-space-2);
     padding-inline: var(--dialog-padding);
+  }
 
+  /* A way out that isn't Cancel (Don't save) sits apart, at the start. */
+  :where([data-vesta='dialog-footer']) > :where([data-dialog-start]) {
+    margin-inline-end: auto;
   }
 }
 

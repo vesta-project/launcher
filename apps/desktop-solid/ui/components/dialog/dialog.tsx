@@ -32,6 +32,11 @@ export interface DialogProps {
   closeLabel?: string;
   /** Override where focus returns when a programmatic dialog closes. */
   onCloseAutoFocus?: (event: Event) => void;
+  /**
+   * False while work is in flight: Escape, the backdrop and the close button stop closing the
+   * dialog, so it can't vanish mid-request. Footer buttons stay the way out. Defaults to true.
+   */
+  dismissible?: boolean;
 }
 
 export function Dialog(props: DialogProps) {
@@ -45,7 +50,11 @@ export function Dialog(props: DialogProps) {
       <KobalteDialog.Portal mount={mount}>
         <KobalteDialog.Overlay data-vesta="dialog-backdrop" />
         <div data-vesta="dialog-positioner">
-          <KobalteDialog.Content onCloseAutoFocus={props.onCloseAutoFocus} class={props.class} style={props.style} data-vesta="dialog" data-size={props.size ?? 'md'}>
+          <KobalteDialog.Content
+            onCloseAutoFocus={props.onCloseAutoFocus}
+            onEscapeKeyDown={(event: KeyboardEvent) => { if (props.dismissible === false) event.preventDefault(); }}
+            onInteractOutside={(event: Event) => { if (props.dismissible === false) event.preventDefault(); }}
+            class={props.class} style={props.style} data-vesta="dialog" data-size={props.size ?? 'md'}>
             <header data-vesta="dialog-header">
               <KobalteDialog.Title data-vesta="dialog-title">{props.title}</KobalteDialog.Title>
               <Show when={props.closeButton !== false}>
@@ -58,6 +67,7 @@ export function Dialog(props: DialogProps) {
                       variant="ghost"
                       size="sm"
                       tooltip={false}
+                      disabled={props.dismissible === false}
                     />
                   )}
                 />

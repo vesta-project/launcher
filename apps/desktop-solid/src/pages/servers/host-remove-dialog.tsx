@@ -104,7 +104,7 @@ export function HostRemoveDialog(props: { snapshot: ServerSnapshot; open: boolea
   };
 
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')} dismissible={!busy()}
       open={props.open}
       onOpenChange={(open) => { if (!open) close(); }}
       title={t('servers.host-remove.title', { name: name() })}

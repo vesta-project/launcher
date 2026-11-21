@@ -988,6 +988,7 @@ export const messageIds = [
   "common.update-to",
   "common.review",
   "common.retry",
+  "common.undo",
   "links.open-title",
   "links.open-description",
   "links.trust-site",

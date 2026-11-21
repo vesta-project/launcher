@@ -478,7 +478,7 @@ function RestoreDialog(props: { snapshot: ServerSnapshot; state: SoftwareState; 
     } finally { setBusy(false); }
   };
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')} dismissible={!busy()}
       open
       size="sm"
       onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}

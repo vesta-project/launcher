@@ -240,7 +240,7 @@ function HostSettingsContent(props: { host: VestaHost }) {
       <Show when={linking()}>
         <LinkDeviceDialog host={props.host} onClose={() => { setLinking(false); void loadDevices(); }} />
       </Show>
-      <Dialog open={!!unlinking()} onOpenChange={(open) => { if (!open) setUnlinking(null); }} size="sm"
+      <Dialog closeLabel={t('nav.close')} open={!!unlinking()} onOpenChange={(open) => { if (!open) setUnlinking(null); }} size="sm"
         title={t('vesta-server.host.unlink-title', { name: unlinking()?.name ?? '' })}
         footer={
           <div data-vesta="vesta-dialog-actions">
@@ -254,7 +254,7 @@ function HostSettingsContent(props: { host: VestaHost }) {
         }>
         <p>{t('vesta-server.host.unlink-help')}</p>
       </Dialog>
-      <Dialog open={removing()} onOpenChange={setRemoving} size="sm" title={t('vesta-server.host.remove-title', { name: props.host.name })}
+      <Dialog closeLabel={t('nav.close')} open={removing()} onOpenChange={setRemoving} size="sm" title={t('vesta-server.host.remove-title', { name: props.host.name })}
         footer={
           <div data-vesta="vesta-dialog-actions">
             <Button variant="ghost" onClick={() => setRemoving(false)}>{t('common.cancel')}</Button>
@@ -337,7 +337,7 @@ function LinkDeviceDialog(props: { host: VestaHost; onClose: () => void }) {
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }} size="sm" title={t('vesta-server.link.title')}
+    <Dialog closeLabel={t('nav.close')} open onOpenChange={(open) => { if (!open) props.onClose(); }} size="sm" title={t('vesta-server.link.title')}
       footer={
         <div data-vesta="vesta-dialog-actions">
           <Show when={state() === 'approve'} fallback={

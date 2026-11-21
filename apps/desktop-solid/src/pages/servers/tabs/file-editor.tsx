@@ -3,6 +3,7 @@ import { Show, createEffect, createSignal, onCleanup, untrack } from 'solid-js';
 import { navigate, setLeaveGuard } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
+import { UnsavedChangesDialog } from '../../../components/confirm-dialog';
 import { CodeEditor } from '../../../components/code-editor/code-editor';
 import { languageFor } from '../../../components/code-editor/highlight';
 import { RichTextView } from '../../browse/project/rich-text-view';
@@ -245,16 +246,10 @@ export function FileEditor(props: {
           </Show>
         </Show>
       </div>
-      <Dialog open={!!leaving() && !conflict()} onOpenChange={(open) => { if (!open) setLeaving(null); }} closeLabel={t('nav.close')}
-        title={t('server-files.leave-title', { name: baseName(props.path) })}
-        description={t('server-files.leave-description')}
-        footer={<>
-          <Button variant="ghost" onClick={leaveDiscarding}>{t('server-files.leave-discard')}</Button>
-          <span data-vesta="server-toolbar-spacer" />
-          <Button variant="outline" onClick={() => setLeaving(null)}>{t('server-files.keep-editing')}</Button>
-          <Button tone="accent" disabled={!canSave()} onClick={() => void leaveSaving()}>{t('server-files.save')}</Button>
-        </>}
-      />
+      <UnsavedChangesDialog open={!!leaving() && !conflict()} title={t('server-files.leave-title', { name: baseName(props.path) })}
+        description={t('server-files.leave-description')} saveDisabled={!canSave()}
+        onDiscard={leaveDiscarding} onKeepEditing={() => setLeaving(null)} onSave={() => void leaveSaving()} />
+
       <Dialog open={!!confirming()} onOpenChange={(open) => { if (!open && edit().step === 'confirm') step({ type: 'cancel' }); }} closeLabel={t('nav.close')} size="sm"
         title={t('server-files.raw-confirm-title', { name: baseName(props.path) })}
         description={t('server-files.raw-confirm-description')}

@@ -134,7 +134,7 @@ export function KillDialog(props: { open: boolean; onOpenChange: (open: boolean)
   };
 
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')} dismissible={!busy()}
       open={props.open}
       onOpenChange={(open) => { if (!open) { setPrepared(null); setError(null); } props.onOpenChange(open); }}
       title={t('servers.kill.title')}

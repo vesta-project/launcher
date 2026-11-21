@@ -152,7 +152,7 @@ export function ModpackFiles() {
         <Item icon={<Icon name="icons/actions/edit" />} onSelect={() => setNaming({ kind: 'rename', entry: { name: row.name } })}>{t('server-files.rename')}</Item>
         <Item icon={<Icon name="icons/actions/delete" />} tone="danger" onSelect={() => {
           const fileRoot = root(), connection = area.id(), expectedRevision = untrack(area.workspace)!.draft.revision, key = fileRoot + '/' + row.path, intent = newIntentId();
-          toast.undo({ title: t('server-files.moved-to-trash', { name: baseName(row.path) }), undoLabel: 'Undo',
+          toast.undo({ title: t('server-files.moved-to-trash', { name: baseName(row.path) }), undoLabel: t('common.undo'),
             apply: () => setPendingTrash(items => [...items, key]),
             rollback: () => setPendingTrash(items => items.filter(item => item !== key)),
             commit: async () => {

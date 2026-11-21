@@ -417,7 +417,7 @@ function ModerationDialog(props: {
   };
 
   return (
-    <Dialog
+    <Dialog closeLabel={t('nav.close')}
       open
       onOpenChange={(open) => { if (!open) props.onClose(); }}
       title={adding() ? t('servers.people.add-title') : t(actionTitles[action()])}

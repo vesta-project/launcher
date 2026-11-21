@@ -14,6 +14,7 @@ common-disable = Disable
 common-update-to = Update to { $version }
 common-review = Review
 common-retry = Retry
+common-undo = Undo
 common-play = Play
 common-stop = Stop
 common-starting = Starting…

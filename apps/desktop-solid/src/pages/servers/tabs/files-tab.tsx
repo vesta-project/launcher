@@ -252,7 +252,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         <Show when={allowed().delete}>
           <Item icon={<Icon name="icons/actions/delete" />} tone="danger" onSelect={() => {
               const connection = id(), path = pathOf(entry), parent = directory();
-              toast.undo({ title: t('server-files.moved-to-trash', { name: entry.name }), undoLabel: 'Undo',
+              toast.undo({ title: t('server-files.moved-to-trash', { name: entry.name }), undoLabel: t('common.undo'),
                 apply: () => { pendingTrash.add(path); setEntries(current => current.filter(item => item.name !== entry.name)); },
                 rollback: () => { pendingTrash.delete(path); if (directory() === parent) void load(parent); },
                 commit: async () => { await serverCommand(client => client.fileDelete(connection, path, null, newIntentId())); pendingTrash.delete(path); invalidateListings(connection); },

@@ -199,7 +199,7 @@ export function PurgeDialog(props: {
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) close(); }} size="sm"
+    <Dialog closeLabel={t('nav.close')} dismissible={!busy()} open onOpenChange={(open) => { if (!open) close(); }} size="sm"
       title={t('vesta-server.purge.title', { name: props.name })}
       description={t('vesta-server.purge.description', { machine: machine() })}
       footer={

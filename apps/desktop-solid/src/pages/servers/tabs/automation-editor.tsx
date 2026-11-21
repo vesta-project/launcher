@@ -1,9 +1,10 @@
 import { Metadata } from '../../../components/metadata';
-import { Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Select, Switch, TextField, toast } from '@vesta/ui';
+import { Button, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Select, Switch, TextField, toast } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { navigate, setLeaveGuard } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
+import { ConfirmDialog, UnsavedChangesDialog } from '../../../components/confirm-dialog';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import {
@@ -451,23 +452,16 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
             transitionTo(listPath());
           }} />}
       </Show>
-      <Dialog open={removing() !== null} onOpenChange={(open) => { if (!open) setRemoving(null); }} size="sm" closeLabel={t('nav.close')}
+      <ConfirmDialog open={removing() !== null} tone="danger" confirmLabel={t('server-automation.remove-step')}
         title={t('server-automation.remove-title', { name: removing() !== null && steps()[removing()!] ? stepText(steps()[removing()!]!.action) : '' })}
-        description={t('server-automation.remove-referenced', { count: referencing().length, name: referencing().join(', ') })}
-        footer={<>
-          <Button variant="ghost" onClick={() => setRemoving(null)}>{t('common.cancel')}</Button>
-          <Button tone="danger" onClick={() => { const index = removing(); if (index !== null) remove(index); }}>{t('server-automation.remove-step')}</Button>
-        </>}
-      />
-      <Dialog open={!!leaving()} onOpenChange={(open) => { if (!open) setLeaving(null); }} size="sm" closeLabel={t('nav.close')}
-        title={t('server-automation.leave-title', { name: draft()?.name || t('server-automation.new-title') })}
+        description={referencing().length ? t('server-automation.remove-referenced', { count: referencing().length, name: referencing().join(', ') }) : undefined}
+        onCancel={() => setRemoving(null)} onConfirm={() => { const index = removing(); if (index !== null) remove(index); }} />
+
+      <UnsavedChangesDialog open={!!leaving()} title={t('server-automation.leave-title', { name: draft()?.name || t('server-automation.new-title') })}
         description={t(problems().length ? 'server-automation.leave-description-invalid' : 'server-automation.leave-description')}
-        footer={<>
-          <Button variant="ghost" onClick={leaveDiscarding}>{t('server-files.leave-discard')}</Button>
-          <Button variant="ghost" onClick={() => setLeaving(null)}>{t('server-automation.keep-editing')}</Button>
-          <Button tone="accent" disabled={problems().length > 0 || saving()} onClick={() => void leaveSaving()}>{t(isNew ? 'server-automation.create' : 'server-files.save')}</Button>
-        </>}
-      />
+        saveLabel={t(isNew ? 'server-automation.create' : 'server-files.save')} saveDisabled={problems().length > 0 || saving()}
+        onDiscard={leaveDiscarding} onKeepEditing={() => setLeaving(null)} onSave={() => void leaveSaving()} />
+
     </div>
   );
 }
@@ -477,7 +471,7 @@ export function DeleteWorkflowDialog(props: { snapshot: ServerSnapshot; workflow
   const connection = props.snapshot.connection.id, workflow = { ...props.workflow };
   const rollback = () => invalidateServerResources(connection, [workflowsResource.name, workflowResource.name]);
   const onDeleted = props.onDeleted, onClose = props.onClose;
-  queueMicrotask(() => toast.undo({ title: t('server-automation.deleted', { name: workflow.name }), undoLabel: 'Undo',
+  queueMicrotask(() => toast.undo({ title: t('server-automation.deleted', { name: workflow.name }), undoLabel: t('common.undo'),
     apply: () => { onDeleted(); onClose(); }, rollback,
     commit: () => serverCommand(client => client.automationWorkflowDelete(connection, workflow.id, workflow.revision, newIntentId())),
     onError: reason => toast.show({ title: t(errorMessage(reason)), tone: 'danger' }) }));

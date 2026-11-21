@@ -94,7 +94,7 @@ function PeopleView(props: { snapshot: ServerSnapshot }) {
       allDevices={devices.value() ?? []} onRole={setEditing} onRevoke={target => {
         const connection = id();
         const previous = devices.value() ?? [];
-        toast.undo({ title: t('servers.access.revoke-title', { name: target.name }), undoLabel: 'Undo',
+        toast.undo({ title: t('servers.access.revoke-title', { name: target.name }), undoLabel: t('common.undo'),
           apply: () => seedServerResource(connection, devicesResource, previous.filter(item => item.id !== target.id)),
           rollback: () => invalidateServerResources(connection, [devicesResource.name, usersResource.name]),
           commit: async () => { await serverCommand(client => client.revokeDevice(connection, target.id, newIntentId())); invalidateServerResources(connection, [devicesResource.name, usersResource.name]); },
@@ -260,7 +260,7 @@ function RenameDialog(props: { snapshot: ServerSnapshot; device: ServerDevice; o
     } finally { setBusy(false); }
   };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.rename-title')} size="sm"
+    <Dialog closeLabel={t('nav.close')} open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.rename-title')} size="sm"
       footer={<><Button variant="ghost" onClick={props.onClose}>{t('common.cancel')}</Button><Button tone="accent" disabled={busy() || !!problem() || name().trim() === props.device.name} onClick={() => void save()}>{t('servers.save')}</Button></>}>
       <TextField label={t('servers.access.device-name')} value={name()} onChange={setName} maxlength={64}
         error={problem() && problem() !== 'empty' ? t(problem() === 'long' ? 'servers.access.device-name-long' : 'servers.access.device-name-invalid') : undefined} />
@@ -283,7 +283,7 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
     } catch (reason) { setError(reason as ServerCommandError); }
   };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.role-title', { name: props.user.displayName })} size="sm"
+    <Dialog closeLabel={t('nav.close')} open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.role-title', { name: props.user.displayName })} size="sm"
       footer={<><Button variant="ghost" onClick={props.onClose}>{t('common.cancel')}</Button><Button tone="accent" disabled={!choice() || choice() === current()} onClick={() => void save()}>{t('servers.save')}</Button></>}
     >
       <Select aria-label={t('servers.access.role')} value={choice()} onChange={setChoice} options={assignable().map((role) => ({ value: role.id, label: role.name }))} />
@@ -303,7 +303,7 @@ function InvitationsView(props: { snapshot: ServerSnapshot }) {
   const revoke = (invitation: Invitation) => {
     if (!invitation.id) return;
     const connection = id(), target = invitation.id, previous = invitations.value();
-    toast.undo({ title: t('servers.access.revoke'), undoLabel: 'Undo',
+    toast.undo({ title: t('servers.access.revoke'), undoLabel: t('common.undo'),
       apply: () => { if (previous) seedServerResource(connection, invitationsResource, previous.filter(item => item.id !== target)); },
       rollback: () => invalidateServerResources(connection, [invitationsResource.name]),
       commit: async () => { await serverCommand(client => client.revokeInvitation(connection, target, newIntentId())); invalidateServerResources(connection, [invitationsResource.name]); },
@@ -372,7 +372,7 @@ function InviteDialog(props: { snapshot: ServerSnapshot; roles: RoleSummary[]; o
   };
   const copy = (value: string) => { void navigator.clipboard?.writeText(value); toast.show({ title: t('servers.copied'), tone: 'neutral' }); };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.invite')} size="sm"
+    <Dialog closeLabel={t('nav.close')} open onOpenChange={(open) => { if (!open) props.onClose(); }} title={t('servers.access.invite')} size="sm"
       footer={
         <Show when={!issued()} fallback={<Button tone="accent" onClick={props.onClose}>{t('servers.done')}</Button>}>
           <Button variant="ghost" onClick={props.onClose}>{t('common.cancel')}</Button>
