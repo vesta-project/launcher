@@ -39,6 +39,29 @@ server-files-name-exists = Something with this name is already here.
 
 server-files-delete-title = Move { $name } to the trash?
 server-files-delete-description = You can restore it from the trash for seven days. Only you, on this device, can restore it.
+server-files-select = Select { $name }
+server-files-select-all = Select everything here
+server-files-selected = { $count } selected
+server-files-clear-selection = Clear selection
+server-files-trash-many-title = Move { $count } items to the trash?
+server-files-trash-folder-note = { $count ->
+    [one] The folder goes with everything in it.
+   *[other] Folders go with everything in them.
+  }
+server-files-trash-restore-note = You can restore them from the trash for seven days. Only you, on this device, can restore them.
+server-files-trashed-count = { $count ->
+    [one] Moved 1 item to the trash
+   *[other] Moved { $count } items to the trash
+  }
+server-files-trash-failed-title = { $count ->
+    [one] 1 item wasn't moved
+   *[other] { $count } items weren't moved
+  }
+server-files-trash-failed-description = { $count ->
+    [0] Nothing went to the trash.
+    [one] The other item went to the trash.
+   *[other] The other { $count } went to the trash.
+  }
 
 server-files-trash = Trash
 server-files-trash-description = Files you deleted or overwrote from this device. They're kept on the server for seven days.

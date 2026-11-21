@@ -45,6 +45,55 @@
     gap: var(--vesta-space-3);
   }
 
+  /* Files you can pick: a checkbox column first. It shows on hover or focus, and stays while anything is picked. */
+  :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+    grid-template-columns: 20px minmax(0, 1fr) 88px 168px 32px;
+    padding-inline-start: var(--vesta-space-1);
+  }
+
+  :where([data-vesta="server-file-check"]) {
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta="server-file-list"][data-selecting]) :where([data-vesta="server-file-check"]),
+  :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]):is(:hover, :focus-within) > :where([data-vesta="server-file-check"]),
+  :where([data-vesta="server-file-row"][data-selected]) > :where([data-vesta="server-file-check"]) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    :where([data-vesta="server-file-check"]) { opacity: 1; }
+  }
+
+  :where([data-vesta="server-file-row"][data-selected]) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 12%, transparent);
+  }
+
+  /* What a bulk move to the trash couldn't do, one row per item. */
+  :where([data-vesta="server-file-failures"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="server-file-failures"]) > li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-0-5);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="server-file-failures"]) > li > span:last-child {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
   :where([data-vesta="server-file-list"][data-trash]) > :where([data-vesta="server-file-row"]) {
     grid-template-columns: minmax(0, 1fr) 88px 168px max-content;
   }
@@ -65,7 +114,7 @@
   :where([data-vesta="server-file-open"]) {
     display: flex;
     align-items: center;
-    gap: var(--vesta-space-2-5, 10px);
+    gap: var(--vesta-space-2);
     min-inline-size: 0;
     padding: var(--vesta-space-1);
     border: 0;
@@ -87,7 +136,7 @@
     place-items: center;
     inline-size: 28px;
     block-size: 28px;
-    border-radius: var(--vesta-radius-md);;
+    border-radius: var(--vesta-radius-md);
     background: var(--vesta-color-fill);
     color: var(--vesta-color-text-muted);
   }
@@ -329,7 +378,13 @@
       grid-template-columns: minmax(0, 1fr) 72px 32px;
     }
 
-    :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :nth-child(3) {
+    :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+      grid-template-columns: 20px minmax(0, 1fr) 72px 32px;
+    }
+
+    /* The modified date goes first: the third column, or the fourth after the checkboxes. */
+    :where([data-vesta="server-file-list"]:not([data-selectable])) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :nth-child(3),
+    :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :nth-child(4) {
       display: none;
     }
   }

@@ -1,9 +1,12 @@
 import {
-  BreadcrumbItem, Breadcrumbs, Button, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, Menu, MenuItem,
+  BreadcrumbItem, Breadcrumbs, Button, Checkbox, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, Menu, MenuItem,
   MenuSeparator, Progress, SegmentedControl, Skeleton, TextField, toast,
 } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { EmptyState } from '../../../components/empty-state';
+import { ConfirmDialog } from '../../../components/confirm-dialog';
+import { SelectionBar } from '../../../components/selection-bar';
+import { trashPaths, type TrashResult } from '../../../features/servers/files-trash';
 import { Icon } from '../../../components/icon';
 import { route } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
@@ -12,7 +15,7 @@ import type { MessageId } from '../../../localization/messages';
 import { errorMessage } from '../../../features/servers/errors';
 import {
   baseName, childPath, decodeRouteSegments, encodeRouteSegments, fileActions, fileIcon, fileKind, folderActions, formatBytes,
-  isArchivedLog, isExecutableContent, nameProblem, openMode, parentPath, planUploads, protectedAccess, sortEntries, uploadConflict, uploadLabel,
+  isArchivedLog, isExecutableContent, nameProblem, openMode, parentPath, planUploads, protectedAccess, selectionRange, sortEntries, uploadConflict, uploadLabel,
   type ConflictChoice,
 } from '../../../features/servers/files-model';
 import { IntentMemo, age, newIntentId } from '../../../features/servers/model';
@@ -25,6 +28,7 @@ import { FileEditor } from './file-editor';
 import { protectedSection } from '../../../features/servers/protected-edit';
 import { LogFile } from './log-file';
 import { SftpButton } from '../hosting/sftp';
+import { PaneRefreshButton } from '../refresh-button';
 import { gate } from '../../../features/servers/capabilities';
 import { useNativeDropZone } from '../../../features/file-drop/zone';
 import { getDropController } from '../../../features/file-drop/native-bridge';
@@ -64,6 +68,93 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   const folder = () => folderActions(props.snapshot.capabilities);
   const sorted = createMemo(() => sortEntries(entries()), { name: 'server-files:sorted' });
   const pathOf = (entry: FileEntry) => (directory() ? `${directory()}/${entry.name}` : entry.name);
+
+  // ---- Selection: names in this folder, cleared on navigation. Only rows you can move to
+  // the trash can be picked, since that is the bulk action. Rows that leave the list drop out.
+  const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set(), { name: 'server-files:picked' });
+  /** Where a Shift+click range starts: the last row clicked or toggled on its own. */
+  let anchor: string | null = null;
+  const canTrash = (entry: FileEntry) => fileActions(props.snapshot.capabilities, pathOf(entry), entry).delete;
+  const selectable = createMemo(() => sorted().filter(canTrash).map((entry) => entry.name), { name: 'server-files:selectable' });
+  const selection = createMemo(() => sorted().filter((entry) => picked().has(entry.name) && canTrash(entry)), { name: 'server-files:selection' });
+  const isPicked = (entry: FileEntry) => picked().has(entry.name) && canTrash(entry);
+  const allPicked = () => selectable().length > 0 && selection().length === selectable().length;
+  const clearSelection = () => { anchor = null; setPicked(new Set<string>()); };
+  const toggle = (name: string, on = !picked().has(name)) => {
+    anchor = name;
+    setPicked((current) => { const next = new Set(current); if (on) next.add(name); else next.delete(name); return next; });
+  };
+  /** Shift+click: the range from the anchor replaces the selection, like a file manager. */
+  const extendTo = (name: string) => {
+    const range = selectionRange(selectable(), anchor, name);
+    if (anchor === null) anchor = name;
+    setPicked(new Set(range));
+  };
+  const selectAll = (on: boolean) => { anchor = null; setPicked(new Set<string>(on ? selectable() : [])); };
+
+  // ---- Moving several items (or one folder) to the trash, behind one confirmation.
+  const [trashing, setTrashing] = createSignal<FileEntry[] | null>(null, { name: 'server-files:trashing' });
+  const [trashBusy, setTrashBusy] = createSignal(false, { name: 'server-files:trash-busy' });
+  const [trashFailed, setTrashFailed] = createSignal<{ moved: number; failed: { name: string; message: string }[] } | null>(null, { name: 'server-files:trash-failed' });
+  const askTrash = (items: FileEntry[]) => { if (items.length) setTrashing(items); };
+  const trashTitle = () => {
+    const items = trashing() ?? [];
+    return items.length === 1 ? t('server-files.delete-title', { name: items[0]!.name }) : t('server-files.trash-many-title', { count: items.length });
+  };
+  const trashDescription = () => {
+    const items = trashing() ?? [];
+    const folders = items.filter((entry) => entry.kind === 'directory').length;
+    const restore = t(items.length === 1 ? 'server-files.delete-description' : 'server-files.trash-restore-note');
+    return folders ? `${t('server-files.trash-folder-note', { count: folders })} ${restore}` : restore;
+  };
+  const confirmTrash = async () => {
+    const items = untrack(trashing);
+    if (!items?.length) return;
+    const connection = untrack(id), parent = untrack(directory);
+    const paths = items.map((entry) => (parent ? `${parent}/${entry.name}` : entry.name));
+    setTrashBusy(true);
+    let results: TrashResult[];
+    try { results = await serverCommand((client) => trashPaths(client, connection, paths, newIntentId)); }
+    catch (reason) { results = paths.map((path) => ({ path, ok: false as const, reason })); }
+    finally { setTrashBusy(false); }
+    setTrashing(null);
+    const failed = results.filter((result) => !result.ok);
+    const moved = results.length - failed.length;
+    if (moved) {
+      const gone = new Set(results.filter((result) => result.ok).map((result) => baseName(result.path)));
+      setPicked((current) => new Set([...current].filter((name) => !gone.has(name))));
+      invalidateListings(connection);
+      if (untrack(directory) === parent) void load(parent, false, true);
+    }
+    if (failed.length) {
+      setTrashFailed({ moved, failed: failed.map((result) => ({ name: baseName(result.path), message: t(errorMessage(result.ok ? null : result.reason)) })) });
+    } else {
+      toast.show({ title: t('server-files.trashed-count', { count: moved }), tone: 'success' });
+    }
+  };
+  /** The row whose control has focus, for Delete with nothing selected. */
+  const focusedEntry = (target: EventTarget | null) => {
+    const name = target instanceof Element ? target.closest('[data-file-name]')?.getAttribute('data-file-name') : null;
+    const entry = name === null || name === undefined ? undefined : sorted().find((item) => item.name === name);
+    return entry && canTrash(entry) ? [entry] : [];
+  };
+  const listKeys = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    // Menus and dialogs opened from a row are portalled elsewhere; their keys aren't the list's.
+    if (!event.target.closest('[data-vesta="server-file-list"]')) return;
+    if (event.target.closest('textarea, [contenteditable], input:not([type="checkbox"])')) return;
+    if (event.key === 'Escape' && picked().size) { event.preventDefault(); event.stopPropagation(); clearSelection(); return; }
+    if ((event.key === 'a' || event.key === 'A') && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+      if (selectable().length) { event.preventDefault(); selectAll(true); }
+      return;
+    }
+    if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) {
+      const items = selection().length ? selection() : focusedEntry(event.target);
+      if (items.length) { event.preventDefault(); askTrash(items); }
+    }
+  };
+  /** Set by the checkbox cell's click, read by the checkbox change that follows it. */
+  let shiftToggle = false;
 
   // Only the newest listing applies, so a slow reply can't replace a newer directory.
   const pendingTrash = new Set<string>();
@@ -119,7 +210,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
     }
   };
   // Fetch on navigation and explicit refresh only; no timers.
-  createEffect(directory, (path) => { setOpened(null); setView('browse'); void load(path); }, { name: 'server-files:load' });
+  createEffect(directory, (path) => { setOpened(null); setView('browse'); clearSelection(); void load(path); }, { name: 'server-files:load' });
   /** Explicit refresh and every mutation: drop this server's cached listings and re-read. */
   const refresh = () => { invalidateListings(untrack(id)); void load(untrack(directory), false, true); };
   const folderHover = hoverIntent((path) => prefetchListing(untrack(id), path));
@@ -251,6 +342,9 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         </Show>
         <Show when={allowed().delete}>
           <Item icon={<Icon name="icons/actions/delete" />} tone="danger" onSelect={() => {
+              // A folder takes everything in it, and a picked row speaks for the whole selection: both confirm first.
+              if (isPicked(entry) && selection().length > 1) { askTrash(selection()); return; }
+              if (entry.kind === 'directory') { askTrash([entry]); return; }
               const connection = id(), path = pathOf(entry), parent = directory();
               toast.undo({ title: t('server-files.moved-to-trash', { name: entry.name }), undoLabel: t('common.undo'),
                 apply: () => { pendingTrash.add(path); setEntries(current => current.filter(item => item.name !== entry.name)); },
@@ -278,6 +372,12 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
           <Show when={view() === 'trash'}><BreadcrumbItem>{t('server-files.trash')}</BreadcrumbItem></Show>
           <Show when={opened()}>{(file) => <BreadcrumbItem>{baseName(file().path)}</BreadcrumbItem>}</Show>
         </Breadcrumbs>
+        <Show when={selection().length && view() === 'browse' && !opened()}>
+          <SelectionBar label={t('server-files.selected', { count: selection().length })} clearLabel={t('server-files.clear-selection')} onClear={clearSelection}>
+            <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={trashBusy()} onClick={() => askTrash(selection())}>{t('server-files.move-to-trash')}</Button>
+          </SelectionBar>
+        </Show>
+        <Show when={!selection().length || view() !== 'browse' || opened()}>
         <span data-vesta="server-toolbar-spacer" />
         <Show when={!opened()}>
           <Show when={view() === 'browse'} fallback={
@@ -289,7 +389,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
             <Show when={folder().trash}>
               <IconButton size="sm" variant="ghost" icon={<Icon name="icons/actions/delete" />} label={t('server-files.trash')} onClick={() => setView('trash')} />
             </Show>
-            <IconButton size="sm" variant="ghost" icon={<Icon name="icons/actions/refresh" />} label={t('server-files.refresh')} disabled={loading()} onClick={refresh} />
+            <PaneRefreshButton busy={loading()} onClick={refresh} label={t('server-files.refresh')} />
             <Show when={folder().newFile || folder().newFolder}>
               <Menu placement="bottom-end" trigger={(menuProps) => (
                 <Button {...menuProps} size="sm" variant="outline" icon={<Icon name="icons/actions/add" />}>{t('server-files.new')}</Button>
@@ -303,6 +403,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
             </Show>
           </Show>
         </Show>
+        </Show>
       </header>
 
       <Show when={opened()} keyed fallback={
@@ -314,12 +415,19 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
               <p data-vesta="server-callout" data-tone="warning">{t('server-files.bad-route')}</p>
             </Show>
             <ServerErrorNote error={error()} onRetry={refresh} />
-            <Show when={!loading() || entries().length} fallback={<FileSkeleton />}>
+            <Show when={!loading() || entries().length} fallback={<FileSkeleton selectable />}>
               <Show when={sorted().length || error()} fallback={
                 <EmptyState variant="inline" icon="icons/content/folder" title={t('server-files.empty-title')} description={t('server-files.empty-description')} />
               }>
-                <div data-vesta="server-file-list" role="table" aria-label={t('server-files.location')}>
+                <div data-vesta="server-file-list" role="table" aria-label={t('server-files.location')} aria-multiselectable="true"
+                  data-selectable="" data-selecting={selection().length ? '' : undefined} onKeyDown={listKeys}>
                   <div data-vesta="server-file-head" role="row">
+                    <span role="columnheader" data-vesta="server-file-check">
+                      <Show when={selectable().length}>
+                        <Checkbox size="sm" aria-label={t('server-files.select-all')} checked={allPicked()} indeterminate={!allPicked() && selection().length > 0}
+                          onChange={(on: boolean) => selectAll(on)} />
+                      </Show>
+                    </span>
                     <span role="columnheader">{t('server-files.name')}</span>
                     <span role="columnheader">{t('server-files.size')}</span>
                     <span role="columnheader">{t('server-files.modified')}</span>
@@ -329,9 +437,27 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                     {(entry) => (
                       <ContextMenu trigger={(contextProps) => (
                         <div {...contextProps} data-vesta="server-file-row" role="row" data-protected={access(entry) !== 'none' ? access(entry) : undefined}
+                          data-file-name={entry.name} aria-selected={canTrash(entry) ? (isPicked(entry) ? 'true' : 'false') : undefined}
+                          data-selected={isPicked(entry) ? '' : undefined}
                           data-drop-folder={entry.kind === 'directory' ? entry.name : undefined}
                           data-drop-over={entry.kind === 'directory' && dropFolder() === entry.name ? '' : undefined}>
-                          <button type="button" role="cell" data-vesta="server-file-open" onClick={() => open(entry)}
+                          <span role="cell" data-vesta="server-file-check" onClick={(event) => { shiftToggle = event.shiftKey; }}>
+                            <Show when={canTrash(entry)}>
+                              <Checkbox size="sm" aria-label={t('server-files.select', { name: entry.name })} checked={isPicked(entry)}
+                                onChange={(on: boolean) => { if (shiftToggle) extendTo(entry.name); else toggle(entry.name, on); shiftToggle = false; }} />
+                            </Show>
+                          </span>
+                          <button type="button" role="cell" data-vesta="server-file-open"
+                            onMouseDown={(event) => { if (event.shiftKey && canTrash(entry)) event.preventDefault(); }}
+                            onClick={(event) => {
+                              // Ctrl or Cmd adds or removes one row, Shift picks a range. A plain click opens.
+                              if (canTrash(entry) && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+                                event.preventDefault();
+                                if (event.shiftKey) extendTo(entry.name); else toggle(entry.name);
+                                return;
+                              }
+                              open(entry);
+                            }}
                             onPointerEnter={(event) => { if (event.pointerType !== 'touch' && entry.kind === 'directory' && access(entry) !== 'redirect') folderHover.enter(pathOf(entry)); }}
                             onPointerLeave={() => folderHover.leave()}>
                             <span data-vesta="server-file-icon" data-kind={fileKind(pathOf(entry), entry.kind)}>
@@ -395,16 +521,34 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
             onClose={() => { setUploads(null); refresh(); }} />
         )}
       </Show>
+      <ConfirmDialog open={!!trashing()} tone="danger" busy={trashBusy()} confirmLabel={t('server-files.move-to-trash')}
+        title={trashTitle()} description={trashDescription()} onCancel={() => setTrashing(null)} onConfirm={() => void confirmTrash()} />
+      <Show when={trashFailed()}>
+        {(result) => (
+          <Dialog open size="sm" closeLabel={t('nav.close')} onOpenChange={(open) => { if (!open) setTrashFailed(null); }}
+            title={t('server-files.trash-failed-title', { count: result().failed.length })}
+            description={t('server-files.trash-failed-description', { count: result().moved })}
+            footer={<Button onClick={() => setTrashFailed(null)}>{t('nav.close')}</Button>}>
+            <ul data-vesta="server-file-failures">
+              <For each={result().failed}>
+                {(item) => <li><span data-vesta="server-file-name">{item.name}</span><span>{item.message}</span></li>}
+              </For>
+            </ul>
+          </Dialog>
+        )}
+      </Show>
     </div>
   );
 }
 
-export function FileSkeleton() {
+/** Placeholder rows; `selectable` reserves the checkbox column so rows don't shift when they load. */
+export function FileSkeleton(props: { selectable?: boolean }) {
   return (
-    <div data-vesta="server-file-list" aria-hidden="true">
+    <div data-vesta="server-file-list" aria-hidden="true" data-selectable={props.selectable ? '' : undefined}>
       <For each={[0, 1, 2, 3, 4, 5]}>
         {() => (
           <div data-vesta="server-file-row">
+            <Show when={props.selectable}><span data-vesta="server-file-check" /></Show>
             <span data-vesta="server-file-open"><Skeleton width={20} height={20} radius={4} /><Skeleton width={180} height={12} /></span>
             <Skeleton width={48} height={12} />
             <Skeleton width={110} height={12} />
