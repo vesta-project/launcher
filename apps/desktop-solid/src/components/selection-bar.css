@@ -1,12 +1,15 @@
-/* SelectionBar: clear, count, then bulk actions pushed to the end. */
+/* SelectionBar: clear, count, then bulk actions pushed to the end. It replaces the toolbar's
+   leading content, so the clear button lines up with where that content started. */
 @layer launcher {
   :where([data-vesta="selection-bar"]) {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: var(--vesta-space-2);
+    gap: var(--vesta-space-1);
     min-inline-size: 0;
   }
+  /* The ghost button's own padding would push the X in from the toolbar's edge. */
+  :where([data-vesta="selection-bar"]) > :first-child { margin-inline-start: calc(-1 * var(--vesta-space-1-5)); }
 
   :where([data-vesta="selection-bar-count"]) {
     font-size: var(--vesta-text-sm);

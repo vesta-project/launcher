@@ -353,6 +353,8 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   return (
     <div data-vesta="server-files">
       <header data-vesta="pane-toolbar">
+        {/* While rows are selected the selection takes the trail's place, as in Resources and pack content. */}
+        <Show when={!(selection().length && view() === 'browse' && !opened())}>
         <Breadcrumbs aria-label={t('server-files.location')} class="server-files-crumbs">
           <BreadcrumbItem href={view() === 'browse' && !opened() && !crumbs().length ? undefined : href('')}>
             <span data-vesta="server-files-root"><Icon name="icons/content/folder" size={14} />{t('server-files.game-root')}</span>
@@ -365,6 +367,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
           <Show when={view() === 'trash'}><BreadcrumbItem>{t('server-files.trash')}</BreadcrumbItem></Show>
           <Show when={opened()}>{(file) => <BreadcrumbItem>{baseName(file().path)}</BreadcrumbItem>}</Show>
         </Breadcrumbs>
+        </Show>
         <Show when={selection().length && view() === 'browse' && !opened()}>
           <SelectionBar label={t('server-files.selected', { count: selection().length })} clearLabel={t('server-files.clear-selection')} onClear={clearSelection}>
             <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} onClick={() => trashNow(selection())}>{t('server-files.move-to-trash')}</Button>
