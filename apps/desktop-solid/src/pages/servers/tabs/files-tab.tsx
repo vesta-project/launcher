@@ -4,7 +4,6 @@ import {
 } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { EmptyState } from '../../../components/empty-state';
-import { ConfirmDialog } from '../../../components/confirm-dialog';
 import { SelectionBar } from '../../../components/selection-bar';
 import { trashPaths, type TrashResult } from '../../../features/servers/files-trash';
 import { Icon } from '../../../components/icon';
@@ -92,45 +91,38 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   };
   const selectAll = (on: boolean) => { anchor = null; setPicked(new Set<string>(on ? selectable() : [])); };
 
-  // ---- Moving several items (or one folder) to the trash, behind one confirmation.
-  const [trashing, setTrashing] = createSignal<FileEntry[] | null>(null, { name: 'server-files:trashing' });
-  const [trashBusy, setTrashBusy] = createSignal(false, { name: 'server-files:trash-busy' });
+  // ---- Moving rows to the trash. Trash is restorable, so nothing asks first: the rows leave
+  // at once and one Undo toast brings back the whole batch until the request is sent.
   const [trashFailed, setTrashFailed] = createSignal<{ moved: number; failed: { name: string; message: string }[] } | null>(null, { name: 'server-files:trash-failed' });
-  const askTrash = (items: FileEntry[]) => { if (items.length) setTrashing(items); };
-  const trashTitle = () => {
-    const items = trashing() ?? [];
-    return items.length === 1 ? t('server-files.delete-title', { name: items[0]!.name }) : t('server-files.trash-many-title', { count: items.length });
-  };
-  const trashDescription = () => {
-    const items = trashing() ?? [];
-    const folders = items.filter((entry) => entry.kind === 'directory').length;
-    const restore = t(items.length === 1 ? 'server-files.delete-description' : 'server-files.trash-restore-note');
-    return folders ? `${t('server-files.trash-folder-note', { count: folders })} ${restore}` : restore;
-  };
-  const confirmTrash = async () => {
-    const items = untrack(trashing);
-    if (!items?.length) return;
+  const trashNow = (items: FileEntry[]) => {
+    if (!items.length) return;
     const connection = untrack(id), parent = untrack(directory);
+    const names = new Set(items.map((entry) => entry.name));
     const paths = items.map((entry) => (parent ? `${parent}/${entry.name}` : entry.name));
-    setTrashBusy(true);
-    let results: TrashResult[];
-    try { results = await serverCommand((client) => trashPaths(client, connection, paths, newIntentId)); }
-    catch (reason) { results = paths.map((path) => ({ path, ok: false as const, reason })); }
-    finally { setTrashBusy(false); }
-    setTrashing(null);
-    const failed = results.filter((result) => !result.ok);
-    const moved = results.length - failed.length;
-    if (moved) {
-      const gone = new Set(results.filter((result) => result.ok).map((result) => baseName(result.path)));
-      setPicked((current) => new Set([...current].filter((name) => !gone.has(name))));
-      invalidateListings(connection);
-      if (untrack(directory) === parent) void load(parent, false, true);
-    }
-    if (failed.length) {
-      setTrashFailed({ moved, failed: failed.map((result) => ({ name: baseName(result.path), message: t(errorMessage(result.ok ? null : result.reason)) })) });
-    } else {
-      toast.show({ title: t('server-files.trashed-count', { count: moved }), tone: 'success' });
-    }
+    const settle = () => { for (const path of paths) pendingTrash.delete(path); };
+    toast.undo({
+      title: items.length === 1 ? t('server-files.moved-to-trash', { name: items[0]!.name }) : t('server-files.trashed-count', { count: items.length }),
+      undoLabel: t('common.undo'),
+      apply: () => {
+        for (const path of paths) pendingTrash.add(path);
+        setEntries((current) => current.filter((entry) => !names.has(entry.name)));
+        setPicked((current) => new Set([...current].filter((name) => !names.has(name))));
+      },
+      rollback: () => { settle(); if (untrack(directory) === parent) void load(parent); },
+      commit: async () => {
+        let results: TrashResult[];
+        try { results = await serverCommand((client) => trashPaths(client, connection, paths, newIntentId)); }
+        catch (reason) { results = paths.map((path) => ({ path, ok: false as const, reason })); }
+        settle();
+        invalidateListings(connection);
+        const failed = results.filter((result) => !result.ok);
+        if (!failed.length) return;
+        // The ones that stayed come back into the list, and one summary says why.
+        if (untrack(directory) === parent) void load(parent, false, true);
+        setTrashFailed({ moved: results.length - failed.length, failed: failed.map((result) => ({ name: baseName(result.path), message: t(errorMessage(result.ok ? null : result.reason)) })) });
+      },
+      onError: (reason) => toast.show({ title: t(errorMessage(reason)), tone: 'danger' }),
+    });
   };
   /** The row whose control has focus, for Delete with nothing selected. */
   const focusedEntry = (target: EventTarget | null) => {
@@ -150,7 +142,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
     }
     if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) {
       const items = selection().length ? selection() : focusedEntry(event.target);
-      if (items.length) { event.preventDefault(); askTrash(items); }
+      if (items.length) { event.preventDefault(); trashNow(items); }
     }
   };
   /** Set by the checkbox cell's click, read by the checkbox change that follows it. */
@@ -342,15 +334,8 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         </Show>
         <Show when={allowed().delete}>
           <Item icon={<Icon name="icons/actions/delete" />} tone="danger" onSelect={() => {
-              // A folder takes everything in it, and a picked row speaks for the whole selection: both confirm first.
-              if (isPicked(entry) && selection().length > 1) { askTrash(selection()); return; }
-              if (entry.kind === 'directory') { askTrash([entry]); return; }
-              const connection = id(), path = pathOf(entry), parent = directory();
-              toast.undo({ title: t('server-files.moved-to-trash', { name: entry.name }), undoLabel: t('common.undo'),
-                apply: () => { pendingTrash.add(path); setEntries(current => current.filter(item => item.name !== entry.name)); },
-                rollback: () => { pendingTrash.delete(path); if (directory() === parent) void load(parent); },
-                commit: async () => { await serverCommand(client => client.fileDelete(connection, path, null, newIntentId())); pendingTrash.delete(path); invalidateListings(connection); },
-                onError: reason => toast.show({ title: t(errorMessage(reason)), tone: 'danger' }) });
+              // A picked row speaks for the whole selection.
+              trashNow(isPicked(entry) && selection().length > 1 ? selection() : [entry]);
             }}>{t('server-files.move-to-trash')}</Item>
         </Show>
       </>
@@ -374,7 +359,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         </Breadcrumbs>
         <Show when={selection().length && view() === 'browse' && !opened()}>
           <SelectionBar label={t('server-files.selected', { count: selection().length })} clearLabel={t('server-files.clear-selection')} onClear={clearSelection}>
-            <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={trashBusy()} onClick={() => askTrash(selection())}>{t('server-files.move-to-trash')}</Button>
+            <Button size="sm" tone="danger" icon={<Icon name="icons/actions/delete" />} onClick={() => trashNow(selection())}>{t('server-files.move-to-trash')}</Button>
           </SelectionBar>
         </Show>
         <Show when={!selection().length || view() !== 'browse' || opened()}>
@@ -521,8 +506,6 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
             onClose={() => { setUploads(null); refresh(); }} />
         )}
       </Show>
-      <ConfirmDialog open={!!trashing()} tone="danger" busy={trashBusy()} confirmLabel={t('server-files.move-to-trash')}
-        title={trashTitle()} description={trashDescription()} onCancel={() => setTrashing(null)} onConfirm={() => void confirmTrash()} />
       <Show when={trashFailed()}>
         {(result) => (
           <Dialog open size="sm" closeLabel={t('nav.close')} onOpenChange={(open) => { if (!open) setTrashFailed(null); }}
