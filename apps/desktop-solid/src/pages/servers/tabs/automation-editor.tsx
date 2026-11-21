@@ -1,6 +1,6 @@
 import { Metadata } from '../../../components/metadata';
 import { Button, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Select, Switch, TextField, toast } from '@vesta/ui';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { navigate, setLeaveGuard } from '../../../app/router';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
@@ -301,13 +301,14 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
   };
 
   // --------------------------------------------------------------- layout
-  let canvas: HTMLDivElement | undefined;
-  onSettled(() => {
-    if (!canvas || typeof ResizeObserver === 'undefined') return;
+  // The canvas only exists once the draft has loaded, so it is watched from when it appears.
+  const [canvas, setCanvas] = createSignal<HTMLDivElement | undefined>(undefined, { name: 'server-automation-editor:canvas' });
+  createEffect(canvas, (element) => {
+    if (!element || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => { if (entry) setNarrow(entry.contentRect.width < NARROW_PX); });
-    observer.observe(canvas);
+    observer.observe(element);
     return () => observer.disconnect();
-  });
+  }, { name: 'server-automation-editor:narrow-watch' });
 
   /** You, and anyone whose role ranks below yours; the agent refuses the rest. */
   const principals = () => {
@@ -348,11 +349,34 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
         <span data-vesta="server-toolbar-spacer" />
         {/* Save lives in the bar, always in the same place, so editing never moves the page. */}
         <Show when={canManage()}>
+          {/* The one place problems are counted. It opens the list, and each one jumps to its field. */}
+          <Show when={problems().length} fallback={
+            <Show when={dirty()}>
+              <span data-vesta="server-automation-dirty" role="status">
+                <span data-vesta="server-automation-dirty-dot" aria-hidden="true" />
+                {isNew ? t('server-automation.unsaved-new') : t('server-automation.unsaved')}
+              </span>
+            </Show>
+          }>
+            <Menu placement="bottom-end" restoreFocus={false} trigger={(menu) => (
+              <Button {...menu} variant="ghost" size="sm" class="server-automation-problems-button"
+                icon={<span data-vesta="server-automation-dirty-dot" data-tone="danger" aria-hidden="true" />}>
+                {t('server-automation.problems', { count: problems().length })}
+              </Button>
+            )}>
+              <For each={problems()}>
+                {(entry) => (
+                  <MenuItem onSelect={() => focusProblem(entry.path)}>
+                    <span data-vesta="server-automation-problem-link">
+                      <span>{describe(entry).where}</span>
+                      <span>{describe(entry).message}</span>
+                    </span>
+                  </MenuItem>
+                )}
+              </For>
+            </Menu>
+          </Show>
           <Show when={dirty()}>
-            <span data-vesta="server-automation-dirty" role="status">
-              <span data-vesta="server-automation-dirty-dot" aria-hidden="true" />
-              {problems().length ? t('server-automation.problems', { count: problems().length }) : isNew ? t('server-automation.unsaved-new') : t('server-automation.unsaved')}
-            </span>
             <Button variant="ghost" disabled={saving()} onClick={discard}>{t(isNew ? 'common.cancel' : 'server-files.discard')}</Button>
           </Show>
           <Button tone="accent" disabled={!dirty() || problems().length > 0 || saving()} data-tip={t('server-files.save-shortcut', { value: saveKeys })}
@@ -381,48 +405,33 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
           <Show when={draft()} fallback={<Show when={!detail.error()}><p data-vesta="server-muted">{t('servers.loading')}</p></Show>}>
             {(current) => (
               <>
-                <Show when={canManage() && problems().length}>
-                  <div data-vesta="server-callout" data-tone="danger" class="server-automation-problems">
-                    <strong>{t('server-automation.problems', { count: problems().length })}</strong>
-                    <ul>
-                      <For each={problems()}>
-                        {(entry) => (
-                          <li>
-                            <button type="button" data-vesta="server-automation-problem-link" onClick={() => focusProblem(entry.path)}>
-                              <span>{describe(entry).where}</span>
-                              <span>{describe(entry).message}</span>
-                            </button>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                  </div>
-                </Show>
+                {/* One row of same height controls. A problem marks its field and is listed in the
+                    toolbar. Its message stays for screen readers and shows on hover, so nothing shifts. */}
                 <section data-vesta="server-automation-head">
-                  <div data-vesta="server-automation-head-row">
-                    <div data-problem-path="name" class="server-automation-name-field">
-                      <TextField aria-label={t('server-automation.name')} value={current().name} readOnly={!canManage()} placeholder={t('server-automation.name-placeholder')}
-                        error={problem('name')} onChange={(value: string) => patch({ name: value })} />
-                    </div>
-                    <div data-vesta="server-automation-enabled">
-                      <Switch aria-label={t(isNew ? 'server-automation.enable-on-create' : 'server-automation.enabled', { name: current().name })}
-                        checked={current().enabled} disabled={!canManage() || toggling()} onChange={(value: boolean) => void setEnabled(value)}
-                        label={t(isNew ? 'server-automation.enable-on-create' : current().enabled ? 'server-automation.on' : 'server-automation.off')} />
-                    </div>
+                  <div data-problem-path="name" class="server-automation-name-field" data-tip={problem('name')}>
+                    <TextField size="sm" aria-label={t('server-automation.name')} value={current().name} readOnly={!canManage()} placeholder={t('server-automation.name-placeholder')}
+                      error={problem('name')} onChange={(value: string) => patch({ name: value })} />
                   </div>
-                  <div data-vesta="server-automation-head-row">
+                  <div data-vesta="server-automation-head-pair">
                     <span data-vesta="server-automation-head-label">{t('server-automation.starts')}</span>
                     <TriggerEditor draft={current()} disabled={!canManage()} profiles={people.profiles()} problem={problem} invalid={invalidAt('trigger') || invalidAt('missed')}
                       open={triggerOpen()} onOpenChange={setTriggerOpen} onPatch={patch} />
+                  </div>
+                  <div data-vesta="server-automation-head-pair">
                     <span data-vesta="server-automation-head-label">{t('server-automation.run-as')}</span>
-                    <div data-problem-path="principal" class="server-automation-principal">
+                    <div data-problem-path="principal" class="server-automation-principal" data-tip={problem('principal')}>
                       <Select size="sm" aria-label={t('server-automation.run-as')} value={current().executionPrincipalId} disabled={!canManage()}
                         placeholder={t('server-automation.run-as-placeholder')} error={problem('principal')}
                         options={principals()} onChange={(value: string) => patch({ executionPrincipalId: value })} />
                     </div>
                   </div>
+                  <div data-vesta="server-automation-enabled">
+                    <Switch aria-label={t(isNew ? 'server-automation.enable-on-create' : 'server-automation.enabled', { name: current().name })}
+                      checked={current().enabled} disabled={!canManage() || toggling()} onChange={(value: boolean) => void setEnabled(value)}
+                      label={t(isNew ? 'server-automation.enable-on-create' : current().enabled ? 'server-automation.on' : 'server-automation.off')} />
+                  </div>
                 </section>
-                <div ref={(element) => { canvas = element; }} data-vesta="server-automation-canvas" data-narrow={narrow() ? '' : undefined}>
+                <div ref={setCanvas} data-vesta="server-automation-canvas" data-narrow={narrow() ? '' : undefined}>
                   <div data-vesta="server-automation-canvas-steps" data-problem-path="steps">
                     <h3 data-vesta="server-automation-section-title">{t('server-automation.steps')}</h3>
                     <Show when={problem('steps')}>{(message) => <p data-vesta="server-callout" data-tone="danger">{message()}</p>}</Show>

@@ -78,46 +78,47 @@
     font-size: var(--vesta-text-sm);
     white-space: nowrap;
   }
-  :where([data-vesta="server-automation-dirty-dot"]) { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--vesta-color-warning); }
+  :where([data-vesta="server-automation-dirty-dot"]) { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--vesta-color-warning); }
+  :where([data-vesta="server-automation-dirty-dot"][data-tone="danger"]) { background: var(--vesta-color-danger); }
+  .server-automation-problems-button { color: var(--vesta-color-text-muted); font-weight: var(--vesta-weight-regular); }
 
-  /* Problems, each a link to its field */
-  .server-automation-problems { align-items: flex-start; flex-direction: column; gap: var(--vesta-space-1); }
-  .server-automation-problems ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  :where([data-vesta="server-automation-problem-link"]) {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0 var(--vesta-space-2);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--vesta-color-text);
-    font: inherit;
-    text-align: start;
-    cursor: default;
-  }
-  :where([data-vesta="server-automation-problem-link"]) span:first-child { font-weight: var(--vesta-weight-medium); }
-  :where([data-vesta="server-automation-problem-link"]) span:last-child { color: var(--vesta-color-text-muted); }
-  :where([data-vesta="server-automation-problem-link"]):hover span:first-child { text-decoration: underline; text-underline-offset: 3px; }
-  :where([data-vesta="server-automation-problem-link"]):focus-visible { outline: 2px solid var(--vesta-color-accent); outline-offset: 2px; border-radius: var(--vesta-radius-sm); }
+  /* Problems in the toolbar menu: where, then what */
+  :where([data-vesta="server-automation-problem-link"]) { display: inline-flex; flex-wrap: wrap; gap: 0 var(--vesta-space-2); }
+  :where([data-vesta="server-automation-problem-link"]) > span:first-child { font-weight: var(--vesta-weight-medium); }
+  :where([data-vesta="server-automation-problem-link"]) > span:last-child { color: var(--vesta-color-text-muted); }
 
-  /* ---- Workflow head: name, on/off, trigger sentence, run as ---- */
+  /*
+   * ---- Workflow head: name, trigger sentence, run as, on/off ----
+   * One row of small controls that wraps on narrow panes. Every control is the small control
+   * height, and field messages are kept out of the flow (they are listed in the toolbar and
+   * shown on hover), so an error never moves its neighbours.
+   */
   :where([data-vesta="server-automation-head"]) {
     display: flex;
     flex: none;
-    flex-direction: column;
-    gap: var(--vesta-space-3);
-    padding: var(--vesta-space-3) var(--vesta-space-4);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-3);
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
     background: var(--vesta-color-surface-raised);
   }
-  :where([data-vesta="server-automation-head-row"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2) var(--vesta-space-3); }
-  .server-automation-name-field { flex: 1 1 260px; max-inline-size: 480px; }
+  .server-automation-name-field { flex: 1 1 200px; max-inline-size: 360px; }
   .server-automation-name-field input { font-weight: var(--vesta-weight-semibold); }
+  :is(.server-automation-name-field, .server-automation-principal) [data-vesta="field-error"] {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   :where([data-vesta="server-automation-enabled"]) { display: inline-flex; align-items: center; gap: var(--vesta-space-2); margin-inline-start: auto; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
-  :where([data-vesta="server-automation-head-label"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
-  :where([data-vesta="server-automation-head-label"]):not(:first-child) { margin-inline-start: var(--vesta-space-3); }
-  .server-automation-principal { flex: 0 1 220px; }
+  :where([data-vesta="server-automation-head-label"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); white-space: nowrap; }
+  /* A label stays with its control when the row wraps. */
+  :where([data-vesta="server-automation-head-pair"]) { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--vesta-space-2); min-inline-size: 0; }
+  .server-automation-principal { flex: 0 1 200px; min-inline-size: 160px; }
   :where([data-vesta="server-automation-sentence"]) {
     display: inline-flex;
     align-items: center;
@@ -197,8 +198,8 @@
     display: flex;
     align-items: center;
     gap: var(--vesta-space-2);
-    min-block-size: 48px;
-    padding: var(--vesta-space-2) var(--vesta-space-3) var(--vesta-space-2) var(--vesta-space-1);
+    min-block-size: 40px;
+    padding: var(--vesta-space-1-5) var(--vesta-space-3) var(--vesta-space-1-5) var(--vesta-space-1);
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-md);
     background: var(--vesta-color-surface-raised);
@@ -276,21 +277,62 @@
   :where([data-vesta="server-automation-canvas"][data-narrow]) .server-automation-step-chevron { transform: rotate(90deg); }
   :where([data-vesta="server-automation-canvas"][data-narrow]) [data-selected] .server-automation-step-chevron { transform: rotate(-90deg); }
 
-  /* The rail between cards; its add button shows on hover or focus. */
+  /*
+   * The line between cards means "then the next step". It runs under the step numbers and
+   * breaks into a short end cap after a step that finishes or jumps. Its add button shows on
+   * hover or focus.
+   */
+  :where([data-vesta="server-automation-flow"]) { --server-automation-rail: 43px; position: relative; }
+  :where([data-vesta="server-automation-flow"][data-static]) { --server-automation-rail: 23px; }
   :where([data-vesta="server-automation-gap"]) {
     position: relative;
     display: grid;
     place-items: center;
-    block-size: 16px;
+    block-size: 12px;
   }
   :where([data-vesta="server-automation-gap"])::before {
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline-start: 40px;
+    inset-inline-start: var(--server-automation-rail);
     inline-size: 2px;
     background: var(--vesta-color-border);
   }
+  :where([data-vesta="server-automation-gap"][data-break])::before { inset-block-end: auto; block-size: 4px; }
+  :where([data-vesta="server-automation-gap"][data-break])::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-start: calc(var(--server-automation-rail) - 4px);
+    inline-size: 10px;
+    block-size: 2px;
+    border-radius: 1px;
+    background: var(--vesta-color-border);
+  }
+
+  /* Jumps: quiet brackets in lanes beside the cards, ending in a small arrowhead at the target. */
+  :where([data-vesta="server-automation-steps"]) {
+    padding-inline-end: calc(min(var(--server-automation-lanes, 0), 1) * 12px + var(--server-automation-lanes, 0) * 10px);
+  }
+  :where([data-vesta="server-automation-jumps"]) {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+    fill: none;
+    pointer-events: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+    transition: opacity 120ms var(--vesta-ease-out);
+  }
+  :where([data-vesta="server-automation-jumps"]) g { stroke: var(--vesta-color-border-strong); }
+  :where([data-vesta="server-automation-jumps"]) g[data-on="failure"] { stroke: color-mix(in oklab, var(--vesta-color-warning) 60%, transparent); }
+  :where([data-vesta="server-automation-jumps"]) g[data-active] { stroke: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-automation-jumps"]) g[data-on="failure"][data-active] { stroke: var(--vesta-color-warning); }
+  /* While a step is dragged the cards slide, so the brackets step aside until it lands. */
+  :where([data-vesta="server-automation-flow"][data-dragging]) :where([data-vesta="server-automation-jumps"]) { opacity: 0; }
   :where([data-vesta="server-automation-gap"]) [data-vesta="icon-button"],
   :where([data-vesta="server-automation-gap"]) button {
     position: relative;

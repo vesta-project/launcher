@@ -1,13 +1,15 @@
 // The workflow's steps as an ordered column of compact cards. Click a card to open its
 // details; drag a card (or use its grip with the keyboard) to reorder; add steps between
 // cards or at the end. Jumps reference step ids, so reordering never rewrites them.
+// The line between cards means "then the next step". It breaks after a step that finishes
+// or jumps, and each jump is drawn as a quiet bracket beside the cards, ending at its target.
 import { Badge, Button, IconButton, Menu, MenuItem } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
-import { For, Show, createSignal, createUniqueId, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup, onSettled } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { t } from '../../../localization';
 import {
-  BOUNDS, dragShift, dropTarget, incomingJumps, keyboardTarget, stepNotes, stepProblemCount, type DraftStep, type Problem,
+  BOUNDS, dragShift, dropTarget, flowLinks, incomingJumps, keyboardTarget, stepNotes, stepProblemCount, type DraftStep, type Problem,
 } from '../../../features/servers/automation-model';
 import type { ActionKind } from '../../../features/servers/native-automation';
 import { ACTION_ORDER, actionIcons, actionLabels, stepText } from '../tabs/automation-shared';
@@ -17,6 +19,13 @@ interface Drag { from: number; dy: number; to: number; slot: number }
 
 const DRAG_THRESHOLD = 5;
 const EDGE = 48;
+/** Jump drawing, in px: the gap between the cards and the first lane, the space between lanes, and the corner radius. */
+const LANE_START = 8;
+const LANE_STEP = 10;
+const CORNER = 6;
+
+/** Card positions inside the flow, measured after layout so jumps can be drawn beside them. */
+interface Geometry { right: number; middles: number[] }
 
 export function StepFlow(props: {
   steps: DraftStep[];
@@ -34,6 +43,7 @@ export function StepFlow(props: {
   const [grabbed, setGrabbed] = createSignal<{ index: number; origin: number } | null>(null, { name: 'server-automation-flow:grabbed' });
   const [announcement, setAnnouncement] = createSignal('', { name: 'server-automation-flow:announcement' });
   let list: HTMLOListElement | undefined;
+  let flow: HTMLDivElement | undefined;
   let suppressClick = false;
   let stopDrag: (() => void) | undefined;
   onCleanup(() => stopDrag?.());
@@ -48,6 +58,43 @@ export function StepFlow(props: {
     if (from === to) return;
     props.onReorder(from, to);
     if (announce) setAnnouncement(t('server-automation.moved', { count: to + 1, max: props.steps.length }));
+  };
+
+  // ------------------------------------------------------------------ links
+  const links = createMemo(() => flowLinks(props.steps), { name: 'server-automation-flow:links' });
+  const [geometry, setGeometry] = createSignal<Geometry | null>(null, { name: 'server-automation-flow:geometry' });
+  let measureFrame = 0;
+  const measure = () => {
+    cancelAnimationFrame(measureFrame);
+    measureFrame = requestAnimationFrame(() => {
+      if (!flow || !list) return;
+      const base = flow.getBoundingClientRect();
+      const cards = [...list.querySelectorAll<HTMLElement>('[data-vesta="server-automation-step-card"]')].map((card) => card.getBoundingClientRect());
+      if (!cards.length) { setGeometry(null); return; }
+      setGeometry({ right: Math.max(...cards.map((card) => card.right)) - base.left, middles: cards.map((card) => card.top - base.top + card.height / 2) });
+    });
+  };
+  onCleanup(() => cancelAnimationFrame(measureFrame));
+  // Order and notes change positions without resizing the list, so steps re-measure too.
+  createEffect(() => props.steps, () => measure(), { name: 'server-automation-flow:measure' });
+  onSettled(() => {
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(list);
+    return () => observer.disconnect();
+  });
+  /** One jump as a bracket: out of the source card, down its lane, back into the target with a small arrowhead. */
+  const jumpPath = (from: number, to: number, lane: number) => {
+    const shape = geometry();
+    const y0 = shape?.middles[from], y1 = shape?.middles[to];
+    if (!shape || y0 === undefined || y1 === undefined) return null;
+    const x0 = shape.right, x = x0 + LANE_START + lane * LANE_STEP;
+    const dir = y1 > y0 ? 1 : -1;
+    const r = Math.min(CORNER, Math.abs(y1 - y0) / 2);
+    return {
+      line: `M${x0} ${y0}H${x - r}Q${x} ${y0} ${x} ${y0 + dir * r}V${y1 - dir * r}Q${x} ${y1} ${x - r} ${y1}H${x0 + 1}`,
+      head: `M${x0 + 5} ${y1 - 3.5}L${x0 + 1} ${y1}L${x0 + 5} ${y1 + 3.5}`,
+    };
   };
 
   // ---------------------------------------------------------------- pointer
@@ -175,8 +222,25 @@ export function StepFlow(props: {
   };
 
   return (
-    <div data-vesta="server-automation-flow">
+    <div ref={(element) => { flow = element; }} data-vesta="server-automation-flow" data-static={props.disabled ? '' : undefined}
+      data-dragging={drag() ? '' : undefined} style={{ '--server-automation-lanes': String(links().lanes) }}>
       <p id={hint} hidden>{t('server-automation.reorder-hint')}</p>
+      <Show when={links().jumps.length && geometry()}>
+        <svg data-vesta="server-automation-jumps" aria-hidden="true">
+          <For each={links().jumps}>
+            {(jump) => (
+              <Show when={jumpPath(jump.from, jump.to, jump.lane)}>
+                {(path) => (
+                  <g data-on={jump.on} data-active={props.selected === jump.from || props.selected === jump.to ? '' : undefined}>
+                    <path d={path().line} />
+                    <path d={path().head} />
+                  </g>
+                )}
+              </Show>
+            )}
+          </For>
+        </svg>
+      </Show>
       <ol ref={(element) => { list = element; }} data-vesta="server-automation-steps" aria-label={t('server-automation.steps')}>
         <For each={props.steps} keyed={false}>
           {(step, index) => {
@@ -225,10 +289,12 @@ export function StepFlow(props: {
                 <Show when={props.selected === index && props.inlineDetails}>
                   <div data-vesta="server-automation-inline-details">{props.inlineDetails!(index)}</div>
                 </Show>
-                <Show when={!props.disabled && index < props.steps.length - 1}>
-                  <div data-vesta="server-automation-gap">
-                    <AddStepMenu disabled={full()} onPick={(kind) => props.onInsert(index + 1, kind)}
-                      trigger={(menu) => <IconButton {...menu} size="sm" variant="ghost" label={t('server-automation.add-step-at', { count: index + 2 })} icon={<Icon name="icons/actions/add" />} disabled={full()} />} />
+                <Show when={index < props.steps.length - 1}>
+                  <div data-vesta="server-automation-gap" data-break={links().continues[index] ? undefined : ''}>
+                    <Show when={!props.disabled}>
+                      <AddStepMenu disabled={full()} onPick={(kind) => props.onInsert(index + 1, kind)}
+                        trigger={(menu) => <IconButton {...menu} size="sm" variant="ghost" label={t('server-automation.add-step-at', { count: index + 2 })} icon={<Icon name="icons/actions/add" />} disabled={full()} />} />
+                    </Show>
                   </div>
                 </Show>
               </li>
