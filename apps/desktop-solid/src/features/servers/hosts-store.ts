@@ -352,6 +352,20 @@ export async function planAdd(hostId: string, request: AddRequest, name: string)
   poll(hostId);
 }
 
+/**
+ * Import only: plan again starting the server with `relativePath` (a jar, or a Forge/NeoForge
+ * argument file), for a folder the machine couldn't tell how to start. A new body needs a new
+ * key, so the earlier plan key is dropped.
+ */
+export async function chooseImportLaunch(hostId: string, relativePath: string) {
+  const task = addState[hostId];
+  if (!task?.request || task.request.mode !== 'import') return;
+  const kind = relativePath.toLowerCase().endsWith('.txt') ? 'java_argfile' as const : 'jar' as const;
+  const request = { ...task.request, body: { ...task.request.body, launchChoice: { kind, relativePath } } };
+  setAdds({ ...addState, [hostId]: { ...task, keys: {} } });
+  await planAdd(hostId, request, task.name);
+}
+
 /** Plan the same thing again: after a fix on the machine, an expired review or a failed job. */
 export async function replanAdd(hostId: string) {
   const task = addState[hostId];

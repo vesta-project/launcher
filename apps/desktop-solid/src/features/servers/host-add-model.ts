@@ -371,6 +371,8 @@ export interface ReviewFacts {
   warnings: string[];
   missing: string[];
   nearby: NearbyFolder[];
+  /** Import only: jars in the folder the owner can pick to start with when the machine can't tell. */
+  launchCandidates: string[];
 }
 
 const isImportReview = (review: ImportReview | CreateReview): review is ImportReview => 'source' in review && !('summary' in review);
@@ -391,6 +393,7 @@ export function reviewFacts(mode: AddMode, review: ImportReview | CreateReview, 
       sourcePath: review.source.displayPath, bytes: count(review.source.bytes), files: count(review.source.files),
       pack: null, packIssues: [], restore: null, blockers, warnings,
       missing: readNotServer(review).missing, nearby: readNearby(review),
+      launchCandidates: list(detected.launchCandidates).filter((entry): entry is string => typeof entry === 'string' && entry.length > 0),
     };
   }
   const summary = review.summary;
@@ -408,7 +411,7 @@ export function reviewFacts(mode: AddMode, review: ImportReview | CreateReview, 
     pack: pack ? { name: pack.name, provider: pack.provider } : null,
     packIssues: list(pack?.issues).filter((issue): issue is PackIssue => !!text(record(issue).message)),
     restore: summary.restore ? { label: summary.restore.label, createdAt: summary.restore.createdAt } : null,
-    blockers, warnings, missing: [], nearby: [],
+    blockers, warnings, missing: [], nearby: [], launchCandidates: [],
   };
 }
 

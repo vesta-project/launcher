@@ -4120,6 +4120,8 @@ export const messageIds = [
   "vesta-server.host.address",
   "vesta-server.host.checking",
   "vesta-server.host.danger",
+  "vesta-server.import.launch-choose",
+  "vesta-server.import.launch-use",
   "vesta-server.removed.title",
   "vesta-server.removed.help",
   "vesta-server.removed.empty",

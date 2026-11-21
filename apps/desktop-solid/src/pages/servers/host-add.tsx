@@ -2,7 +2,7 @@
 // machine's own suggestions, so the quickest path is Continue, tick the EULA, Create. Restore
 // and Import share the same settings, the same review and the same progress screen. The job
 // itself lives in hosts-store, so leaving this page never stops the machine.
-import { Button, Checkbox, Combobox, NumberField, SegmentedControl, Switch as Toggle, TextField } from '@vesta/ui';
+import { Button, Checkbox, Combobox, NumberField, SegmentedControl, Select, Switch as Toggle, TextField } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { Board } from '../../components/board';
@@ -27,7 +27,7 @@ import {
 } from '../../features/servers/host-add-model';
 import { importBusy } from '../../features/servers/host-model';
 import {
-  addTask, applyAdd, cancelAdd, clearAdd, hostCommand, hostInfo, isActiveAdd, loadHostInfo, loadHostServers, planAdd, recheckAdd, replanAdd, resumeAdd, startAdd, vestaHost,
+  addTask, applyAdd, cancelAdd, chooseImportLaunch, clearAdd, hostCommand, hostInfo, isActiveAdd, loadHostInfo, loadHostServers, planAdd, recheckAdd, replanAdd, resumeAdd, startAdd, vestaHost,
   type AddRequest, type AddTask,
 } from '../../features/servers/hosts-store';
 import { hostConnectionId, type CreateDefaults, type ImportJob, type MinecraftCatalogue, type RestoreSource, type SoftwareCatalogue } from '../../features/servers/native-hosts';
@@ -873,6 +873,9 @@ function ReviewBody(props: { hostId: string; machine: string; task: AddTask; onE
               {(problem) => <ProblemRow problem={problem} mode={props.task.mode} values={values()} onEdit={props.onEdit} />}
             </For>
           </ul>
+          <Show when={props.task.mode === 'import' && facts().blockers.includes('launch_unresolved') && facts().launchCandidates.length > 0}>
+            <LaunchPicker candidates={facts().launchCandidates} busy={busy()} onChoose={(path) => void chooseImportLaunch(props.hostId, path)} />
+          </Show>
         </section>
       </Show>
 
@@ -937,6 +940,18 @@ function ReviewBody(props: { hostId: string; machine: string; task: AddTask; onE
 }
 
 /** One problem as a checklist line, with its fix right on it. */
+/** The machine couldn't tell how to start the folder: pick the jar it should run. */
+function LaunchPicker(props: { candidates: string[]; busy: boolean; onChoose: (path: string) => void }) {
+  const [choice, setChoice] = createSignal(props.candidates[0] ?? '', { name: 'host-add:launch-choice' });
+  return (
+    <div data-vesta="add-launch-picker">
+      <Select size="sm" label={t('vesta-server.import.launch-choose')} value={choice()} onChange={setChoice}
+        options={props.candidates.map((path) => ({ value: path, label: path }))} />
+      <Button size="sm" tone="accent" disabled={props.busy || !choice()} onClick={() => props.onChoose(choice())}>{t('vesta-server.import.launch-use')}</Button>
+    </div>
+  );
+}
+
 function ProblemRow(props: { problem: Problem; mode: AddMode; values: Record<string, string | number>; onEdit: (field: Field | null, back?: boolean) => void }) {
   const fix = () => props.problem.fix;
   return (

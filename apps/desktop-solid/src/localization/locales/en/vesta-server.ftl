@@ -155,6 +155,8 @@ vesta-server-host-remove-title = Remove { $name }?
 vesta-server-host-remove-help = Its servers keep running on the machine. To get them back here, sign in to it again.
 vesta-server-host-import-running = { $name } is still being added.
 vesta-server-host-import-open = Show
+vesta-server-import-launch-choose = Start the server with
+vesta-server-import-launch-use = Use this jar
 
 vesta-server-removed-title = Removed servers
 vesta-server-removed-help = Removed servers wait on the machine for a while, so you can bring them back.
