@@ -1,6 +1,7 @@
 import { Metadata } from '../../../components/metadata';
-import { Badge, Button, IconButton, Menu, MenuItem, Progress, Skeleton, TextField, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal } from 'solid-js';
+import { Button, IconButton, Progress, Select, Skeleton, TextField, toast, type SelectOption } from '@vesta/ui';
+import { Show, createMemo, createSignal } from 'solid-js';
+import { SettingRow } from '../../../components/setting-row';
 import { Icon } from '../../../components/icon';
 import { t } from '../../../localization';
 import { gameStopped, jobActive } from '../../../features/servers/hosting-model';
@@ -9,10 +10,11 @@ import { IntentMemo } from '../../../features/servers/model';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { ServerJavaInventory } from '../../../features/servers/native-java';
 import {
-  customPathProblem, downloadOffers, javaGroups, javaGroupStatus, javaJobMessage, javaRejection, javaSourceMessage, type JavaRow,
+  CUSTOM_CHOICE, customPathProblem, javaChoices, javaJobMessage, javaRejection, javaRowMessage, runtimeChoice,
 } from '../../../features/servers/server-java-model';
 import { serverCommand } from '../../../features/servers/store';
-import { copyText, SettingsPanel } from '../settings-parts';
+import { SettingsPanel } from '../settings-parts';
+import '../../library/instance/settings-tab.css';
 import { HostingError } from './parts';
 import './java-panel.css';
 
@@ -47,9 +49,9 @@ export function useJavaActions(snapshot: () => ServerSnapshot, onAccepted: (job:
 export type JavaActions = ReturnType<typeof useJavaActions>;
 
 /**
- * Settings → Software → Java: like the launcher's Java page, one card per major version with
- * the runtimes found on the server computer, the one this server uses, managed downloads and
- * an allowlisted custom path.
+ * Settings → Software → Java: the same Java row as an instance's settings. One picker lists the
+ * runtimes on the server computer, managed downloads it doesn't have yet and a custom path; a
+ * custom path opens below it like an instance's custom executable.
  */
 export function JavaPanel(props: {
   snapshot: ServerSnapshot;
@@ -64,131 +66,94 @@ export function JavaPanel(props: {
   onRefresh: () => void;
 }) {
   const stopped = () => gameStopped(props.snapshot);
-  const groups = createMemo(() => (props.inventory ? javaGroups(props.inventory, props.requiredMajor) : []), { name: 'server-java:groups' });
-  const offers = createMemo(() => (props.inventory ? downloadOffers(props.inventory, props.requiredMajor).filter((major) => !groups().some((group) => group.missing && group.major === major)) : []), { name: 'server-java:offers' });
+  const choices = createMemo(() => (props.inventory ? javaChoices(props.inventory, props.requiredMajor) : []), { name: 'server-java:choices' });
+  const [customOpen, setCustomOpen] = createSignal(false, { name: 'server-java:custom-open' });
   const locked = () => props.jobRunning || !!props.actions.busy();
+  const selected = () => props.inventory?.selected ?? null;
+  const value = () => (customOpen() ? CUSTOM_CHOICE : selected() ? runtimeChoice(selected()!.id) : '');
+  const options = createMemo((): SelectOption[] => choices().map((choice) => {
+    if (choice.kind === 'runtime') {
+      const runtime = choice.row.runtime;
+      return {
+        value: choice.value,
+        label: t(javaRowMessage[choice.row.source], { version: String(runtime.major) }),
+        description: <Metadata parts={[runtime.vendor, runtime.version, runtime.path]} />,
+      };
+    }
+    if (choice.kind === 'download') {
+      return { value: choice.value, label: t('server-java.download', { version: String(choice.major) }), description: t('server-java.option-download-help') };
+    }
+    return { value: choice.value, label: t('server-java.option-path'), description: t('server-java.option-path-help') };
+  }), { name: 'server-java:options' });
+  const pick = (next: string) => {
+    const choice = choices().find((entry) => entry.value === next);
+    if (!choice) return;
+    if (choice.kind === 'custom') { setCustomOpen(true); return; }
+    setCustomOpen(false);
+    if (choice.kind === 'download') void props.actions.download(choice.major);
+    else if (!choice.row.selected) void props.actions.select(choice.row.runtime.id);
+  };
+  const help = () => {
+    if (props.requiredMajor === null || !props.minecraft) return t('server-java.runtime-help');
+    return t('server-java.runtime-needs', { version: props.minecraft, major: String(props.requiredMajor) });
+  };
+  const mismatch = () => {
+    const current = selected();
+    return !!current && props.requiredMajor !== null && !!props.minecraft && current.major !== props.requiredMajor;
+  };
 
   return (
     <SettingsPanel title={t('server-java.title')} name="java"
       action={<IconButton size="sm" variant="ghost" label={t('server-java.rescan')} icon={<Icon name="icons/actions/refresh" />} disabled={props.loading} onClick={() => props.onRefresh()} />}>
-      <div data-vesta="server-java">
-        <HostingError error={props.error} onRetry={props.onRefresh} />
-        <Show when={props.job}>
-          {(job) => (
-            <Show when={jobActive(job())} fallback={
-              <p data-vesta="server-callout" data-tone={job().state === 'succeeded' ? 'success' : 'danger'}>{t(javaJobMessage(job()))}</p>
-            }>
-              <Progress size="sm" label={t(javaJobMessage(job()))} />
-            </Show>
-          )}
+      <HostingError error={props.error} onRetry={props.onRefresh} />
+      <Show when={props.inventory} fallback={<Show when={!props.error}><Skeleton height={56} radius={0} /></Show>}>
+        <SettingRow label={t('server-java.runtime')} description={help()}>
+          <Select size="sm" aria-label={t('server-java.runtime')} placeholder={t('server-java.choose')} value={value()}
+            disabled={locked() || !stopped()} options={options()} onChange={pick} />
+        </SettingRow>
+        <Show when={customOpen()}>
+          <CustomPath disabled={locked() || !stopped()} actions={props.actions} onDone={() => setCustomOpen(false)} />
         </Show>
-        <Show when={!stopped() && props.inventory}><p data-vesta="server-hosting-hint">{t('server-java.stop-to-change')}</p></Show>
-        <Show when={props.inventory} fallback={<Show when={!props.error}><Skeleton height={120} radius={12} /></Show>}>
-          <For each={groups()} keyed={(group) => group.major}>
-            {(group) => (
-              <section data-vesta="server-java-group" data-in-use={group().inUse ? '' : undefined} aria-label={t('server-hosting.java-version', { version: String(group().major) })}>
-                <header>
-                  <div>
-                    <h4>
-                      {t('server-hosting.java-version', { version: String(group().major) })}
-                      <Show when={group().required}><Badge size="sm" variant="soft" tone={group().inUse ? 'success' : 'warning'}>{t('server-java.required')}</Badge></Show>
-                    </h4>
-                    <p>{group().required && props.minecraft ? t('server-java.needed-by', { version: props.minecraft }) : t(javaGroupStatus(group()))}</p>
-                  </div>
-                </header>
-                <ul>
-                  <Show when={group().missing}>
-                    <li>
-                      <span data-vesta="server-java-radio" aria-hidden="true" />
-                      <div>
-                        <span><Badge size="sm" tone="accent">{t('server-java.source-managed')}</Badge></span>
-                        <code>{t('server-java.not-installed')}</code>
-                      </div>
-                      <Button size="sm" tone="accent" icon={<Icon name="icons/actions/download" />} disabled={locked()}
-                        onClick={() => void props.actions.download(group().major)}>
-                        {props.actions.busy() === `download:${group().major}` ? t('server-java.starting') : t('server-java.download', { version: String(group().major) })}
-                      </Button>
-                    </li>
-                  </Show>
-                  <For each={group().rows} keyed={(row) => row.runtime.id}>
-                    {(row) => <RuntimeRow row={row()} stopped={stopped()} locked={locked()} actions={props.actions} />}
-                  </For>
-                </ul>
-              </section>
-            )}
-          </For>
-          <footer data-vesta="server-java-more">
-            <Show when={offers().length}>
-              <div data-vesta="server-java-offers">
-                <span>{t('server-java.get-managed')}</span>
-                <For each={offers()}>
-                  {(major) => (
-                    <Button size="sm" variant="outline" icon={<Icon name="icons/actions/download" />} disabled={locked()} onClick={() => void props.actions.download(major)}>
-                      {t('server-hosting.java-version', { version: String(major) })}
-                    </Button>
-                  )}
-                </For>
-              </div>
-            </Show>
-            <CustomPath allowed={!!props.inventory?.customPathsAllowed} disabled={locked() || !stopped()} actions={props.actions} />
-          </footer>
+        <Show when={mismatch()}>
+          <p data-vesta="settings-feedback" data-tone="danger" role="status">
+            {t('server-java.runtime-mismatch', { version: props.minecraft!, major: String(props.requiredMajor) })}
+          </p>
         </Show>
-      </div>
+        <Show when={!props.inventory?.customPathsAllowed}>
+          <p data-vesta="settings-feedback" data-server-java-custom-off>{t('server-java.custom-off')}</p>
+        </Show>
+      </Show>
+      <Show when={props.job}>
+        {(job) => (
+          <Show when={jobActive(job())} fallback={
+            <p data-vesta="settings-feedback" data-tone={job().state === 'succeeded' ? 'success' : 'danger'} role="status">{t(javaJobMessage(job()))}</p>
+          }>
+            <div data-vesta="server-java-progress"><Progress size="sm" label={t(javaJobMessage(job()))} /></div>
+          </Show>
+        )}
+      </Show>
     </SettingsPanel>
   );
 }
 
-function RuntimeRow(props: { row: JavaRow; stopped: boolean; locked: boolean; actions: JavaActions }) {
-  const runtime = () => props.row.runtime;
-  return (
-    <li data-active={props.row.selected ? '' : undefined}>
-      <span data-vesta="server-java-radio" aria-hidden="true" />
-      <div>
-        <span>
-          <Badge size="sm" tone={props.row.source === 'managed' ? 'accent' : undefined}>{t(javaSourceMessage[props.row.source])}</Badge>
-          <Show when={props.row.selected}><Badge size="sm" tone="success">{t('server-java.in-use')}</Badge></Show>
-          <small><Metadata parts={[runtime().vendor, runtime().version, runtime().arch]} /></small>
-        </span>
-        <code data-tip={runtime().path}>{runtime().path}</code>
-      </div>
-      <Show when={!props.row.selected}>
-        <Button size="sm" variant="outline" disabled={props.locked || !props.stopped} data-tip={!props.stopped ? t('server-java.stop-first') : undefined}
-          onClick={() => void props.actions.select(runtime().id)}>
-          {props.actions.busy() === `select:${runtime().id}` ? t('server-java.starting') : t('server-java.use')}
-        </Button>
-      </Show>
-      <Menu placement="bottom-end" trigger={(menuProps) => (
-        <IconButton {...menuProps} size="sm" variant="ghost" tooltip={false} label={t('server-java.actions')} icon={<Icon name="icons/content/ellipsis-v" />} />
-      )}>
-        <MenuItem icon={<Icon name="icons/actions/copy" />} onSelect={() => copyText(runtime().path)}>{t('server-java.copy-path')}</MenuItem>
-      </Menu>
-    </li>
-  );
-}
-
 /** A custom path is an arbitrary program, so the host must allowlist its folder first. */
-function CustomPath(props: { allowed: boolean; disabled: boolean; actions: JavaActions }) {
-  const [open, setOpen] = createSignal(false, { name: 'server-java:custom-open' });
+function CustomPath(props: { disabled: boolean; actions: JavaActions; onDone: () => void }) {
   const [path, setPath] = createSignal('', { name: 'server-java:custom-path' });
   const problem = () => (path().trim() ? customPathProblem(path()) : null);
   const submit = async () => {
     if (customPathProblem(path())) return;
-    if (await props.actions.custom(path().trim())) { setOpen(false); setPath(''); }
+    if (await props.actions.custom(path().trim())) { setPath(''); props.onDone(); }
   };
   return (
-    <Show when={props.allowed} fallback={<p data-vesta="server-hosting-hint" data-server-java-custom-off><Icon name="icons/security/lock" size={12} /> {t('server-java.custom-off')}</p>}>
-      <Show when={open()} fallback={
-        <Button size="sm" variant="ghost" icon={<Icon name="icons/content/folder" />} disabled={props.disabled} onClick={() => setOpen(true)}>{t('server-java.custom')}</Button>
-      }>
-        <div data-vesta="server-java-custom">
-          <TextField size="sm" label={t('server-java.custom-label')} placeholder={t('server-java.custom-placeholder')} value={path()} onChange={setPath}
-            description={t('server-java.custom-help')} error={problem() ? t(problem()!) : undefined} spellcheck={false} />
-          <div data-vesta="server-hosting-actions">
-            <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setPath(''); }}>{t('common.cancel')}</Button>
-            <Button size="sm" tone="accent" disabled={props.disabled || !!customPathProblem(path())} onClick={() => void submit()}>{t('server-java.use')}</Button>
-          </div>
-        </div>
-      </Show>
-    </Show>
+    <div data-vesta="settings-reveal">
+      <SettingRow label={t('server-java.custom-label')} description={t('server-java.custom-help')}>
+        <TextField size="sm" aria-label={t('server-java.custom-label')} placeholder={t('server-java.custom-placeholder')} value={path()} onChange={setPath}
+          error={problem() ? t(problem()!) : undefined} spellcheck={false} />
+        <Button size="sm" variant="ghost" onClick={() => { setPath(''); props.onDone(); }}>{t('common.cancel')}</Button>
+        <Button size="sm" tone="accent" disabled={props.disabled || !!customPathProblem(path())} onClick={() => void submit()}>
+          {props.actions.busy() === 'custom' ? t('server-java.starting') : t('server-java.use')}
+        </Button>
+      </SettingRow>
+    </div>
   );
 }

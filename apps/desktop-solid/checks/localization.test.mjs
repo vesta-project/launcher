@@ -66,6 +66,7 @@ const args = {
   address: "192.168.1.67:25500",
   machine: "people-server",
   world: "Test world",
+  major: "21",
 };
 
 describe("localization catalogs", () => {

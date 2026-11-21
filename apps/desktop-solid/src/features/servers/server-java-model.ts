@@ -128,3 +128,37 @@ export function javaRejection(code: string, reason: string | null | undefined): 
   if (code === 'invalid_input') return 'server-java.custom-unusable';
   return 'server-java.failed';
 }
+
+// ------------------------------------------------------------------ picker options
+
+/** One entry in the Java picker, the same Select shape as an instance's Java setting. */
+export type JavaChoice =
+  | { kind: 'runtime'; value: string; row: JavaRow; required: boolean }
+  | { kind: 'download'; value: string; major: number; required: boolean }
+  | { kind: 'custom'; value: string };
+
+export const CUSTOM_CHOICE = 'custom';
+export const runtimeChoice = (runtimeId: string) => `runtime:${runtimeId}`;
+
+/**
+ * The picker's entries: every runtime on the server computer, newest major first, then managed
+ * downloads for majors it doesn't have yet (the one the software needs first), then a custom
+ * path when the host allows one.
+ */
+export function javaChoices(inventory: ServerJavaInventory, requiredMajor: number | null): JavaChoice[] {
+  const choices: JavaChoice[] = [];
+  for (const group of javaGroups(inventory, requiredMajor)) {
+    for (const row of group.rows) choices.push({ kind: 'runtime', value: runtimeChoice(row.runtime.id), row, required: group.required });
+  }
+  for (const major of downloadOffers(inventory, requiredMajor)) {
+    choices.push({ kind: 'download', value: `download:${major}`, major, required: major === requiredMajor });
+  }
+  if (inventory.customPathsAllowed) choices.push({ kind: 'custom', value: CUSTOM_CHOICE });
+  return choices;
+}
+
+export const javaRowMessage: Record<JavaSource, MessageId> = {
+  managed: 'server-java.option-managed',
+  detected: 'server-java.option-detected',
+  custom: 'server-java.option-custom',
+};
