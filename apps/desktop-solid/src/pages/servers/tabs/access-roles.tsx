@@ -463,11 +463,29 @@ function RoleDetail(props: {
 
   const title = () => props.target.mode === 'new' ? t('server-roles.new-title') : props.target.role.name;
   const locked = () => props.target.mode === 'edit' && PINNED_ROLES.has(props.target.role.id);
+  // A role you can't change lists only what it can do, as text rather than greyed-out boxes.
+  const granted = createMemo(() => groups().map((group) => ({ name: group.name, items: group.items.filter((item) => selected().has(item.id)) })).filter((group) => group.items.length),
+    { name: 'server-role-editor:granted' });
+  const viewOnly = () => props.readOnly && props.target.mode === 'edit';
+  /** Who has it, and for a role you can't change, why. */
+  const meta = () => (
+    <>
+      <Show when={!viewOnly() && props.people !== null}>
+        <p data-vesta="server-muted">{t('server-roles.used-by', { count: props.people ?? 0 })}</p>
+      </Show>
+      <Show when={viewOnly()}>
+        <p data-vesta="server-role-note">
+          <Show when={props.people !== null}><span>{t('server-roles.people', { count: props.people ?? 0 })}</span></Show>
+          <span>
+            <Show when={locked()}><Icon name="icons/security/lock" size={12} /></Show>
+            {t(locked() ? 'server-roles.locked-note' : 'server-roles.read-only-note')}
+          </span>
+        </p>
+      </Show>
+    </>
+  );
   const body = () => (
     <div data-vesta="server-role-editor">
-      <Show when={props.readOnly && props.target.mode === 'edit'}>
-        <p data-vesta="server-muted">{t(locked() ? 'server-roles.locked-note' : 'server-roles.read-only-note')}</p>
-      </Show>
       <Show when={error()}>
         {(failure) => (
           <Show when={roleFailure(failure()) !== 'other'} fallback={<ServerErrorNote error={failure()} />}>
@@ -479,33 +497,63 @@ function RoleDetail(props: {
         <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={setName} maxlength={64} autocomplete="off"
           error={shownProblem() ? t(problemText[shownProblem()!]) : undefined} />
       </Show>
-      <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')}>
-        <h4 data-vesta="backup-form-label">{t('server-roles.can')}</h4>
-        <For each={groups()} keyed={(group) => group.name}>
-          {(group) => {
-            const state = () => groupState(group().items, selected());
-            const anyEditable = () => group().items.some((item) => editable(item.id));
-            return (
-              <fieldset data-vesta="server-role-group">
-                <legend>
-                  <Checkbox size="sm" label={group().name} aria-label={t('server-roles.select-group', { name: group().name })}
-                    checked={state() === 'all'} indeterminate={state() === 'some'} disabled={!anyEditable()}
-                    onChange={() => setSelected(toggleGroup(group().items, selected(), groupToggleTarget(group().items, selected(), editable), editable))} />
-                </legend>
-                <div data-vesta="server-role-items">
+      <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')} data-readonly={props.readOnly ? '' : undefined}>
+        <Show when={!props.readOnly} fallback={
+          <For each={granted()} keyed={(group) => group.name} fallback={<p data-vesta="server-muted">{t('server-roles.abilities', { count: 0 })}</p>}>
+            {(group) => (
+              <div data-vesta="server-role-group">
+                <div data-vesta="server-role-group-head"><h4>{group().name}</h4></div>
+                <ul data-vesta="server-role-items">
                   <For each={group().items} keyed={(item) => item.id}>
                     {(item) => (
-                      <Checkbox size="sm" label={item().label}
-                        description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
-                        checked={selected().has(item().id)} disabled={!editable(item().id)}
-                        onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
+                      <li>
+                        <Icon name="icons/controls/check" size={14} />
+                        <span data-vesta="server-role-item-copy">
+                          <span data-vesta="server-role-item-label">{item().label}</span>
+                          <span data-vesta="server-role-item-help">{item().description}</span>
+                        </span>
+                      </li>
                     )}
                   </For>
+                </ul>
+              </div>
+            )}
+          </For>
+        }>
+          <For each={groups()} keyed={(group) => group.name}>
+            {(group) => {
+              const anyEditable = () => group().items.some((item) => editable(item.id));
+              const target = () => groupToggleTarget(group().items, selected(), editable);
+              const on = () => group().items.filter((item) => selected().has(item.id)).length;
+              return (
+                <div data-vesta="server-role-group" role="group" aria-label={group().name}>
+                  <div data-vesta="server-role-group-head">
+                    <h4>{group().name}</h4>
+                    <span data-vesta="server-role-group-count" data-state={groupState(group().items, selected())}>
+                      {t('server-roles.group-count', { count: on(), total: group().items.length })}
+                    </span>
+                    <Show when={anyEditable()}>
+                      <Button size="sm" variant="ghost" aria-label={t(target() ? 'server-roles.select-group' : 'server-roles.clear-group', { name: group().name })}
+                        onClick={() => setSelected(toggleGroup(group().items, selected(), target(), editable))}>
+                        {t(target() ? 'server-roles.select-all' : 'server-roles.clear-all')}
+                      </Button>
+                    </Show>
+                  </div>
+                  <div data-vesta="server-role-items">
+                    <For each={group().items} keyed={(item) => item.id}>
+                      {(item) => (
+                        <Checkbox size="sm" label={item().label}
+                          description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
+                          checked={selected().has(item().id)} disabled={!editable(item().id)}
+                          onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
+                      )}
+                    </For>
+                  </div>
                 </div>
-              </fieldset>
-            );
-          }}
-        </For>
+              );
+            }}
+          </For>
+        </Show>
       </section>
     </div>
   );
@@ -514,14 +562,16 @@ function RoleDetail(props: {
       <>
         <Show when={!props.embedded}><Button variant="ghost" onClick={props.onClose}>{t('server-roles.close')}</Button></Show>
         <Show when={props.canDuplicate && props.target.mode === 'edit'}>
-          <Button size={props.embedded ? 'sm' : undefined} icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const target = props.target; if (target.mode === 'edit') props.onDuplicate(target.role); }}>{t('server-roles.duplicate')}</Button>
+          <Button size={props.embedded ? 'sm' : undefined} variant={props.embedded ? 'ghost' : undefined} icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const target = props.target; if (target.mode === 'edit') props.onDuplicate(target.role); }}>{t('server-roles.duplicate')}</Button>
         </Show>
       </>
     }>
-      <Button size={props.embedded ? 'sm' : undefined} variant="ghost" disabled={busy() || (props.embedded && props.target.mode === 'edit' && !dirty())}
-        onClick={() => (props.embedded && props.target.mode === 'edit' ? discard() : props.onClose())}>
-        {t(props.embedded && props.target.mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
-      </Button>
+      <Show when={!(props.embedded && props.target.mode === 'edit') || dirty()}>
+        <Button size={props.embedded ? 'sm' : undefined} variant="ghost" disabled={busy()}
+          onClick={() => (props.embedded && props.target.mode === 'edit' ? discard() : props.onClose())}>
+          {t(props.embedded && props.target.mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
+        </Button>
+      </Show>
       <Button size={props.embedded ? 'sm' : undefined} tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !view.value()} onClick={() => void save()}>
         {t(props.target.mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
       </Button>
@@ -530,7 +580,8 @@ function RoleDetail(props: {
   return (
     <Show when={props.embedded} fallback={
       <Dialog closeLabel={t('nav.close')} open size="lg" dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
-        title={title()} description={props.people !== null ? t('server-roles.used-by', { count: props.people }) : undefined} footer={actions()}>
+        title={title()} footer={actions()}>
+        <div data-vesta="server-role-dialog-meta">{meta()}</div>
         {body()}
       </Dialog>
     }>
@@ -538,7 +589,7 @@ function RoleDetail(props: {
         <header data-vesta="server-role-detail-head">
           <div>
             <h3>{title()}</h3>
-            <Show when={props.people !== null}><p data-vesta="server-muted">{t('server-roles.used-by', { count: props.people! })}</p></Show>
+            {meta()}
           </div>
           <div data-vesta="server-role-detail-actions">
             {actions()}
