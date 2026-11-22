@@ -54,7 +54,7 @@ export type PillState =
   /** Finished installs waiting to be played, newest first; older ones stack behind the lead. */
   | { state: 'ready'; activities: readonly Activity[]; icons: readonly Activity[]; extraCount: number };
 export const BACKGROUND_DELAY = 1500;
-export const SUCCESS_DURATION = 6000;
+export const SUCCESS_DURATION = 2500;
 export const active = (activity: Activity) => activity.state === 'running' || activity.state === 'queued';
 export const terminal = (activity: Activity) => !active(activity);
 

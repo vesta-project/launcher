@@ -34,13 +34,13 @@ test('quiet work appears after 1.5 seconds running, excluding queued and finishe
   ledger.upsert({ id: 'quiet', state: 'done' }, 22_000);
   expect(selectPill(ledger.rows, 22_001).state).toBe('idle');
 });
-test('success expires after six seconds in pill while retained in panel history', () => {
+test('success expires after 2.5 seconds in pill while retained in panel history', () => {
   const ledger = new ActivityLedger();
   ledger.upsert(task('install', { action: 'open', target: { instanceId: '42' } }), 0);
   ledger.upsert({ id: 'install', state: 'done' }, 1000);
-  expect(selectPill(ledger.rows, 6999)).toMatchObject({ state: 'success', activity: { action: 'open', target: { instanceId: '42' } } });
-  expect(selectPill(ledger.rows, 7000).state).toBe('idle');
-  expect(visibleTaskList(ledger.rows, 7000)).toEqual([]);
+  expect(selectPill(ledger.rows, 3499)).toMatchObject({ state: 'success', activity: { action: 'open', target: { instanceId: '42' } } });
+  expect(selectPill(ledger.rows, 3500).state).toBe('idle');
+  expect(visibleTaskList(ledger.rows, 3500)).toEqual([]);
   expect(ledger.rows).toHaveLength(1);
   expect(ledger.rows[0].cancellable).toBe(false);
   ledger.clearFinished();

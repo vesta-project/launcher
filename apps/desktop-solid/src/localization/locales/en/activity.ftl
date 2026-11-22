@@ -20,7 +20,6 @@ activity-tasks = { $count ->
     [one] { $count } task
    *[other] { $count } tasks
   }
-activity-ready = Ready
 activity-queued = Queued
 activity-working = Working…
 activity-step-count = { $count }/{ $max }
@@ -36,6 +35,7 @@ activity-status-running = { $count ->
    *[other] { $count } tasks in progress
   }
 activity-status-percent = { $label }, { $value } done
+activity-status-complete = Completed { $title }
 activity-status-success = { $title } is ready
 activity-status-failed = { $title } failed
 activity-status-ready-more = { $count ->

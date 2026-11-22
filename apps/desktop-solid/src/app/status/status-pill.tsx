@@ -55,9 +55,7 @@ function statusText(state: Shown): string {
     case 'running':
       return t('activity.status-running', { count: state.count, title: state.activities[0]!.title });
     case 'success':
-      return state.activity.action === 'play' || !state.activity.doneTitle
-        ? t('activity.status-success', { title: state.activity.title })
-        : state.activity.doneTitle;
+      return state.activity.doneTitle ?? t('activity.status-complete', { title: state.activity.title });
     case 'failed':
       return t('activity.status-failed', { title: state.activity.title });
     case 'ready':
@@ -140,11 +138,7 @@ function PillFace(props: { state: Shown; face: Face }) {
               ? readyName(leadOf(props.state))
               : props.face === 'multi'
               ? countLabel(running()?.activities ?? [])
-              : props.face === 'success'
-                ? leadOf(props.state).action === 'play'
-                  ? t('activity.ready')
-                  : (leadOf(props.state).doneTitle ?? t('activity.ready'))
-                : statusText(props.state)}
+              : statusText(props.state)}
         </span>
       </Show>
 

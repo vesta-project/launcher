@@ -188,7 +188,6 @@ crash-share-log = Share log
 crash-sharing-log = Sharing…
 crash-open-shared-log = Open shared log
 crash-copy-link = Copy link
-crash-link-ready = Share link ready
 crash-link-copied = Link copied
 crash-link-copy-failed = Could not copy link
 crash-share-failed = Could not share the log. Try again.

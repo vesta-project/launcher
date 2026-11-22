@@ -73,7 +73,7 @@ export function CrashTab(props: { entry: InstanceEntry }) {
     });
     if (!stillCurrent(key)) return;
     setSharingKey(undefined);
-    setFeedback({ key, message: t(sharedUrl() ? "crash.link-ready" : "crash.share-failed") });
+    if (!sharedUrl()) setFeedback({ key, message: t("crash.share-failed") });
   };
   const summary = () =>
     props.entry.state.kind === "crashed"
