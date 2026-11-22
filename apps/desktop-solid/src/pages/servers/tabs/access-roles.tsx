@@ -59,7 +59,9 @@ const failureText = (error: ServerCommandError) => {
 };
 
 /** Wide enough to show a role's abilities beside the list. */
-const WIDE_PX = 640;
+const WIDE_PX = 560;
+/** Room kept under the side-by-side frame so the card's edge shows. */
+const FIT_GAP_PX = 16;
 
 /**
  * The role list and server-layer catalog for one server. The remembered copy shows at once;
@@ -82,17 +84,38 @@ export function useRoleData(snapshot: Accessor<ServerSnapshot>, options: { catal
   return { id, view, catalog, abilities, roles: () => view.value()?.roles ?? [] };
 }
 
-/** Reports whether the element is at least `px` wide, following resizes. */
+/**
+ * Reports whether the element is at least `px` wide, following resizes, and sets
+ * `--server-roles-fit` to the height left between its top and the bottom of the scrolling pane,
+ * so the list and abilities each scroll on their own inside the window.
+ */
 function useWide(px: number) {
   const [wide, setWide] = createSignal(false, { name: 'server-roles:wide' });
   let observer: ResizeObserver | undefined;
+  let measure: (() => void) | undefined;
   const ref = (element: HTMLElement) => {
     observer?.disconnect();
     if (typeof ResizeObserver === 'undefined') return;
-    observer = new ResizeObserver((entries) => { const width = entries[0]?.contentRect.width ?? 0; setWide(width >= px); });
+    measure = () => {
+      if (!element.isConnected) return;
+      setWide(element.getBoundingClientRect().width >= px);
+      const pane = element.closest<HTMLElement>('[data-vesta="instance-settings-scroll"]');
+      if (!pane) return;
+      const top = element.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+      element.style.setProperty('--server-roles-fit', `${Math.round(pane.clientHeight - top - FIT_GAP_PX)}px`);
+    };
+    observer = new ResizeObserver(() => measure?.());
     observer.observe(element);
+    // Measured once it's in the page too, so the first paint already has the right layout.
+    queueMicrotask(() => {
+      measure?.();
+      const pane = element.closest<HTMLElement>('[data-vesta="instance-settings-scroll"]');
+      if (pane) observer?.observe(pane);
+    });
   };
-  onCleanup(() => observer?.disconnect());
+  const resized = () => measure?.();
+  if (typeof window !== 'undefined') window.addEventListener('resize', resized);
+  onCleanup(() => { observer?.disconnect(); if (typeof window !== 'undefined') window.removeEventListener('resize', resized); });
   return { wide, ref };
 }
 
@@ -512,13 +535,17 @@ function RoleDetail(props: {
       </Dialog>
     }>
       <div data-vesta="server-role-detail">
-        <header>
-          <h3>{title()}</h3>
-          <Show when={props.people !== null}><p data-vesta="server-muted">{t('server-roles.used-by', { count: props.people! })}</p></Show>
-          <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" />} disabled={busy()} onClick={props.onClose} />
+        <header data-vesta="server-role-detail-head">
+          <div>
+            <h3>{title()}</h3>
+            <Show when={props.people !== null}><p data-vesta="server-muted">{t('server-roles.used-by', { count: props.people! })}</p></Show>
+          </div>
+          <div data-vesta="server-role-detail-actions">
+            {actions()}
+            <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" />} disabled={busy()} onClick={props.onClose} />
+          </div>
         </header>
-        {body()}
-        <footer data-vesta="server-role-detail-actions">{actions()}</footer>
+        <div data-vesta="server-role-detail-body">{body()}</div>
       </div>
     </Show>
   );

@@ -9,8 +9,27 @@
  *         data-drop=before|after, data-refused; grip: data-locked; exception row: data-effect=allow|deny
  */
 @layer launcher {
-  :where([data-vesta="server-roles-layout"]) { display: grid; gap: var(--vesta-space-4); align-items: start; }
-  :where([data-vesta="server-roles-layout"][data-wide]) { grid-template-columns: minmax(220px, 2fr) minmax(300px, 3fr); }
+  /* Roles is a list beside a detail pane, so it takes the whole pane width, not the form column. */
+  .servers-workspace [data-vesta="instance-settings-scroll"] > [data-server-panel="access-roles"] { max-inline-size: none; }
+
+  :where([data-vesta="server-roles-layout"]) {
+    display: grid;
+    padding: var(--vesta-space-1) var(--vesta-space-2) var(--vesta-space-2);
+  }
+  /* Wide: a fixed list column and the abilities pane in the rest, both scrolling on their own
+   * inside a frame that fits the window. */
+  :where([data-vesta="server-roles-layout"][data-wide]) {
+    grid-template-columns: clamp(208px, 30%, 280px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    block-size: max(360px, var(--server-roles-fit, 480px));
+    padding: 0;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-roles-layout"][data-wide]) > :where([data-vesta="server-roles"]) {
+    overflow-y: auto;
+    padding: var(--vesta-space-2);
+    border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
 
   :where([data-vesta="server-roles"]) { display: flex; flex-direction: column; min-inline-size: 0; }
   :where([data-vesta="server-roles"][data-dragging]) { user-select: none; cursor: grabbing; }
@@ -109,34 +128,29 @@
     cursor: default;
   }
 
-  :where([data-vesta="server-role-panel"]) {
-    position: sticky;
-    inset-block-start: var(--vesta-space-3);
-    min-inline-size: 0;
-    padding: var(--vesta-space-3) var(--vesta-space-4);
-    border: var(--vesta-border-width) solid var(--vesta-color-border);
-    border-radius: var(--vesta-radius-md);
-  }
-  :where([data-vesta="server-role-detail"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); }
-  :where([data-vesta="server-role-detail"]) > header {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: start;
-    column-gap: var(--vesta-space-2);
-  }
-  :where([data-vesta="server-role-detail"]) > header > h3 { margin: 0; font-size: var(--vesta-text-lg); }
-  :where([data-vesta="server-role-detail"]) > header > p { grid-column: 1; margin: 0; }
-  :where([data-vesta="server-role-detail"]) > header > :last-child { grid-column: 2; grid-row: 1; }
-  :where([data-vesta="server-role-detail-actions"]) {
-    position: sticky;
-    inset-block-end: 0;
+  /* The pane is a column: its header (name and actions) stays put and the abilities scroll. */
+  :where([data-vesta="server-role-panel"]) { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
+  :where([data-vesta="server-role-panel"]) > :where(.server-panel-note) { margin: auto; padding: var(--vesta-space-4); }
+  :where([data-vesta="server-role-detail"]) { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
+  :where([data-vesta="server-role-detail-head"]) {
     display: flex;
-    justify-content: flex-end;
-    gap: var(--vesta-space-2);
-    padding-block: var(--vesta-space-2);
-    background: var(--vesta-color-surface);
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-3) var(--vesta-space-3) var(--vesta-space-4);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
   }
-  :where([data-vesta="server-role-detail-actions"]:empty) { display: none; }
+  :where([data-vesta="server-role-detail-head"]) > div:first-child { flex: 1 1 160px; min-inline-size: 0; }
+  :where([data-vesta="server-role-detail-head"] h3) { margin: 0; font-size: var(--vesta-text-lg); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-role-detail-head"] p) { margin: 2px 0 0; font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-role-detail-actions"]) { display: flex; flex: none; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-role-detail-body"]) {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: var(--vesta-space-4);
+  }
 
   :where([data-vesta="server-role-editor"]) { display: flex; flex-direction: column; gap: var(--vesta-space-4); }
   :where([data-vesta="server-role-abilities"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); }
