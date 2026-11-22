@@ -2726,6 +2726,8 @@ export const messageIds = [
   "server-files.selected",
   "server-files.clear-selection",
   "server-files.trashed-count",
+  "server-files.more",
+  "server-files.show-checkboxes",
   "server-files.trash-failed-title",
   "server-files.trash-failed-description",
   "server-files.deleted-ago",

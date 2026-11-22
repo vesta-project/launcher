@@ -41,6 +41,8 @@ server-files-select = Select { $name }
 server-files-select-all = Select everything here
 server-files-selected = { $count } selected
 server-files-clear-selection = Clear selection
+server-files-more = More file actions
+server-files-show-checkboxes = Show checkboxes
 server-files-trashed-count = { $count ->
     [one] Moved 1 item to the trash
    *[other] Moved { $count } items to the trash

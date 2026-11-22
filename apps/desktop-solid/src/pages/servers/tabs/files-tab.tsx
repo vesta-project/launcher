@@ -1,5 +1,5 @@
 import {
-  BreadcrumbItem, Breadcrumbs, Button, Checkbox, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, Menu, MenuItem,
+  BreadcrumbItem, Breadcrumbs, Button, Checkbox, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, Menu, MenuCheckboxItem, MenuItem,
   MenuSeparator, Progress, SegmentedControl, Skeleton, TextField, toast,
 } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
@@ -26,7 +26,7 @@ import { ServerErrorNote } from '../parts';
 import { FileEditor } from './file-editor';
 import { protectedSection } from '../../../features/servers/protected-edit';
 import { LogFile } from './log-file';
-import { SftpButton } from '../hosting/sftp';
+import { SftpDialog } from '../hosting/sftp';
 import { PaneRefreshButton } from '../refresh-button';
 import { gate } from '../../../features/servers/capabilities';
 import { useNativeDropZone } from '../../../features/file-drop/zone';
@@ -38,6 +38,15 @@ import './files-tab.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const formatDate = (ms: number | null) => (ms === null ? '' : dateFormat.format(ms));
+
+/** Whether the list shows its checkbox column. Kept per device; Ctrl and Shift click select either way. */
+const CHECKS_KEY = 'vesta.server-files.checkboxes';
+const readShowChecks = () => {
+  try { return globalThis.localStorage?.getItem(CHECKS_KEY) !== 'hidden'; } catch { return true; }
+};
+const writeShowChecks = (on: boolean) => {
+  try { globalThis.localStorage?.setItem(CHECKS_KEY, on ? 'shown' : 'hidden'); } catch { /* storage blocked: keep it for this session */ }
+};
 
 type Opened = { path: string; mode: 'editor' | 'log' };
 export type NameRequest = { kind: 'file' | 'folder' | 'rename'; entry?: Pick<FileEntry, 'name'> };
@@ -65,6 +74,9 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   /** Browser previews only: a DOM file drag is over the list. */
   const [domDrag, setDomDrag] = createSignal(false, { name: 'server-files:dom-drag' });
   const folder = () => folderActions(props.snapshot.capabilities);
+  const [showChecks, setShowChecksSignal] = createSignal(readShowChecks(), { name: 'server-files:show-checks' });
+  const setShowChecks = (on: boolean) => { setShowChecksSignal(on); writeShowChecks(on); };
+  const [sftpOpen, setSftpOpen] = createSignal(false, { name: 'server-files:sftp-open' });
   const sorted = createMemo(() => sortEntries(entries()), { name: 'server-files:sorted' });
   const pathOf = (entry: FileEntry) => (directory() ? `${directory()}/${entry.name}` : entry.name);
 
@@ -138,11 +150,17 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
     const entry = name === null || name === undefined ? undefined : sorted().find((item) => item.name === name);
     return entry && canTrash(entry) ? [entry] : [];
   };
-  const listKeys = (event: KeyboardEvent) => {
+  const listKeys = (event: KeyboardEvent & { currentTarget: HTMLElement }) => {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     // Menus and dialogs opened from a row are portalled elsewhere; their keys aren't the list's.
     if (!event.target.closest('[data-vesta="server-file-list"]')) return;
     if (event.target.closest('textarea, [contenteditable], input:not([type="checkbox"])')) return;
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && event.target.matches('[data-vesta="server-file-row"]')) {
+      const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-vesta="server-file-row"]')];
+      const next = rows[rows.indexOf(event.target as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next) { event.preventDefault(); next.focus(); }
+      return;
+    }
     if (event.key === 'Escape' && picked().size) { event.preventDefault(); event.stopPropagation(); clearSelection(); return; }
     if ((event.key === 'a' || event.key === 'A') && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
       if (selectable().length) { event.preventDefault(); selectAll(true); }
@@ -152,6 +170,13 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
       const items = selection().length ? selection() : focusedEntry(event.target);
       if (items.length) { event.preventDefault(); trashNow(items); }
     }
+  };
+  /** A row click from the row itself, not a control inside it or a menu portalled from it. */
+  const rowOwnsClick = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || !event.currentTarget.contains(target)) return false;
+    const control = target.closest('button, a, input, label, [role="checkbox"], [role="menuitem"]');
+    return !control || !event.currentTarget.contains(control);
   };
   /** Set by the checkbox cell's click, read by the checkbox change that follows it. */
   let shiftToggle = false;
@@ -379,24 +404,26 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
           <Show when={view() === 'browse'} fallback={
             <Button size="sm" variant="ghost" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => setView('browse')}>{t('server-files.back-to-files')}</Button>
           }>
-            <Show when={gate(props.snapshot.capabilities, 'config.view') === 'allowed'}>
-              <SftpButton snapshot={props.snapshot} path={directory()} />
-            </Show>
-            <Show when={folder().trash}>
-              <IconButton size="sm" variant="ghost" icon={<Icon name="icons/actions/delete" />} label={t('server-files.trash')} onClick={() => setView('trash')} />
-            </Show>
             <PaneRefreshButton busy={loading()} onClick={refresh} label={t('server-files.refresh')} />
-            <Show when={folder().newFile || folder().newFolder}>
-              <Menu placement="bottom-end" trigger={(menuProps) => (
-                <Button {...menuProps} size="sm" variant="outline" icon={<Icon name="icons/actions/add" />}>{t('server-files.new')}</Button>
-              )}>
-                <Show when={folder().newFile}><MenuItem icon={<Icon name="icons/content/file-add" />} onSelect={() => setNaming({ kind: 'file' })}>{t('server-files.new-file')}</MenuItem></Show>
-                <Show when={folder().newFolder}><MenuItem icon={<Icon name="icons/content/folder" />} onSelect={() => setNaming({ kind: 'folder' })}>{t('server-files.new-folder')}</MenuItem></Show>
-              </Menu>
-            </Show>
+            {/* Upload stays one click away. Everything else lives in one menu. */}
             <Show when={folder().upload}>
               <Button size="sm" variant="outline" icon={<Icon name="icons/actions/upload" />} onClick={() => void pickUploads()}>{t('server-files.upload')}</Button>
             </Show>
+            <Menu placement="bottom-end" trigger={(menuProps) => (
+              <IconButton {...menuProps} size="sm" variant="outline" label={t('server-files.more')} icon={<Icon name="icons/content/ellipsis-v" />} />
+            )}>
+              <Show when={folder().newFile}><MenuItem icon={<Icon name="icons/content/file-add" />} onSelect={() => setNaming({ kind: 'file' })}>{t('server-files.new-file')}</MenuItem></Show>
+              <Show when={folder().newFolder}><MenuItem icon={<Icon name="icons/content/folder" />} onSelect={() => setNaming({ kind: 'folder' })}>{t('server-files.new-folder')}</MenuItem></Show>
+              <Show when={folder().newFile || folder().newFolder}><MenuSeparator /></Show>
+              <Show when={gate(props.snapshot.capabilities, 'config.view') === 'allowed'}>
+                <MenuItem icon={<Icon name="icons/actions/external-link" />} onSelect={() => setSftpOpen(true)}>{t('server-hosting.sftp-open-here')}</MenuItem>
+              </Show>
+              <Show when={folder().trash}>
+                <MenuItem icon={<Icon name="icons/actions/delete" />} onSelect={() => setView('trash')}>{t('server-files.trash')}</MenuItem>
+              </Show>
+              <Show when={folder().newFile || folder().newFolder || folder().trash || gate(props.snapshot.capabilities, 'config.view') === 'allowed'}><MenuSeparator /></Show>
+              <MenuCheckboxItem checked={showChecks()} onChange={setShowChecks}>{t('server-files.show-checkboxes')}</MenuCheckboxItem>
+            </Menu>
           </Show>
         </Show>
         </Show>
@@ -411,19 +438,21 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
               <p data-vesta="server-callout" data-tone="warning">{t('server-files.bad-route')}</p>
             </Show>
             <ServerErrorNote error={error()} onRetry={refresh} />
-            <Show when={!loading() || entries().length} fallback={<FileSkeleton selectable />}>
+            <Show when={!loading() || entries().length} fallback={<FileSkeleton selectable={showChecks()} />}>
               <Show when={sorted().length || error()} fallback={
                 <EmptyState variant="inline" icon="icons/content/folder" title={t('server-files.empty-title')} description={t('server-files.empty-description')} />
               }>
-                <div data-vesta="server-file-list" role="table" aria-label={t('server-files.location')} aria-multiselectable="true"
-                  data-selectable="" data-selecting={selection().length ? '' : undefined} onKeyDown={listKeys}>
+                <div data-vesta="server-file-list" role="grid" aria-label={t('server-files.location')} aria-multiselectable="true"
+                  data-selectable={showChecks() ? '' : undefined} data-selecting={selection().length ? '' : undefined} onKeyDown={listKeys}>
                   <div data-vesta="server-file-head" role="row">
+                    <Show when={showChecks()}>
                     <span role="columnheader" data-vesta="server-file-check">
                       <Show when={selectable().length}>
                         <Checkbox size="sm" aria-label={t('server-files.select-all')} checked={allPicked()} indeterminate={!allPicked() && selection().length > 0}
                           onChange={(on: boolean) => selectAll(on)} />
                       </Show>
                     </span>
+                    </Show>
                     <span role="columnheader">{t('server-files.name')}</span>
                     <span role="columnheader">{t('server-files.size')}</span>
                     <span role="columnheader">{t('server-files.modified')}</span>
@@ -432,30 +461,43 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                   <For each={sorted()}>
                     {(entry) => (
                       <ContextMenu trigger={(contextProps) => (
-                        <div {...contextProps} data-vesta="server-file-row" role="row" data-protected={access(entry) !== 'none' ? access(entry) : undefined}
+                        <div {...contextProps} data-vesta="server-file-row" role="row" tabindex={0} data-protected={access(entry) !== 'none' ? access(entry) : undefined}
                           data-file-name={entry.name} aria-selected={canTrash(entry) ? (isPicked(entry) ? 'true' : 'false') : undefined}
                           data-selected={isPicked(entry) ? '' : undefined}
                           data-drop-folder={entry.kind === 'directory' ? entry.name : undefined}
-                          data-drop-over={entry.kind === 'directory' && dropFolder() === entry.name ? '' : undefined}>
-                          <span role="cell" data-vesta="server-file-check" onClick={(event) => { shiftToggle = event.shiftKey; }}>
+                          data-drop-over={entry.kind === 'directory' && dropFolder() === entry.name ? '' : undefined}
+                          onMouseDown={(event) => { if (event.shiftKey && canTrash(entry)) event.preventDefault(); }}
+                          onClick={(event) => {
+                            // Clicks from the checkbox, the row menu or anything portalled from them aren't the row's.
+                            if (!rowOwnsClick(event)) return;
+                            // Ctrl or Cmd adds or removes one row, Shift picks a range. A plain click opens.
+                            if (canTrash(entry) && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+                              event.preventDefault();
+                              if (event.shiftKey) extendTo(entry.name); else toggle(entry.name);
+                              return;
+                            }
+                            open(entry);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget || event.altKey) return;
+                            if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) { event.preventDefault(); open(entry); }
+                            else if (event.key === ' ') {
+                              event.preventDefault();
+                              if (!canTrash(entry)) return;
+                              if (event.shiftKey) extendTo(entry.name); else toggle(entry.name);
+                            }
+                          }}
+                          onPointerEnter={(event) => { if (event.pointerType !== 'touch' && entry.kind === 'directory' && access(entry) !== 'redirect') folderHover.enter(pathOf(entry)); }}
+                          onPointerLeave={() => folderHover.leave()}>
+                          <Show when={showChecks()}>
+                          <span role="gridcell" data-vesta="server-file-check" onClick={(event) => { event.stopPropagation(); shiftToggle = event.shiftKey; }}>
                             <Show when={canTrash(entry)}>
                               <Checkbox size="sm" aria-label={t('server-files.select', { name: entry.name })} checked={isPicked(entry)}
                                 onChange={(on: boolean) => { if (shiftToggle) extendTo(entry.name); else toggle(entry.name, on); shiftToggle = false; }} />
                             </Show>
                           </span>
-                          <button type="button" role="cell" data-vesta="server-file-open"
-                            onMouseDown={(event) => { if (event.shiftKey && canTrash(entry)) event.preventDefault(); }}
-                            onClick={(event) => {
-                              // Ctrl or Cmd adds or removes one row, Shift picks a range. A plain click opens.
-                              if (canTrash(entry) && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-                                event.preventDefault();
-                                if (event.shiftKey) extendTo(entry.name); else toggle(entry.name);
-                                return;
-                              }
-                              open(entry);
-                            }}
-                            onPointerEnter={(event) => { if (event.pointerType !== 'touch' && entry.kind === 'directory' && access(entry) !== 'redirect') folderHover.enter(pathOf(entry)); }}
-                            onPointerLeave={() => folderHover.leave()}>
+                          </Show>
+                          <span role="gridcell" data-vesta="server-file-open">
                             <span data-vesta="server-file-icon" data-kind={fileKind(pathOf(entry), entry.kind)}>
                               <Icon name={fileIcon[fileKind(pathOf(entry), entry.kind)]} />
                             </span>
@@ -468,10 +510,10 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                                 <Icon name="icons/security/shield" size={12} label={t('server-files.raw-tip')} />
                               </span>
                             </Show>
-                          </button>
-                          <span role="cell" data-vesta="server-file-meta">{entry.kind === 'directory' ? '' : formatBytes(entry.size)}</span>
-                          <span role="cell" data-vesta="server-file-meta">{formatDate(entry.modifiedAtMs)}</span>
-                          <span role="cell">
+                          </span>
+                          <span role="gridcell" data-vesta="server-file-meta">{entry.kind === 'directory' ? '' : formatBytes(entry.size)}</span>
+                          <span role="gridcell" data-vesta="server-file-meta">{formatDate(entry.modifiedAtMs)}</span>
+                          <span role="gridcell" onClick={(event) => event.stopPropagation()}>
                             <Menu placement="bottom-end" trigger={(menuProps) => (
                               <IconButton {...menuProps} variant="ghost" size="sm" tooltip={false} label={t('common.actions-for', { name: entry.name })} icon={<Icon name="icons/content/ellipsis-v" />} />
                             )}>
@@ -502,6 +544,9 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         )}
       </Show>
 
+      <Show when={sftpOpen()}>
+        <SftpDialog snapshot={props.snapshot} path={directory()} onClose={() => setSftpOpen(false)} />
+      </Show>
       <Show when={naming()} keyed>
         {(request) => (
           <NameDialog snapshot={props.snapshot} directory={directory()} siblings={entries()} request={request}

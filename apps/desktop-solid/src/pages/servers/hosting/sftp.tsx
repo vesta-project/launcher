@@ -32,25 +32,8 @@ const linkFor = (snapshot: ServerSnapshot, status: SftpStatus, path = '') =>
 
 // ------------------------------------------------------------------ files toolbar
 
-/**
- * Files toolbar: "Open in SFTP" shows the link for the folder being browsed, with Copy,
- * Open and a way to the SFTP settings. Nothing is read until it's pressed.
- */
-export function SftpButton(props: { snapshot: ServerSnapshot; path: string }) {
-  const [open, setOpen] = createSignal(false, { name: 'server-sftp:dialog-open' });
-  return (
-    <>
-      <Button size="sm" variant="outline" icon={<Icon name="icons/actions/external-link" />} onClick={() => setOpen(true)}>
-        {t('server-hosting.sftp-open-here')}
-      </Button>
-      <Show when={open()}>
-        <SftpDialog snapshot={props.snapshot} path={props.path} onClose={() => setOpen(false)} />
-      </Show>
-    </>
-  );
-}
-
-function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onClose: () => void }) {
+/** "Open in SFTP": the link for the folder being browsed, with Copy, Open and a way to the SFTP settings. Opened from the Files menu. */
+export function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onClose: () => void }) {
   const id = stableConnectionId(() => props.snapshot);
   const status = useServerResource(id, sftpResource);
   const keys = useServerResource(id, sftpKeysResource, { enabled: () => mayManageKeys(props.snapshot) });

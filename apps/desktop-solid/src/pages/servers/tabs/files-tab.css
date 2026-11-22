@@ -3,7 +3,8 @@
  * Hooks: [data-vesta=server-files] -file-list -file-head -file-row -file-open -file-icon
  *        -file-name -file-meta -file-bar -file-compare -upload-list -upload-row -upload-copy
  *        -upload-renamed -motd-preview -weakening-list
- * States: file-row: data-protected=raw|redirect, data-drop-folder, data-drop-over; file-icon: data-kind;
+ * States: file-list: data-selectable (checkbox column shown), data-selecting; file-row: data-selected, data-protected=raw|redirect,
+ *         data-drop-folder, data-drop-over; file-icon: data-kind;
  *         file-meta: data-tone; upload-row: data-skipped. Drop look: file-drop/drop.css
  *
  * Rows follow the Worlds/Resources list: hairline-separated, icon tile, muted metadata.
@@ -55,12 +56,17 @@
     grid-template-columns: minmax(0, 1fr) 88px 168px 32px;
     align-items: center;
     gap: var(--vesta-space-3);
+    padding-inline: var(--vesta-space-2) var(--vesta-space-1);
   }
 
   /* Files you can pick: a checkbox column first. It shows on hover or focus, and stays while anything is picked. */
   :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
-    grid-template-columns: 20px minmax(0, 1fr) 88px 168px 32px;
-    padding-inline-start: var(--vesta-space-1);
+    grid-template-columns: 16px minmax(0, 1fr) 88px 168px 32px;
+  }
+
+  /* The checkbox sits close to its file icon; the other columns keep their spacing. */
+  :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :where([data-vesta="server-file-check"]) {
+    margin-inline-end: calc(var(--vesta-space-1) - var(--vesta-space-3));
   }
 
   :where([data-vesta="server-file-check"]) {
@@ -80,8 +86,35 @@
     :where([data-vesta="server-file-check"]) { opacity: 1; }
   }
 
+  /* The whole row is the click target: it highlights as one rounded block. */
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]) {
+    border-radius: var(--vesta-radius-sm);
+    cursor: default;
+    outline: none;
+    transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  /* A highlighted row drops its hairline so the rounded block reads clean. */
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]):is(:hover, :focus-visible, [data-selected], [data-drop-over]) {
+    border-block-end-color: transparent;
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]:hover) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
   :where([data-vesta="server-file-row"][data-selected]) {
+    border-radius: var(--vesta-radius-sm);
     background: color-mix(in oklab, var(--vesta-color-accent) 12%, transparent);
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"][data-selected]:hover) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 18%, transparent);
   }
 
   /* What a bulk move to the trash couldn't do, one row per item. */
@@ -128,13 +161,18 @@
     align-items: center;
     gap: var(--vesta-space-2);
     min-inline-size: 0;
+    padding-block: var(--vesta-space-1);
+    color: var(--vesta-color-text);
+    text-align: start;
+  }
+
+  /* Lists whose name cell is its own button (pack files) keep the name-only highlight. */
+  :where(button[data-vesta="server-file-open"]) {
     padding: var(--vesta-space-1);
     border: 0;
     border-radius: var(--vesta-radius-sm);
     background: transparent;
-    color: var(--vesta-color-text);
     font: inherit;
-    text-align: start;
     cursor: default;
   }
 
@@ -391,7 +429,7 @@
     }
 
     :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
-      grid-template-columns: 20px minmax(0, 1fr) 72px 32px;
+      grid-template-columns: 16px minmax(0, 1fr) 72px 32px;
     }
 
     /* The modified date goes first: the third column, or the fourth after the checkboxes. */
