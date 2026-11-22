@@ -18,6 +18,7 @@ import { KillDialog, StartKillButton } from './kill';
 import { Sensitive } from './parts';
 import { refreshServerWithFeedback } from './refresh-button';
 import { RemoveServerDialog } from './remove-dialog';
+import { turnOffLabel, usePower } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 
 
@@ -34,6 +35,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
   /** The machine's name when this server lives on a Vesta Server this person owns and it offers removal here. */
   const machineRemove = () => machineRemoval(props.snapshot);
   const lifecycle = useLifecycle(() => props.snapshot);
+  const power = usePower(() => props.snapshot);
   const id = () => props.snapshot.connection.id;
   const art = () => serverArt(props.snapshot.connection.serverId || id());
   const sleeping = () => props.snapshot.state.phase === 'online' && props.snapshot.status?.lifecycle === 'sleeping';
@@ -43,7 +45,8 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
   const controls = () => lifecycleControls(props.snapshot);
   const players = () => knownPlayerCount(props.snapshot);
   const address = () => joinAddress(props.snapshot);
-  const notice = () => headerNotice(props.snapshot, now(), serverPressure(id()), serverContactAt(id()));
+  // A turned off server says so instead of the usual connection and lifecycle notices.
+  const notice = () => (power.off() ? null : headerNotice(props.snapshot, now(), serverPressure(id()), serverContactAt(id())));
   const copyAddress = async () => {
     const value = address();
     if (!value) return;
@@ -89,7 +92,11 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
             <MenuItem onSelect={() => void updateServer(id(), { pinned: !props.snapshot.connection.pinned })}>
               {props.snapshot.connection.pinned ? t('common.unpin') : t('servers.pin')}
             </MenuItem>
-            <Show when={controls().stop && !sleeping()}>
+            <Show when={power.canManage() && !power.off()}>
+              <MenuSeparator />
+              <MenuItem icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onSelect={power.turnOff}>{t(turnOffLabel(props.snapshot))}</MenuItem>
+            </Show>
+            <Show when={controls().stop && !sleeping() && !power.off()}>
               <MenuSeparator />
               <MenuItem
                 icon={<Icon name="icons/actions/stop" />}
@@ -105,9 +112,23 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
               {(where) => <MenuItem tone="danger" onSelect={() => setRemovingFromMachine(true)}>{t('servers.host-remove.menu', { machine: where() })}</MenuItem>}
             </Show>
           </Menu>
-          <LifecycleBar snapshot={props.snapshot} lifecycle={lifecycle} />
+          <Show when={power.off()} fallback={<LifecycleBar snapshot={props.snapshot} lifecycle={lifecycle} />}>
+            <div data-vesta="server-lifecycle">
+              <Show when={power.canManage()} fallback={<span data-vesta="server-lifecycle-note">{t('servers.power.off')}</span>}>
+                <Button tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={() => void power.turnOn()}>
+                  {t(power.busy() === 'on' ? 'servers.power.turning-on' : 'servers.power.turn-on')}
+                </Button>
+              </Show>
+            </div>
+          </Show>
         </div>
       </div>
+      <Show when={power.off()}>
+        <div data-vesta="instance-notice" data-tone="neutral" role="status">
+          <Icon name="icons/actions/power" size={14} />
+          <p><strong>{t('servers.power.off-banner', { name: props.snapshot.connection.name })}</strong></p>
+        </div>
+      </Show>
       <Show when={notice()}>
         {(current) => (
           <div data-vesta="instance-notice" data-tone={current().tone} role={current().tone === 'danger' ? 'alert' : 'status'}>

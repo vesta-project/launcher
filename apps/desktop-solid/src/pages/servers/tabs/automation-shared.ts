@@ -152,6 +152,8 @@ export const stepState = (state: string) => stepStates[state] ?? { message: 'ser
 
 const outcomes: Record<string, MessageId> = {
   completed: 'server-automation.outcome-completed',
+  // A run the Host skipped while the server was turned off.
+  server_disabled: 'server-automation.skipped-off',
   timed_out: 'server-automation.outcome-timed-out',
   uncertain: 'server-automation.outcome-uncertain',
   discarded: 'server-automation.outcome-discarded',

@@ -1,0 +1,53 @@
+// Turning a server on and off: button wording, failures in words, skipped automation runs and
+// the fixture's rules.
+import { describe, expect, test } from 'bun:test';
+import { powerFailure, turnOffLabel } from '../src/features/servers/power-model';
+import { errorMessage } from '../src/features/servers/errors';
+import { fixtureDisabled } from '../src/features/servers/fixtures-manage';
+
+describe('[power] wording', () => {
+  test('turning off a running game says it also stops it', () => {
+    expect(turnOffLabel({ status: { state: 'running' } })).toBe('servers.power.turn-off-stop');
+    expect(turnOffLabel({ status: { state: 'stopping' } })).toBe('servers.power.turn-off-stop');
+    expect(turnOffLabel({ status: { state: 'stopped' } })).toBe('servers.power.turn-off');
+    expect(turnOffLabel({ status: null })).toBe('servers.power.turn-off');
+  });
+
+  test('every refusal the Host names reads plainly', () => {
+    expect(powerFailure({ code: 'conflict', reason: 'backup_job_active' })).toBe('servers.power.error-backup');
+    expect(powerFailure({ code: 'conflict', reason: 'restore_job_active' })).toBe('servers.power.error-restore');
+    expect(powerFailure({ code: 'conflict', reason: 'server_busy' })).toBe('servers.power.error-busy');
+    expect(powerFailure({ code: 'conflict', reason: 'server_disable_pending' })).toBe('servers.power.error-pending');
+    expect(powerFailure({ code: 'server_busy', reason: 'worker_unavailable' })).toBe('servers.power.error-worker');
+    // Anywhere else a turned off server refuses work, it says why.
+    expect(errorMessage({ code: 'conflict', reason: 'server_disabled' })).toBe('servers.power.error-disabled');
+  });
+
+  test('a run skipped while off says so in run history', async () => {
+    // Run history maps the Host's outcome code to this message (automation-shared.ts).
+    const source = await Bun.file(new URL('../src/pages/servers/tabs/automation-shared.ts', import.meta.url)).text();
+    expect(source).toContain("server_disabled: 'server-automation.skipped-off'");
+    const { createFluentBundle, formatMessage } = await import('../src/localization/catalog.ts');
+    const ftl = await Bun.file(new URL('../src/localization/locales/en/server-automation.ftl', import.meta.url)).text();
+    expect(formatMessage(createFluentBundle('en', [ftl]), 'server-automation.skipped-off', {})).toBe('Skipped because the server was off');
+  });
+});
+
+describe('[power] fixture', () => {
+  test('switches with versions, refuses while a backup runs, and lists the server as off', async () => {
+    const { createFixtureServers } = await import('../src/features/servers/fixtures');
+    const api = createFixtureServers({ latencyMs: 0, machineServer: true });
+    const id = 'host-people:srv-lobby';
+    const state = await api.serverEnabled(id);
+    expect(state).toMatchObject({ enabled: true, canManage: true });
+    await expect(api.setServerEnabled(id, false, 'stale', 'i')).rejects.toMatchObject({ code: 'stale_target' });
+    const off = await api.setServerEnabled(id, false, state.version, 'i');
+    expect(off.enabled).toBe(false);
+    expect(fixtureDisabled.has(id)).toBe(true);
+    const on = await api.setServerEnabled(id, true, off.version, 'i');
+    expect(on.enabled).toBe(true);
+    expect(fixtureDisabled.has(id)).toBe(false);
+    await api.backupRun(id, 'daily', 'b');
+    await expect(api.setServerEnabled(id, false, on.version, 'i')).rejects.toMatchObject({ reason: 'backup_job_active' });
+  });
+});

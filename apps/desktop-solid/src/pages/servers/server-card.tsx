@@ -17,6 +17,7 @@ import type { ServerSnapshot } from '../../features/servers/native';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
 import { KillDialog, StartKillQuick } from './kill';
 import { RemoveServerDialog } from './remove-dialog';
+import { hostListsOff } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 import { GetModpackDialog, canGetModpack, offersClientPack } from './pack/get-modpack';
 import '../../features/instances/instance-card.css';
@@ -25,6 +26,8 @@ type Tag = { status: string; label: MessageId };
 
 /** Card tag and tone, following the instance card's status vocabulary. */
 function cardState(snapshot: ServerSnapshot): { tone: string; tag: Tag | null } {
+  // The Host lists a turned off server as disabled; nothing on it can start.
+  if (hostListsOff(snapshot)) return { tone: 'neutral', tag: { status: 'offline', label: 'servers.power.off' } };
   switch (statusDot(snapshot)) {
     case 'online': return { tone: 'success', tag: { status: 'running', label: 'servers.card.online' } };
     case 'starting': return { tone: 'warning', tag: { status: 'warming', label: 'servers.card.starting' } };
@@ -45,7 +48,7 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
   const href = () => `/servers/${id()}`;
   const state = () => cardState(props.snapshot);
   const controls = () => lifecycleControls(props.snapshot);
-  const quick = () => quickAction(props.snapshot);
+  const quick = () => (hostListsOff(props.snapshot) ? null : quickAction(props.snapshot));
   const busy = () => !!lifecycle.busy() || controls().progress !== null;
   const players = () => playersFact(props.snapshot.status, props.now);
 

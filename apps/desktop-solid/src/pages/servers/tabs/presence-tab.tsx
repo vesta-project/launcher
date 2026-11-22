@@ -24,6 +24,8 @@ import { Icon } from '../../../components/icon';
 import { MotdEditor } from '../motd-editor';
 import { ServerErrorNote } from '../parts';
 import { SaveBar, SectionLink, SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
+import { PowerPanel } from '../power-panel';
+import { powerSupported } from '../../../features/servers/power';
 
 const stateLabels: Record<PresenceState, MessageId> = {
   online: 'servers.presence.state-online', offline: 'servers.presence.state-offline', sleeping: 'servers.presence.state-sleeping',
@@ -190,7 +192,8 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
     const offlineStatus = () => policy()?.offlineStatus ?? true;
     const showCustom = () => customDelay() || !isPresetDelay(startupView()?.startDelaySeconds ?? 0);
     return (
-      <SettingsPanel title={t('servers.startup.title')} name="startup" description={t('servers.startup.help')}>
+      <SettingsPanel title={t('servers.startup.title')} name="startup"
+        description={powerSupported(props.snapshot) ? `${t('servers.startup.help')} ${t('servers.startup.off-note')}` : t('servers.startup.help')}>
         <ServerErrorNote error={startupError() ?? startup.error()} onRetry={() => void startup.refresh()} />
         <Show when={startupView()} fallback={<Show when={!startup.error()}><Skeleton height={120} radius={0} /></Show>}>
           {(current) => (
@@ -377,7 +380,7 @@ export function PresenceTab(props: { snapshot: ServerSnapshot }) {
             )}
           </Show>
         </SettingsPanel>
-        <Show when={!legacyStartup()}>{startupPanel()}</Show>
+        <Show when={!legacyStartup()}><PowerPanel snapshot={props.snapshot} />{startupPanel()}</Show>
       </SettingsColumns>
     </SettingsPage>
   );

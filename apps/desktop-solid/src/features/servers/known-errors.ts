@@ -4,6 +4,11 @@ import type { RecoveryAction } from './errors';
 
 export const knownServerErrors: Record<string, { message: MessageId; action: RecoveryAction }> = {
   sftp_idempotency_conflict: { message: 'servers.cause.already-submitted', action: 'refresh' },
+  // A turned off server and what can keep one on (management.md, Startup and enablement).
+  server_disabled: { message: 'servers.power.error-disabled', action: 'none' },
+  backup_job_active: { message: 'servers.power.error-backup', action: 'wait' },
+  restore_job_active: { message: 'servers.power.error-restore', action: 'none' },
+  server_disable_pending: { message: 'servers.power.error-pending', action: 'wait' },
   reserved: { message: 'servers.cause.owner-only', action: 'none' },
   rank: { message: 'servers.cause.owner-only', action: 'none' },
   self: { message: 'servers.cause.owner-only', action: 'none' },

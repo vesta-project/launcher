@@ -146,7 +146,8 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     hosts.push({ id: found.hostId, name: found.name ?? found.address, fingerprint: found.fingerprint, endpoints: [found.address], deviceId: 'device-self', keyReference: 'fixture', accountId: 'fixture-account', authRevision: '1' });
     // A machine with servers also has one that is turned off.
     servers.set(found.hostId, options.hosts === 'servers' && found.hostId === 'host-people' && options.hostaccess !== undefined
-      ? [{ serverId: 'srv-creative', name: 'Creative', gamePort: 25566, state: 'disabled', enabled: false, role: 'owner', minecraftVersion: '1.21.4', software: { kind: 'paper', version: '1.21.4-130' } }]
+      ? [{ serverId: 'srv-lobby', name: 'Lobby', gamePort: 25565, state: 'running', role: 'owner', minecraftVersion: '1.21.4', software: { kind: 'paper', version: '1.21.4-130' } },
+        { serverId: 'srv-creative', name: 'Creative', gamePort: 25566, state: 'disabled', enabled: false, role: 'owner', minecraftVersion: '1.21.4', software: { kind: 'paper', version: '1.21.4-130' } }]
       : []);
     devices.set(found.hostId, [{ deviceId: 'device-self', name: 'Windows PC', accountId: 'fixture-account', revoked: false, createdAt: new Date(clock.now()).toISOString() }]);
   }
@@ -168,8 +169,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     return { ...server, enabled: !off, state: off ? 'disabled' : server.state === 'disabled' ? 'stopped' : server.state };
   });
   const access = createHostAccessFixtures({
-    servers: (hostId) => [...(hostId === 'host-people' && !listed(hostId).some((server) => server.serverId === 'srv-lobby')
-      ? [{ serverId: 'srv-lobby', name: 'Lobby', gamePort: 25565, state: 'running', role: 'owner' } satisfies HostServer] : []), ...listed(hostId)],
+    servers: (hostId) => listed(hostId),
     self: (hostId) => host(hostId)?.accountId ?? 'fixture-account',
     delegate: options.hostaccess === 'delegate',
     wait: (ms = 180) => clock.wait(ms),

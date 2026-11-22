@@ -26,6 +26,7 @@ import { StoragePanel } from './host-storage';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 import { hostHas } from '../../features/servers/host-removed';
 import { SettingsColumns } from './settings-parts';
+import { hostListsOff } from '../../features/servers/power';
 import '../library/instance/settings-tab.css';
 import './vesta-server.css';
 
@@ -327,6 +328,7 @@ function HostServerRow(props: { snapshot: ServerSnapshot }) {
     <li>
       <Icon name="icons/rail/servers" size={16} />
       <span data-vesta="vesta-device-name">{props.snapshot.connection.name}</span>
+      <Show when={hostListsOff(props.snapshot)}><Badge variant="soft">{t('servers.power.off')}</Badge></Show>
       <Button size="sm" variant="ghost" onClick={() => transitionTo(`/servers/${props.snapshot.connection.id}`)}>{t('vesta-server.host.open-server')}</Button>
       <Show when={machineRemoval(props.snapshot)}>
         <Button size="sm" variant="ghost" tone="danger" onClick={() => setRemoving(true)}>{t('servers.host-remove.action')}</Button>
