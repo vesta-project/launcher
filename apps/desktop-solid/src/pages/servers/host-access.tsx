@@ -26,6 +26,7 @@ import { serverSnapshot } from '../../features/servers/store';
 import { Card as Panel } from '../settings/parts';
 import { ServerErrorNote } from './parts';
 import { SettingsColumns } from './settings-parts';
+import { PresetsPanel } from './host-presets';
 import { myRank } from './tabs/access-roles';
 import '../library/instance/settings-tab.css';
 import './vesta-server.css';
@@ -65,7 +66,7 @@ export function HostAccessPage(props: { hostId: string }) {
         <Show when={abilities.info()} fallback={<Skeleton height={160} radius={0} />}>
           <Show when={supported()} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('host-access.unsupported')}</p>}>
             <Show when={canPeople() || canPresets()} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('host-access.no-access')}</p>}>
-              <SettingsColumns>
+              <SettingsColumns aside={<Show when={canPresets()}><PresetsPanel hostId={props.hostId} owner={abilities.owner()} /></Show>}>
                 <Show when={canPeople()}><PeoplePanel hostId={props.hostId} /></Show>
               </SettingsColumns>
             </Show>
