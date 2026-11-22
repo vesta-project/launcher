@@ -139,13 +139,20 @@
   :where([data-vesta="server-role-panel"]) > :where(.server-panel-note) { margin: auto; padding: var(--vesta-space-4); }
   :where([data-vesta="server-role-detail"]) { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
   :where([data-vesta="server-role-detail-head"]) {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--vesta-space-2) var(--vesta-space-3);
     padding: var(--vesta-space-3) var(--vesta-space-3) var(--vesta-space-3) var(--vesta-space-4);
+    padding-inline-end: calc(var(--vesta-space-3) + var(--vesta-size-control-sm) + var(--vesta-space-2));
     border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-role-detail-head"] [data-role-close]) {
+    position: absolute;
+    inset-block-start: var(--vesta-space-3);
+    inset-inline-end: var(--vesta-space-3);
   }
   :where([data-vesta="server-role-detail-head"]) > div:first-child { flex: 1 1 160px; min-inline-size: 0; }
   :where([data-vesta="server-role-detail-head"] h3) { margin: 0; font-size: var(--vesta-text-lg); font-weight: var(--vesta-weight-semibold); }
@@ -173,6 +180,7 @@
 
   :where([data-vesta="server-role-editor"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5, 20px); }
   :where([data-vesta="server-role-abilities"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5, 20px); }
+  :where([data-vesta="server-role-abilities"][hidden]) { display: none; }
   :where([data-vesta="server-role-group"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); min-inline-size: 0; }
   /* Group name, how many are on, and select all for the group when you can change it. */
   :where([data-vesta="server-role-group-head"]) {

@@ -1,6 +1,6 @@
 import { Checkbox as KobalteCheckbox } from '@kobalte/core/checkbox';
 import type { JSX } from '@solidjs/web';
-import { children, Show, untrack } from 'solid-js';
+import { children, createUniqueId, Show, untrack } from 'solid-js';
 import { NativeChoice } from '../../internal/native-choice';
 import type { ControlSize } from '../../foundation/types';
 import { CheckGlyph, MinusGlyph } from '../../internal/icons';
@@ -15,6 +15,8 @@ export interface CheckboxProps {
   error?: JSX.Element;
   checked?: boolean;
   defaultChecked?: boolean;
+  /** Use the native path for a controlled, two-state checkbox with a label or description. */
+  native?: boolean;
   onChange?: (checked: boolean) => void;
   /** Presentational mixed state, e.g. a "select all" over partly selected children. */
   indeterminate?: boolean;
@@ -32,18 +34,24 @@ export interface CheckboxProps {
 }
 
 export function Checkbox(props: CheckboxProps) {
-  // Checked with `in` so JSX slots aren't created just to look. A bare controlled checkbox (no label, text, error or mixed state), the kind lists repeat per
-  // row, skips Kobalte for a native input with the same look.
-  if (untrack(() => props.checked !== undefined && props.indeterminate === undefined && !('label' in props) && !('description' in props) && !('error' in props) && !props.readOnly && !props.required)) {
+  // Keep simple controlled rows on the native path. Labelled rows opt in when they only need a toggle.
+  if (untrack(() => props.checked !== undefined && props.indeterminate === undefined && !('error' in props) && !props.readOnly && !props.required
+    && (props.native || (!('label' in props) && !('description' in props))))) {
+    const label = 'label' in props ? children(() => props.label) : undefined;
+    const description = 'description' in props ? children(() => props.description) : undefined;
+    const labelId = label ? createUniqueId() : undefined;
+    const descriptionId = description ? createUniqueId() : undefined;
     return (
       <NativeChoice kind="checkbox" checked={!!props.checked} onChange={props.onChange} disabled={props.disabled}
         name={props.name} value={props.value} size={props.size} id={props.id} class={props.class} style={props.style}
-        aria-label={props['aria-label']}>
+        aria-label={props['aria-label']} aria-labelledby={label?.() ? labelId : undefined} aria-describedby={description?.() ? descriptionId : undefined}>
         <span data-vesta="checkbox-control" data-checked={props.checked ? '' : undefined}>
           <Show when={props.checked}>
             <span data-vesta="checkbox-indicator"><CheckGlyph /></span>
           </Show>
         </span>
+        <Show when={label?.()}><span id={labelId} data-vesta="checkbox-label">{label?.()}</span></Show>
+        <Show when={description?.()}><span id={descriptionId} data-vesta="field-description">{description?.()}</span></Show>
       </NativeChoice>
     );
   }

@@ -122,6 +122,14 @@ function useWide(px: number) {
 }
 
 type Editing = { mode: 'new'; draft: RoleDraft } | { mode: 'edit'; role: RoleSummary };
+function roleEditSession(target: Editing) {
+  const [name, setName] = createSignal<string | null>(null, { name: 'server-role-editor:name' });
+  const [grants, setGrants] = createSignal<ReadonlyMap<string, boolean>>(new Map(), { name: 'server-role-editor:edited-grants' });
+  const [busy, setBusy] = createSignal(false, { name: 'server-role-editor:busy' });
+  const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-role-editor:error' });
+  return { target, name, setName, grants, setGrants, busy, setBusy, error, setError, intent: new IntentMemo() };
+}
+type RoleEditSession = ReturnType<typeof roleEditSession>;
 interface Drag { id: string; index: number; placement: Placement; pointer: number }
 
 /** Every role on this server in rank order, with who has each and what it can do. */
@@ -154,22 +162,24 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
   onSettled(() => { const host = untrack(hostId); if (host && !hostInfo(host)) loadHostInfo(host).catch(() => undefined); });
 
   const layout = useWide(WIDE_PX);
-  const [editing, setEditing] = createSignal<Editing | null>(null, { name: 'server-roles:editing' });
+  const [editing, setEditing] = createSignal<RoleEditSession | null>(null, { name: 'server-roles:editing' });
+  const openEditor = (target: Editing) => setEditing(roleEditSession(target));
   const [moving, setMoving] = createSignal<RoleSummary | null>(null, { name: 'server-roles:moving' });
   const [drag, setDrag] = createSignal<Drag | null>(null, { name: 'server-roles:drag' });
   const [saving, setSaving] = createSignal(false, { name: 'server-roles:rank-saving' });
   const [announcement, setAnnouncement] = createSignal('', { name: 'server-roles:announce' });
   const usage = (role: RoleSummary) => roleUsage(users.value() ?? [], role.id);
   const duplicate = (role: RoleSummary) =>
-    setEditing({ mode: 'new', draft: duplicateDraft(role, roles(), ceiling(), grantable, t('server-roles.copy-word')) });
-  const create = () => setEditing({ mode: 'new', draft: { name: '', rank: rankChoices(roles(), null, ceiling())[0]?.rank ?? 1, capabilities: [] } });
-  const select = (role: RoleSummary) => { if (selectedId() !== role.id) setEditing({ mode: 'edit', role }); };
-  const selectedId = () => { const target = editing(); return target?.mode === 'edit' ? target.role.id : null; };
+    openEditor({ mode: 'new', draft: duplicateDraft(role, roles(), ceiling(), grantable, t('server-roles.copy-word')) });
+  const create = () => openEditor({ mode: 'new', draft: { name: '', rank: rankChoices(roles(), null, ceiling())[0]?.rank ?? 1, capabilities: [] } });
+  const select = (role: RoleSummary) => { if (selectedId() !== role.id) openEditor({ mode: 'edit', role }); };
+  const selectedId = () => { const target = editing()?.target; return target?.mode === 'edit' ? target.role.id : null; };
   // The panel follows the server's latest copy of the role it shows.
-  const shown = createMemo((): Editing | null => {
-    const target = editing();
-    if (target?.mode !== 'edit') return target;
-    return roles().some((role) => role.id === target.role.id) ? target : null;
+  const shown = createMemo(() => {
+    const session = editing();
+    const target = session?.target;
+    if (target?.mode !== 'edit') return session;
+    return roles().some((role) => role.id === target.role.id) ? session : null;
   }, { name: 'server-roles:shown' });
 
   const orderIntent = new IntentMemo();
@@ -317,12 +327,16 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
     }
   };
 
-  const detail = (target: Editing) => {
-    const current = () => target.mode === 'edit' ? roles().find((role) => role.id === target.role.id) ?? target.role : null;
-    return <RoleDetail snapshot={props.snapshot} target={target} catalog={data.abilities()} catalogState={data.catalog} view={view}
-      people={target.mode === 'edit' && users.value() ? usage(target.role) : null}
+  const detail = (session: Accessor<RoleEditSession>) => {
+    const current = () => {
+      const target = session().target;
+      return target.mode === 'edit' ? roles().find((role) => role.id === target.role.id) ?? target.role : null;
+    };
+    return <RoleDetail snapshot={props.snapshot} session={session()} catalog={data.abilities()} catalogState={data.catalog} view={view}
+      people={current() && users.value() ? usage(current()!) : null}
       readOnly={!!current() && !canEdit(current()!)} canDuplicate={canCreate() && !!data.abilities() && rankChoices(roles(), null, ceiling()).length > 0}
-      onDuplicate={duplicate} onClose={() => setEditing(null)} onCreated={select} embedded={layout.wide()} />;
+      onDuplicate={duplicate} onClose={(closed) => { if (editing() === closed) setEditing(null); }}
+      onCreated={(saved, role) => { if (editing() === saved) select(role); }} embedded={layout.wide()} />;
   };
 
   return (
@@ -345,9 +359,10 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
               onKeyDown={(event) => { if (event.key === 'Escape' && drag()) { setDrag(null); } }}>
               <For each={ordered()} keyed={(role) => role.id} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.empty')}</p>}>
                 {(role) => {
+                  const roleId = untrack(() => role().id); // The row is keyed by this id.
                   const pinned = () => PINNED_ROLES.has(role().id);
                   return (
-                    <div data-vesta="server-role-row" role="listitem" data-server-role={role().id} ref={(element: HTMLElement) => rows.set(role().id, element)}
+                    <div data-vesta="server-role-row" role="listitem" data-server-role={roleId} ref={(element: HTMLElement) => rows.set(roleId, element)}
                       data-selected={selectedId() === role().id ? '' : undefined} data-pinned={pinned() ? '' : undefined}
                       data-dragged={drag()?.id === role().id ? '' : undefined} data-drop={dropMark(role())}
                       data-refused={dropMark(role()) && drag() && !drag()!.placement.ok ? '' : undefined}>
@@ -398,8 +413,8 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
             </div>
             <Show when={layout.wide()}>
               <aside data-vesta="server-role-panel" aria-label={t('server-roles.can')}>
-                <Show when={shown()} keyed fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.pick')}</p>}>
-                  {(target) => detail(target)}
+                <Show when={shown()} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.pick')}</p>}>
+                  {detail}
                 </Show>
               </aside>
             </Show>
@@ -407,8 +422,8 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
           <p data-vesta="server-roles-live" aria-live="polite">{announcement()}</p>
         </Show>
       </Show>
-      <Show when={!layout.wide() && shown()} keyed>
-        {(target) => detail(target)}
+      <Show when={!layout.wide() && shown()}>
+        {detail}
       </Show>
       <WaitingForHost when={saving()} />
       <Show when={orderConflict()} fallback={<ServerErrorNote error={rankError()} onRetry={() => void commitRanks()} />}>
@@ -428,37 +443,41 @@ export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<ty
  * the way to start one like it. `embedded` shows it in the panel beside the list instead of a dialog.
  */
 function RoleDetail(props: {
-  snapshot: ServerSnapshot; target: Editing; catalog?: RoleCapabilityInfo[];
+  snapshot: ServerSnapshot; session: RoleEditSession; catalog?: RoleCapabilityInfo[];
   catalogState: ServerResourceState<RoleCapabilityInfo[]>; view: ServerResourceState<RoleList>; people: number | null; readOnly: boolean; canDuplicate: boolean; embedded: boolean;
-  onDuplicate: (role: RoleSummary) => void; onClose: () => void; onCreated: (role: RoleSummary) => void;
+  onDuplicate: (role: RoleSummary) => void; onClose: (session: RoleEditSession) => void; onCreated: (session: RoleEditSession, role: RoleSummary) => void;
 }) {
   const id = stableConnectionId(() => props.snapshot);
   const view = untrack(() => props.view);
   const catalog = () => props.catalog ?? [];
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
-  const start = untrack(() => (props.target.mode === 'new' ? props.target.draft : { name: props.target.role.name, rank: props.target.role.rank, capabilities: props.target.role.capabilities.map((grant) => ({ capability: grant.capability, scope: '*' as const })) }));
-  const editingId = untrack(() => (props.target.mode === 'edit' ? props.target.role.id : null));
-  const [editedName, setName] = createSignal<string | null>(null, { name: 'server-role-editor:name' });
-  const [editedGrants, setEditedGrants] = createSignal(new Map<string, boolean>(), { name: 'server-role-editor:edited-grants' });
-  const intent = new IntentMemo();
-  const [busy, setBusy] = createSignal(false, { name: 'server-role-editor:busy' });
-  const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-role-editor:error' });
+  const target = () => props.session.target;
+  const busy = () => props.session.busy();
+  const error = () => props.session.error();
+  const close = () => props.onClose(props.session);
   const roles = () => view.value()?.roles ?? [];
   const groups = createMemo(() => groupCatalog(catalog()), { name: 'server-role-editor:groups' });
-  const block = (item: RoleCapabilityInfo): GrantBlock => (props.readOnly ? null : grantBlock(item, can));
+  const block = (item: RoleCapabilityInfo): GrantBlock => grantBlock(item, can);
   // A blocked row can't change: one the role already has stays checked, so editing other
   // rows never asks the server to drop or add something you can't give.
   const editable = (capability: string) => {
     const item = catalog().find((entry) => entry.id === capability);
-    return !props.readOnly && !!item && grantBlock(item, can) === null;
+    return !!item && block(item) === null;
   };
-  const existing = () => (props.target.mode === 'edit' ? roles().find((role) => role.id === editingId) ?? props.target.role : null);
-  const rank = () => existing()?.rank ?? start.rank;
-  const name = () => editedName() ?? existing()?.name ?? start.name;
-  const savedGrants = createMemo(() => grantSet(existing() ?? start), { name: 'server-role-editor:saved-grants' });
+  const existing = () => {
+    const selection = target();
+    return selection.mode === 'edit' ? roles().find((role) => role.id === selection.role.id) ?? selection.role : null;
+  };
+  const start = () => {
+    const selection = target();
+    return selection.mode === 'new' ? selection.draft : selection.role;
+  };
+  const rank = () => (existing() ?? start()).rank;
+  const name = () => props.session.name() ?? (existing() ?? start()).name;
+  const savedGrants = createMemo(() => grantSet(existing() ?? start()), { name: 'server-role-editor:saved-grants' });
   const selected = createMemo(() => {
     const grants = new Set(savedGrants());
-    for (const [ability, on] of editedGrants()) {
+    for (const [ability, on] of props.session.grants()) {
       if (on) grants.add(ability);
       else grants.delete(ability);
     }
@@ -470,45 +489,52 @@ function RoleDetail(props: {
     for (const ability of new Set([...saved, ...next])) {
       if (saved.has(ability) !== next.has(ability)) changes.set(ability, next.has(ability));
     }
-    setEditedGrants(changes);
+    props.session.setGrants(changes);
   };
-  const problems = () => roleProblems({ name: name(), rank: rank() }, roles(), editingId).filter((problem) => problem !== 'no-place' || props.target.mode === 'new');
+  const problems = () => roleProblems({ name: name(), rank: rank() }, roles(), existing()?.id ?? null).filter((problem) => problem !== 'no-place' || target().mode === 'new');
   const draft = (): RoleDraft => ({
     name: name().trim(), rank: rank(),
     capabilities: draftGrants(selected(), catalog()),
   });
   const patch = createMemo(() => { const role = existing(); return role ? rolePatch(role, draft()) : null; }, { name: 'server-role-editor:patch' });
   const changed = createMemo(() => { const role = existing(); return role ? roleEditCount(role, draft()) : 0; }, { name: 'server-role-editor:change-count' });
-  const dirty = () => props.target.mode === 'new' || changed() > 0;
-  const shownProblem = () => (name().trim() || props.target.mode === 'edit' ? problems()[0] : problems().find((problem) => problem !== 'name-empty'));
-  const discard = () => { setName(null); setEditedGrants(new Map()); setError(null); };
+  const dirty = () => target().mode === 'new' || changed() > 0;
+  const shownProblem = () => (name().trim() || target().mode === 'edit' ? problems()[0] : problems().find((problem) => problem !== 'name-empty'));
+  const discard = (session: RoleEditSession) => { session.setName(null); session.setGrants(new Map()); session.setError(null); };
+
+  let panelBody: HTMLDivElement | undefined;
+  createEffect(() => props.session, () => { if (panelBody) panelBody.scrollTop = 0; });
 
   const save = async () => {
     const value = view.value();
     if (!value || !props.catalog || props.readOnly || problems().length || busy() || !dirty()) return;
+    const session = props.session;
+    const { target: selection, intent, setBusy, setError } = session;
+    const embedded = props.embedded;
     setBusy(true); setError(null);
     const connection = id();
     try {
-      if (props.target.mode === 'new') {
+      if (selection.mode === 'new') {
         const next = draft();
         const result = await serverCommand((client) => client.roleCreate(connection, next, value.version, intent.idFor([connection, next, value.version])));
         intent.settle();
         seedServerResource(connection, rolesViewResource, { version: result.version, roles: [...value.roles, result.role] });
         toast.show({ title: t('server-roles.created', { name: result.role.name }), tone: 'success', duration: 2500 });
         invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
-        props.onCreated(result.role);
+        props.onCreated(session, result.role);
         return;
       }
       const changes = patch();
-      if (changes && editingId) {
+      const editingId = selection.role.id;
+      if (changes) {
         const result = await serverCommand((client) => client.roleUpdate(connection, editingId, changes, value.version, intent.idFor([connection, editingId, changes, value.version])));
         intent.settle();
-        discard();
+        discard(session);
         seedServerResource(connection, rolesViewResource, { version: result.version, roles: value.roles.map((role) => (role.id === result.role.id ? result.role : role)) });
         toast.show({ title: t('server-roles.saved'), tone: 'success', duration: 2500 });
       }
       invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
-      if (!props.embedded) props.onClose();
+      if (!embedded) props.onClose(session);
     } catch (reason) {
       const failure = reason as ServerCommandError;
       intent.settle(failure);
@@ -519,11 +545,13 @@ function RoleDetail(props: {
   };
 
   const title = () => existing()?.name ?? t('server-roles.new-title');
-  const locked = () => props.target.mode === 'edit' && PINNED_ROLES.has(props.target.role.id);
+  const locked = () => PINNED_ROLES.has(existing()?.id ?? '');
   // A role you can't change lists only what it can do, as text rather than greyed-out boxes.
-  const granted = createMemo(() => groups().map((group) => ({ name: group.name, items: group.items.filter((item) => selected().has(item.id)) })).filter((group) => group.items.length),
-    { name: 'server-role-editor:granted' });
-  const viewOnly = () => props.readOnly && props.target.mode === 'edit';
+  const granted = createMemo(() => {
+    const grants = savedGrants();
+    return groups().map((group) => ({ name: group.name, items: group.items.filter((item) => grants.has(item.id)) })).filter((group) => group.items.length);
+  }, { name: 'server-role-editor:granted' });
+  const viewOnly = () => props.readOnly && target().mode === 'edit';
   /** Who has it, and for a role you can't change, why. */
   const meta = () => (
     <>
@@ -551,13 +579,12 @@ function RoleDetail(props: {
         )}
       </Show>
       <Show when={!props.readOnly}>
-        <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={(value) => setName(value.trim() === existing()?.name ? null : value)} maxlength={64} autocomplete="off"
+        <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={(value) => props.session.setName(value.trim() === existing()?.name ? null : value)} maxlength={64} autocomplete="off"
           error={shownProblem() ? t(problemText[shownProblem()!]) : undefined} />
       </Show>
       <WaitingForHost when={busy()} />
       <Show when={props.catalog} fallback={<Show when={props.catalogState.error()} fallback={<Skeleton height={80} radius={0} />}><ServerErrorNote error={props.catalogState.error()} onRetry={() => void props.catalogState.refresh()} /></Show>}>
-      <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')} data-readonly={props.readOnly ? '' : undefined}>
-        <Show when={!props.readOnly} fallback={
+        <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')} data-readonly hidden={!props.readOnly}>
           <For each={granted()} keyed={(group) => group.name} fallback={<p data-vesta="server-muted">{t('server-roles.abilities', { count: 0 })}</p>}>
             {(group) => (
               <div data-vesta="server-role-group">
@@ -578,7 +605,9 @@ function RoleDetail(props: {
               </div>
             )}
           </For>
-        }>
+        </section>
+        {/* Keep both presentations mounted so toggling read-only never builds the checkbox list during a switch. */}
+        <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')} hidden={props.readOnly}>
           <For each={groups()} keyed={(group) => group.name}>
             {(group) => {
               const anyEditable = () => group().items.some((item) => editable(item.id));
@@ -601,7 +630,7 @@ function RoleDetail(props: {
                   <div data-vesta="server-role-items">
                     <For each={group().items} keyed={(item) => item.id}>
                       {(item) => (
-                        <Checkbox size="sm" label={item().label}
+                        <Checkbox native size="sm" label={item().label}
                           description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
                           checked={selected().has(item().id)} disabled={!editable(item().id)}
                           onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
@@ -612,35 +641,34 @@ function RoleDetail(props: {
               );
             }}
           </For>
-        </Show>
-      </section>
+        </section>
       </Show>
     </div>
   );
   const actions = () => (
     <Show when={!props.readOnly} fallback={
       <>
-        <Show when={!props.embedded}><Button variant="ghost" onClick={props.onClose}>{t('server-roles.close')}</Button></Show>
-        <Show when={props.canDuplicate && props.target.mode === 'edit'}>
-          <Button size={props.embedded ? 'sm' : undefined} variant={props.embedded ? 'ghost' : undefined} icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const target = props.target; if (target.mode === 'edit') props.onDuplicate(target.role); }}>{t('server-roles.duplicate')}</Button>
+        <Show when={!props.embedded}><Button variant="ghost" onClick={close}>{t('server-roles.close')}</Button></Show>
+        <Show when={props.canDuplicate && target().mode === 'edit'}>
+          <Button size={props.embedded ? 'sm' : undefined} variant={props.embedded ? 'ghost' : undefined} icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const role = existing(); if (role) props.onDuplicate(role); }}>{t('server-roles.duplicate')}</Button>
         </Show>
       </>
     }>
-      <Show when={!(props.embedded && props.target.mode === 'edit') || dirty()}>
+      <Show when={!(props.embedded && target().mode === 'edit') || dirty()}>
         <Button size={props.embedded ? 'sm' : undefined} variant="ghost" disabled={busy()}
-          onClick={() => (props.embedded && props.target.mode === 'edit' ? discard() : props.onClose())}>
-          {t(props.embedded && props.target.mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
+          onClick={() => (props.embedded && target().mode === 'edit' ? discard(props.session) : close())}>
+          {t(props.embedded && target().mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
         </Button>
       </Show>
       <Show when={changed() > 0}><span data-vesta="server-muted">{t('server-settings.unsaved', { count: changed() })}</span></Show>
       <Button size={props.embedded ? 'sm' : undefined} tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !props.catalog || !view.value()} onClick={() => void save()}>
-        {t(props.target.mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
+        {t(target().mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
       </Button>
     </Show>
   );
   return (
     <Show when={props.embedded} fallback={
-      <Dialog closeLabel={t('nav.close')} open size="lg" dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
+      <Dialog closeLabel={t('nav.close')} open size="lg" dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) close(); }}
         title={title()} footer={actions()}>
         <div data-vesta="server-role-dialog-meta">{meta()}</div>
         {body()}
@@ -654,10 +682,10 @@ function RoleDetail(props: {
           </div>
           <div data-vesta="server-role-detail-actions">
             {actions()}
-            <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" />} disabled={busy()} onClick={props.onClose} />
           </div>
+          <IconButton data-role-close size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" />} disabled={busy()} onClick={close} />
         </header>
-        <div data-vesta="server-role-detail-body">{body()}</div>
+        <div data-vesta="server-role-detail-body" ref={panelBody}>{body()}</div>
       </div>
     </Show>
   );

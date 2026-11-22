@@ -19,6 +19,8 @@ export interface NativeChoiceProps {
   class?: string;
   style?: JSX.CSSProperties;
   'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
   /** The visible control (track and thumb, or box and tick). */
   children: JSX.Element;
 }
@@ -50,6 +52,8 @@ export function NativeChoice(props: NativeChoiceProps) {
         checked={props.checked}
         disabled={props.disabled}
         aria-label={props['aria-label']}
+        aria-labelledby={props['aria-labelledby']}
+        aria-describedby={props['aria-describedby']}
         onChange={(event) => {
           const next = event.currentTarget.checked;
           // Controlled: stay on the prop until the owner changes it.
