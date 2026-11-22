@@ -193,3 +193,87 @@ export function roleFailure(error: { code?: string; reason?: string | null } | n
   if (error.reason === 'management_forbidden' || error.code === 'forbidden') return 'too-high';
   return 'other';
 }
+
+// ------------------------------------------------------------- server layer
+
+/**
+ * Abilities a server role can hold. The catalog is shared with the Host; Host-wide abilities
+ * live on the Host page. Older servers don't say a layer, and all of theirs are server ones.
+ */
+export const serverCatalog = (catalog: readonly RoleCapabilityInfo[]) => catalog.filter((item) => (item.layer ?? 'server') === 'server');
+export const hostCatalog = (catalog: readonly RoleCapabilityInfo[]) => catalog.filter((item) => item.layer === 'host');
+
+/** Owner and Administrator always sit on top and never move or change. */
+export const PINNED_ROLES: ReadonlySet<string> = new Set(['owner', 'administrator']);
+/**
+ * Whether the server lets anyone change this role. Older servers don't say, and there only
+ * custom roles can change.
+ */
+export const roleEditable = (role: Pick<RoleSummary, 'id' | 'builtin' | 'editable'>) =>
+  !PINNED_ROLES.has(role.id) && (role.editable ?? !role.builtin);
+
+/** Pinned roles first, then everything else by rank, like the server orders them. */
+export const orderRoles = (roles: readonly RoleSummary[]) => {
+  const sorted = sortRoles(roles);
+  return [...sorted.filter((role) => PINNED_ROLES.has(role.id)), ...sorted.filter((role) => !PINNED_ROLES.has(role.id))];
+};
+
+// ------------------------------------------------------------------ ranking
+
+export type PlaceRefusal = 'locked' | 'too-high' | 'pinned' | 'no-room';
+export type Placement = { ok: true; changes: { id: string; rank: number }[] } | { ok: false; reason: PlaceRefusal };
+
+/**
+ * Moving one role to a place in the list. `index` is where it lands among the other roles,
+ * top first. Roles you can't change keep their rank; roles you can change may be spaced out
+ * when there's no free rank in between, so the list order is always what you dropped.
+ * `ceiling` is your own rank: everything you move stays below it.
+ */
+export function placeRole(roles: readonly RoleSummary[], id: string, index: number, ceiling: number): Placement {
+  const moving = roles.find((role) => role.id === id);
+  if (!moving || !roleEditable(moving) || moving.rank >= ceiling) return { ok: false, reason: 'locked' };
+  const others = orderRoles(roles.filter((role) => role.id !== id));
+  const pinned = others.filter((role) => PINNED_ROLES.has(role.id)).length;
+  if (index < pinned) return { ok: false, reason: 'pinned' };
+  const order = [...others.slice(0, index), moving, ...others.slice(index)];
+  const top = Math.min(CUSTOM_RANK[1], ceiling - 1);
+  const movable = (role: RoleSummary) => roleEditable(role) && role.rank < ceiling;
+  // A role at or above your own rank can't end up below the one you move.
+  if (order.slice(index + 1).some((role) => role.rank >= ceiling && !PINNED_ROLES.has(role.id))) return { ok: false, reason: 'too-high' };
+  const above = order[index - 1];
+  const upper = Math.min(top + 1, above ? above.rank : Number.POSITIVE_INFINITY);
+  const below = order[index + 1];
+  const lower = Math.max(CUSTOM_RANK[0] - 1, below ? below.rank : 0);
+  // Is it already in place?
+  if (moving.rank < upper && moving.rank > lower) return { ok: true, changes: [] };
+  if (upper - lower > 1) return { ok: true, changes: [{ id, rank: Math.floor((upper + lower) / 2) }] };
+  // No free rank: space out the fewest movable neighbours that make room, between fixed ones.
+  let start = index, end = index;
+  const bounds = () => ({
+    high: Math.min(top + 1, start > 0 ? order[start - 1]!.rank : Number.POSITIVE_INFINITY),
+    low: Math.max(CUSTOM_RANK[0] - 1, end < order.length - 1 ? order[end + 1]!.rank : 0),
+  });
+  for (let step = 0; ; step++) {
+    const { high, low } = bounds();
+    if (high - low - 1 >= end - start + 1) break;
+    const down = end < order.length - 1 && movable(order[end + 1]!);
+    const up = start > pinned && movable(order[start - 1]!);
+    if (!down && !up) return { ok: false, reason: 'no-room' };
+    if (down && (step % 2 === 0 || !up)) end++; else start--;
+  }
+  const { high, low } = bounds();
+  const run = order.slice(start, end + 1);
+  const changes = run.map((role, position) => ({ id: role.id, rank: high - Math.round(((position + 1) * (high - low)) / (run.length + 1)) }))
+    .filter((change) => roles.find((role) => role.id === change.id)!.rank !== change.rank);
+  return { ok: true, changes };
+}
+
+/** One step up or down the list, for the keyboard. */
+export function nudgeRole(roles: readonly RoleSummary[], id: string, delta: -1 | 1, ceiling: number): Placement {
+  const others = orderRoles(roles.filter((role) => role.id !== id));
+  const current = orderRoles(roles).findIndex((role) => role.id === id);
+  if (current < 0) return { ok: false, reason: 'locked' };
+  const target = current + delta;
+  if (target < 0 || target > others.length) return { ok: false, reason: delta < 0 ? 'too-high' : 'no-room' };
+  return placeRole(roles, id, target, ceiling);
+}

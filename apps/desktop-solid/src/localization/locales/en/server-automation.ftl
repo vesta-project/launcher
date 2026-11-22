@@ -354,3 +354,4 @@ server-automation-leave-description = Leave now and your changes are lost.
 server-automation-leave-description-invalid = It has problems to fix before it can save. Leave now and your changes are lost.
 
 server-automation-no-backup-profiles = Set up a backup profile in Backups first.
+server-automation-skipped-off = Skipped because the server was off

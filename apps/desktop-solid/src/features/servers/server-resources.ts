@@ -52,10 +52,8 @@ export const startupResource = serverResource('startup', (id) => serverCommand((
 export const motdPolicyResource = serverResource('motd-policy', (id) => serverCommand((client) => client.motdPolicy(id)));
 export const usersResource = serverResource('users', async (id) => (await serverCommand((client) => client.users(id, 0))).users);
 export const rolesResource = serverResource('roles', (id) => serverCommand((client) => client.roles(id)));
-/** Roles with the revision role edits are checked against. */
-export const rolesViewResource = serverResource('roles-view', (id) => serverCommand((client) => client.rolesView(id)));
-/** Every capability with its label, group and description, as the server words them. */
-export const roleCatalogResource = serverResource('role-catalog', (id) => serverCommand((client) => client.roleCapabilities(id)));
+// The role list and catalog are remembered between visits; see access-resources.ts.
+export { roleCatalogResource, rolesViewResource } from './access-resources';
 /** Role writes change role names, ranks and assignments everywhere they show. */
 export const ROLE_RESOURCES = ['roles', 'roles-view', 'users', 'invitations'] as const;
 export const invitationsResource = serverResource('invitations', (id) => serverCommand((client) => client.invitations(id)));

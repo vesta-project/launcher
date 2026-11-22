@@ -1,23 +1,31 @@
-// Access > Roles: presets and custom roles, the role editor, deleting a role (moving its
-// people first when it is in use), and the exceptions one person has on top of their role.
-import { Badge, Button, Checkbox, Dialog, IconButton, Menu, MenuItem, SegmentedControl, Select, Skeleton, TextField, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, untrack } from 'solid-js';
+// Access > Roles: this server's roles. The list is in rank order and is reordered by dragging
+// (or the arrow keys on a role's handle). Picking a role shows what it can do, beside the list
+// on wide screens and in a dialog on slim ones. Each role has a menu with Duplicate, Save as
+// preset, Reset to default and Delete. Abilities that cover the whole Host live on the Host page.
+import { Button, Checkbox, Dialog, IconButton, Menu, MenuItem, SegmentedControl, Select, Skeleton, TextField, toast } from '@vesta/ui';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack, type Accessor } from 'solid-js';
 import { Icon } from '../../../components/icon';
+import { transitionTo } from '../../../app/transition';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { gate, roleKey } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
+import { hostIdOf } from '../../../features/servers/host-model';
+import { hostCommand, hostInfo, loadHostInfo } from '../../../features/servers/hosts-store';
 import { newIntentId } from '../../../features/servers/model';
 import { invalidateServerResources, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { ROLE_RESOURCES, roleCatalogResource, rolesViewResource, usersResource } from '../../../features/servers/server-resources';
+import { ROLE_RESOURCES, usersResource } from '../../../features/servers/server-resources';
+import {
+  HOST_ACCESS_RESOURCES, hostKey, hostPresetsResource, rememberResource, roleCatalogResource, rolesViewResource, versionTag, warmRemembered,
+} from '../../../features/servers/access-resources';
 import { serverCommand } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
-import type { RoleCapabilityInfo, RoleDraft, RoleOverride, RoleSummary, ServerUser } from '../../../features/servers/native-manage';
+import type { RoleCapabilityInfo, RoleDraft, RoleOverride, RoleSummary, RolesView as RoleList, ServerUser } from '../../../features/servers/native-manage';
 import {
-  draftGrants, duplicateDraft, effectiveGrant, exceptionGroups, grantBlock, grantSet, groupCatalog, groupState, groupToggleTarget, overrideFor,
-  rankChoiceFor, rankChoices, roleFailure, rolePatch, roleProblems, roleUsage, setOverride, sortRoles, toggleGroup,
-  type GrantBlock, type RankChoice, type RoleProblem,
+  PINNED_ROLES, draftGrants, duplicateDraft, effectiveGrant, exceptionGroups, grantBlock, grantSet, groupCatalog, groupState, groupToggleTarget, nudgeRole,
+  orderRoles, overrideFor, placeRole, rankChoices, roleEditable, roleFailure, rolePatch, roleProblems, roleUsage, serverCatalog, setOverride, sortRoles, toggleGroup,
+  type GrantBlock, type PlaceRefusal, type Placement, type RoleProblem,
 } from '../../../features/servers/roles-model';
 import { ServerErrorNote } from '../parts';
 import { SettingsPanel } from '../settings-parts';
@@ -37,11 +45,12 @@ const problemText: Record<RoleProblem, MessageId> = {
   'name-taken': 'server-roles.name-taken',
   'no-place': 'server-roles.place-none',
 };
-
-export const placeLabel = (choice: RankChoice) =>
-  choice.above && choice.below ? t('server-roles.place-between', { name: choice.above, value: choice.below })
-    : choice.above ? t('server-roles.place-top', { name: choice.above })
-      : t('server-roles.place-bottom', { value: choice.below ?? '' });
+const refusalText: Record<PlaceRefusal, MessageId> = {
+  locked: 'server-roles.move-locked',
+  pinned: 'server-roles.move-pinned',
+  'too-high': 'server-roles.move-too-high',
+  'no-room': 'server-roles.move-no-room',
+};
 
 /** What a failed role write means for the person, in their words. */
 const failureText = (error: ServerCommandError) => {
@@ -49,36 +58,170 @@ const failureText = (error: ServerCommandError) => {
   return kind === 'changed' ? t('server-roles.changed') : kind === 'too-high' ? t('server-roles.too-high') : t(errorMessage(error));
 };
 
-type Editing = { mode: 'new'; draft: RoleDraft } | { mode: 'edit'; role: RoleSummary };
+/** Wide enough to show a role's abilities beside the list. */
+const WIDE_PX = 640;
 
-/** Every role on the server, presets first in rank order, with who has each. */
-export function RolesView(props: { snapshot: ServerSnapshot }) {
-  const id = stableConnectionId(() => props.snapshot);
-  const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
+/**
+ * The role list and server-layer catalog for one server. The remembered copy shows at once;
+ * the shared cache refreshes it in the background, and every new value is remembered again.
+ */
+export function useRoleData(snapshot: Accessor<ServerSnapshot>, options: { catalog?: Accessor<boolean> } = {}) {
+  const id = stableConnectionId(snapshot);
+  const tag = () => versionTag(snapshot());
+  // Seeding writes to the shared cache, so it runs just after this component is set up.
+  const connection = untrack(id), version = untrack(tag), withCatalog = untrack(() => options.catalog?.() ?? true);
+  queueMicrotask(() => {
+    warmRemembered(connection, rolesViewResource, version);
+    if (withCatalog) warmRemembered(connection, roleCatalogResource, version);
+  });
   const view = useServerResource(id, rolesViewResource);
-  const catalog = useServerResource(id, roleCatalogResource);
+  const catalog = useServerResource(id, roleCatalogResource, { enabled: () => options.catalog?.() ?? true });
+  createEffect(() => view.value(), (value) => { if (value) rememberResource(untrack(id), rolesViewResource, untrack(tag), value); });
+  createEffect(() => catalog.value(), (value) => { if (value) rememberResource(untrack(id), roleCatalogResource, untrack(tag), value); });
+  const abilities = createMemo(() => { const list = catalog.value(); return list ? serverCatalog(list) : undefined; }, { name: 'server-roles:abilities' });
+  return { id, view, catalog, abilities, roles: () => view.value()?.roles ?? [] };
+}
+
+/** Reports whether the element is at least `px` wide, following resizes. */
+function useWide(px: number) {
+  const [wide, setWide] = createSignal(false, { name: 'server-roles:wide' });
+  let observer: ResizeObserver | undefined;
+  const ref = (element: HTMLElement) => {
+    observer?.disconnect();
+    if (typeof ResizeObserver === 'undefined') return;
+    observer = new ResizeObserver((entries) => { const width = entries[0]?.contentRect.width ?? 0; setWide(width >= px); });
+    observer.observe(element);
+  };
+  onCleanup(() => observer?.disconnect());
+  return { wide, ref };
+}
+
+type Editing = { mode: 'new'; draft: RoleDraft } | { mode: 'edit'; role: RoleSummary };
+interface Drag { id: string; index: number; placement: Placement; pointer: number }
+
+/** Every role on this server in rank order, with who has each and what it can do. */
+export function RolesView(props: { snapshot: ServerSnapshot }) {
+  const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
+  const data = useRoleData(() => props.snapshot);
+  const id = data.id;
+  const view = data.view;
   const users = useServerResource(id, usersResource, { enabled: () => can('principals.view') });
-  const roles = () => view.value()?.roles ?? [];
-  const sorted = createMemo(() => sortRoles(roles()), { name: 'server-roles:sorted' });
+  const roles = data.roles;
+  const ordered = createMemo(() => orderRoles(roles()), { name: 'server-roles:ordered' });
   const ceiling = () => myRank(props.snapshot, roles());
+  const canWrite = () => can('roles.create') || can('roles.manage');
   const canCreate = () => can('roles.create');
-  const canEdit = (role: RoleSummary) => !role.builtin && (can('roles.create') || can('roles.manage')) && role.rank < ceiling();
+  const canEdit = (role: RoleSummary) => roleEditable(role) && canWrite() && role.rank < ceiling();
+  const canMove = (role: RoleSummary) => canEdit(role);
   const grantable = (capability: string) => {
-    const item = catalog.value()?.find((entry) => entry.id === capability);
+    const item = data.abilities()?.find((entry) => entry.id === capability);
     return !!item && grantBlock(item, can) === null;
   };
+  const hostId = () => hostIdOf(props.snapshot);
+  const presetsAllowed = () => { const host = hostId(); return !!host && !!hostInfo(host)?.hostCapabilities?.includes('host.presets.manage'); };
+  onSettled(() => { const host = untrack(hostId); if (host && !hostInfo(host)) loadHostInfo(host).catch(() => undefined); });
+
+  const layout = useWide(WIDE_PX);
   const [editing, setEditing] = createSignal<Editing | null>(null, { name: 'server-roles:editing' });
   const [moving, setMoving] = createSignal<RoleSummary | null>(null, { name: 'server-roles:moving' });
+  const [drag, setDrag] = createSignal<Drag | null>(null, { name: 'server-roles:drag' });
+  const [saving, setSaving] = createSignal(false, { name: 'server-roles:rank-saving' });
+  const [announcement, setAnnouncement] = createSignal('', { name: 'server-roles:announce' });
   const usage = (role: RoleSummary) => roleUsage(users.value() ?? [], role.id);
   const duplicate = (role: RoleSummary) =>
     setEditing({ mode: 'new', draft: duplicateDraft(role, roles(), ceiling(), grantable, t('server-roles.copy-word')) });
   const create = () => setEditing({ mode: 'new', draft: { name: '', rank: rankChoices(roles(), null, ceiling())[0]?.rank ?? 1, capabilities: [] } });
+  const select = (role: RoleSummary) => setEditing({ mode: 'edit', role });
+  const selectedId = () => { const target = editing(); return target?.mode === 'edit' ? target.role.id : null; };
+  // The panel follows the server's latest copy of the role it shows.
+  const shown = createMemo((): Editing | null => {
+    const target = editing();
+    if (target?.mode !== 'edit') return target;
+    const fresh = roles().find((role) => role.id === target.role.id);
+    return fresh ? { mode: 'edit', role: fresh } : null;
+  }, { name: 'server-roles:shown' });
 
+  /** Saves new ranks one by one; the list shows the new order right away. */
+  const commitRanks = async (changes: { id: string; rank: number }[], name: string) => {
+    const connection = id();
+    const before = view.value();
+    if (!before || !changes.length || saving()) return;
+    setSaving(true);
+    const moved = (list: RoleSummary[]) => list.map((role) => { const change = changes.find((entry) => entry.id === role.id); return change ? { ...role, rank: change.rank } : role; });
+    seedServerResource(connection, rolesViewResource, { ...before, roles: moved(before.roles) });
+    try {
+      let current: RoleList = before;
+      for (const change of changes) {
+        const result = await serverCommand((client) => client.roleUpdate(connection, change.id, { rank: change.rank }, current.version, newIntentId()));
+        current = { version: result.version, roles: current.roles.map((role) => (role.id === result.role.id ? result.role : role)) };
+      }
+      seedServerResource(connection, rolesViewResource, current);
+      invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
+      setAnnouncement(t('server-roles.moved', { name }));
+    } catch (reason) {
+      invalidateServerResources(connection, [rolesViewResource.name]);
+      toast.show({ title: failureText(reason as ServerCommandError), tone: 'danger' });
+    } finally { setSaving(false); }
+  };
+
+  // ------------------------------------------------------------------ dragging
+  const rows = new Map<string, HTMLElement>();
+  const dropIndex = (dragged: string, y: number) => {
+    const others = ordered().filter((role) => role.id !== dragged);
+    let index = others.length;
+    for (const [position, role] of others.entries()) {
+      const box = rows.get(role.id)?.getBoundingClientRect();
+      if (box && y < box.top + box.height / 2) { index = position; break; }
+    }
+    return index;
+  };
+  const startDrag = (role: RoleSummary, event: PointerEvent) => {
+    if (event.button !== 0 || saving() || !canMove(role)) return;
+    const handle = event.currentTarget as HTMLElement;
+    try { handle.setPointerCapture(event.pointerId); } catch { /* The list still follows the pointer. */ }
+    event.preventDefault();
+    const index = dropIndex(role.id, event.clientY);
+    setDrag({ id: role.id, index, placement: placeRole(roles(), role.id, index, ceiling()), pointer: event.pointerId });
+  };
+  const moveDrag = (event: PointerEvent) => {
+    const current = drag();
+    if (!current || current.pointer !== event.pointerId) return;
+    const index = dropIndex(current.id, event.clientY);
+    if (index !== current.index) setDrag({ ...current, index, placement: placeRole(roles(), current.id, index, ceiling()) });
+  };
+  const endDrag = (event: PointerEvent, cancel = false) => {
+    const current = drag();
+    if (!current || current.pointer !== event.pointerId) return;
+    setDrag(null);
+    const role = roles().find((entry) => entry.id === current.id);
+    if (cancel || !role) return;
+    if (!current.placement.ok) { toast.show({ title: t(refusalText[current.placement.reason]), tone: 'neutral' }); return; }
+    void commitRanks(current.placement.changes, role.name);
+  };
+  const keyMove = (role: RoleSummary, event: KeyboardEvent) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const placement = nudgeRole(roles(), role.id, event.key === 'ArrowUp' ? -1 : 1, ceiling());
+    if (!placement.ok) { setAnnouncement(t(refusalText[placement.reason])); return; }
+    void commitRanks(placement.changes, role.name);
+  };
+  /** Where the drop line goes: before a row, or after the last one. */
+  const dropMark = (role: RoleSummary): 'before' | 'after' | undefined => {
+    const current = drag();
+    if (!current || current.id === role.id) return undefined;
+    const others = ordered().filter((entry) => entry.id !== current.id);
+    if (others[current.index]?.id === role.id) return 'before';
+    if (current.index === others.length && others.at(-1)?.id === role.id) return 'after';
+    return undefined;
+  };
+
+  // ------------------------------------------------------------------ menu actions
   const remove = (role: RoleSummary) => {
     if (usage(role) > 0) { setMoving(role); return; }
     const connection = id();
     const before = view.value();
     if (!before) return;
+    if (selectedId() === role.id) setEditing(null);
     // Acts at once and waits out the Undo window before the server forgets the role.
     toast.undo({
       title: t('server-roles.deleted', { name: role.name }), undoLabel: t('common.undo'),
@@ -97,64 +240,125 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
       },
     });
   };
+  const reset = async (role: RoleSummary) => {
+    const connection = id();
+    const before = view.value();
+    if (!before) return;
+    try {
+      const result = await serverCommand((client) => client.roleReset(connection, role.id, before.version, newIntentId()));
+      seedServerResource(connection, rolesViewResource, { version: result.version, roles: before.roles.map((entry) => (entry.id === result.role.id ? result.role : entry)) });
+      invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
+      toast.show({ title: t('server-roles.reset-done', { name: result.role.name }), tone: 'success' });
+    } catch (reason) {
+      const error = reason as ServerCommandError;
+      if (roleFailure(error) === 'changed') void view.refresh();
+      toast.show({ title: failureText(error), tone: 'danger' });
+    }
+  };
+  const savePreset = async (role: RoleSummary) => {
+    const host = hostId();
+    if (!host) return;
+    const key = hostKey(host);
+    try {
+      const presets = await readServerResource(key, hostPresetsResource);
+      await hostCommand((client) => client.createRolePreset(host, props.snapshot.connection.serverId, role.id, null, presets.version, newIntentId()));
+      invalidateServerResources(key, [...HOST_ACCESS_RESOURCES]);
+      toast.show({ title: t('server-roles.preset-saved', { name: role.name }), tone: 'success' });
+    } catch (reason) {
+      toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
+    }
+  };
+
+  const detail = (target: Editing) => (
+    <RoleDetail snapshot={props.snapshot} target={target} catalog={data.abilities() ?? []} people={target.mode === 'edit' && users.value() ? usage(target.role) : null}
+      readOnly={target.mode === 'edit' && !canEdit(target.role)} canDuplicate={canCreate() && rankChoices(roles(), null, ceiling()).length > 0}
+      onDuplicate={duplicate} onClose={() => setEditing(null)} onCreated={select} embedded={layout.wide()} />
+  );
 
   return (
-    <SettingsPanel title={t('server-roles.title')} name="access-roles" description={t('server-roles.help')}
+    <SettingsPanel title={t('server-roles.title-server', { name: props.snapshot.connection.name })} name="access-roles"
+      description={<>
+        {t('server-roles.help-server')}
+        <Show when={hostId()}>{(host) => <> <button type="button" data-vesta="server-roles-host-link" onClick={() => transitionTo(`/servers/host/${host()}/access`)}>{t('server-roles.host-link')}</button></>}</Show>
+      </>}
       action={<Show when={canCreate() && view.value()}>
-        <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} disabled={!rankChoices(roles(), null, ceiling()).length || !catalog.value()} onClick={create}>
+        <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} disabled={!rankChoices(roles(), null, ceiling()).length || !data.abilities()} onClick={create}>
           {t('server-roles.new')}
         </Button>
       </Show>}>
       <Show when={view.error()?.code !== 'unsupported'} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.unsupported')}</p>}>
-        <ServerErrorNote error={view.error()} onRetry={() => void view.refresh()} />
+        <Show when={!view.value()}><ServerErrorNote error={view.error()} onRetry={() => void view.refresh()} /></Show>
         <Show when={view.value()} fallback={<Show when={!view.error()}><Skeleton height={160} radius={0} /></Show>}>
-          <div data-vesta="server-roles">
-            <For each={sorted()} keyed={(role) => role.id} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.empty')}</p>}>
-              {(role) => (
-                <div data-vesta="setting-row" data-server-role={role().id}>
-                  <div data-vesta="setting-row-copy">
-                    <span data-vesta="setting-row-label">
-                      {role().name}
-                      <Show when={role().builtin}>
-                        <Badge size="sm" variant="soft" tone="neutral" icon={<Icon name="icons/security/lock" size={11} />}>{t('server-roles.preset')}</Badge>
-                      </Show>
-                    </span>
-                    <span data-vesta="server-person-meta">
-                      <span>{t('server-roles.abilities', { count: role().capabilities.length })}</span>
-                      <Show when={users.value()}><span>{t('server-roles.people', { count: usage(role()) })}</span></Show>
-                    </span>
-                  </div>
-                  <div data-vesta="setting-row-control">
-                    <Button size="sm" variant="outline" disabled={!catalog.value()} onClick={() => setEditing({ mode: 'edit', role: role() })}>
-                      {t(canEdit(role()) ? 'server-roles.edit' : 'server-roles.view')}
-                    </Button>
-                    <Show when={canCreate() || canEdit(role())}>
-                      <Menu placement="bottom-end" trigger={(trigger) =>
-                        <IconButton {...trigger} size="sm" variant="ghost" tooltip={false} label={t('server-roles.actions', { name: role().name })} icon={<Icon name="icons/content/ellipsis-v" />} />
+          <div data-vesta="server-roles-layout" data-wide={layout.wide() ? '' : undefined} ref={layout.ref}>
+            <div data-vesta="server-roles" role="list" aria-label={t('server-roles.tab')} data-dragging={drag() ? '' : undefined}
+              onPointerMove={moveDrag} onPointerUp={(event) => endDrag(event)} onPointerCancel={(event) => endDrag(event, true)}
+              onKeyDown={(event) => { if (event.key === 'Escape' && drag()) { setDrag(null); } }}>
+              <For each={ordered()} keyed={(role) => role.id} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.empty')}</p>}>
+                {(role) => {
+                  const pinned = () => PINNED_ROLES.has(role().id);
+                  return (
+                    <div data-vesta="server-role-row" role="listitem" data-server-role={role().id} ref={(element: HTMLElement) => rows.set(role().id, element)}
+                      data-selected={selectedId() === role().id ? '' : undefined} data-pinned={pinned() ? '' : undefined}
+                      data-dragged={drag()?.id === role().id ? '' : undefined} data-drop={dropMark(role())}
+                      data-refused={dropMark(role()) && drag() && !drag()!.placement.ok ? '' : undefined}>
+                      <Show when={canMove(role())} fallback={
+                        <span data-vesta="server-role-grip" data-locked data-tip={t(pinned() ? 'server-roles.locked-tip' : 'server-roles.fixed-tip')}>
+                          <Show when={pinned() || !roleEditable(role())}><Icon name="icons/security/lock" size={14} /></Show>
+                        </span>
                       }>
-                        <Show when={canCreate()}>
-                          <MenuItem icon={<Icon name="icons/actions/duplicate" />} disabled={!catalog.value() || !rankChoices(roles(), null, ceiling()).length} onSelect={() => duplicate(role())}>
-                            {t('server-roles.duplicate')}
-                          </MenuItem>
-                        </Show>
-                        <Show when={canEdit(role())}>
-                          <MenuItem tone="danger" icon={<Icon name="icons/actions/delete" />} onSelect={() => remove(role())}>{t('server-roles.delete')}</MenuItem>
-                        </Show>
-                      </Menu>
-                    </Show>
-                  </div>
-                </div>
-              )}
-            </For>
+                        <button type="button" data-vesta="server-role-grip" aria-label={t('server-roles.move', { name: role().name })} data-tip={t('server-roles.move-tip')}
+                          disabled={saving()} onPointerDown={(event) => startDrag(role(), event)} onKeyDown={(event) => keyMove(role(), event)}>
+                          <Icon name="icons/controls/grip" size={14} />
+                        </button>
+                      </Show>
+                      <button type="button" data-vesta="server-role-pick" aria-pressed={selectedId() === role().id ? "true" : "false"} onClick={() => select(role())} disabled={!data.abilities()}>
+                        <span data-vesta="setting-row-label">{role().name}</span>
+                        <span data-vesta="server-person-meta">
+                          <Show when={users.value()}><span>{t('server-roles.people', { count: usage(role()) })}</span></Show>
+                          <Show when={role().modified}><span>{t('server-roles.edited')}</span></Show>
+                        </span>
+                      </button>
+                      <Show when={canCreate() || canEdit(role()) || presetsAllowed()}>
+                        <Menu placement="bottom-end" trigger={(trigger) =>
+                          <IconButton {...trigger} size="sm" variant="ghost" tooltip={false} label={t('server-roles.actions', { name: role().name })} icon={<Icon name="icons/content/ellipsis-v" />} />
+                        }>
+                          <Show when={canCreate()}>
+                            <MenuItem icon={<Icon name="icons/actions/duplicate" />} disabled={!data.abilities() || !rankChoices(roles(), null, ceiling()).length} onSelect={() => duplicate(role())}>
+                              {t('server-roles.duplicate')}
+                            </MenuItem>
+                          </Show>
+                          <Show when={presetsAllowed()}>
+                            <MenuItem icon={<Icon name="icons/content/layers" />} onSelect={() => void savePreset(role())}>{t('server-roles.save-preset')}</MenuItem>
+                          </Show>
+                          <Show when={role().builtin && role().modified && canEdit(role())}>
+                            <MenuItem icon={<Icon name="icons/actions/reset" />} onSelect={() => void reset(role())}>{t('server-roles.reset')}</MenuItem>
+                          </Show>
+                          <Show when={!role().builtin && canEdit(role())}>
+                            <MenuItem tone="danger" icon={<Icon name="icons/actions/delete" />} onSelect={() => remove(role())}>{t('server-roles.delete')}</MenuItem>
+                          </Show>
+                        </Menu>
+                      </Show>
+                    </div>
+                  );
+                }}
+              </For>
+              <Show when={drag() && !drag()!.placement.ok}>
+                <p data-vesta="server-role-refusal" role="status">{t(refusalText[(drag()!.placement as { reason: PlaceRefusal }).reason])}</p>
+              </Show>
+            </div>
+            <Show when={layout.wide()}>
+              <aside data-vesta="server-role-panel" aria-label={t('server-roles.can')}>
+                <Show when={shown()} keyed fallback={<p data-vesta="server-muted" class="server-panel-note">{t('server-roles.pick')}</p>}>
+                  {(target) => detail(target)}
+                </Show>
+              </aside>
+            </Show>
           </div>
+          <p data-vesta="server-roles-live" aria-live="polite">{announcement()}</p>
         </Show>
       </Show>
-      <Show when={editing()} keyed>
-        {(target) => (
-          <RoleEditor snapshot={props.snapshot} target={target} catalog={catalog.value() ?? []} people={target.mode === 'edit' && users.value() ? usage(target.role) : null}
-            readOnly={target.mode === 'edit' && !canEdit(target.role)} canDuplicate={canCreate() && rankChoices(roles(), null, ceiling()).length > 0}
-            onDuplicate={(role) => duplicate(role)} onClose={() => setEditing(null)} />
-        )}
+      <Show when={!layout.wide() && shown()} keyed>
+        {(target) => detail(target)}
       </Show>
       <Show when={moving()} keyed>
         {(role) => <ReassignDialog snapshot={props.snapshot} role={role} roles={roles()} users={users.value() ?? []} onClose={() => setMoving(null)} />}
@@ -164,12 +368,12 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
 }
 
 /**
- * Name, place and abilities of one role. A preset (or a role above your own) opens read-only
- * with Duplicate as the way to start a role like it.
+ * Name and abilities of one role. A role you can't change opens read-only, with Duplicate as
+ * the way to start one like it. `embedded` shows it in the panel beside the list instead of a dialog.
  */
-function RoleEditor(props: {
-  snapshot: ServerSnapshot; target: Editing; catalog: RoleCapabilityInfo[]; people: number | null; readOnly: boolean; canDuplicate: boolean;
-  onDuplicate: (role: RoleSummary) => void; onClose: () => void;
+function RoleDetail(props: {
+  snapshot: ServerSnapshot; target: Editing; catalog: RoleCapabilityInfo[]; people: number | null; readOnly: boolean; canDuplicate: boolean; embedded: boolean;
+  onDuplicate: (role: RoleSummary) => void; onClose: () => void; onCreated: (role: RoleSummary) => void;
 }) {
   const id = stableConnectionId(() => props.snapshot);
   const view = useServerResource(id, rolesViewResource);
@@ -177,14 +381,10 @@ function RoleEditor(props: {
   const start = untrack(() => (props.target.mode === 'new' ? props.target.draft : { name: props.target.role.name, rank: props.target.role.rank, capabilities: props.target.role.capabilities.map((grant) => ({ capability: grant.capability, scope: '*' as const })) }));
   const editingId = untrack(() => (props.target.mode === 'edit' ? props.target.role.id : null));
   const [name, setName] = createSignal(start.name, { name: 'server-role-editor:name' });
-  const [rank, setRank] = createSignal(start.rank, { name: 'server-role-editor:rank' });
   const [selected, setSelected] = createSignal<Set<string>>(new Set(start.capabilities.map((grant) => grant.capability)), { name: 'server-role-editor:selected' });
   const [busy, setBusy] = createSignal(false, { name: 'server-role-editor:busy' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-role-editor:error' });
   const roles = () => view.value()?.roles ?? [];
-  const ceiling = () => myRank(props.snapshot, roles());
-  const choices = createMemo(() => rankChoices(roles(), editingId, ceiling(), untrack(() => (props.target.mode === 'edit' ? props.target.role.rank : undefined))), { name: 'server-role-editor:choices' });
-  const place = () => rankChoiceFor(choices(), rank());
   const groups = createMemo(() => groupCatalog(props.catalog), { name: 'server-role-editor:groups' });
   const original = untrack(() => (props.target.mode === 'edit' ? grantSet(props.target.role) : new Set<string>()));
   const block = (item: RoleCapabilityInfo): GrantBlock => (props.readOnly ? null : grantBlock(item, can));
@@ -194,12 +394,19 @@ function RoleEditor(props: {
     const item = props.catalog.find((entry) => entry.id === capability);
     return !props.readOnly && !!item && grantBlock(item, can) === null;
   };
-  const problems = () => roleProblems({ name: name(), rank: place()?.rank ?? 0 }, roles(), editingId);
-  const draft = (): RoleDraft => ({ name: name().trim(), rank: place()?.rank ?? rank(), capabilities: draftGrants(selected(), props.catalog) });
   const existing = () => (props.target.mode === 'edit' ? roles().find((role) => role.id === editingId) ?? props.target.role : null);
-  const patch = () => { const role = existing(); return role ? rolePatch(role, draft()) : null; };
+  const rank = () => existing()?.rank ?? start.rank;
+  const problems = () => roleProblems({ name: name(), rank: rank() }, roles(), editingId).filter((problem) => problem !== 'no-place' || props.target.mode === 'new');
+  // Abilities from the Host layer aren't shown here; a role keeps whatever it has of them.
+  const hidden = () => [...original].filter((capability) => !props.catalog.some((item) => item.id === capability));
+  const draft = (): RoleDraft => ({
+    name: name().trim(), rank: rank(),
+    capabilities: [...draftGrants(selected(), props.catalog), ...hidden().map((capability) => ({ capability, scope: '*' as const }))],
+  });
+  const patch = () => { const role = existing(); if (!role) return null; const { rank: _rank, ...changes } = rolePatch(role, draft()) ?? {}; return Object.keys(changes).length ? changes : null; };
   const dirty = () => props.target.mode === 'new' || !!patch();
   const shownProblem = () => (name().trim() || props.target.mode === 'edit' ? problems()[0] : problems().find((problem) => problem !== 'name-empty'));
+  const discard = () => { setName(start.name); setSelected(new Set(start.capabilities.map((grant) => grant.capability))); setError(null); };
 
   const save = async () => {
     const value = view.value();
@@ -211,16 +418,18 @@ function RoleEditor(props: {
         const result = await serverCommand((client) => client.roleCreate(connection, draft(), value.version, newIntentId()));
         seedServerResource(connection, rolesViewResource, { version: result.version, roles: [...value.roles, result.role] });
         toast.show({ title: t('server-roles.created', { name: result.role.name }), tone: 'success' });
-      } else {
-        const changes = patch();
-        if (changes && editingId) {
-          const result = await serverCommand((client) => client.roleUpdate(connection, editingId, changes, value.version, newIntentId()));
-          seedServerResource(connection, rolesViewResource, { version: result.version, roles: value.roles.map((role) => (role.id === result.role.id ? result.role : role)) });
-          toast.show({ title: t('server-roles.saved'), tone: 'success' });
-        }
+        invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
+        props.onCreated(result.role);
+        return;
+      }
+      const changes = patch();
+      if (changes && editingId) {
+        const result = await serverCommand((client) => client.roleUpdate(connection, editingId, changes, value.version, newIntentId()));
+        seedServerResource(connection, rolesViewResource, { version: result.version, roles: value.roles.map((role) => (role.id === result.role.id ? result.role : role)) });
+        toast.show({ title: t('server-roles.saved'), tone: 'success' });
       }
       invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
-      props.onClose();
+      if (!props.embedded) props.onClose();
     } catch (reason) {
       const failure = reason as ServerCommandError;
       setError(failure);
@@ -229,82 +438,89 @@ function RoleEditor(props: {
     } finally { setBusy(false); }
   };
 
-  const title = () => props.target.mode === 'new' ? t('server-roles.new-title')
-    : props.readOnly ? t('server-roles.view-title', { name: props.target.role.name }) : t('server-roles.edit-title', { name: props.target.role.name });
+  const title = () => props.target.mode === 'new' ? t('server-roles.new-title') : props.target.role.name;
+  const locked = () => props.target.mode === 'edit' && PINNED_ROLES.has(props.target.role.id);
+  const body = () => (
+    <div data-vesta="server-role-editor">
+      <Show when={props.readOnly && props.target.mode === 'edit'}>
+        <p data-vesta="server-muted">{t(locked() ? 'server-roles.locked-note' : 'server-roles.read-only-note')}</p>
+      </Show>
+      <Show when={error()}>
+        {(failure) => (
+          <Show when={roleFailure(failure()) !== 'other'} fallback={<ServerErrorNote error={failure()} />}>
+            <p data-vesta="server-callout" data-tone="warning" role="status">{failureText(failure())}</p>
+          </Show>
+        )}
+      </Show>
+      <Show when={!props.readOnly}>
+        <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={setName} maxlength={64} autocomplete="off"
+          error={shownProblem() ? t(problemText[shownProblem()!]) : undefined} />
+      </Show>
+      <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')}>
+        <h4 data-vesta="backup-form-label">{t('server-roles.can')}</h4>
+        <For each={groups()} keyed={(group) => group.name}>
+          {(group) => {
+            const state = () => groupState(group().items, selected());
+            const anyEditable = () => group().items.some((item) => editable(item.id));
+            return (
+              <fieldset data-vesta="server-role-group">
+                <legend>
+                  <Checkbox size="sm" label={group().name} aria-label={t('server-roles.select-group', { name: group().name })}
+                    checked={state() === 'all'} indeterminate={state() === 'some'} disabled={!anyEditable()}
+                    onChange={() => setSelected(toggleGroup(group().items, selected(), groupToggleTarget(group().items, selected(), editable), editable))} />
+                </legend>
+                <div data-vesta="server-role-items">
+                  <For each={group().items} keyed={(item) => item.id}>
+                    {(item) => (
+                      <Checkbox size="sm" label={item().label}
+                        description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
+                        checked={selected().has(item().id)} disabled={!editable(item().id)}
+                        onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
+                    )}
+                  </For>
+                </div>
+              </fieldset>
+            );
+          }}
+        </For>
+      </section>
+    </div>
+  );
+  const actions = () => (
+    <Show when={!props.readOnly} fallback={
+      <>
+        <Show when={!props.embedded}><Button variant="ghost" onClick={props.onClose}>{t('server-roles.close')}</Button></Show>
+        <Show when={props.canDuplicate && props.target.mode === 'edit'}>
+          <Button size={props.embedded ? 'sm' : undefined} icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const target = props.target; if (target.mode === 'edit') props.onDuplicate(target.role); }}>{t('server-roles.duplicate')}</Button>
+        </Show>
+      </>
+    }>
+      <Button size={props.embedded ? 'sm' : undefined} variant="ghost" disabled={busy() || (props.embedded && props.target.mode === 'edit' && !dirty())}
+        onClick={() => (props.embedded && props.target.mode === 'edit' ? discard() : props.onClose())}>
+        {t(props.embedded && props.target.mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
+      </Button>
+      <Button size={props.embedded ? 'sm' : undefined} tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !view.value()} onClick={() => void save()}>
+        {t(props.target.mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
+      </Button>
+    </Show>
+  );
   return (
-    <Dialog closeLabel={t('nav.close')} open size="lg" dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
-      title={title()}
-      description={props.people !== null ? t('server-roles.used-by', { count: props.people }) : undefined}
-      footer={
-        <Show when={!props.readOnly} fallback={
-          <>
-            <Button variant="ghost" onClick={props.onClose}>{t('server-roles.close')}</Button>
-            <Show when={props.canDuplicate && props.target.mode === 'edit'}>
-              <Button tone="accent" icon={<Icon name="icons/actions/duplicate" />} onClick={() => { const target = props.target; if (target.mode === 'edit') props.onDuplicate(target.role); }}>{t('server-roles.duplicate')}</Button>
-            </Show>
-          </>
-        }>
-          <Button variant="ghost" disabled={busy()} onClick={props.onClose}>{t('common.cancel')}</Button>
-          <Button tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !view.value()} onClick={() => void save()}>
-            {t(props.target.mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
-          </Button>
-        </Show>
-      }>
-      <div data-vesta="server-role-editor">
-        <Show when={props.readOnly && props.target.mode === 'edit' && props.target.role.builtin}>
-          <p data-vesta="server-callout" data-tone="neutral">{t('server-roles.preset-note')}</p>
-        </Show>
-        <Show when={error()}>
-          {(failure) => (
-            <Show when={roleFailure(failure()) !== 'other'} fallback={<ServerErrorNote error={failure()} />}>
-              <p data-vesta="server-callout" data-tone="warning" role="status">{failureText(failure())}</p>
-            </Show>
-          )}
-        </Show>
-        <div data-vesta="server-role-fields">
-          <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={setName} readOnly={props.readOnly} maxlength={64} autocomplete="off"
-            error={shownProblem() && shownProblem() !== 'no-place' ? t(problemText[shownProblem()!]) : undefined} />
-          <Show when={!props.readOnly}>
-            <Select size="sm" label={t('server-roles.place')} description={t('server-roles.place-help')} value={place() ? String(place()!.rank) : ''}
-              onChange={(value) => setRank(Number(value))} disabled={!choices().length}
-              error={shownProblem() === 'no-place' ? t(problemText['no-place']) : undefined}
-              options={choices().map((choice) => ({ value: String(choice.rank), label: placeLabel(choice) }))} />
-          </Show>
-        </div>
-        <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')}>
-          <h4 data-vesta="backup-form-label">{t('server-roles.can')}</h4>
-          <For each={groups()} keyed={(group) => group.name}>
-            {(group) => {
-              const state = () => groupState(group().items, selected());
-              const anyEditable = () => group().items.some((item) => editable(item.id));
-              return (
-                <fieldset data-vesta="server-role-group">
-                  <legend>
-                    <Checkbox size="sm" label={group().name} aria-label={t('server-roles.select-group', { name: group().name })}
-                      checked={state() === 'all'} indeterminate={state() === 'some'} disabled={!anyEditable()}
-                      onChange={() => setSelected(toggleGroup(group().items, selected(), groupToggleTarget(group().items, selected(), editable), editable))} />
-                  </legend>
-                  <div data-vesta="server-role-items">
-                    <For each={group().items} keyed={(item) => item.id}>
-                      {(item) => (
-                        <Checkbox size="sm" label={item().label}
-                          description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
-                          checked={selected().has(item().id)} disabled={!editable(item().id)}
-                          onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
-                      )}
-                    </For>
-                  </div>
-                </fieldset>
-              );
-            }}
-          </For>
-          {/* Grants the catalog doesn't list (a newer server) still count and stay as they are. */}
-          <Show when={[...original].filter((capability) => !props.catalog.some((item) => item.id === capability)).length}>
-            {(count) => <p data-vesta="server-muted">{t('server-roles.abilities', { count: count() })} · {t('server-roles.unknown-ability')}</p>}
-          </Show>
-        </section>
+    <Show when={props.embedded} fallback={
+      <Dialog closeLabel={t('nav.close')} open size="lg" dismissible={!busy()} onOpenChange={(open) => { if (!open && !busy()) props.onClose(); }}
+        title={title()} description={props.people !== null ? t('server-roles.used-by', { count: props.people }) : undefined} footer={actions()}>
+        {body()}
+      </Dialog>
+    }>
+      <div data-vesta="server-role-detail">
+        <header>
+          <h3>{title()}</h3>
+          <Show when={props.people !== null}><p data-vesta="server-muted">{t('server-roles.used-by', { count: props.people! })}</p></Show>
+          <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" />} disabled={busy()} onClick={props.onClose} />
+        </header>
+        {body()}
+        <footer data-vesta="server-role-detail-actions">{actions()}</footer>
       </div>
-    </Dialog>
+    </Show>
   );
 }
 
@@ -371,7 +587,7 @@ function ReassignDialog(props: { snapshot: ServerSnapshot; role: RoleSummary; ro
 
 /**
  * One person's exceptions: allow or block single abilities on top of their role. Rows use the
- * same groups and labels as the role editor.
+ * same groups and labels as the role editor, server abilities only.
  */
 export function ExceptionsEditor(props: {
   catalog: RoleCapabilityInfo[]; role: RoleSummary | null; value: RoleOverride[]; disabled: boolean; holds: (capability: string) => boolean;

@@ -21,8 +21,7 @@ import { Sensitive, ServerErrorNote } from '../parts';
 import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
 import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
-import { ExceptionsEditor, RolesView, assignableRoles, myRank } from './access-roles';
-import { roleCatalogResource, rolesViewResource } from '../../../features/servers/server-resources';
+import { ExceptionsEditor, RolesView, assignableRoles, myRank, useRoleData } from './access-roles';
 import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
 import type { RoleOverride } from '../../../features/servers/native-manage';
 
@@ -64,10 +63,9 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
 function useRoles(snapshot: () => ServerSnapshot) {
   // The versioned list is what role edits write, so custom roles show up as soon as they're
   // saved; older Vesta Servers without it keep the plain list.
-  const id = stableConnectionId(snapshot);
-  const view = useServerResource(id, rolesViewResource);
-  const legacy = useServerResource(id, rolesResource, { enabled: () => !!view.error() });
-  return () => view.value()?.roles ?? legacy.value() ?? [];
+  const data = useRoleData(snapshot, { catalog: () => false });
+  const legacy = useServerResource(data.id, rolesResource, { enabled: () => !!data.view.error() && !data.view.value() });
+  return () => data.view.value()?.roles ?? legacy.value() ?? [];
 }
 
 /**
@@ -286,7 +284,8 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
   const id = stableConnectionId(() => props.snapshot);
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
   const canExceptions = () => can('roles.manage');
-  const catalog = useServerResource(id, roleCatalogResource, { enabled: canExceptions });
+  // Server abilities only: Host abilities are given on the Host page.
+  const catalog = useRoleData(() => props.snapshot, { catalog: canExceptions });
   // The person as last read; a 412 re-reads them and the draft stays on top.
   const [user, setUser] = createSignal(untrack(() => props.user), { name: 'server-role:user' });
   const assignable = () => assignableRoles(props.snapshot, props.roles, user());
@@ -342,7 +341,7 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
             <p data-vesta="server-muted">{t('server-roles.exceptions-help')}</p>
             <Show when={roleChanged()} fallback={
               <Show when={current()} fallback={<p data-vesta="server-muted">{t('server-roles.exceptions-need-role')}</p>}>
-                <Show when={catalog.value()} fallback={<ServerErrorNote error={catalog.error()} onRetry={() => void catalog.refresh()} />}>
+                <Show when={catalog.abilities()} fallback={<ServerErrorNote error={catalog.catalog.error()} onRetry={() => void catalog.catalog.refresh()} />}>
                   {(list) => <ExceptionsEditor catalog={list()} role={role()} value={overrides()} disabled={busy()} holds={can} onChange={setOverrides} />}
                 </Show>
               </Show>

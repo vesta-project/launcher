@@ -8,10 +8,11 @@ import { initialChoice, selectable } from '../../features/servers/software-flow'
 import { gameStopped } from '../../features/servers/hosting-model';
 import {
   accessSourcesResource, backupStorageResource, contentResource, backupsResource, bansResource, brandingResource, devicesResource, invitationsResource,
-  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, rolesResource, sleepPolicyResource, softwareJobsResource, softwareResource, sftpResource,
+  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, sftpResource,
   usersResource, whitelistResource, worldResource, warmSoftwareMetadata, packWorkspaceResource, metricsHistoryResource,
 } from '../../features/servers/server-resources';
 import { workflowsResource } from './automation/resources';
+import { warmRoles } from '../../features/servers/access-resources';
 import { agentReachable } from '../../features/servers/shell-model';
 import type { ServerSnapshot } from '../../features/servers/native';
 import { serverSnapshot } from '../../features/servers/store';
@@ -87,7 +88,9 @@ registerServerPrefetch('players', (snapshot) => {
 });
 registerServerPrefetch('access', (snapshot) => {
   const id = snapshot.connection.id;
-  if (can(snapshot, 'principals.view')) { prefetchServerResource(id, usersResource); prefetchServerResource(id, rolesResource); }
+  if (can(snapshot, 'principals.view')) prefetchServerResource(id, usersResource);
+  // Every Access view reads the versioned role list, and role dialogs the catalog.
+  warmRoles(snapshot, (connection, def) => prefetchServerResource(connection, def));
   if (can(snapshot, 'invitations.create')) prefetchServerResource(id, invitationsResource);
   if (can(snapshot, 'devices.revoke')) prefetchServerResource(id, devicesResource);
   if (can(snapshot, 'access-sources.manage')) prefetchServerResource(id, accessSourcesResource);

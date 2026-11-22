@@ -1,9 +1,5 @@
 server-roles-tab = Roles
-server-roles-title = Roles
-server-roles-help = Presets cover the usual jobs. Make your own role to pick exactly what people can do.
 server-roles-new = New role
-server-roles-preset = Preset
-server-roles-custom = Custom
 server-roles-people = { $count ->
     [0] Nobody yet
     [one] 1 person
@@ -14,8 +10,6 @@ server-roles-abilities = { $count ->
     [one] Can do 1 thing
    *[other] Can do { $count } things
   }
-server-roles-view = View
-server-roles-edit = Edit
 server-roles-duplicate = Duplicate
 server-roles-delete = Delete
 server-roles-actions = More for { $name }
@@ -23,18 +17,10 @@ server-roles-empty = No roles to show.
 server-roles-unsupported = This server's Vesta version can't edit roles yet.
 server-roles-copy-word = copy
 server-roles-new-title = New role
-server-roles-edit-title = Edit { $name }
-server-roles-view-title = { $name }
-server-roles-preset-note = Presets can't be changed. Duplicate this one to start your own from it.
 server-roles-name = Name
 server-roles-name-empty = Give it a name.
 server-roles-name-long = Keep it under 64 characters.
 server-roles-name-taken = Another role already has that name.
-server-roles-place = Place
-server-roles-place-help = A role can manage the roles below it. Yours stay below your own.
-server-roles-place-between = Below { $name }, above { $value }
-server-roles-place-top = Below { $name }
-server-roles-place-bottom = Above { $value }
 server-roles-place-none = There's no room below your role for a new one.
 server-roles-can = What they can do
 server-roles-select-group = All of { $name }
@@ -81,3 +67,24 @@ server-roles-remove-exception = Remove the exception for { $name }
 server-roles-from-role = Their role gives this
 server-roles-not-from-role = Their role doesn't give this
 server-roles-unknown-ability = Ability this launcher doesn't know
+server-roles-title-server = Roles on { $name }
+server-roles-help-server = What people can do on this server. Abilities for the whole Host are on the Host page.
+server-roles-host-link = Open Host access
+server-roles-pick = Pick a role to see what it can do.
+server-roles-move = Move { $name }
+server-roles-move-tip = Drag to reorder, or use the arrow keys
+server-roles-move-locked = This role can't be moved.
+server-roles-move-pinned = Owner and Administrator always stay on top.
+server-roles-move-too-high = You can only move roles below your own.
+server-roles-move-no-room = There's no room there.
+server-roles-moved = { $name } moved
+server-roles-locked-tip = Fixed, so every server keeps someone in charge
+server-roles-fixed-tip = This role can't be changed here
+server-roles-locked-note = Owner and Administrator are fixed, so every server always has someone who can manage it.
+server-roles-read-only-note = You can see this role but not change it. Duplicate it to start your own.
+server-roles-edited = Edited
+server-roles-save-preset = Save as preset
+server-roles-preset-saved = { $name } saved as a preset
+server-roles-reset = Reset to default
+server-roles-reset-done = { $name } is back to its default
+server-roles-discard = Discard
