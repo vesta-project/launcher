@@ -59,7 +59,9 @@ pub enum StartupOutcome {
     Failed,
 }
 dto!(StartupReport { at_ms: i64, applied_action: StartupAction, outcome: StartupOutcome, error_code: Option<String> });
-dto!(StartupSettings { version: String, on_agent_start: OnAgentStart, start_delay_seconds: u32, last_startup: Option<StartupReport> });
+// `enabled` is absent on servers without on and off.
+dto!(StartupSettings { version: String, on_agent_start: OnAgentStart, start_delay_seconds: u32, last_startup: Option<StartupReport>,
+    enabled: Option<bool> });
 dto!(StartupPatch { on_agent_start: Option<OnAgentStart>, start_delay_seconds: Option<u32> });
 
 impl Client {

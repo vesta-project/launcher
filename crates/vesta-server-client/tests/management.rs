@@ -565,6 +565,8 @@ async fn asynchronous_operation_completion_retires_native_list_cache_once() {
 mod automation_tests;
 #[path = "support/management_extensions.rs"]
 mod management_extensions;
+#[path = "support/host_access.rs"]
+mod host_access_tests;
 #[path = "support/presence.rs"]
 mod presence_tests;
 #[derive(Clone, Debug)]

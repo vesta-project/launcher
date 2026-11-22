@@ -121,6 +121,78 @@ pub async fn server_role_delete(
 }
 
 #[tauri::command]
+pub async fn server_role_reset(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    role_id: String,
+    expected_version: String,
+    intent_id: String,
+) -> Result<RoleWriteOutcome> {
+    let payload = json!({"role_id":role_id,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "roles/reset",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .role_reset(&role_id, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn server_enabled(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<ServerEnabled> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.server_enabled().await
+        })
+        .await
+}
+
+/// Turning a server off stops a running game; it keeps its files, backups and people.
+#[tauri::command]
+pub async fn server_set_enabled(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    enabled: bool,
+    expected_version: String,
+    intent_id: String,
+) -> Result<ServerEnabledOutcome> {
+    let payload = json!({"enabled":enabled,"expected_version":expected_version});
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "enabled",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .set_server_enabled(enabled, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn server_user_overrides(
     app: AppHandle,
     manager: Manager<'_>,

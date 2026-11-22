@@ -90,13 +90,17 @@ dto!(RoleCapability {
     capability: String,
     scope: String
 });
-dto!(RoleSummary { id: String, name: String, rank: i32, builtin: bool, capabilities: Vec<RoleCapability> });
+// `editable` and `modified` are absent on older servers: read them as unknown.
+dto!(RoleSummary { id: String, name: String, rank: i32, builtin: bool, editable: Option<bool>, modified: Option<bool>,
+    capabilities: Vec<RoleCapability> });
 dto!(RolesView { version: String, roles: Vec<RoleSummary> });
 dto!(RoleCapabilityInfo {
     id: String,
     label: String,
     description: String,
     group: String,
+    // `host` or `server`; absent on servers from before Host access.
+    layer: Option<String>,
     delegable: bool
 });
 dto!(RoleWriteOutcome {
@@ -107,6 +111,8 @@ dto!(RoleDeleteOutcome {
     version: String,
     id: String
 });
+dto!(ServerEnabled { version: String, enabled: bool, can_manage: bool });
+dto!(ServerEnabledOutcome { version: String, enabled: bool });
 dto!(RoleDraft { name: String, rank: i32, capabilities: Vec<RoleCapability> });
 dto!(RolePatch { name: Option<String>, rank: Option<i32>, capabilities: Option<Vec<RoleCapability>> });
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -695,6 +701,46 @@ impl Client {
                 Some(json!({"expected_version":expected})),
                 intent,
                 "",
+            )
+            .await?,
+        )
+    }
+    /// POST roles/{id}/reset: back to the shipped definition of an editable built-in.
+    pub async fn role_reset(
+        &self,
+        id: &str,
+        expected: &str,
+        intent: &str,
+    ) -> Result<RoleWriteOutcome> {
+        decode(
+            self.management_mutate(
+                Method::POST,
+                &format!("roles/{}/reset", segment(id)?),
+                Some(json!({"expected_version":expected})),
+                intent,
+                "",
+            )
+            .await?,
+        )
+    }
+    /// GET enabled: whether the server is on, and whether this caller may switch it.
+    pub async fn server_enabled(&self) -> Result<ServerEnabled> {
+        decode(self.get("enabled", true, "").await?)
+    }
+    /// PATCH enabled. Turning off stops a running game; the server keeps everything.
+    pub async fn set_server_enabled(
+        &self,
+        enabled: bool,
+        expected: &str,
+        intent: &str,
+    ) -> Result<ServerEnabledOutcome> {
+        decode(
+            self.management_mutate(
+                Method::PATCH,
+                "enabled",
+                Some(json!({"expected_version":expected,"enabled":enabled})),
+                intent,
+                "lifecycle.enable",
             )
             .await?,
         )

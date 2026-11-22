@@ -41,4 +41,5 @@ pub mod destinations;
 pub mod modrinth_servers;
 
 pub mod hosts;
+pub mod hosts_manage;
 pub mod servers_setup;
