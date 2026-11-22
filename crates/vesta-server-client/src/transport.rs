@@ -87,7 +87,9 @@ pub(crate) async fn within_budget<T>(
     budget: Duration,
     request: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
-    tokio::time::timeout(budget, request)
+    // Boxed: each wrapper layer otherwise embeds the whole request future, and debug
+    // builds copy those on the stack, which overflowed Tokio worker stacks.
+    tokio::time::timeout(budget, Box::pin(request))
         .await
         .map_err(|_| Error::new(ErrorCode::Timeout))?
 }
@@ -167,7 +169,7 @@ async fn retry_request<T, F: std::future::Future<Output = Result<T>>>(
     mut send: impl FnMut() -> F,
 ) -> Result<T> {
     for attempt in 0..=4 {
-        let result = send().await;
+        let result = Box::pin(send()).await;
         let Err(error) = &result else { return result };
         if !repeatable || !error.overloaded {
             if let Some(delay) = upload_receipt
