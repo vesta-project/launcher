@@ -157,6 +157,9 @@ function location(): {
       if (current.section === 'host') {
         const name = vestaHost(current.detail)?.name ?? t('nav.servers');
         const back = { to: '/servers', label: t('common.back') };
+        if (current.item === 'access') {
+          return { label: t('host-access.title'), icon: 'icons/rail/servers', trail: [root, { label: name, href: `#/servers/host/${current.detail}` }, { label: t('host-access.title') }], back: { to: `/servers/host/${current.detail}`, label: t('common.back') } };
+        }
         return current.item === 'import'
           ? { label: t('vesta-server.import.title'), icon: 'icons/rail/servers', trail: [root, { label: name, href: `#/servers/host/${current.detail}` }, { label: t('vesta-server.import.title') }], back }
           : { label: name, icon: 'icons/rail/servers', trail: [root, { label: name }], back };

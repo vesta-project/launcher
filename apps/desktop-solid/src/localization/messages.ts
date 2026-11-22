@@ -4558,6 +4558,7 @@ export const messageIds = [
   "servers.power.error-disabled",
   "servers.startup.off-note",
   "server-automation.skipped-off",
+  "host-access.manage",
 ] as const;
 
 export type MessageId = (typeof messageIds)[number];

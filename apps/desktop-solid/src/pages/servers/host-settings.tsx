@@ -60,6 +60,9 @@ function HostSettingsContent(props: { host: VestaHost }) {
   const [draft, setDraft] = createSignal('', { name: 'host-settings:name-draft' });
   const [saving, setSaving] = createSignal<'name' | 'approval' | 'startup' | null>(null, { name: 'host-settings:saving' });
   const nameProblem = () => hostNameProblem(draft());
+  /** Machines with Host access, for owners and anyone given part of it. */
+  const canOpenAccess = () => !!info()?.capabilities.includes('host-access')
+    && (owner() || ['host.access.manage', 'host.memberships.manage', 'host.presets.manage'].some((ability) => info()?.hostCapabilities?.includes(ability)));
   /** Bumped when a restore or delete changes what the machine stores, so Storage reads again. */
   const [changes, setChanges] = createSignal(0, { name: 'host-settings:changes' });
 
@@ -175,6 +178,15 @@ function HostSettingsContent(props: { host: VestaHost }) {
               <span data-vesta="server-setting-value">{role() ? t(hostRoleLabel(role())) : t('vesta-server.host.checking')}</span>
             </SettingRow>
           </Panel>
+
+          {/* People and roles for the whole Host: shown to anyone who can manage some of it. */}
+          <Show when={canOpenAccess()}>
+            <Panel title={t('host-access.title')}>
+              <SettingRow label={t('host-access.open')} description={t('host-access.open-help')}>
+                <Button size="sm" icon={<Icon name="icons/content/people" />} onClick={() => transitionTo(`/servers/host/${id()}/access`)}>{t('host-access.manage')}</Button>
+              </SettingRow>
+            </Panel>
+          </Show>
 
           {/* The machine's servers. Owners add one here, or remove one with the same dialog as the
               server's own settings and header menu. */}

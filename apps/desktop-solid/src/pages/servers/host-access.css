@@ -1,0 +1,43 @@
+/*
+ * Host access: people with their Host abilities and server roles, and role presets.
+ * Hooks: [data-vesta=host-access-people|host-presets|host-access-avatar|host-access-person|host-access-dialog|
+ *        host-access-memberships|host-access-entry]
+ * States: person row: data-owner; preset row: data-inapplicable
+ */
+@layer launcher {
+  :where([data-vesta="host-access-people"], [data-vesta="host-presets"]) {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  :where([data-vesta="host-access-people"], [data-vesta="host-presets"]) > li {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    min-block-size: 52px;
+    padding: var(--vesta-space-2) var(--vesta-space-4);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="host-access-people"], [data-vesta="host-presets"]) > li:first-child { border-block-start: 0; }
+  :where([data-vesta="host-access-avatar"]) {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="host-access-person"]) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-inline-size: 0; }
+  :where([data-vesta="host-access-person"]) :where([data-vesta="setting-row-label"]) { display: inline-flex; align-items: baseline; gap: var(--vesta-space-2); }
+  :where([data-vesta="host-access-person"]) small { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="host-presets"] [data-vesta-note]) { font-size: var(--vesta-text-sm); }
+  :where([data-vesta="host-presets"] > li[data-inapplicable]) :where([data-vesta="setting-row-label"]) { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="host-access-dialog"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5, var(--vesta-space-4)); }
+  :where([data-vesta="host-access-memberships"]) { display: flex; flex-direction: column; }
+  :where([data-vesta="host-access-memberships"]) > :where([data-vesta="setting-row"]) { padding-inline: 0; }
+}

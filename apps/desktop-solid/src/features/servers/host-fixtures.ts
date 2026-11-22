@@ -89,7 +89,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   // An older machine doesn't list removal, so the launcher never offers it there.
   const capabilities = () => (options.remove === 'old' ? CAPABILITIES
     : options.remove === 'basic' ? [...CAPABILITIES, 'server-remove']
-    : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention']);
+    : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement']);
   const retention = new Map<string, number>();
   const restores = new Map<string, ServerRestored>();
   const GB = 1024 ** 3;

@@ -17,6 +17,7 @@ import type { VestaHost } from '../../features/servers/native-hosts';
 import type { ServerSnapshot } from '../../features/servers/native';
 import { HostAdd, ProgressStep } from './host-add';
 import { HostSettings } from './host-settings';
+import { HostAccessPage } from './host-access';
 import { ServerCard } from './server-card';
 import { ServerWorkspace } from './server-page';
 import { ServerErrorNote } from './parts';
@@ -27,7 +28,7 @@ import './vesta-server.css';
 
 /**
  * `/servers`, `/servers/setup` (also the old `/servers/add`), `/servers/add/<guide or connectionId>`,
- * `/servers/host/<hostId>[/add]` and `/servers/<connectionId>[/<tab>]`.
+ * `/servers/host/<hostId>[/add|/access]` and `/servers/<connectionId>[/<tab>]`.
  */
 export function ServersPage() {
   const section = () => route().section;
@@ -39,7 +40,11 @@ export function ServersPage() {
         </Show>
       }>
         {(hostId) => (
-          <Show when={route().item === 'add' || route().item === 'import'} fallback={<HostSettings hostId={hostId} />}>
+          <Show when={route().item === 'add' || route().item === 'import'} fallback={
+            <Show when={route().item === 'access'} fallback={<HostSettings hostId={hostId} />}>
+              <HostAccessPage hostId={hostId} />
+            </Show>
+          }>
             <HostAdd hostId={hostId} />
           </Show>
         )}
