@@ -148,10 +148,11 @@ export const toast = {
   undo(options: { title: string; undoLabel: string; apply: () => void; rollback: () => void; commit: () => Promise<unknown>; onError: (reason: unknown) => void; delay?: number }) {
     options.apply();
     let cancel = () => {};
+    const undo = () => { cancel(); toast.dismiss(id); };
     const id = toast.show({ title: options.title, persistent: true, dismissible: false,
-      actions: [{ label: options.undoLabel, onClick: () => cancel() }] });
+      actions: [{ label: options.undoLabel, onClick: undo }] });
     cancel = deferAction({ ...options, delay: options.delay ?? 6000, onCommit: () => toast.dismiss(id) });
-    return id;
+    return undo;
   },
   /** Show a toast and return its id. */
   show(options: ToastOptions, target?: { region?: string }): number {

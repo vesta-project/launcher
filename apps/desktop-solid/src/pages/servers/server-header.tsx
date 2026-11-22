@@ -92,11 +92,11 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
             <MenuItem onSelect={() => void updateServer(id(), { pinned: !props.snapshot.connection.pinned })}>
               {props.snapshot.connection.pinned ? t('common.unpin') : t('servers.pin')}
             </MenuItem>
-            <Show when={power.canManage() && !power.off()}>
+            <Show when={power.canManage() && !power.off() && !power.pending()}>
               <MenuSeparator />
               <MenuItem icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onSelect={power.turnOff}>{t(turnOffLabel(props.snapshot))}</MenuItem>
             </Show>
-            <Show when={controls().stop && !sleeping() && !power.off()}>
+            <Show when={controls().stop && !sleeping() && !power.off() && !power.pending()}>
               <MenuSeparator />
               <MenuItem
                 icon={<Icon name="icons/actions/stop" />}
@@ -112,11 +112,13 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
               {(where) => <MenuItem tone="danger" onSelect={() => setRemovingFromMachine(true)}>{t('servers.host-remove.menu', { machine: where() })}</MenuItem>}
             </Show>
           </Menu>
-          <Show when={power.off()} fallback={<LifecycleBar snapshot={props.snapshot} lifecycle={lifecycle} />}>
+          <Show when={power.off() || power.pending()} fallback={<LifecycleBar snapshot={props.snapshot} lifecycle={lifecycle} />}>
             <div data-vesta="server-lifecycle">
               <Show when={power.canManage()} fallback={<span data-vesta="server-lifecycle-note">{t('servers.power.off')}</span>}>
-                <Button tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={() => void power.turnOn()}>
-                  {t(power.busy() === 'on' ? 'servers.power.turning-on' : 'servers.power.turn-on')}
+                <Button tone={power.off() ? 'accent' : undefined} variant={power.off() ? undefined : 'outline'}
+                  icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()}
+                  onClick={power.toggle}>
+                  {t(power.actionLabel())}
                 </Button>
               </Show>
             </div>

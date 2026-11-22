@@ -1,6 +1,8 @@
 // Turning a server on and off: button wording, failures in words, skipped automation runs and
 // the fixture's rules.
 import { describe, expect, test } from 'bun:test';
+import { deferAction } from '../ui/components/toast/deferred-action';
+import { createPowerChanges } from '../src/features/servers/power-changes';
 import { powerFailure, turnOffLabel } from '../src/features/servers/power-model';
 import { errorMessage } from '../src/features/servers/errors';
 import { fixtureDisabled } from '../src/features/servers/fixtures-manage';
@@ -49,5 +51,58 @@ describe('[power] fixture', () => {
     expect(fixtureDisabled.has(id)).toBe(false);
     await api.backupRun(id, 'daily', 'b');
     await expect(api.setServerEnabled(id, false, on.version, 'i')).rejects.toMatchObject({ reason: 'backup_job_active' });
+  });
+});
+
+describe('[power] Undo', () => {
+  for (const enabled of [true, false]) {
+    const action = enabled ? 'turn on' : 'turn off';
+
+    test(`${action} waits for Undo before writing to the Host`, async () => {
+      const power = createPowerChanges();
+      const calls = [];
+      const defer = (callbacks) => {
+        callbacks.apply();
+        return deferAction({ ...callbacks, delay: 0, onCommit() {} });
+      };
+      const id = 'host:srv';
+      power.switchTo(id, enabled, !enabled, defer, async () => { calls.push(enabled); }, () => {});
+      expect(power.active(id)).toMatchObject({ enabled, phase: 'undo' });
+      expect(calls).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls).toEqual([enabled]);
+      expect(power.active(id)).toBeUndefined();
+    });
+
+    test(`${action} can be reversed from another control without writing`, async () => {
+      const power = createPowerChanges();
+      const calls = [];
+      const defer = (callbacks) => {
+        callbacks.apply();
+        return deferAction({ ...callbacks, delay: 0, onCommit() {} });
+      };
+      const id = 'host:srv';
+      const write = async () => { calls.push(enabled); };
+      power.switchTo(id, enabled, !enabled, defer, write, () => {});
+      power.switchTo(id, !enabled, !enabled, defer, write, () => {});
+      expect(power.active(id)).toBeUndefined();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls).toEqual([]);
+    });
+  }
+
+  test('the toast Undo action restores the prior state', async () => {
+    const power = createPowerChanges();
+    let undo;
+    const calls = [];
+    power.switchTo('host:srv', true, false, (callbacks) => {
+      callbacks.apply();
+      undo = deferAction({ ...callbacks, delay: 0, onCommit() {} });
+      return undo;
+    }, async () => { calls.push(true); }, () => {});
+    undo();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(power.active('host:srv')).toBeUndefined();
+    expect(calls).toEqual([]);
   });
 });

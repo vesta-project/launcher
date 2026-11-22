@@ -1,72 +1,72 @@
-// Turning a server on and off (management.md "Startup and enablement"). Off keeps the server's
-// files, backups, people and startup settings; it stops a running game and closes it to joins.
-// Turning off is easy to undo, so it happens at once with Undo instead of asking first.
 import { toast } from '@vesta/ui';
 import { createSignal, type Accessor } from 'solid-js';
 import { t } from '../../localization';
 import { serverEnabledResource } from './access-resources';
 import { stableConnectionId } from './connection-id';
 import { refreshHosts } from './hosts-store';
-import { hostListsOff, powerFailure, powerSupported } from './power-model';
+import { createPowerChanges } from './power-changes';
+import { hostListsOff, powerFailure, powerSupported, turnOffLabel } from './power-model';
 import { newIntentId } from './model';
 import type { ServerSnapshot } from './native';
-import { invalidateServerResources, readServerResource, seedServerResource, useServerResource } from './resources';
+import { invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from './resources';
 import { refreshServers, serverCommand } from './store';
 
 export { hostListsOff, powerFailure, powerSupported, serverOff, turnOffLabel } from './power-model';
 
-/** On and off for one server: its state, who may switch it, and the switches themselves. */
+const [changeVersion, setChangeVersion] = createSignal(0, { name: 'server-power:changes' });
+const changes = createPowerChanges(() => setChangeVersion((value) => value + 1));
+
+/** On and off for one server, including changes waiting in the Undo window. */
 export function usePower(snapshot: Accessor<ServerSnapshot>) {
   const id = stableConnectionId(snapshot);
   const supported = () => powerSupported(snapshot());
   const state = useServerResource(id, serverEnabledResource, { enabled: supported });
-  const [busy, setBusy] = createSignal<'on' | 'off' | null>(null, { name: 'server-power:busy' });
-  const off = () => { const value = state.value(); return value ? !value.enabled : hostListsOff(snapshot()); };
+  const pending = () => { changeVersion(); return changes.active(id()); };
+  const off = () => {
+    const enabled = pending()?.enabled ?? state.value()?.enabled;
+    return enabled === undefined ? hostListsOff(snapshot()) : !enabled;
+  };
   const canManage = () => !!state.value()?.canManage;
-  /** Everything that reads the server again after it switches. */
-  const settle = () => { invalidateServerResources(id()); void refreshServers(); void refreshHosts().catch(() => undefined); };
-
-  const turnOn = async () => {
-    const connection = id();
-    if (busy()) return;
-    setBusy('on');
-    try {
-      const current = await readServerResource(connection, serverEnabledResource);
-      const result = await serverCommand((client) => client.setServerEnabled(connection, true, current.version, newIntentId()));
-      seedServerResource(connection, serverEnabledResource, { ...current, ...result });
-      toast.show({ title: t('servers.power.turned-on', { name: snapshot().connection.name }), tone: 'success' });
-      settle();
-    } catch (reason) {
-      invalidateServerResources(connection, [serverEnabledResource.name]);
-      toast.show({ title: t(powerFailure(reason)), tone: 'danger' });
-    } finally { setBusy(null); }
+  const busy = () => {
+    const change = pending();
+    return change?.phase === 'writing' ? (change.enabled ? 'on' : 'off') : null;
   };
 
-  const turnOff = () => {
+  const switchTo = (enabled: boolean) => {
     const connection = id();
-    const before = state.value();
-    if (!before || busy()) return;
+    const before = peekServerResource(connection, serverEnabledResource);
+    if (!before?.canManage) return;
     const name = snapshot().connection.name;
-    setBusy('off');
-    // Shows off at once and switches after the Undo window, like other undoable actions.
-    toast.undo({
-      title: t('servers.power.turned-off', { name }), undoLabel: t('common.undo'),
-      apply: () => seedServerResource(connection, serverEnabledResource, { ...before, enabled: false }),
-      rollback: () => { seedServerResource(connection, serverEnabledResource, before); setBusy(null); },
-      commit: async () => {
-        try {
-          const current = await readServerResource(connection, serverEnabledResource).catch(() => before);
-          const result = await serverCommand((client) => client.setServerEnabled(connection, false, current.version, newIntentId()));
-          seedServerResource(connection, serverEnabledResource, { ...current, ...result });
-          settle();
-        } finally { setBusy(null); }
+    changes.switchTo(connection, enabled, before.enabled,
+      (callbacks) => toast.undo({
+        ...callbacks,
+        title: t(enabled ? 'servers.power.turned-on' : 'servers.power.turned-off', { name }),
+        undoLabel: t('common.undo'),
+      }),
+      async () => {
+        const current = await readServerResource(connection, serverEnabledResource).catch(() => before);
+        if (current.enabled === enabled) return;
+        const result = await serverCommand((client) => client.setServerEnabled(connection, enabled, current.version, newIntentId()));
+        seedServerResource(connection, serverEnabledResource, { ...current, ...result });
+        invalidateServerResources(connection);
+        void refreshServers();
+        void refreshHosts().catch(() => undefined);
       },
-      onError: (reason) => {
+      (reason) => {
         invalidateServerResources(connection, [serverEnabledResource.name]);
         toast.show({ title: t(powerFailure(reason)), tone: 'danger' });
       },
-    });
+    );
   };
 
-  return { supported, state, off, canManage, busy, turnOn, turnOff };
+  const actionLabel = () => {
+    const writing = busy();
+    if (writing) return writing === 'on' ? 'servers.power.turning-on' : 'servers.power.turning-off';
+    return off() ? 'servers.power.turn-on' : turnOffLabel(snapshot());
+  };
+  return {
+    supported, state, off, canManage, busy, pending, actionLabel,
+    toggle: () => switchTo(off()),
+    turnOff: () => switchTo(false),
+  };
 }
