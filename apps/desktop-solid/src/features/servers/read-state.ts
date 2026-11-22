@@ -3,6 +3,7 @@ import type { ServerCommandError } from './native';
 
 /** Read-only refresh policy. Mutations must never use this retry path. */
 export function readRetryDelay(error: ServerCommandError, failures: number): number | null {
+  if (error.reason === 'server_busy') return null;
   if (!['timeout', 'unreachable', 'outcome_unknown', 'server_busy', 'rate_limited'].includes(error.code)) return null;
   const guidance = error.retryAfterMs ?? 0;
   if (!Number.isFinite(guidance) || guidance > 2_147_483_647) return null;

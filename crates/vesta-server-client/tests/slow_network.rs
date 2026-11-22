@@ -110,7 +110,7 @@ impl Fixture {
                                     let (mut sender, body) = Body::channel();
                                     producers.lock().unwrap().push(tokio::spawn(async move {
                                         if stalled {
-                                            // Client's real 15s deadline, not a shortened fixture timeout.
+                                            // The client owns the request deadline.
                                             std::future::pending::<()>().await;
                                         } else if dropped {
                                             let _ = sender.send_data("{\"api_version\":\"3\",\"data\":".into()).await;
@@ -290,7 +290,11 @@ async fn stalled_reads_expire_release_capacity_and_do_not_block_control() {
         .unwrap()
         .forget();
     fixture.stop().await;
-    while let Some(result) = tokio::time::timeout(Duration::from_secs(18), readers.join_next())
+    // Advance the client's real request budget after the TLS streams are in flight.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(60)).await;
+    tokio::time::resume();
+    while let Some(result) = tokio::time::timeout(Duration::from_secs(3), readers.join_next())
         .await
         .unwrap()
     {

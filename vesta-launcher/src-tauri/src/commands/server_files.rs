@@ -164,7 +164,7 @@ pub async fn server_file_upload_pick(
     if files.len() > 64 {
         return Err(Error::new(ErrorCode::InvalidInput));
     }
-    let mut candidates = Vec::new();
+    let mut sources = Vec::with_capacity(files.len());
     for file in files {
         let path = file.into_path().map_err(|_| internal())?;
         let name = path
@@ -177,9 +177,9 @@ pub async fn server_file_upload_pick(
             .map_err(|_| internal())?
             .into_std()
             .await;
-        candidates.push(transfers.pick(window.label(), file, name).await?);
+        sources.push((file, name));
     }
-    Ok(candidates)
+    transfers.pick_batch(window.label(), sources).await
 }
 #[tauri::command]
 pub async fn server_file_upload_dropped(

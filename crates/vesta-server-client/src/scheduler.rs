@@ -15,7 +15,6 @@ static GLOBAL_URGENT: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static GLOBAL_BACKGROUND: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static GLOBAL_BULK: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static CAPACITY_CHANGED: Notify = Notify::const_new();
-const WAIT: Duration = Duration::from_secs(5);
 const MIN_ORDINARY: usize = 2;
 const INITIAL_ORDINARY: usize = 3;
 const MAX_ORDINARY: usize = 5;
@@ -424,7 +423,8 @@ impl Scheduler {
             .unwrap_or_default()
     }
 
-    /// Transfers retain independent per-Host and global capacity through the final body frame.
+    /// Immediate capacity probe used by integration tests.
+    #[doc(hidden)]
     pub fn admit_bulk(&self) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
         let paused = self.paused_for();
         if !paused.is_zero() {
@@ -439,56 +439,44 @@ impl Scheduler {
         Ok((local, global))
     }
 
+    /// Transfers retain independent per-Host and global capacity through the final body frame.
     pub(crate) async fn admit_bulk_request(
         &self,
     ) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit)> {
-        let deadline = tokio::time::Instant::now() + WAIT;
         loop {
             let paused = self.paused_for();
-            if paused > deadline.saturating_duration_since(tokio::time::Instant::now()) {
-                return Err(local_rate_limit(paused));
-            }
             if !paused.is_zero() {
                 tokio::time::sleep(paused).await;
             }
-            let permits = tokio::time::timeout_at(deadline, async {
-                let local = self
-                    .bulk
-                    .clone()
-                    .acquire_owned()
-                    .await
-                    .map_err(|_| local_busy())?;
-                let global = GLOBAL_BULK
-                    .get_or_init(|| Arc::new(Semaphore::new(2)))
-                    .clone()
-                    .acquire_owned()
-                    .await
-                    .map_err(|_| local_busy())?;
-                Ok((local, global))
-            })
-            .await
-            .map_err(|_| local_busy())??;
+            let local = self
+                .bulk
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| Error::new(ErrorCode::Internal))?;
+            let global = GLOBAL_BULK
+                .get_or_init(|| Arc::new(Semaphore::new(2)))
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| Error::new(ErrorCode::Internal))?;
             if self.paused_for().is_zero() {
-                return Ok(permits);
+                return Ok((local, global));
             }
         }
     }
 
-    /// Immediate probe for callers that explicitly choose not to queue.
+    /// Immediate capacity probe used by integration tests.
+    #[doc(hidden)]
     pub fn admit(&self, interactive: bool) -> Result<Admission> {
-        self.admit_for(interactive, false)
-    }
-
-    pub fn admit_authenticated(&self, interactive: bool) -> Result<Admission> {
-        self.admit_for(interactive, true)
-    }
-
-    fn admit_for(&self, interactive: bool, authenticated: bool) -> Result<Admission> {
         let request = Request {
             class: RequestPriority::from_interactive(interactive).into(),
-            authenticated,
+            authenticated: false,
         };
-        let mut host = self.host.lock().map_err(|_| local_busy())?;
+        let mut host = self
+            .host
+            .lock()
+            .map_err(|_| Error::new(ErrorCode::Internal))?;
         let now = now();
         if !host.can_start(request.class.priority()) || host.next(false, now).is_some() {
             return Err(local_busy());
@@ -542,7 +530,10 @@ impl Scheduler {
             authenticated,
         };
         let queued = {
-            let mut host = self.host.lock().map_err(|_| local_busy())?;
+            let mut host = self
+                .host
+                .lock()
+                .map_err(|_| Error::new(ErrorCode::Internal))?;
             let id = host.next_id;
             host.next_id += 1;
             host.waiters.push_back((id, request.clone()));
@@ -551,38 +542,38 @@ impl Scheduler {
                 id,
             }
         };
-        let deadline = now() + WAIT;
         loop {
             let changed = CAPACITY_CHANGED.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
-            let wake_at = {
-                let mut host = self.host.lock().map_err(|_| local_busy())?;
+            let wait = {
+                let mut host = self
+                    .host
+                    .lock()
+                    .map_err(|_| Error::new(ErrorCode::Internal))?;
                 let now = now();
                 let budget =
                     host.buckets[usize::from(authenticated)].wait(request.interactive(), now);
-                if budget > deadline.saturating_duration_since(now) {
-                    return Err(local_rate_limit(budget));
-                }
-                if now >= deadline {
-                    return Err(local_busy());
-                }
                 if !budget.is_zero() {
-                    now + budget
+                    Some(budget)
                 } else if host.next(urgent, now) == Some(queued.id) {
                     if let Ok(admission) = self.start(&mut host, &request, now) {
                         return Ok(admission);
                     }
-                    // A concurrent global admission can release a partial permit
-                    // without notifying. Retry only when global capacity was contested.
-                    (now + Duration::from_millis(20)).min(deadline)
+                    // A partial global admission can release a permit without notifying.
+                    Some(Duration::from_millis(20))
                 } else {
-                    deadline
+                    None
                 }
             };
             tokio::select! {
                 _ = &mut changed => {},
-                _ = tokio::time::sleep_until(wake_at.into()) => {},
+                _ = async {
+                    match wait {
+                        Some(delay) => tokio::time::sleep(delay).await,
+                        None => std::future::pending().await,
+                    }
+                } => {},
             }
         }
     }
@@ -667,6 +658,24 @@ mod adaptive_tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn fifty_requests_wait_past_the_old_queue_limit() {
+        let _owner = OWNER.lock().await;
+        let host = Scheduler::default();
+        let start = tokio::time::Instant::now();
+        let budget = crate::transport::REQUEST_BUDGET;
+        let results = futures_util::future::join_all((0..50).map(|_| async {
+            crate::transport::within_budget(budget, async {
+                mock_request(&host, true, Duration::from_secs(1)).await;
+                Ok(())
+            })
+            .await
+        }))
+        .await;
+        assert!(results.into_iter().all(|result| result.is_ok()));
+        assert!(start.elapsed() > Duration::from_secs(5));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn latency_busy_and_timeout_reduce_the_host_limit() {
         let _owner = OWNER.lock().await;
         let host = Scheduler::default();
@@ -686,7 +695,7 @@ mod adaptive_tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn retry_after_stops_every_lane_and_can_outlast_the_queue_deadline() {
+    async fn retry_after_stops_every_lane_past_the_old_queue_cutoff() {
         let _owner = OWNER.lock().await;
         let host = Scheduler::default();
         crate::transport::observe_status(&host, 503, Some(2_000));
@@ -707,12 +716,8 @@ mod adaptive_tests {
         ));
         crate::transport::observe_status(&host, 429, Some(6_000));
         let paused_at = tokio::time::Instant::now();
-        let error = host.admit_authenticated_request(true).await.err().unwrap();
-        assert_eq!(error.retry_after_ms, Some(6_000));
-        assert!(error.local_pressure);
-        assert_eq!(paused_at.elapsed(), Duration::ZERO);
-        tokio::time::advance(Duration::from_secs(6)).await;
         assert!(host.admit_authenticated_request(true).await.is_ok());
+        assert_eq!(paused_at.elapsed(), Duration::from_secs(6));
     }
 
     #[tokio::test(start_paused = true)]

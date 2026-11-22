@@ -366,8 +366,8 @@ async fn route(
             state.starts.fetch_add(1, Ordering::SeqCst);
             if state.busy_start.load(Ordering::SeqCst) {
                 return Ok(error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "temporarily_unavailable",
+                    StatusCode::CONFLICT,
+                    "server_busy",
                 ));
             }
             state.start_keys.lock().unwrap().push(
@@ -703,37 +703,20 @@ async fn concurrent_settings_style_control_and_properties_reads_wait_for_infligh
 }
 
 #[tokio::test]
-async fn transient_busy_get_recovers_once_without_replaying_mutations() {
+async fn transient_overload_retries_reads_but_preserves_job_refusals() {
     let _owner = TEST_OWNER.lock().await;
     let agent = Agent::start().await;
     let client = agent.paired().await;
-    agent.state.busy_status.store(1, Ordering::SeqCst);
+    agent.state.busy_status.store(3, Ordering::SeqCst);
     assert_eq!(client.status(true).await.unwrap().state, "stopped");
-    assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 2);
-    agent
-        .state
-        .files
-        .busy_properties
-        .store(true, Ordering::SeqCst);
+    assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 4);
+    agent.state.files.busy_properties.store(true, Ordering::SeqCst);
     assert!(!client.properties_get().await.unwrap().values.is_empty());
     agent.state.busy_start.store(true, Ordering::SeqCst);
-    assert_eq!(
-        client
-            .lifecycle("start", None, "busy-no-replay")
-            .await
-            .unwrap_err()
-            .code,
-        ErrorCode::ServerBusy
-    );
+    let error = client.lifecycle("start", None, "busy-no-replay").await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.reason.as_deref(), Some("server_busy"));
     assert_eq!(agent.state.starts.load(Ordering::SeqCst), 1);
-
-    tokio::time::sleep(std::time::Duration::from_millis(260)).await;
-    agent.state.busy_status.store(2, Ordering::SeqCst);
-    assert_eq!(
-        client.status(true).await.unwrap_err().code,
-        ErrorCode::ServerBusy
-    );
-    assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 4);
 }
 #[tokio::test]
 async fn additive_self_projection_and_status_stream_are_supported() {
@@ -824,20 +807,28 @@ async fn lost_pairing_reply_is_unknown_and_never_automatically_redeemed_again() 
     assert_eq!(agent.state.pairs.load(Ordering::SeqCst), 1);
 }
 #[tokio::test]
-async fn rate_limit_guidance_pauses_background_work_without_a_retry_loop() {
+async fn rate_limit_guidance_is_honored_by_background_reads() {
     let _owner = TEST_OWNER.lock().await;
     let agent = Agent::start().await;
     let client = agent.paired().await;
     agent.state.rate_limit.store(true, Ordering::SeqCst);
-    let error = client.status(false).await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::RateLimited);
-    assert_eq!(error.retry_after_ms, Some(7000));
-    assert!(client.transport.scheduler.paused_for().as_secs() >= 6);
-    assert!(client
-        .console_page_with_priority(None, 100, false)
-        .await
-        .is_err());
+    let read = client.status(false);
+    tokio::pin!(read);
+    tokio::select! {
+        result = &mut read => panic!("finished before retry: {result:?}"),
+        _ = async {
+            while client.transport.scheduler.paused_for().is_zero() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        } => {}
+    }
     assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 1);
+    agent.state.rate_limit.store(false, Ordering::SeqCst);
+    tokio::time::pause();
+    tokio::time::advance(std::time::Duration::from_secs(7)).await;
+    tokio::time::resume();
+    assert_eq!(read.await.unwrap().state, "stopped");
+    assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 2);
 }
 #[tokio::test]
 async fn permission_refusals_are_learned_and_cross_server_challenges_are_not_signed() {

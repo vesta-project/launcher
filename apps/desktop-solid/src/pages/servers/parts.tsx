@@ -3,7 +3,7 @@ import { Metadata } from '../../components/metadata';
 import { Notice, createNoticeRegistry, type NoticeRegistry } from '../../components/notice';
 import './servers.css';
 import { Badge, Button, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { setting } from '../../features/settings/config';
 import { t } from '../../localization';
@@ -16,6 +16,26 @@ import { useServersClock } from '../../features/servers/store';
 import { serverPressure } from '../../features/servers/resources';
 import { headerExplains } from '../../features/servers/shell-model';
 import { useServerShell } from './shell-context';
+
+/** Adds a quiet line to a loading state only after a sustained wait. */
+export function WaitingForHost(props: { when: boolean }) {
+  const [visible, setVisible] = createSignal(false, { name: 'waiting-for-host' });
+  createEffect(() => props.when, (waiting) => {
+    setVisible(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setVisible(true), 3000);
+    return () => clearTimeout(timer);
+  });
+  return <Show when={props.when && visible()}><p data-vesta="server-muted" class="server-panel-note" role="status">{t('servers.waiting-for-host')}</p></Show>;
+}
+
+/** Loading state for the shared resource cache, including reads prefetched before mount. */
+export function HostReadWait(props: { since: number | null }) {
+  const now = useServersClock();
+  return <Show when={props.since !== null && now() - props.since >= 3000}>
+    <p data-vesta="server-muted" class="server-panel-note" role="status">{t('servers.waiting-for-host')}</p>
+  </Show>;
+}
 
 type ConnectionPhase = ServerSnapshot['state']['phase'];
 

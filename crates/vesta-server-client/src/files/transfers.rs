@@ -10,6 +10,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
     sync::{Mutex, OwnedSemaphorePermit, Semaphore},
 };
+const STAGING_SLOTS: usize = 64;
 const STAGING_BYTES: usize = 64 * 1024 * 1024;
 const STAGING_TTL: Duration = Duration::from_secs(3600);
 /// Progress becomes two Tauri events; byte-only thresholds flood fast links and
@@ -36,6 +37,7 @@ struct Candidate {
     owner: String,
     created: Instant,
     _reservation: OwnedSemaphorePermit,
+    _slot: OwnedSemaphorePermit,
 }
 struct Upload {
     owner: String,
@@ -56,6 +58,7 @@ pub struct FileTransfers {
     uploads: Mutex<HashMap<String, Arc<Mutex<Upload>>>>,
     by_id: Mutex<HashMap<String, Arc<Mutex<Upload>>>>,
     staging: Arc<Semaphore>,
+    candidate_slots: Arc<Semaphore>,
 }
 impl Default for FileTransfers {
     fn default() -> Self {
@@ -64,6 +67,7 @@ impl Default for FileTransfers {
             uploads: Default::default(),
             by_id: Default::default(),
             staging: Arc::new(Semaphore::new(STAGING_BYTES)),
+            candidate_slots: Arc::new(Semaphore::new(STAGING_SLOTS)),
         }
     }
 }
@@ -103,66 +107,117 @@ impl FileTransfers {
         file: std::fs::File,
         name: String,
     ) -> Result<UploadCandidate> {
-        let meta = file.metadata().map_err(io_error)?;
-        if !meta.is_file() || meta.len() > MAX_WRITE_BYTES {
+        let mut picked = self.pick_batch(owner, vec![(file, name)]).await?;
+        Ok(picked.pop().expect("one candidate"))
+    }
+
+    /// Reserve a picker batch together: none of its handles can be uploaded until
+    /// the whole batch reaches the UI, so partial reservations could deadlock.
+    pub async fn pick_batch(
+        &self,
+        owner: &str,
+        files: Vec<(std::fs::File, String)>,
+    ) -> Result<Vec<UploadCandidate>> {
+        crate::transport::within_budget(
+            crate::transport::TRANSFER_BUDGET,
+            self.stage_batch(owner, files),
+        )
+        .await
+    }
+
+    async fn stage_batch(
+        &self,
+        owner: &str,
+        files: Vec<(std::fs::File, String)>,
+    ) -> Result<Vec<UploadCandidate>> {
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        if files.len() > STAGING_SLOTS {
             return Err(invalid());
         }
-        self.prune_expired().await;
-        let mut reservation = self
-            .staging
-            .clone()
-            .try_acquire_many_owned(meta.len() as u32)
-            .map_err(|_| Error::new(ErrorCode::ServerBusy).local_pressure())?;
-        let mut source = tokio::fs::File::from_std(file);
-        let (file, stage) = NamedTempFile::new().map_err(io_error)?.into_parts();
-        let mut output = tokio::fs::File::from_std(file);
-        let mut hash = Sha256::new();
-        let mut size = 0u64;
-        let mut buffer = vec![0; 64 * 1024];
-        loop {
-            let count = source.read(&mut buffer).await.map_err(io_error)?;
-            if count == 0 {
-                break;
-            }
-            size += count as u64;
-            if size > MAX_WRITE_BYTES {
+        let mut sources = Vec::with_capacity(files.len());
+        for (file, name) in files {
+            let meta = file.metadata().map_err(io_error)?;
+            if !meta.is_file() || meta.len() > MAX_WRITE_BYTES {
                 return Err(invalid());
             }
-            if size > reservation.num_permits() as u64 {
-                let extra = self
-                    .staging
-                    .clone()
-                    .try_acquire_many_owned((size - reservation.num_permits() as u64) as u32)
-                    .map_err(|_| Error::new(ErrorCode::ServerBusy).local_pressure())?;
-                reservation.merge(extra);
+            sources.push((tokio::fs::File::from_std(file), name, meta.len()));
+        }
+        self.prune_expired().await;
+        let mut buffer = vec![0; 64 * 1024];
+        'batch: loop {
+            let bytes: u64 = sources.iter().map(|(_, _, size)| size).sum();
+            if bytes > STAGING_BYTES as u64 {
+                return Err(invalid());
             }
-            output.write_all(&buffer[..count]).await.map_err(io_error)?;
-            hash.update(&buffer[..count]);
+            let mut slots = self
+                .candidate_slots
+                .clone()
+                .acquire_many_owned(sources.len() as u32)
+                .await
+                .map_err(|_| Error::new(ErrorCode::Internal))?;
+            let mut space = self
+                .staging
+                .clone()
+                .acquire_many_owned(bytes as u32)
+                .await
+                .map_err(|_| Error::new(ErrorCode::Internal))?;
+            let mut staged = Vec::with_capacity(sources.len());
+            for (source, name, expected) in &mut sources {
+                source
+                    .seek(std::io::SeekFrom::Start(0))
+                    .await
+                    .map_err(io_error)?;
+                let (file, stage) = NamedTempFile::new().map_err(io_error)?.into_parts();
+                let mut output = tokio::fs::File::from_std(file);
+                let mut hash = Sha256::new();
+                let mut size = 0u64;
+                while let count @ 1.. = source.read(&mut buffer).await.map_err(io_error)? {
+                    size += count as u64;
+                    if size > MAX_WRITE_BYTES {
+                        return Err(invalid());
+                    }
+                    if size > *expected {
+                        // Release the entire reservation before queuing for a larger one.
+                        let current = source.metadata().await.map_err(io_error)?.len();
+                        *expected = size.max(current);
+                        if *expected > MAX_WRITE_BYTES {
+                            return Err(invalid());
+                        }
+                        continue 'batch;
+                    }
+                    output.write_all(&buffer[..count]).await.map_err(io_error)?;
+                    hash.update(&buffer[..count]);
+                }
+                output.flush().await.map_err(io_error)?;
+                drop(output);
+                staged.push(Candidate {
+                    stage,
+                    name: name.clone(),
+                    size,
+                    hash: format!("{:x}", hash.finalize()),
+                    owner: owner.into(),
+                    created: Instant::now(),
+                    _reservation: space.split(size as usize).expect("batch reserved bytes"),
+                    _slot: slots.split(1).expect("batch reserved slots"),
+                });
+            }
+            let mut candidates = self.candidates.lock().await;
+            return Ok(staged
+                .into_iter()
+                .map(|candidate| {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    let result = UploadCandidate {
+                        local_id: id.clone(),
+                        name: candidate.name.clone(),
+                        size: candidate.size.to_string(),
+                    };
+                    candidates.insert(id, Arc::new(candidate));
+                    result
+                })
+                .collect());
         }
-        output.flush().await.map_err(io_error)?;
-        drop(output);
-        let candidate = Arc::new(Candidate {
-            stage,
-            name,
-            size,
-            hash: format!("{:x}", hash.finalize()),
-            owner: owner.into(),
-            created: Instant::now(),
-            _reservation: reservation,
-        });
-        let id = uuid::Uuid::new_v4().to_string();
-        let result = UploadCandidate {
-            local_id: id.clone(),
-            name: candidate.name.clone(),
-            size: size.to_string(),
-        };
-        let mut candidates = self.candidates.lock().await;
-        candidates.retain(|_, v| v.created.elapsed() < Duration::from_secs(3600));
-        if candidates.len() >= 64 {
-            return Err(Error::new(ErrorCode::ServerBusy));
-        }
-        candidates.insert(id, candidate);
-        Ok(result)
     }
     #[allow(clippy::too_many_arguments)]
     pub async fn begin(
@@ -651,12 +706,9 @@ mod staging_tests {
                 .await
                 .unwrap();
         }
-        let error = transfers
-            .pick("window", source.reopen().unwrap(), "excess.bin".into())
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, ErrorCode::ServerBusy);
-        assert!(error.local_pressure);
+        let mut waiting =
+            Box::pin(transfers.pick("window", source.reopen().unwrap(), "queued.bin".into()));
+        assert!(futures_util::poll!(&mut waiting).is_pending());
         assert_eq!(transfers.staging.available_permits(), 0);
         let paths: Vec<_> = {
             let mut candidates = transfers.candidates.lock().await;
@@ -672,6 +724,30 @@ mod staging_tests {
         // No further picker or begin call is needed, matching the app's idle sweep.
         transfers.prune_expired().await;
         assert!(paths.iter().all(|path| !path.exists()));
+        assert!(transfers.candidates.lock().await.is_empty());
+        assert!(waiting.await.is_ok());
+        assert_eq!(
+            transfers.staging.available_permits(),
+            STAGING_BYTES - MAX_WRITE_BYTES as usize
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_picker_batches_never_queue_behind_their_own_files() {
+        let transfers = FileTransfers::default();
+        let source = NamedTempFile::new().unwrap();
+        source.as_file().set_len(MAX_WRITE_BYTES).unwrap();
+        let files = (0..5)
+            .map(|index| (source.reopen().unwrap(), format!("{index}.bin")))
+            .collect();
+        assert_eq!(
+            transfers
+                .pick_batch("window", files)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidInput
+        );
         assert_eq!(transfers.staging.available_permits(), STAGING_BYTES);
         assert!(transfers.candidates.lock().await.is_empty());
     }

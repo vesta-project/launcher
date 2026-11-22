@@ -357,7 +357,7 @@ impl ServerManager {
         Ok(())
     }
     async fn synchronize_failure(&self, app: &AppHandle, id: &str, error: &Error) {
-        if error.local_pressure {
+        if error.local_pressure || error.reason.as_deref() == Some("host_overloaded") {
             return;
         }
         let Ok(mut snapshot) = self.record(id).await.map(|r| r.snapshot) else {

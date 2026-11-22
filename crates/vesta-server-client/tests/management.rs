@@ -87,7 +87,7 @@ async fn pack_upload_retry_is_bounded_and_refusals_stop_immediately() {
     use vesta_server_client::pack::UploadChunk;
     let _owner = OWNER.lock().await;
     for (status, code, attempts) in [
-        (503, "temporarily_unavailable", 4),
+        (503, "temporarily_unavailable", 5),
         (409, "idempotency_conflict", 1),
         (403, "forbidden", 1),
     ] {

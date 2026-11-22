@@ -2,14 +2,18 @@
 use crate::{
     scheduler::Admission,
     transport::{
-        observe_error, observe_status, retry_after_ms, server_busy_retry_delay, Transport,
+        observe_error, response_overload, retry_after_ms, retry_overload, Transport,
+        REQUEST_BUDGET, TRANSFER_BUDGET,
     },
     Client, Error, ErrorCode, Result,
 };
 use reqwest::{header::HeaderMap, Method};
 use serde_json::Value;
-use std::{sync::Arc, time::Duration};
-use tokio::sync::OwnedSemaphorePermit;
+use std::sync::Arc;
+use tokio::{
+    sync::OwnedSemaphorePermit,
+    time::{timeout_at, Instant},
+};
 
 #[derive(Clone)]
 pub(crate) struct Request {
@@ -23,6 +27,7 @@ pub(crate) struct Request {
 pub(crate) struct Response {
     pub raw: reqwest::Response,
     transport: Arc<Transport>,
+    deadline: Instant,
     _control: Option<Admission>,
     _bulk: Option<(OwnedSemaphorePermit, OwnedSemaphorePermit)>,
 }
@@ -36,11 +41,14 @@ impl Response {
     }
     pub async fn chunk(&mut self) -> Result<Option<bytes::Bytes>> {
         self.transport.check_access()?;
-        let chunk = self.raw.chunk().await.map_err(|e| {
-            let error = self.transport.network_error(e);
-            observe_error(&self.transport.scheduler, &error);
-            error
-        })?;
+        let chunk = timeout_at(self.deadline, self.raw.chunk())
+            .await
+            .map_err(|_| Error::new(ErrorCode::Timeout))?
+            .map_err(|e| {
+                let error = self.transport.network_error(e);
+                observe_error(&self.transport.scheduler, &error);
+                error
+            })?;
         self.transport.check_access()?;
         Ok(chunk)
     }
@@ -72,21 +80,28 @@ impl Transport {
         self: &Arc<Self>,
         input: &Request,
         token: &str,
+        deadline: Instant,
     ) -> Result<Response> {
-        let retryable = input.method == Method::GET && !input.bulk;
-        let result = self.file_request_once(input, token).await;
-        if retryable {
-            if let Err(error) = &result {
-                if let Some(delay) = server_busy_retry_delay(error) {
-                    tokio::time::sleep(delay).await;
-                    return self.file_request_once(input, token).await;
-                }
-            }
-        }
-        result
+        let repeatable = input.method == Method::GET
+            || input.key.is_some()
+            || input.headers.contains_key(reqwest::header::IF_MATCH);
+        timeout_at(
+            deadline,
+            retry_overload(repeatable, || {
+                self.file_request_once(input, token, deadline)
+            }),
+        )
+        .await
+        .map_err(|_| Error::new(ErrorCode::Timeout))?
     }
 
-    async fn file_request_once(self: &Arc<Self>, input: &Request, token: &str) -> Result<Response> {
+    async fn file_request_once(
+        self: &Arc<Self>,
+        input: &Request,
+        token: &str,
+        deadline: Instant,
+    ) -> Result<Response> {
+        self.check_access()?;
         if self.expected.is_none() {
             return Err(Error::new(ErrorCode::TlsFailed));
         }
@@ -107,10 +122,6 @@ impl Transport {
             .bearer_auth(token)
             .headers(input.headers.clone())
             .body(input.body.clone());
-        if input.bulk {
-            // Long downloads remain streamed; this is a deadline, not a buffer limit.
-            request = request.timeout(Duration::from_secs(3600));
-        }
         if let Some(key) = &input.key {
             request = request.header("Idempotency-Key", key);
         }
@@ -129,7 +140,6 @@ impl Transport {
                 .get("retry-after")
                 .and_then(|v| v.to_str().ok()),
         );
-        let status_pressure = observe_status(&self.scheduler, status.as_u16(), retry);
         if status.is_success() && input.method == Method::GET {
             if let Some(admission) = &control {
                 admission.read_completed(sent_at.elapsed());
@@ -138,6 +148,7 @@ impl Transport {
         let response = Response {
             raw,
             transport: self.clone(),
+            deadline,
             _control: control,
             _bulk: bulk,
         };
@@ -145,8 +156,16 @@ impl Transport {
             if input.method != Method::GET && matches!(status.as_u16(), 502 | 504) {
                 return Err(Error::new(ErrorCode::OutcomeUnknown));
             }
-            let bytes = response.bytes(64 * 1024).await?;
+            let bytes = response.bytes(64 * 1024).await.map_err(|error| {
+                response_overload(Some(&self.scheduler), status.as_u16(), retry, &Value::Null)
+                    .unwrap_or(error)
+            })?;
             let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            if let Some(error) =
+                response_overload(Some(&self.scheduler), status.as_u16(), retry, &value)
+            {
+                return Err(error);
+            }
             let error = Error::wire(
                 status.as_u16(),
                 value
@@ -157,9 +176,7 @@ impl Transport {
             )
             .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
             .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
-            if !status_pressure {
-                observe_error(&self.scheduler, &error);
-            }
+            observe_error(&self.scheduler, &error);
             return Err(error);
         }
         Ok(response)
@@ -167,11 +184,27 @@ impl Transport {
 }
 impl Client {
     pub(crate) async fn file_request(&self, input: Request) -> Result<Response> {
+        let budget = if input.bulk {
+            TRANSFER_BUDGET
+        } else {
+            REQUEST_BUDGET
+        };
+        let deadline = Instant::now() + budget;
+        timeout_at(deadline, self.file_request_with_session(input, deadline))
+            .await
+            .map_err(|_| Error::new(ErrorCode::Timeout))?
+    }
+
+    async fn file_request_with_session(
+        &self,
+        input: Request,
+        deadline: Instant,
+    ) -> Result<Response> {
         let mut token = self.token(None).await?;
-        let result = self.transport.file_request(&input, &token).await;
+        let result = self.transport.file_request(&input, &token, deadline).await;
         if result.as_ref().is_err_and(|e| e.session_needs_renewal()) {
             token = self.token(Some(&token)).await?;
-            return self.transport.file_request(&input, &token).await;
+            return self.transport.file_request(&input, &token, deadline).await;
         }
         result
     }

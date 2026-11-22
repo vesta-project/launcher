@@ -34,6 +34,7 @@ interface ResourceEntry {
   readers: number;
   retained: number;
   active?: AbortController;
+  startedAt?: number;
   failures: number;
   revision: number;
   retryAt: number;
@@ -74,12 +75,25 @@ function keyedSignal<T>(name: string, initial: T) {
 }
 
 const versions = keyedSignal<number>('server-resources:version', 0);
+const loadingSince = keyedSignal<number | null>('server-resources:loading-since', null);
 const pressures = keyedSignal<readonly Pressure[]>('server-resources:pressure', []);
 
 /** A failure belongs to its resource; unrelated successful reads cannot erase it. */
 export const serverPressure = (id: ConnectionId): Pressure | null => pressures.get(id)
   .filter((pressure) => pressure.untilMs > Date.now())
   .reduce<Pressure | null>((latest, pressure) => !latest || pressure.untilMs > latest.untilMs ? pressure : latest, null);
+
+/** The oldest unfinished read that is blocking a mounted view. */
+export const serverLoadingSince = (id: ConnectionId) => loadingSince.get(id);
+
+function publishLoading(id: ConnectionId) {
+  let oldest: number | null = null;
+  for (const [key, entry] of knownKeys) {
+    if (entry.id !== id || !entry.readers || entry.startedAt === undefined || serverResourceCache.peek(key)?.hasData) continue;
+    oldest = oldest === null ? entry.startedAt : Math.min(oldest, entry.startedAt);
+  }
+  if (untrack(() => loadingSince.get(id)) !== oldest) loadingSince.set(id, oldest);
+}
 
 function publishPressure(id: ConnectionId) {
   pressures.set(id, [...knownKeys.values()].filter((entry) => entry.id === id && entry.pressure).map((entry) => entry.pressure!));
@@ -90,8 +104,8 @@ function evict(key: string) {
   if (!entry) return;
   clearTimeout(entry.timer);
   knownKeys.delete(key);
-  if ([...knownKeys.values()].some((other) => other.id === entry.id)) publishPressure(entry.id);
-  else { versions.delete(entry.id); pressures.delete(entry.id); }
+  if ([...knownKeys.values()].some((other) => other.id === entry.id)) { publishPressure(entry.id); publishLoading(entry.id); }
+  else { versions.delete(entry.id); pressures.delete(entry.id); loadingSince.delete(entry.id); }
 }
 
 function scheduleRetry(key: string, entry: ResourceEntry) {
@@ -140,6 +154,8 @@ function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
       const revision = next.revision;
       const active = def.cancellable ? new AbortController() : undefined;
       next.active = active;
+      next.startedAt = Date.now();
+      publishLoading(id);
       if (active && !next.readers && !next.retained) cancelIfUnused(key, next);
       try {
         const value = await def.load(id, args as A, active?.signal);
@@ -168,6 +184,8 @@ function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
         throw reason;
       } finally {
         next.active = undefined;
+        next.startedAt = undefined;
+        if (knownKeys.get(key) === next) publishLoading(id);
       }
     }, readers: 0, retained: 0, failures: 0, revision: 0, retryAt: 0, error: null };
     entry = next;
@@ -209,6 +227,7 @@ export function releaseServerResources(id: ConnectionId) {
   }
   versions.delete(id);
   pressures.delete(id);
+  loadingSince.delete(id);
 }
 
 /** Cache ownership counts for bounded-lifetime checks. */
@@ -237,7 +256,7 @@ export function prefetchServerResource<T, A>(id: ConnectionId, def: ServerResour
 }
 
 /** Put a known value in the cache, e.g. the result of a mutation. */
-export function seedServerResource<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, value: T, args?: A) {
+export function seedServerResource<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, value: T, args?: A, fresh = true) {
   const { key, entry } = track(id, def, args);
   entry.revision++;
   entry.failures = 0;
@@ -245,9 +264,10 @@ export function seedServerResource<T, A>(id: ConnectionId, def: ServerResourceDe
   entry.error = null;
   entry.pressure = undefined;
   clearTimeout(entry.timer);
-  try { serverResourceCache.seed(key, value); }
+  try { serverResourceCache.seed(key, value, fresh); }
   catch (reason) { if (!serverResourceCache.peek(key)) evict(key); throw reason; }
   publishPressure(id);
+  publishLoading(id);
 }
 
 export interface ServerResourceState<T> {
@@ -310,10 +330,16 @@ export function useServerResource<T, A = undefined>(
         if (!serverResourceCache.peek(current.key)) evict(current.key);
         throw reason;
       }
-      if (current.enabled) void run(current.key, false);
+      if (current.enabled) {
+        publishLoading(entry.id);
+        void run(current.key, false);
+      }
       return () => {
         stop();
-        if (current.enabled) entry.readers--;
+        if (current.enabled) {
+          entry.readers--;
+          publishLoading(entry.id);
+        }
         if (!entry.readers) {
           clearTimeout(entry.timer);
           entry.timer = undefined;

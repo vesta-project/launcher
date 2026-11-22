@@ -56,17 +56,17 @@ async fn a_large_backlog_waits_and_cancellation_preserves_tokens() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn prolonged_capacity_pressure_settles_within_a_bounded_deadline() {
+async fn admission_keeps_waiting_until_the_caller_cancels() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
     let _held: Vec<_> = (0..3).map(|_| scheduler.admit(true).unwrap()).collect();
-    let error = tokio::time::timeout(Duration::from_secs(6), scheduler.admit_request(true))
+    let mut waiting = Box::pin(scheduler.admit_request(true));
+    assert!(tokio::time::timeout(Duration::from_secs(6), &mut waiting)
         .await
-        .unwrap()
-        .err()
-        .unwrap();
-    assert_eq!(error.code, ErrorCode::ServerBusy);
-    assert!(error.local_pressure);
+        .is_err());
+    drop(waiting);
+    drop(_held);
+    assert!(scheduler.admit_request(true).await.is_ok());
 }
 
 #[test]
@@ -116,13 +116,9 @@ async fn authenticated_panels_have_a_session_budget_and_respect_server_backoff()
     }
     assert!(scheduler.admit(true).is_err());
     scheduler.pause(60_000);
-    let error = scheduler
-        .admit_authenticated_request(true)
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(error.code, ErrorCode::RateLimited);
-    assert!(error.retry_after_ms.unwrap() > 50_000);
+    let started = tokio::time::Instant::now();
+    assert!(scheduler.admit_authenticated_request(true).await.is_ok());
+    assert_eq!(started.elapsed(), Duration::from_secs(60));
 }
 
 #[tokio::test(start_paused = true)]
@@ -185,12 +181,12 @@ async fn global_lanes_sum_to_twelve_and_cancellation_restores_urgent_waiters() {
     assert!(tokio::time::timeout(Duration::from_millis(20), &mut second)
         .await
         .is_err());
-    let error = schedulers[0]
-        .admit_priority_request(RequestPriority::Urgent, true)
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(error.code, ErrorCode::ServerBusy);
+    assert!(tokio::time::timeout(
+        Duration::from_secs(6),
+        schedulers[0].admit_priority_request(RequestPriority::Urgent, true),
+    )
+    .await
+    .is_err());
     drop((first, second, a, b, reads));
     assert!(schedulers[0]
         .admit_priority_request(RequestPriority::Urgent, true)
@@ -214,13 +210,15 @@ async fn urgent_requests_share_pause_and_anonymous_token_budget() {
     assert!(scheduler.admit_authenticated_request(true).await.is_ok());
     drop(urgent);
     scheduler.pause(60_000);
-    for authenticated in [false, true] {
-        let error = scheduler
-            .admit_priority_request(RequestPriority::Urgent, authenticated)
-            .await
-            .err()
-            .unwrap();
-        assert_eq!(error.code, ErrorCode::RateLimited);
-        assert!(error.retry_after_ms.unwrap() > 50_000);
-    }
+    let start = tokio::time::Instant::now();
+    let anonymous = scheduler
+        .admit_priority_request(RequestPriority::Urgent, false)
+        .await
+        .unwrap();
+    assert_eq!(start.elapsed(), Duration::from_secs(60));
+    drop(anonymous);
+    assert!(scheduler
+        .admit_priority_request(RequestPriority::Urgent, true)
+        .await
+        .is_ok());
 }

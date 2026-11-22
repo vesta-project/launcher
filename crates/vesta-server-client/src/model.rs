@@ -38,6 +38,8 @@ pub struct Error {
     /// does not blame the server for the launcher's own request pacing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_pressure: bool,
+    #[serde(skip)]
+    pub(crate) overloaded: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,6 +158,7 @@ impl Error {
             code,
             retry_after_ms: None,
             local_pressure: false,
+            overloaded: false,
             reason: None,
             details: None,
             issue: None,
@@ -225,6 +228,7 @@ impl Error {
             code,
             retry_after_ms,
             local_pressure: false,
+            overloaded: false,
             reason,
             details: None,
             issue: None,

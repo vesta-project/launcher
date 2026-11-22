@@ -21,7 +21,7 @@ use crate::{
     auth::{self, Challenge, DeviceSigner, Enrollment, Session},
     model::*,
     operations::{device_intent_key, generation, intent_key},
-    transport::{Socket, Transport},
+    transport::{request_budget, within_budget, Socket, Transport},
     Error, ErrorCode, Result,
 };
 use reqwest::Method;
@@ -345,6 +345,22 @@ impl Client {
         self.refused.lock().await.clone()
     }
     pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        key: Option<&str>,
+        interactive: bool,
+        capability: &str,
+    ) -> Result<Value> {
+        within_budget(
+            request_budget(path),
+            self.request_with_session(method, path, body, key, interactive, capability),
+        )
+        .await
+    }
+
+    async fn request_with_session(
         &self,
         method: Method,
         path: &str,

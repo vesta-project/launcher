@@ -186,7 +186,7 @@ export interface Pressure {
  * actionable errors always show where they happened.
  */
 export function headerExplains(error: { code: ServerErrorCode; reason?: string | null } | null | undefined, snapshot: Pick<ServerSnapshot, 'state'>, pressure: Pressure | null, nowMs: number): boolean {
-  if (error?.reason?.startsWith('content_') || error?.reason?.startsWith('pack_')) return false;
+  if (error?.reason === 'host_overloaded' || error?.reason?.startsWith('content_') || error?.reason?.startsWith('pack_')) return false;
   if (!error || !isQuietError(error.code)) return false;
   if (snapshot.state.phase !== 'online') return true;
   if (snapshot.state.rateLimitedUntilMs && snapshot.state.rateLimitedUntilMs > nowMs) return true;

@@ -113,6 +113,7 @@ export function serverErrorPresentation(reason: unknown) {
     ? issueReasons[error.issue.rule] : undefined;
   const providerReason = providerDetails(error)?.reason ?? issueReason ?? error.reason;
   if (providerReason && Object.hasOwn(providerFailureMessages, providerReason)) return {message:providerFailureMessages[providerReason]!, action:'none' as const};
+  if (error.reason === 'host_overloaded') return { message: 'servers.error.host-overloaded' as MessageId, action: 'retry' as const };
   if (error.reason && Object.hasOwn(knownServerErrors, error.reason)) return knownServerErrors[error.reason]!;
   if (error.reason && Object.hasOwn(packReasons, error.reason)) return packReasons[error.reason]!;
   if (error.reason === 'content_provider_not_configured')

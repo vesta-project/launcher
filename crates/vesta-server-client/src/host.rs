@@ -3,7 +3,10 @@ use crate::{
     auth::DeviceSigner,
     endpoint::Endpoint,
     scheduler::{RequestPriority, Scheduler},
-    transport::{observe_error, observe_status, retry_after_ms},
+    transport::{
+        observe_error, response_overload, retry_after_ms, retry_overload, within_budget,
+        REQUEST_BUDGET,
+    },
     Error, ErrorCode, Result,
 };
 use hyper::{body::HttpBody, Body, Request};
@@ -235,7 +238,7 @@ impl Connection {
                     .unwrap_or_default(),
             ))
             .map_err(network)?;
-        tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::time::timeout(REQUEST_BUDGET, async {
             let mut response = self.sender.send_request(request).await.map_err(network)?;
             let status = response.status().as_u16();
             let retry = retry_after_ms(
@@ -244,24 +247,28 @@ impl Connection {
                     .get("retry-after")
                     .and_then(|h| h.to_str().ok()),
             );
-            let status_pressure = self
-                .scheduler
-                .as_ref()
-                .is_some_and(|s| observe_status(s, status, retry));
+            let overload = |body: &Value| response_overload(self.scheduler.as_deref(), status, retry, body);
             let mut bytes = Vec::new();
             while let Some(chunk) = response.body_mut().data().await {
-                let chunk = chunk.map_err(network)?;
+                let chunk = chunk.map_err(|error| {
+                    overload(&Value::Null).unwrap_or_else(|| network(error))
+                })?;
                 if bytes.len() + chunk.len() > 1024 * 1024 {
-                    return Err(invalid());
+                    return Err(overload(&Value::Null).unwrap_or_else(invalid));
                 }
                 bytes.extend_from_slice(&chunk);
             }
             let v: Value = if bytes.is_empty() {
                 Value::Null
             } else {
-                serde_json::from_slice(&bytes).map_err(|_| invalid())?
+                serde_json::from_slice(&bytes).map_err(|_| {
+                    overload(&Value::Null).unwrap_or_else(invalid)
+                })?
             };
             if !(200..300).contains(&status) {
+                if let Some(error) = overload(&v) {
+                    return Err(error);
+                }
                 let error = Error::wire(
                     status,
                     v.pointer("/error/code")
@@ -270,7 +277,7 @@ impl Connection {
                     retry,
                 )
                 .with_wire_reason(v.pointer("/error/reason").unwrap_or(&Value::Null));
-                if let Some(scheduler) = self.scheduler.as_ref().filter(|_| !status_pressure) {
+                if let Some(scheduler) = self.scheduler.as_ref() {
                     observe_error(scheduler, &error);
                 }
                 return Err(error);
@@ -361,6 +368,10 @@ impl HostSession {
     }
     pub async fn token(&self, rejected: Option<&str>) -> Result<Zeroizing<String>> {
         // Hold across renewal: all server clients sharing this host join one proof.
+        within_budget(REQUEST_BUDGET, self.renew_token(rejected)).await
+    }
+
+    async fn renew_token(&self, rejected: Option<&str>) -> Result<Zeroizing<String>> {
         let mut session = self.session.lock().await;
         if let Some(s) = session.as_ref() {
             if s.expires > crate::now_ms() + 120_000 && rejected != Some(s.token.as_str()) {
@@ -407,6 +418,22 @@ impl HostSession {
         revision: Option<&str>,
         key: Option<&str>,
     ) -> Result<Value> {
+        within_budget(
+            REQUEST_BUDGET,
+            self.call_with_session(method, path, body, revision, key),
+        )
+        .await
+    }
+
+    async fn call_with_session(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        revision: Option<&str>,
+        key: Option<&str>,
+    ) -> Result<Value> {
+        let repeatable = method == "GET" || revision.is_some() || key.is_some();
         let key = key
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -432,12 +459,10 @@ impl HostSession {
             }
             result
         };
-        let result = call(token.clone(), body.clone()).await;
-        if result
-            .as_ref()
-            .is_err_and(|e| e.code == ErrorCode::CredentialsRejected)
-        {
-            return call(self.token(Some(&token)).await?, body).await;
+        let result = retry_overload(repeatable, || call(token.clone(), body.clone())).await;
+        if result.as_ref().is_err_and(|error| error.code == ErrorCode::CredentialsRejected) {
+            let refreshed = self.token(Some(&token)).await?;
+            return retry_overload(repeatable, || call(refreshed.clone(), body.clone())).await;
         }
         result
     }

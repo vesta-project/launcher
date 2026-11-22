@@ -68,6 +68,30 @@ fn read_ttl(path: &str) -> Duration {
     }
 }
 
+pub(crate) const REQUEST_BUDGET: Duration = Duration::from_secs(60);
+pub(crate) const TRANSFER_BUDGET: Duration = Duration::from_secs(3630);
+
+pub(crate) fn request_budget(path: &str) -> Duration {
+    match path {
+        "/api/v3/manage/pack/install/plan"
+        | "/api/v3/manage/pack/install/apply"
+        | "/api/v3/manage/pack/archive/inspect"
+        | "/api/v3/manage/pack/draft/uploads/begin"
+        | "/api/v3/manage/pack/draft/uploads/chunk"
+        | "/api/v3/manage/pack/draft/uploads/finish" => TRANSFER_BUDGET,
+        _ => REQUEST_BUDGET,
+    }
+}
+
+pub(crate) async fn within_budget<T>(
+    budget: Duration,
+    request: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::time::timeout(budget, request)
+        .await
+        .map_err(|_| Error::new(ErrorCode::Timeout))?
+}
+
 pub(crate) fn retry_after_ms(value: Option<&str>) -> Option<u64> {
     let value = value?.trim();
     value
@@ -80,13 +104,96 @@ pub(crate) fn retry_after_ms(value: Option<&str>) -> Option<u64> {
         })
 }
 
-pub(crate) fn observe_status(scheduler: &Scheduler, status: u16, retry: Option<u64>) -> bool {
-    match status {
-        429 => scheduler.pause(retry.unwrap_or(60_000)),
-        503 => scheduler.observe_pressure(retry),
-        _ => return false,
+pub(crate) fn observe_status(scheduler: &Scheduler, status: u16, retry: Option<u64>) {
+    if matches!(status, 429 | 503) {
+        scheduler.observe_pressure(retry);
     }
-    true
+}
+
+pub(crate) fn response_overload(
+    scheduler: Option<&Scheduler>,
+    status: u16,
+    retry: Option<u64>,
+    body: &Value,
+) -> Option<Error> {
+    if !matches!(status, 429 | 503) {
+        return None;
+    }
+    // Some older Hosts use these statuses for typed domain refusals.
+    let typed_refusal = [body.pointer("/error/code"), body.pointer("/error/reason")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|reason| {
+            matches!(
+                reason,
+                "worker_unavailable"
+                    | "management_unavailable"
+                    | "players_file_malformed"
+                    | "players_file_too_large"
+                    | "players_file_unavailable"
+                    | "minecraft_busy"
+                    | "minecraft_unavailable"
+                    | "minecraft_rate_limited"
+                    | "software_runtime_unavailable"
+                    | "pack_storage_low"
+            )
+        });
+    if typed_refusal {
+        return None;
+    }
+    if let Some(scheduler) = scheduler {
+        observe_status(scheduler, status, retry);
+    }
+    Some(overload_error(status, retry))
+}
+
+fn overload_error(status: u16, retry: Option<u64>) -> Error {
+    let mut error = Error::wire(status, "host_overloaded", retry);
+    error.overloaded = true;
+    error
+}
+
+pub(crate) async fn retry_overload<T, F: std::future::Future<Output = Result<T>>>(
+    repeatable: bool,
+    send: impl FnMut() -> F,
+) -> Result<T> {
+    retry_request(repeatable, false, send).await
+}
+
+async fn retry_request<T, F: std::future::Future<Output = Result<T>>>(
+    repeatable: bool,
+    upload_receipt: bool,
+    mut send: impl FnMut() -> F,
+) -> Result<T> {
+    for attempt in 0..=4 {
+        let result = send().await;
+        let Err(error) = &result else { return result };
+        if !repeatable || !error.overloaded {
+            if let Some(delay) = upload_receipt
+                .then(|| upload_retry_delay(error, attempt))
+                .flatten()
+            {
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            return result;
+        }
+        if attempt == 4 {
+            let mut timeout = Error::new(ErrorCode::Timeout);
+            timeout.retry_after_ms = error.retry_after_ms;
+            return Err(timeout);
+        }
+        let delay = error.retry_after_ms.map_or_else(
+            || {
+                let jitter = uuid::Uuid::new_v4().as_bytes()[0] as u64;
+                Duration::from_millis(250 * (1 << attempt) + jitter)
+            },
+            Duration::from_millis,
+        );
+        tokio::time::sleep(delay).await;
+    }
+    unreachable!("the final attempt returns");
 }
 
 pub(crate) fn observe_error(scheduler: &Scheduler, error: &Error) {
@@ -97,19 +204,9 @@ pub(crate) fn observe_error(scheduler: &Scheduler, error: &Error) {
     }
 }
 
-pub(crate) fn server_busy_retry_delay(error: &Error) -> Option<Duration> {
-    if error.code != ErrorCode::ServerBusy || error.local_pressure {
-        return None;
-    }
-    let delay = error
-        .retry_after_ms
-        .map(Duration::from_millis)
-        .unwrap_or(Duration::from_millis(150));
-    (delay <= Duration::from_secs(2)).then_some(delay)
-}
-
 fn upload_retry_delay(error: &Error, attempt: u32) -> Option<Duration> {
     if attempt >= 3
+        || (error.code == ErrorCode::ServerBusy && !error.overloaded)
         || !matches!(
             error.code,
             ErrorCode::RateLimited
@@ -142,6 +239,13 @@ enum ReadEntry {
     Pending(WeakShared<ReadFuture>, RequestClass),
     Complete(Instant, Result<Value>),
 }
+#[derive(Clone)]
+struct Validator {
+    credential: Option<String>,
+    tag: String,
+    data: Value,
+}
+
 pub struct Transport {
     access_guard: Mutex<Option<Arc<dyn Fn() -> bool + Send + Sync>>>,
     pub(crate) host: Option<Arc<crate::host::HostSession>>,
@@ -153,7 +257,7 @@ pub struct Transport {
     observed: Arc<Mutex<Option<String>>>,
     pub scheduler: Arc<Scheduler>,
     reads: tokio::sync::Mutex<HashMap<String, ReadEntry>>,
-    validators: tokio::sync::Mutex<HashMap<String, (String, Value)>>,
+    validators: tokio::sync::Mutex<HashMap<String, Validator>>,
 }
 impl Transport {
     pub fn new(endpoint: Endpoint, expected: Option<String>) -> Result<Arc<Self>> {
@@ -175,7 +279,6 @@ impl Transport {
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(15))
             .pool_max_idle_per_host(2)
             .pool_idle_timeout(Duration::from_secs(30))
             .tcp_keepalive(Duration::from_secs(30))
@@ -411,9 +514,9 @@ impl Transport {
         key: Option<&str>,
         class: &RequestClass,
     ) -> Result<Value> {
-        // Upload receipts are durable and bound to the body and idempotency key.
-        // Retry the same chunk after pacing or a lost reply; never restart the upload.
-        let upload = method == Method::POST
+        let send = || self.execute_once(method.clone(), path, token, body.clone(), key, class);
+        // Pack upload receipts are durable and cover lost replies as well as overload.
+        let upload_receipt = method == Method::POST
             && key.is_some()
             && matches!(
                 path,
@@ -421,37 +524,11 @@ impl Transport {
                     | "/api/v3/manage/pack/draft/uploads/chunk"
                     | "/api/v3/manage/pack/draft/uploads/finish"
             );
-        if upload {
-            for attempt in 0..4 {
-                let result = self
-                    .execute_once(method.clone(), path, token, body.clone(), key, class)
-                    .await;
-                let delay = result
-                    .as_ref()
-                    .err()
-                    .and_then(|error| upload_retry_delay(error, attempt));
-                match delay {
-                    Some(delay) => tokio::time::sleep(delay).await,
-                    None => return result,
-                }
-            }
-            unreachable!("the last upload attempt never retries");
-        }
-        let read = method == Method::GET;
-        let result = self
-            .execute_once(method.clone(), path, token, body.clone(), key, class)
-            .await;
-        if read && class.priority() == RequestPriority::Foreground {
-            if let Err(error) = &result {
-                if let Some(delay) = server_busy_retry_delay(error) {
-                    tokio::time::sleep(delay).await;
-                    return self
-                        .execute_once(method, path, token, body, key, class)
-                        .await;
-                }
-            }
-        }
-        result
+        within_budget(
+            request_budget(path),
+            retry_request(method == Method::GET || key.is_some(), upload_receipt, send),
+        )
+        .await
     }
 
     async fn execute_once(
@@ -498,27 +575,28 @@ impl Transport {
         let conditional = method == Method::GET
             && matches!(
                 path,
-                "/api/v3/manage/server/status" | "/api/v3/manage/metrics/current"
+                "/api/v3/manage/server/status"
+                    | "/api/v3/manage/metrics/current"
+                    | "/api/v3/manage/roles"
+                    | "/api/v3/manage/roles/capabilities"
             );
+        let credential = if conditional {
+            token.map(|value| trust::leaf_fingerprint(value.as_bytes()))
+        } else {
+            None
+        };
         let validator = if conditional {
-            self.validators.lock().await.get(path).cloned()
+            self.validators
+                .lock()
+                .await
+                .get(path)
+                .filter(|validator| validator.credential == credential)
+                .cloned()
         } else {
             None
         };
         self.check_access()?;
         let mut request = self.http.request(method, self.endpoint.route(path)?);
-        if mutation
-            && matches!(
-                path,
-                "/api/v3/manage/pack/install/plan"
-                    | "/api/v3/manage/pack/install/apply"
-                    | "/api/v3/manage/pack/archive/inspect"
-                    | "/api/v3/manage/pack/draft/uploads/finish"
-            )
-        {
-            // Match the agent's hour-long pack budget, including slow large downloads.
-            request = request.timeout(Duration::from_secs(3630));
-        }
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -528,8 +606,8 @@ impl Transport {
         if let Some(key) = key {
             request = request.header("Idempotency-Key", key);
         }
-        if let Some((tag, _)) = &validator {
-            request = request.header("If-None-Match", tag);
+        if let Some(validator) = &validator {
+            request = request.header("If-None-Match", &validator.tag);
         }
         let sent_at = tokio::time::Instant::now();
         let mut response = self.send_fallback(request, path).await?;
@@ -550,13 +628,15 @@ impl Transport {
                 .get("retry-after")
                 .and_then(|v| v.to_str().ok()),
         );
-        let status_pressure = observe_status(&self.scheduler, status.as_u16(), retry);
+        let overload =
+            |body: &Value| response_overload(Some(&self.scheduler), status.as_u16(), retry, body);
+
         if !mutation && (status.is_success() || status == StatusCode::NOT_MODIFIED) {
             permit.read_completed(sent_at.elapsed());
         }
         if status == StatusCode::NOT_MODIFIED {
             return validator
-                .map(|v| v.1)
+                .map(|validator| validator.data)
                 .ok_or_else(|| Error::new(ErrorCode::Unsupported));
         }
         let tag = response
@@ -565,7 +645,9 @@ impl Transport {
             .and_then(|v| v.to_str().ok())
             .filter(|v| v.len() <= 128)
             .map(str::to_owned);
-        let body_limit = if path.starts_with("/api/v3/manage/pack/")
+        let body_limit = if matches!(status.as_u16(), 429 | 503) {
+            64 * 1024
+        } else if path.starts_with("/api/v3/manage/pack/")
             || path.split('?').next() == Some("/api/v3/manage/content")
         {
             32 * 1024 * 1024
@@ -579,6 +661,9 @@ impl Transport {
             .content_length()
             .is_some_and(|n| n > body_limit as u64)
         {
+            if let Some(error) = overload(&Value::Null) {
+                return Err(error);
+            }
             return Err(Error::new(if uncertain_gateway {
                 ErrorCode::OutcomeUnknown
             } else {
@@ -587,13 +672,18 @@ impl Transport {
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|e| {
-            if uncertain_gateway {
+            if let Some(error) = overload(&Value::Null) {
+                error
+            } else if uncertain_gateway {
                 Error::new(ErrorCode::OutcomeUnknown)
             } else {
                 self.network_error(e)
             }
         })? {
             if bytes.len() + chunk.len() > body_limit {
+                if let Some(error) = overload(&Value::Null) {
+                    return Err(error);
+                }
                 return Err(Error::new(if uncertain_gateway {
                     ErrorCode::OutcomeUnknown
                 } else {
@@ -603,7 +693,9 @@ impl Transport {
             bytes.extend_from_slice(&chunk);
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| {
-            if uncertain_gateway {
+            if let Some(error) = overload(&Value::Null) {
+                error
+            } else if uncertain_gateway {
                 Error::new(ErrorCode::OutcomeUnknown)
             } else if status.is_success() {
                 Error::new(ErrorCode::Unsupported)
@@ -628,6 +720,9 @@ impl Transport {
             return Err(Error::new(ErrorCode::OutcomeUnknown));
         }
         if !status.is_success() {
+            if let Some(error) = overload(&value) {
+                return Err(error);
+            }
             let mut error = Error::wire_for_route(
                 status.as_u16(),
                 value
@@ -655,9 +750,7 @@ impl Transport {
             {
                 self.invalidate_reads();
             }
-            if !status_pressure {
-                observe_error(&self.scheduler, &error);
-            }
+            observe_error(&self.scheduler, &error);
             return Err(error);
         }
         // Auth and pending setup use plain DTOs. Setup decoding is strict and
@@ -684,16 +777,24 @@ impl Transport {
         }
         if conditional {
             if let Some(tag) = tag {
-                self.validators
-                    .lock()
-                    .await
-                    .insert(path.to_owned(), (tag, data.clone()));
+                self.validators.lock().await.insert(
+                    path.to_owned(),
+                    Validator {
+                        credential,
+                        tag,
+                        data: data.clone(),
+                    },
+                );
             }
         }
         self.check_access()?;
         Ok(data)
     }
     pub async fn socket(&self, path: &str, token: &str) -> Result<Socket> {
+        within_budget(REQUEST_BUDGET, self.connect_socket(path, token)).await
+    }
+
+    async fn connect_socket(&self, path: &str, token: &str) -> Result<Socket> {
         self.check_access()?;
         let mut last = Error::new(ErrorCode::Unreachable);
         for url in self.routes(path)? {
@@ -836,7 +937,11 @@ mod priority_tests {
         // File requests reach the same guard before constructing a credentialed request.
         assert_eq!(
             transport
-                .file_request(&input, "old-session")
+                .file_request(
+                    &input,
+                    "old-session",
+                    tokio::time::Instant::now() + REQUEST_BUDGET
+                )
                 .await
                 .err()
                 .unwrap()
@@ -844,6 +949,54 @@ mod priority_tests {
             ErrorCode::CredentialsRejected
         );
     }
+    #[tokio::test(start_paused = true)]
+    async fn retries_follow_guidance_inside_the_request_budget() {
+        let start = tokio::time::Instant::now();
+        let mut attempts = 0;
+        let result = within_budget(
+            REQUEST_BUDGET,
+            retry_overload(true, || {
+                attempts += 1;
+                std::future::ready(if attempts <= 3 {
+                    Err(overload_error(503, Some(2_000)))
+                } else {
+                    Ok("recovered")
+                })
+            }),
+        )
+        .await;
+        assert_eq!(result.unwrap(), "recovered");
+        assert_eq!(start.elapsed(), Duration::from_secs(6));
+
+        let start = tokio::time::Instant::now();
+        attempts = 0;
+        let result = within_budget(
+            REQUEST_BUDGET,
+            retry_overload(true, || {
+                attempts += 1;
+                std::future::ready(Err::<(), _>(overload_error(429, Some(600_000))))
+            }),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code, ErrorCode::Timeout);
+        assert_eq!(attempts, 1);
+        assert_eq!(start.elapsed(), REQUEST_BUDGET);
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_http_date() {
+        assert_eq!(retry_after_ms(Some(" 2 ")), Some(2000));
+        let date = (chrono::Utc::now() + chrono::TimeDelta::seconds(10))
+            .format("%a, %d %b %Y %H:%M:%S GMT")
+            .to_string();
+        assert!(matches!(retry_after_ms(Some(&date)), Some(8_000..=10_000)));
+        assert_eq!(
+            retry_after_ms(Some("Sat, 01 Jan 2000 00:00:00 GMT")),
+            Some(0)
+        );
+        assert_eq!(retry_after_ms(Some("no guidance")), None);
+    }
+
     #[test]
     fn archive_upload_can_wait_out_a_session_rate_window() {
         let mut error = Error::wire(429, "rate_limited", Some(60_000));

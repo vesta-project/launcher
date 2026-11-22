@@ -7,7 +7,7 @@ import { initials, serverArt } from '../../features/servers/art';
 import { lifecycleControls, uptimeNow } from '../../features/servers/model';
 import { serverContactAt } from '../../features/servers/contact';
 import { gate } from '../../features/servers/capabilities';
-import { serverPressure, useServerResource } from '../../features/servers/resources';
+import { serverLoadingSince, serverPressure, useServerResource } from '../../features/servers/resources';
 import { sleepPolicyResource } from '../../features/servers/server-resources';
 import { headerNotice, joinAddress, knownPlayerCount } from '../../features/servers/shell-model';
 import { sleepingMessage } from '../../features/servers/sleep-model';
@@ -15,7 +15,7 @@ import { serverIcon, serverRefreshing, updateServer, useServersClock } from '../
 import type { ServerSnapshot } from '../../features/servers/native';
 import { actionIcons, actionLabels, useLifecycle, type Lifecycle, type SubmittableAction } from './lifecycle';
 import { KillDialog, StartKillButton } from './kill';
-import { Sensitive } from './parts';
+import { HostReadWait, Sensitive } from './parts';
 import { refreshServerWithFeedback } from './refresh-button';
 import { RemoveServerDialog } from './remove-dialog';
 import { turnOffLabel, usePower } from '../../features/servers/power';
@@ -131,6 +131,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
           <p><strong>{t('servers.power.off-banner', { name: props.snapshot.connection.name })}</strong></p>
         </div>
       </Show>
+      <HostReadWait since={serverLoadingSince(id())} />
       <Show when={notice()}>
         {(current) => (
           <div data-vesta="instance-notice" data-tone={current().tone} role={current().tone === 'danger' ? 'alert' : 'status'}>

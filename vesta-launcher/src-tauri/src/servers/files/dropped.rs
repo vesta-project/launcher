@@ -143,14 +143,16 @@ impl DroppedFiles {
         let sources = tokio::task::spawn_blocking(move || collect(paths))
             .await
             .map_err(|_| Error::new(ErrorCode::Internal))??;
-        let mut candidates = Vec::with_capacity(sources.len());
-        for source in sources {
-            candidates.push(DroppedUploadCandidate {
-                candidate: transfers.pick(owner, source.file, source.name).await?,
-                folder: source.folder,
-            });
-        }
-        Ok(candidates)
+        let (files, folders): (Vec<_>, Vec<_>) = sources
+            .into_iter()
+            .map(|source| ((source.file, source.name), source.folder))
+            .unzip();
+        let candidates = transfers.pick_batch(owner, files).await?;
+        Ok(candidates
+            .into_iter()
+            .zip(folders)
+            .map(|(candidate, folder)| DroppedUploadCandidate { candidate, folder })
+            .collect())
     }
 }
 
