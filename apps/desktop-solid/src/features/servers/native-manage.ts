@@ -1,3 +1,4 @@
+import { invokeServerRead } from './native-read';
 // Contract for server management beyond lifecycle: backups, access (users, roles,
 // devices, invitations, access sources) and the hosted modpack. Same rules as
 // `native.ts`: camelCase DTOs, opaque ids and cursors stay strings, mutations take a
@@ -174,10 +175,10 @@ export const serversManageNative = {
   backupResolveRecovery: (connectionId: ConnectionId, jobId: string) => call<BackupJob>('server_backup_resolve_recovery', { connectionId, jobId }),
 
   /** GET users (offset paging). */
-  users: (connectionId: ConnectionId, offset: number) => call<{ users: ServerUser[]; nextOffset: number | null }>('server_users', { connectionId, offset }),
+  users: (connectionId: ConnectionId, offset: number, signal?: AbortSignal) => invokeServerRead<{ users: ServerUser[]; nextOffset: number | null }>('server_users', { connectionId, offset }, signal),
   roles: (connectionId: ConnectionId) => call<RoleSummary[]>('server_roles', { connectionId }),
-  rolesView: (connectionId: ConnectionId) => call<RolesView>('server_roles_view', { connectionId }),
-  roleCapabilities: (connectionId: ConnectionId) => call<RoleCapabilityInfo[]>('server_role_capabilities', { connectionId }),
+  rolesView: (connectionId: ConnectionId, signal?: AbortSignal) => invokeServerRead<RolesView>('server_roles_view', { connectionId }, signal),
+  roleCapabilities: (connectionId: ConnectionId, signal?: AbortSignal) => invokeServerRead<RoleCapabilityInfo[]>('server_role_capabilities', { connectionId }, signal),
   roleCreate: (connectionId: ConnectionId, draft: RoleDraft, expectedVersion: string, intentId: string) =>
     call<RoleWriteOutcome>('server_role_create', { connectionId, draft, expectedVersion, intentId }),
   roleUpdate: (connectionId: ConnectionId, roleId: string, patch: RolePatch, expectedVersion: string, intentId: string) =>

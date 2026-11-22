@@ -187,18 +187,15 @@ fn token_bucket_reserves_ten_tokens_for_interactive_work() {
     assert!(bucket.admit(true, now).is_err());
 }
 #[test]
-fn concurrency_reservation_and_fail_fast_queue_are_bounded() {
+fn immediate_probe_reserves_room_for_screens() {
     let s = Scheduler::default();
-    let _a = s.admit(false).unwrap();
-    let _b = s.admit(false).unwrap();
+    let _poll = s.admit(false).unwrap();
     assert_eq!(s.admit(false).err().unwrap().code, ErrorCode::ServerBusy);
-    // Foreground reads share the two ordinary slots; the third slot is
-    // reserved for explicitly classified urgent controls, not all UI work.
-    assert!(s.admit(true).is_err());
-    drop(_b);
-    let _interactive = s.admit(true).unwrap();
-    assert!(s.admit(true).is_err());
+    let _screen_a = s.admit(true).unwrap();
+    let _screen_b = s.admit(true).unwrap();
+    assert_eq!(s.admit(true).err().unwrap().code, ErrorCode::ServerBusy);
 }
+
 #[test]
 fn console_ring_bounds_lines_bytes_and_reports_visible_gaps() {
     let mut ring = ConsoleRing::default();

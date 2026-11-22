@@ -8,16 +8,16 @@ import type { ConnectionId, ServerSnapshot } from './native';
 import type { RoleCapabilityInfo, RolesView, ServerEnabled } from './native-manage';
 import type { HostMemberships, HostPeople, RolePresets } from './native-hosts';
 import { hostCommand } from './hosts-store';
-import { invalidateServerResources, peekServerResource, seedServerResource, serverResource, type ServerResourceDef } from './resources';
+import { cancellableServerResource, invalidateServerResources, peekServerResource, seedServerResource, serverResource, type ServerResourceDef } from './resources';
 import { serverCommand } from './store';
 
 /** The catalog only changes with the server's version, so it stays fresh as long as the cache keeps it. */
 const CATALOG_FRESH_MS = 10 * 60_000;
 
 /** Roles with the revision role edits are checked against. */
-export const rolesViewResource = serverResource('roles-view', (id) => serverCommand((client) => client.rolesView(id)));
+export const rolesViewResource = cancellableServerResource('roles-view', (id, _, signal) => serverCommand((client) => client.rolesView(id, signal)));
 /** Every ability with its label, group, layer and description, as the server words them. */
-export const roleCatalogResource = serverResource('role-catalog', (id) => serverCommand((client) => client.roleCapabilities(id)), CATALOG_FRESH_MS);
+export const roleCatalogResource = cancellableServerResource('role-catalog', (id, _, signal) => serverCommand((client) => client.roleCapabilities(id, signal)), CATALOG_FRESH_MS);
 /** Whether the server is on (newer Vesta Servers). Readable while it is off. */
 export const serverEnabledResource = serverResource('server-enabled', (id): Promise<ServerEnabled> => serverCommand((client) => client.serverEnabled(id)));
 
@@ -25,12 +25,12 @@ export const serverEnabledResource = serverResource('server-enabled', (id): Prom
 // and quiet retries as server reads.
 export const hostKey = (hostId: string) => `host:${hostId}` as ConnectionId;
 const hostOf = (key: ConnectionId) => key.replace(/^host:/, '');
-export const hostCatalogResource = serverResource('host-catalog', (key): Promise<RoleCapabilityInfo[]> =>
-  hostCommand((client) => client.capabilityCatalog(hostOf(key))), CATALOG_FRESH_MS);
-export const hostPeopleResource = serverResource('host-people', (key): Promise<HostPeople> => hostCommand((client) => client.people(hostOf(key))));
-export const hostMembershipsResource = serverResource('host-memberships', (key, accountId: string): Promise<HostMemberships> =>
-  hostCommand((client) => client.personMemberships(hostOf(key), accountId)));
-export const hostPresetsResource = serverResource('host-presets', (key): Promise<RolePresets> => hostCommand((client) => client.rolePresets(hostOf(key))));
+export const hostCatalogResource = cancellableServerResource('host-catalog', (key, _, signal): Promise<RoleCapabilityInfo[]> =>
+  hostCommand((client) => client.capabilityCatalog(hostOf(key), signal)), CATALOG_FRESH_MS);
+export const hostPeopleResource = cancellableServerResource('host-people', (key, _, signal): Promise<HostPeople> => hostCommand((client) => client.people(hostOf(key), signal)));
+export const hostMembershipsResource = cancellableServerResource('host-memberships', (key, accountId: string, signal): Promise<HostMemberships> =>
+  hostCommand((client) => client.personMemberships(hostOf(key), accountId, signal)));
+export const hostPresetsResource = cancellableServerResource('host-presets', (key, _, signal): Promise<RolePresets> => hostCommand((client) => client.rolePresets(hostOf(key), signal)));
 /** Any Host access write moves the Host version, which every one of these is checked against. */
 export const HOST_ACCESS_RESOURCES = [hostPeopleResource.name, hostMembershipsResource.name, hostPresetsResource.name] as const;
 

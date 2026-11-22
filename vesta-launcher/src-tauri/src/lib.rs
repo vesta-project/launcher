@@ -194,6 +194,7 @@ pub fn run(context: tauri::Context) {
             commands::servers_backups_config::server_backup_configuration,
             commands::servers_backups_config::server_backup_configure,
             commands::servers_manage::server_users,
+            commands::server_read::server_cancel_read,
             commands::servers_manage::server_roles,
             commands::servers_manage::server_roles_view,
             commands::servers_manage::server_role_capabilities,

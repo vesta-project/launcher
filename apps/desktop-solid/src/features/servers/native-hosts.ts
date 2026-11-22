@@ -1,3 +1,4 @@
+import { invokeServerRead } from './native-read';
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
 import { invoke } from '@tauri-apps/api/core';
 import type { OnAgentStart } from './native-presence';
@@ -191,18 +192,18 @@ export const hostsNative = {
   /** Owners only, `storage`: answered from the last measurement, so it is quick. */
   storage: (hostId: string) => request<HostStorage>(hostId, 'storage'),
   /** `host.view`: every ability, Host and server, with labels the machine words. */
-  capabilityCatalog: (hostId: string) => invoke<RoleCapabilityInfo[]>('host_capability_catalog', { hostId }),
+  capabilityCatalog: (hostId: string, signal?: AbortSignal) => invokeServerRead<RoleCapabilityInfo[]>('host_capability_catalog', { hostId }, signal),
   /** `host.access.manage` or `host.memberships.manage`. */
-  people: (hostId: string) => invoke<HostPeople>('host_people', { hostId }),
+  people: (hostId: string, signal?: AbortSignal) => invokeServerRead<HostPeople>('host_people', { hostId }, signal),
   /** Replaces every explicit Host grant the person has. */
   setPersonCapabilities: (hostId: string, accountId: string, capabilities: string[], expectedVersion: string, intentId: string) =>
     invoke<{ version: string; person: HostPerson }>('host_person_capabilities', { hostId, accountId, capabilities, expectedVersion, intentId }),
-  personMemberships: (hostId: string, accountId: string) => invoke<HostMemberships>('host_person_memberships', { hostId, accountId }),
+  personMemberships: (hostId: string, accountId: string, signal?: AbortSignal) => invokeServerRead<HostMemberships>('host_person_memberships', { hostId, accountId }, signal),
   /** A role id sets the person's role on that server; null clears it. */
   setPersonMembership: (hostId: string, accountId: string, serverId: string, roleId: string | null, expectedVersion: string, intentId: string) =>
     invoke<{ version: string; serverId: string; roleId: string | null }>('host_person_membership', { hostId, accountId, serverId, roleId, expectedVersion, intentId }),
   /** `host.presets.manage`. */
-  rolePresets: (hostId: string) => invoke<RolePresets>('host_role_presets', { hostId }),
+  rolePresets: (hostId: string, signal?: AbortSignal) => invokeServerRead<RolePresets>('host_role_presets', { hostId }, signal),
   /** Saves a copy of one server role as a preset. */
   createRolePreset: (hostId: string, serverId: string, roleId: string, defaultForNewServers: boolean | null, expectedVersion: string, intentId: string) =>
     invoke<{ version: string; preset: RolePreset }>('host_role_preset_create', { hostId, serverId, roleId, defaultForNewServers, expectedVersion, intentId }),

@@ -39,10 +39,12 @@ unsubscribe release demand; idle producers close after two seconds.
 HTTP uses pin-specific pools, disabled redirects, five-second connect and
 15-second request deadlines, and a one-MiB body bound. Capture-mode TLS can only
 issue the public status GET: it cannot redeem codes or transmit credentials.
-Scheduling fails fast under concurrency pressure; it reserves foreground request
-capacity and ten of the 40 requests/minute for interactive actions. Replacing a
-transport at the same origin shares its budget. Server 429 guidance pauses
-background work. WebSocket messages are capped at 64 KiB and reconnect with
+Requests queue for up to five seconds. Each Host starts with three ordinary slots
+and adapts between two and five, with a separate urgent slot. One background poll
+can run per Host. Screen reads have priority, with a turn for a ready poll after
+three foreground admissions. Paired servers on the same Host share the limit
+and rate budgets. Host pressure reduces the limit, and Retry-After applies
+across request lanes. Bulk transfers retain their separate capacity. WebSocket messages are capped at 64 KiB and reconnect with
 bounded exponential backoff/jitter. Long-lived sockets retire before session
 expiry, then reopen with the single-flight renewed session.
 

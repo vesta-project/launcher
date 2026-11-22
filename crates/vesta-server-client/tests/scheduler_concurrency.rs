@@ -1,4 +1,5 @@
-use std::{sync::Arc, time::Duration};
+use std::task::Poll;
+use std::time::Duration;
 use vesta_server_client::{
     scheduler::{RequestPriority, Scheduler},
     Error, ErrorCode,
@@ -7,12 +8,13 @@ use vesta_server_client::{
 // The global request cap is shared even between distinct origins in one process.
 static OWNER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn settings_burst_waits_for_capacity_without_exceeding_origin_limit() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
     let background = scheduler.admit(false).unwrap();
     let profile = scheduler.admit_request(true).await.unwrap();
+    let _settings = scheduler.admit_request(true).await.unwrap();
     let properties = scheduler.admit_request(true);
     tokio::pin!(properties);
     assert!(
@@ -27,33 +29,24 @@ async fn settings_burst_waits_for_capacity_without_exceeding_origin_limit() {
     drop(background);
 }
 
-#[tokio::test]
-async fn interactive_waiters_are_bounded_and_cancellation_restores_capacity_and_tokens() {
+#[tokio::test(start_paused = true)]
+async fn a_large_backlog_waits_and_cancellation_preserves_tokens() {
     let _owner = OWNER.lock().await;
-    let scheduler = Arc::new(Scheduler::default());
-    let held: Vec<_> = (0..2).map(|_| scheduler.admit(true).unwrap()).collect();
+    let scheduler = Scheduler::default();
+    let held: Vec<_> = (0..3).map(|_| scheduler.admit(true).unwrap()).collect();
     let mut waiting = Vec::new();
-    for _ in 0..8 {
-        let scheduler = scheduler.clone();
-        waiting.push(tokio::spawn(
-            async move { scheduler.admit_request(true).await },
-        ));
-        tokio::task::yield_now().await;
+    for _ in 0..20 {
+        let mut next = Box::pin(scheduler.admit_request(true));
+        assert!(matches!(futures_util::poll!(&mut next), Poll::Pending));
+        waiting.push(next);
     }
-    let error = tokio::time::timeout(Duration::from_millis(100), scheduler.admit_request(true))
-        .await
-        .unwrap()
-        .err()
-        .unwrap();
-    assert_eq!(error.code, ErrorCode::ServerBusy);
-    assert!(error.local_pressure);
-    for waiter in waiting {
-        waiter.abort();
-        assert!(matches!(waiter.await, Err(error) if error.is_cancelled()));
+    for next in waiting.drain(..19) {
+        drop(next);
     }
     drop(held);
-    // Only the two admitted requests consumed tokens, not the queued/cancelled calls.
-    for _ in 0..38 {
+    drop(waiting.pop().unwrap().await.unwrap());
+    // Only the four admitted requests consumed tokens.
+    for _ in 0..36 {
         drop(scheduler.admit_request(true).await.unwrap());
     }
     assert_eq!(
@@ -62,11 +55,11 @@ async fn interactive_waiters_are_bounded_and_cancellation_restores_capacity_and_
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn prolonged_capacity_pressure_settles_within_a_bounded_deadline() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
-    let _held: Vec<_> = (0..2).map(|_| scheduler.admit(true).unwrap()).collect();
+    let _held: Vec<_> = (0..3).map(|_| scheduler.admit(true).unwrap()).collect();
     let error = tokio::time::timeout(Duration::from_secs(6), scheduler.admit_request(true))
         .await
         .unwrap()
@@ -88,7 +81,7 @@ fn local_pressure_provenance_survives_ipc_without_mislabeling_remote_busy() {
         .is_none());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn two_panel_reads_wait_for_local_refill_without_increasing_the_budget() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
@@ -99,7 +92,7 @@ async fn two_panel_reads_wait_for_local_refill_without_increasing_the_budget() {
         scheduler.admit(false).err().unwrap().code,
         ErrorCode::RateLimited
     );
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let (sleep, motd) = tokio::join!(scheduler.admit_request(true), scheduler.admit_request(true));
     drop((sleep.unwrap(), motd.unwrap()));
     assert!(started.elapsed() >= Duration::from_millis(2900));
@@ -110,7 +103,7 @@ async fn two_panel_reads_wait_for_local_refill_without_increasing_the_budget() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn authenticated_panels_have_a_session_budget_and_respect_server_backoff() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
@@ -132,11 +125,11 @@ async fn authenticated_panels_have_a_session_budget_and_respect_server_backoff()
     assert!(error.retry_after_ms.unwrap() > 50_000);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn saturated_reads_leave_control_capacity_and_urgent_flood_leaves_background_capacity() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();
-    let reads: Vec<_> = (0..2).map(|_| scheduler.admit(true).unwrap()).collect();
+    let reads: Vec<_> = (0..3).map(|_| scheduler.admit(true).unwrap()).collect();
     let control = tokio::time::timeout(
         Duration::from_millis(100),
         scheduler.admit_priority_request(RequestPriority::Urgent, true),
@@ -151,21 +144,20 @@ async fn saturated_reads_leave_control_capacity_and_urgent_flood_leaves_backgrou
         .is_err());
     drop(reads);
     let background = scheduler.admit(false).unwrap();
-    let second = scheduler.admit(false).unwrap();
     assert!(scheduler.admit(false).is_err());
     drop(control);
     let _next = next.await.unwrap();
-    drop((background, second));
+    drop(background);
     assert!(scheduler.admit(false).is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn global_lanes_sum_to_twelve_and_cancellation_restores_urgent_waiters() {
     let _owner = OWNER.lock().await;
     let schedulers: Vec<_> = (0..6).map(|_| Scheduler::default()).collect();
     let mut reads = Vec::new();
-    for scheduler in &schedulers[..5] {
-        for _ in 0..2 {
+    for (scheduler, slots) in schedulers.iter().zip([3, 3, 3, 1]) {
+        for _ in 0..slots {
             reads.push(scheduler.admit(true).unwrap());
         }
     }
@@ -207,7 +199,7 @@ async fn global_lanes_sum_to_twelve_and_cancellation_restores_urgent_waiters() {
     assert!(schedulers[0].admit(false).is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn urgent_requests_share_pause_and_anonymous_token_budget() {
     let _owner = OWNER.lock().await;
     let scheduler = Scheduler::default();

@@ -1,33 +1,44 @@
 //! Host management: Host abilities, each person's role on every server, and role presets.
 //! Exact camelCase argument and DTO contract in features/servers/native-hosts.ts. The page's
 //! intent id is the idempotency key, so a retry after signing in again is the same request.
+use super::server_read::cancellable_read;
 use crate::servers::ServerManager;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{ipc::JavaScriptChannelId, AppHandle, State, Webview};
 use vesta_server_client::{host_manage::*, management::RoleCapabilityInfo, Result};
 type Manager<'a> = State<'a, Arc<ServerManager>>;
 
 #[tauri::command]
 pub async fn host_capability_catalog(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     host_id: String,
 ) -> Result<Vec<RoleCapabilityInfo>> {
-    manager
-        .host_using(&app, &host_id, |s| async move {
-            s.host_capability_catalog().await
+    cancellable_read(webview, on_start, |cancel| {
+        manager.host_using(&app, &host_id, move |session| {
+            let mut cancel = cancel.clone();
+            async move { cancel.run(session.host_capability_catalog()).await }
         })
-        .await
+    })
+    .await
 }
 #[tauri::command]
 pub async fn host_people(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     host_id: String,
 ) -> Result<HostPeople> {
-    manager
-        .host_using(&app, &host_id, |s| async move { s.host_people().await })
-        .await
+    cancellable_read(webview, on_start, |cancel| {
+        manager.host_using(&app, &host_id, move |session| {
+            let mut cancel = cancel.clone();
+            async move { cancel.run(session.host_people()).await }
+        })
+    })
+    .await
 }
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -58,16 +69,20 @@ pub async fn host_person_capabilities(
 #[tauri::command]
 pub async fn host_person_memberships(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     host_id: String,
     account_id: String,
 ) -> Result<HostMemberships> {
-    manager
-        .host_using(&app, &host_id, |s| {
+    cancellable_read(webview, on_start, |cancel| {
+        manager.host_using(&app, &host_id, move |session| {
+            let mut cancel = cancel.clone();
             let account = account_id.clone();
-            async move { s.host_person_memberships(&account).await }
+            async move { cancel.run(session.host_person_memberships(&account)).await }
         })
-        .await
+    })
+    .await
 }
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -100,12 +115,18 @@ pub async fn host_person_membership(
 #[tauri::command]
 pub async fn host_role_presets(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     host_id: String,
 ) -> Result<RolePresets> {
-    manager
-        .host_using(&app, &host_id, |s| async move { s.role_presets().await })
-        .await
+    cancellable_read(webview, on_start, |cancel| {
+        manager.host_using(&app, &host_id, move |session| {
+            let mut cancel = cancel.clone();
+            async move { cancel.run(session.role_presets()).await }
+        })
+    })
+    .await
 }
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]

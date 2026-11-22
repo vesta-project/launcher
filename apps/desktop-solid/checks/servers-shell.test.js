@@ -520,3 +520,32 @@ test('[shell] successful reload clears a previous timeout in every mounted reade
   expect(api.untrack(owner.read.error)).toBeNull();
   owner.dispose();
 }));
+
+test('[shell] a shared cancellable read stops when the last view closes', () => resourceHarness(async (api, c) => {
+  let attempts = 0;
+  let active;
+  const def = api.cancellableServerResource('cancellable', (_, __, signal) => {
+    active = signal;
+    attempts++;
+    if (attempts > 1) return Promise.resolve('reopened');
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const mount = () => api.createRoot(dispose => ({ dispose, read: api.useServerResource(() => 'roles', def) }));
+  const one = mount(), two = mount();
+  await c.settle();
+  expect(attempts).toBe(1);
+  one.dispose();
+  await c.settle();
+  expect(active.aborted).toBe(false);
+  two.dispose();
+  await c.settle();
+  expect(active.aborted).toBe(true);
+  expect(api.untrack(() => api.serverPressure('roles'))).toBeNull();
+  const reopened = mount();
+  await c.settle();
+  expect(attempts).toBe(2);
+  expect(api.untrack(reopened.read.value)).toBe('reopened');
+  reopened.dispose();
+}));

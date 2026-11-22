@@ -13,6 +13,7 @@ pub mod pinning;
 pub mod resources;
 pub mod screenshots;
 pub mod server_files;
+pub mod server_read;
 pub mod servers;
 pub mod servers_automation;
 pub mod servers_backups_config;

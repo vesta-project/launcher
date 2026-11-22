@@ -1,5 +1,11 @@
 //! Host identity transport. Bootstrap owns one TLS 1.3 connection throughout PAKE/account proof.
-use crate::{auth::DeviceSigner, endpoint::Endpoint, Error, ErrorCode, Result};
+use crate::{
+    auth::DeviceSigner,
+    endpoint::Endpoint,
+    scheduler::{RequestPriority, Scheduler},
+    transport::{observe_error, observe_status, retry_after_ms},
+    Error, ErrorCode, Result,
+};
 use hyper::{body::HttpBody, Body, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -89,6 +95,7 @@ pub struct Connection {
     pub exporter: [u8; 32],
     authority: String,
     bootstrap: bool,
+    scheduler: Option<Arc<Scheduler>>,
 }
 impl Connection {
     /// False once the peer closed the connection (host restart, network loss). Never blocks long.
@@ -172,6 +179,7 @@ impl Connection {
             exporter,
             authority: format!("{}:{port}", endpoint.url().host().ok_or_else(invalid)?),
             bootstrap: pin.is_none(),
+            scheduler: None,
         })
     }
     pub async fn call(
@@ -230,12 +238,16 @@ impl Connection {
         tokio::time::timeout(Duration::from_secs(60), async {
             let mut response = self.sender.send_request(request).await.map_err(network)?;
             let status = response.status().as_u16();
-            let retry = response
-                .headers()
-                .get("retry-after")
-                .and_then(|h| h.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .map(|n| n.saturating_mul(1000));
+            let retry = retry_after_ms(
+                response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|h| h.to_str().ok()),
+            );
+            let status_pressure = self
+                .scheduler
+                .as_ref()
+                .is_some_and(|s| observe_status(s, status, retry));
             let mut bytes = Vec::new();
             while let Some(chunk) = response.body_mut().data().await {
                 let chunk = chunk.map_err(network)?;
@@ -250,18 +262,28 @@ impl Connection {
                 serde_json::from_slice(&bytes).map_err(|_| invalid())?
             };
             if !(200..300).contains(&status) {
-                return Err(Error::wire(
+                let error = Error::wire(
                     status,
                     v.pointer("/error/code")
                         .and_then(Value::as_str)
                         .unwrap_or(""),
                     retry,
-                ));
+                )
+                .with_wire_reason(v.pointer("/error/reason").unwrap_or(&Value::Null));
+                if let Some(scheduler) = self.scheduler.as_ref().filter(|_| !status_pressure) {
+                    observe_error(scheduler, &error);
+                }
+                return Err(error);
             }
             Ok(v)
         })
         .await
-        .map_err(network)?
+        .map_err(|_| {
+            if let Some(scheduler) = &self.scheduler {
+                scheduler.observe_pressure(None);
+            }
+            Error::new(ErrorCode::Timeout)
+        })?
     }
 }
 struct Session {
@@ -315,7 +337,11 @@ impl HostSession {
             expires,
         })
     }
+    pub(crate) fn scheduler(&self) -> Result<Arc<Scheduler>> {
+        Scheduler::for_origin(&format!("host:{}:{}", self.host.id, self.host.fingerprint))
+    }
     pub async fn connect(&self) -> Result<Connection> {
+        let scheduler = self.scheduler()?;
         let mut last = Error::new(ErrorCode::Unreachable);
         for address in &self.endpoints() {
             match Connection::open(
@@ -324,7 +350,10 @@ impl HostSession {
             )
             .await
             {
-                Ok(c) => return Ok(c),
+                Ok(mut c) => {
+                    c.scheduler = Some(scheduler);
+                    return Ok(c);
+                }
                 Err(e) => last = e,
             }
         }
@@ -338,6 +367,10 @@ impl HostSession {
                 return Ok(s.token.clone());
             }
         }
+        let scheduler = self.scheduler()?;
+        let _admission = scheduler
+            .admit_priority_request(RequestPriority::Urgent, true)
+            .await?;
         let mut c = self.connect().await?;
         // The host answers an unknown or revoked device with the same 401; either way this
         // key can no longer sign in and the account has to enroll a new one.
@@ -379,26 +412,12 @@ impl HostSession {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let key = Some(key.as_str());
         let token = self.token(None).await?;
-        let result = self
-            .connect()
-            .await?
-            .call(
-                method,
-                path,
-                Some(&format!("Bearer {}", token.as_str())),
-                body.clone(),
-                revision,
-                key,
-            )
-            .await;
-        if result
-            .as_ref()
-            .is_err_and(|e| e.code == ErrorCode::CredentialsRejected)
-        {
-            let token = self.token(Some(&token)).await?;
-            return self
-                .connect()
-                .await?
+        let call = |token: Zeroizing<String>, body| async move {
+            let scheduler = self.scheduler()?;
+            let admission = scheduler.admit_authenticated_request(true).await?;
+            let mut connection = self.connect().await?;
+            let sent_at = tokio::time::Instant::now();
+            let result = connection
                 .call(
                     method,
                     path,
@@ -408,6 +427,17 @@ impl HostSession {
                     key,
                 )
                 .await;
+            if method == "GET" && result.is_ok() {
+                admission.read_completed(sent_at.elapsed());
+            }
+            result
+        };
+        let result = call(token.clone(), body.clone()).await;
+        if result
+            .as_ref()
+            .is_err_and(|e| e.code == ErrorCode::CredentialsRejected)
+        {
+            return call(self.token(Some(&token)).await?, body).await;
         }
         result
     }

@@ -1,10 +1,10 @@
 use crate::{
     endpoint::Endpoint,
-    scheduler::{RequestPriority, Scheduler},
+    scheduler::{Admission, RequestClass, RequestPriority, Scheduler},
     trust, Error, ErrorCode, Result,
 };
 use futures_util::{
-    future::{BoxFuture, Shared},
+    future::{BoxFuture, Shared, WeakShared},
     FutureExt,
 };
 use reqwest::{Method, StatusCode};
@@ -68,6 +68,35 @@ fn read_ttl(path: &str) -> Duration {
     }
 }
 
+pub(crate) fn retry_after_ms(value: Option<&str>) -> Option<u64> {
+    let value = value?.trim();
+    value
+        .parse::<u64>()
+        .ok()
+        .map(|seconds| seconds.saturating_mul(1000))
+        .or_else(|| {
+            let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+            Some((date.timestamp_millis() - chrono::Utc::now().timestamp_millis()).max(0) as u64)
+        })
+}
+
+pub(crate) fn observe_status(scheduler: &Scheduler, status: u16, retry: Option<u64>) -> bool {
+    match status {
+        429 => scheduler.pause(retry.unwrap_or(60_000)),
+        503 => scheduler.observe_pressure(retry),
+        _ => return false,
+    }
+    true
+}
+
+pub(crate) fn observe_error(scheduler: &Scheduler, error: &Error) {
+    if !error.local_pressure
+        && (error.code == ErrorCode::Timeout || error.reason.as_deref() == Some("server_busy"))
+    {
+        scheduler.observe_pressure(error.retry_after_ms);
+    }
+}
+
 pub(crate) fn server_busy_retry_delay(error: &Error) -> Option<Duration> {
     if error.code != ErrorCode::ServerBusy || error.local_pressure {
         return None;
@@ -107,7 +136,12 @@ use tokio_tungstenite::{
 };
 
 pub type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
-type SharedRead = Shared<BoxFuture<'static, Result<Value>>>;
+type ReadFuture = BoxFuture<'static, Result<Value>>;
+type SharedRead = Shared<ReadFuture>;
+enum ReadEntry {
+    Pending(WeakShared<ReadFuture>, RequestClass),
+    Complete(Instant, Result<Value>),
+}
 pub struct Transport {
     access_guard: Mutex<Option<Arc<dyn Fn() -> bool + Send + Sync>>>,
     pub(crate) host: Option<Arc<crate::host::HostSession>>,
@@ -118,11 +152,19 @@ pub struct Transport {
     pub(crate) expected: Option<String>,
     observed: Arc<Mutex<Option<String>>>,
     pub scheduler: Arc<Scheduler>,
-    reads: tokio::sync::Mutex<HashMap<String, (Instant, SharedRead)>>,
+    reads: tokio::sync::Mutex<HashMap<String, ReadEntry>>,
     validators: tokio::sync::Mutex<HashMap<String, (String, Value)>>,
 }
 impl Transport {
     pub fn new(endpoint: Endpoint, expected: Option<String>) -> Result<Arc<Self>> {
+        let scheduler = Scheduler::for_origin(endpoint.url().as_str())?;
+        Self::with_scheduler(endpoint, expected, scheduler)
+    }
+    fn with_scheduler(
+        endpoint: Endpoint,
+        expected: Option<String>,
+        scheduler: Arc<Scheduler>,
+    ) -> Result<Arc<Self>> {
         let expected = expected
             .map(|v| crate::endpoint::fingerprint(&v))
             .transpose()?;
@@ -139,7 +181,6 @@ impl Transport {
             .tcp_keepalive(Duration::from_secs(30))
             .build()
             .map_err(|_| Error::new(ErrorCode::Internal))?;
-        let scheduler = Scheduler::for_origin(endpoint.url().as_str())?;
         Ok(Arc::new(Self {
             access_guard: Default::default(),
             host: None,
@@ -173,7 +214,11 @@ impl Transport {
         Ok(())
     }
     pub fn for_host(endpoint: Endpoint, host: Arc<crate::host::HostSession>) -> Result<Arc<Self>> {
-        let mut transport = Self::new(endpoint, Some(host.host.fingerprint.clone()))?;
+        let mut transport = Self::with_scheduler(
+            endpoint,
+            Some(host.host.fingerprint.clone()),
+            host.scheduler()?,
+        )?;
         Arc::get_mut(&mut transport).expect("new transport").host = Some(host);
         Ok(transport)
     }
@@ -269,9 +314,10 @@ impl Transport {
         interactive: bool,
     ) -> Result<Value> {
         self.check_access()?;
+        let priority = request_priority(&method, path, interactive);
         if method != Method::GET {
             return self
-                .execute(method, path, token, body, key, interactive)
+                .execute(method, path, token, body, key, &priority.into())
                 .await;
         }
         // Include credential identity without keeping a plaintext token in cache keys.
@@ -282,64 +328,75 @@ impl Transport {
         let cache_key = format!("{epoch}:{credential}:{path}");
         let future = {
             let mut reads = self.reads.lock().await;
-            reads.retain(|_, (at, future)| {
-                future.peek().is_none() || at.elapsed() < Duration::from_secs(10)
+            reads.retain(|_, entry| match entry {
+                ReadEntry::Pending(weak, _) => weak.upgrade().is_some(),
+                ReadEntry::Complete(at, _) => at.elapsed() < Duration::from_secs(10),
             });
-            if reads.get(&cache_key).is_some_and(|(at, future)| {
-                future.peek().is_some_and(|result| {
-                    at.elapsed()
-                        >= if result.is_ok() {
+            if let Some(entry) = reads.get(&cache_key) {
+                match entry {
+                    ReadEntry::Pending(weak, class) => {
+                        if let Some(future) = weak.upgrade() {
+                            if interactive {
+                                class.promote();
+                            }
+                            drop(reads);
+                            let result = future.await;
+                            self.check_access()?;
+                            return result;
+                        }
+                    }
+                    ReadEntry::Complete(at, result) => {
+                        let ttl = if result.is_ok() {
                             read_ttl(path)
                         } else {
                             Duration::from_millis(250)
+                        };
+                        if at.elapsed() < ttl {
+                            self.check_access()?;
+                            return result.clone();
                         }
-                })
-            }) {
+                    }
+                }
                 reads.remove(&cache_key);
             }
-            if let Some((_, f)) = reads.get(&cache_key) {
-                f.clone()
-            } else {
-                if reads.len() >= 128 {
-                    return Err(Error::new(ErrorCode::ServerBusy).local_pressure());
-                }
-                let owner = self.clone();
-                let path = path.to_owned();
-                let token = token.map(|v| zeroize::Zeroizing::new(v.to_owned()));
-                let (sender, receiver) = tokio::sync::oneshot::channel();
-                let task_key = cache_key.clone();
-                // The bounded task owns completion even if every waiter closes.
-                // Cache futures contain only a receiver, never an Arc back to us.
-                tokio::spawn(async move {
-                    let result = owner
-                        .execute(
-                            Method::GET,
-                            &path,
-                            token.as_ref().map(|v| v.as_str()),
-                            None,
-                            None,
-                            interactive,
-                        )
-                        .await;
-                    let completed = futures_util::future::ready(result.clone()).boxed().shared();
-                    let _ = completed.clone().now_or_never();
-                    owner
-                        .reads
-                        .lock()
-                        .await
-                        .insert(task_key, (Instant::now(), completed));
-                    let _ = sender.send(result);
-                });
-                let f = async move {
-                    receiver
-                        .await
-                        .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal)))
-                }
-                .boxed()
-                .shared();
-                reads.insert(cache_key, (Instant::now(), f.clone()));
-                f
+            if reads.len() >= 128 {
+                // A full deduplication cache does not reject independent reads.
+                drop(reads);
+                return self
+                    .execute(method, path, token, body, key, &priority.into())
+                    .await;
             }
+            let owner = self.clone();
+            let path = path.to_owned();
+            let token = token.map(|v| zeroize::Zeroizing::new(v.to_owned()));
+            let task_key = cache_key.clone();
+            let class = RequestClass::shared_read(priority);
+            let active_class = class.clone();
+            let future: SharedRead = async move {
+                let result = owner
+                    .execute(
+                        Method::GET,
+                        &path,
+                        token.as_ref().map(|v| v.as_str()),
+                        None,
+                        None,
+                        &active_class,
+                    )
+                    .await;
+                owner.reads.lock().await.insert(
+                    task_key,
+                    ReadEntry::Complete(Instant::now(), result.clone()),
+                );
+                result
+            }
+            .boxed()
+            .shared();
+            // If the last caller leaves, the pending read drops its queue entry or permit.
+            reads.insert(
+                cache_key,
+                ReadEntry::Pending(future.downgrade().unwrap(), class),
+            );
+            future
         };
         let result = future.await;
         self.check_access()?;
@@ -352,7 +409,7 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
-        interactive: bool,
+        class: &RequestClass,
     ) -> Result<Value> {
         // Upload receipts are durable and bound to the body and idempotency key.
         // Retry the same chunk after pacing or a lost reply; never restart the upload.
@@ -367,7 +424,7 @@ impl Transport {
         if upload {
             for attempt in 0..4 {
                 let result = self
-                    .execute_once(method.clone(), path, token, body.clone(), key, interactive)
+                    .execute_once(method.clone(), path, token, body.clone(), key, class)
                     .await;
                 let delay = result
                     .as_ref()
@@ -380,16 +437,16 @@ impl Transport {
             }
             unreachable!("the last upload attempt never retries");
         }
-        let retryable = method == Method::GET && interactive;
+        let read = method == Method::GET;
         let result = self
-            .execute_once(method.clone(), path, token, body.clone(), key, interactive)
+            .execute_once(method.clone(), path, token, body.clone(), key, class)
             .await;
-        if retryable {
+        if read && class.priority() == RequestPriority::Foreground {
             if let Err(error) = &result {
                 if let Some(delay) = server_busy_retry_delay(error) {
                     tokio::time::sleep(delay).await;
                     return self
-                        .execute_once(method, path, token, body, key, interactive)
+                        .execute_once(method, path, token, body, key, class)
                         .await;
                 }
             }
@@ -404,15 +461,32 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
-        interactive: bool,
+        class: &RequestClass,
     ) -> Result<Value> {
-        let _permit = self
+        let permit = self
             .scheduler
-            .admit_priority_request(
-                request_priority(&method, path, interactive),
-                token.is_some(),
-            )
+            .admit_class(class.clone(), token.is_some())
             .await?;
+        let result = self
+            .execute_admitted(method, path, token, body, key, &permit)
+            .await;
+        if let Err(error) = &result {
+            if error.code == ErrorCode::Timeout {
+                observe_error(&self.scheduler, error);
+            }
+        }
+        result
+    }
+
+    async fn execute_admitted(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+        key: Option<&str>,
+        permit: &Admission,
+    ) -> Result<Value> {
         if self.expected.is_none()
             && (method != Method::GET
                 || !matches!(path, "/api/v3/status" | "/api/v3/setup")
@@ -457,6 +531,7 @@ impl Transport {
         if let Some((tag, _)) = &validator {
             request = request.header("If-None-Match", tag);
         }
+        let sent_at = tokio::time::Instant::now();
         let mut response = self.send_fallback(request, path).await?;
         self.check_access()?;
         let status = response.status();
@@ -469,14 +544,15 @@ impl Transport {
             self.invalidate_reads();
         }
         let uncertain_gateway = mutation && matches!(status.as_u16(), 502 | 504);
-        let retry = response
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok())
-            .map(|n| n.saturating_mul(1000).min(3_600_000));
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            self.scheduler.pause(retry.unwrap_or(60_000));
+        let retry = retry_after_ms(
+            response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok()),
+        );
+        let status_pressure = observe_status(&self.scheduler, status.as_u16(), retry);
+        if !mutation && (status.is_success() || status == StatusCode::NOT_MODIFIED) {
+            permit.read_completed(sent_at.elapsed());
         }
         if status == StatusCode::NOT_MODIFIED {
             return validator
@@ -579,6 +655,9 @@ impl Transport {
             {
                 self.invalidate_reads();
             }
+            if !status_pressure {
+                observe_error(&self.scheduler, &error);
+            }
             return Err(error);
         }
         // Auth and pending setup use plain DTOs. Setup decoding is strict and
@@ -639,7 +718,8 @@ impl Transport {
         if self.expected.is_none() {
             return Err(Error::new(ErrorCode::TlsFailed));
         }
-        let _admission = self.scheduler.admit_authenticated(false)?;
+        let _admission = self.scheduler.admit_authenticated_request(false).await?;
+        self.check_access()?;
 
         url.set_scheme("wss")
             .map_err(|_| Error::new(ErrorCode::Internal))?;
@@ -671,17 +751,18 @@ impl Transport {
         self.check_access()?;
         match result {
             Ok(Ok((socket, _))) => Ok(socket),
-            Err(_) => Err(Error::new(ErrorCode::Timeout)),
+            Err(_) => {
+                self.scheduler.observe_pressure(None);
+                Err(Error::new(ErrorCode::Timeout))
+            }
             Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
-                let retry = response
-                    .headers()
-                    .get("retry-after")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .map(|v| v.saturating_mul(1000));
-                if response.status().as_u16() == 429 {
-                    self.scheduler.pause(retry.unwrap_or(60_000));
-                }
+                let retry = retry_after_ms(
+                    response
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok()),
+                );
+                observe_status(&self.scheduler, response.status().as_u16(), retry);
                 Err(Error::wire(response.status().as_u16(), "", retry))
             }
             Ok(Err(_)) => Err(Error::new(

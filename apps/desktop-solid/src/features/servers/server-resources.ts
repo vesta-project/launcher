@@ -1,6 +1,6 @@
 // The cached reads the server workspace shares between tabs, prefetch and the shell.
 import { toServerError } from './errors';
-import { readServerResource, serverResource } from './resources';
+import { cancellableServerResource, readServerResource, serverResource } from './resources';
 import { keepMinecraft, softwareVersionKind } from './software-flow';
 import { loadOperations, serverCommand } from './store';
 import type { BackupOverview, BackupStorage } from './native-manage';
@@ -50,7 +50,7 @@ export const sleepPolicyResource = serverResource('sleep-policy', (id) => server
 /** Startup action, wait and the last startup report (newer Vesta Servers). */
 export const startupResource = serverResource('startup', (id) => serverCommand((client) => client.startup(id)));
 export const motdPolicyResource = serverResource('motd-policy', (id) => serverCommand((client) => client.motdPolicy(id)));
-export const usersResource = serverResource('users', async (id) => (await serverCommand((client) => client.users(id, 0))).users);
+export const usersResource = cancellableServerResource('users', async (id, _, signal) => (await serverCommand((client) => client.users(id, 0, signal))).users);
 export const rolesResource = serverResource('roles', (id) => serverCommand((client) => client.roles(id)));
 // The role list and catalog are remembered between visits; see access-resources.ts.
 export { roleCatalogResource, rolesViewResource } from './access-resources';

@@ -1,35 +1,42 @@
 //! Exact camelCase argument and DTO contract in servers/native-manage.ts.
+use super::server_read::cancellable_read;
 use crate::servers::ServerManager;
 use serde_json::json;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{ipc::JavaScriptChannelId, AppHandle, State, Webview};
 use vesta_server_client::{management::*, Result};
 type Manager<'a> = State<'a, Arc<ServerManager>>;
 
 #[tauri::command]
 pub async fn server_roles_view(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     connection_id: String,
 ) -> Result<RolesView> {
-    manager
-        .management_read(&app, &connection_id, |client| async move {
-            client.roles_view().await
+    cancellable_read(webview, on_start, |mut cancel| {
+        manager.management_read(&app, &connection_id, |client| async move {
+            cancel.run(client.roles_view()).await
         })
-        .await
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn server_role_capabilities(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     connection_id: String,
 ) -> Result<Vec<RoleCapabilityInfo>> {
-    manager
-        .management_read(&app, &connection_id, |client| async move {
-            client.role_capabilities().await
+    cancellable_read(webview, on_start, |mut cancel| {
+        manager.management_read(&app, &connection_id, |client| async move {
+            cancel.run(client.role_capabilities()).await
         })
-        .await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -271,15 +278,18 @@ pub async fn server_backup_storage(
 #[tauri::command]
 pub async fn server_users(
     app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
     manager: Manager<'_>,
     connection_id: String,
     offset: u32,
 ) -> Result<UsersPage> {
-    manager
-        .management_read(&app, &connection_id, |client| async move {
-            client.users(offset).await
+    cancellable_read(webview, on_start, |mut cancel| {
+        manager.management_read(&app, &connection_id, |client| async move {
+            cancel.run(client.users(offset)).await
         })
-        .await
+    })
+    .await
 }
 
 #[tauri::command]

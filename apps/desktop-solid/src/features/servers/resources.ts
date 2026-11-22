@@ -12,11 +12,13 @@ import type { ConnectionId, ServerCommandError } from './native';
 /** A named read against one server. `args` must be JSON-serializable; it is part of the key. */
 export interface ServerResourceDef<T, A = undefined> {
   name: string;
-  load: (connectionId: ConnectionId, args: A) => Promise<T>;
+  load: (connectionId: ConnectionId, args: A, signal?: AbortSignal) => Promise<T>;
+  cancellable?: boolean;
   staleTimeMs?: number;
 }
 
-export const serverResource = <T, A = undefined>(name: string, load: (connectionId: ConnectionId, args: A) => Promise<T>, staleTimeMs?: number): ServerResourceDef<T, A> => ({ name, load, staleTimeMs });
+export const serverResource = <T, A = undefined>(name: string, load: ServerResourceDef<T, A>['load'], staleTimeMs?: number): ServerResourceDef<T, A> => ({ name, load, staleTimeMs });
+export const cancellableServerResource = <T, A = undefined>(name: string, load: ServerResourceDef<T, A>['load'], staleTimeMs?: number): ServerResourceDef<T, A> => ({ name, load, staleTimeMs, cancellable: true });
 
 const STALE_MS = 30_000;
 const RETAIN_MS = 10 * 60_000;
@@ -30,6 +32,8 @@ interface ResourceEntry {
   staleTimeMs?: number;
   load: () => Promise<unknown>;
   readers: number;
+  retained: number;
+  active?: AbortController;
   failures: number;
   revision: number;
   retryAt: number;
@@ -115,6 +119,16 @@ export const serverResourceCache = new RequestCache<unknown>({
   },
 });
 
+function cancelIfUnused(key: string, entry: ResourceEntry) {
+  // An effect rerunning for the same resource releases and retakes its reader.
+  queueMicrotask(() => {
+    if (knownKeys.get(key) === entry && !entry.readers && !entry.retained && entry.active && !entry.active.signal.aborted) {
+      serverResourceCache.invalidate(key);
+      entry.active.abort();
+    }
+  });
+}
+
 function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
   const key = resourceKey(id, def.name, args);
   let entry = knownKeys.get(key);
@@ -124,8 +138,11 @@ function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
       // here too, because the retired request can fail after that replacement queued.
       if (next.error && next.retryAt > Date.now()) throw next.error;
       const revision = next.revision;
+      const active = def.cancellable ? new AbortController() : undefined;
+      next.active = active;
+      if (active && !next.readers && !next.retained) cancelIfUnused(key, next);
       try {
-        const value = await def.load(id, args as A);
+        const value = await def.load(id, args as A, active?.signal);
         // Clear request metadata before the cache publishes successful data.
         if (knownKeys.get(key) === next && next.revision === revision) {
           next.error = null; next.failures = 0; next.retryAt = 0; next.pressure = undefined;
@@ -134,6 +151,7 @@ function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
         return value;
       }
       catch (reason) {
+        if (active?.signal.aborted) throw new CacheInvalidatedError();
         // Count the actual request once, even if invalidation retires its response.
         if (knownKeys.get(key) === next && next.revision === revision && !(reason instanceof CacheInvalidatedError)) {
           next.error = toServerError(reason);
@@ -148,8 +166,10 @@ function track<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A) {
           scheduleRetry(key, next);
         }
         throw reason;
+      } finally {
+        next.active = undefined;
       }
-    }, readers: 0, failures: 0, revision: 0, retryAt: 0, error: null };
+    }, readers: 0, retained: 0, failures: 0, revision: 0, retryAt: 0, error: null };
     entry = next;
     knownKeys.set(key, entry);
   }
@@ -181,7 +201,12 @@ export function invalidateServerResources(id: ConnectionId, names?: readonly str
 /** Called by the store for removed connections, including list reconciliation. */
 export function releaseServerResources(id: ConnectionId) {
   editors.delete(id);
-  for (const [key, entry] of knownKeys) if (entry.id === id) serverResourceCache.delete(key);
+  for (const [key, entry] of knownKeys) {
+    if (entry.id === id) {
+      serverResourceCache.delete(key);
+      entry.active?.abort();
+    }
+  }
   versions.delete(id);
   pressures.delete(id);
 }
@@ -198,7 +223,12 @@ export function peekServerResource<T, A>(id: ConnectionId, def: ServerResourceDe
 /** Shared read: fresh data is returned from the cache, concurrent reads share one request. */
 export function readServerResource<T, A>(id: ConnectionId, def: ServerResourceDef<T, A>, args?: A): Promise<T> {
   const { key, entry } = track(id, def, args);
-  return readShared(key, entry) as Promise<T>;
+  if (!def.cancellable) return readShared(key, entry) as Promise<T>;
+  entry.retained++;
+  return (readShared(key, entry) as Promise<T>).finally(() => {
+    entry.retained--;
+    cancelIfUnused(key, entry);
+  });
 }
 
 /** Warm a resource ahead of navigation. Failures are left for the view to show. */
@@ -258,7 +288,8 @@ export function useServerResource<T, A = undefined>(
     const connectionId = untrack(id);
     const args = untrack(() => options.args?.()) as A;
     const current = () => !disposed && requestKey === untrack(key) && untrack(enabled);
-    return readServerResource(connectionId, def, args).then(() => {}, (reason: unknown) => {
+    const entry = track(connectionId, def, args).entry;
+    return readShared(requestKey, entry).then(() => {}, (reason: unknown) => {
       // Invalidation retires old responses; the still-mounted owner reads the new version.
       if (reason instanceof CacheInvalidatedError && current()) return run(requestKey, false);
     });
@@ -283,7 +314,11 @@ export function useServerResource<T, A = undefined>(
       return () => {
         stop();
         if (current.enabled) entry.readers--;
-        if (!entry.readers) { clearTimeout(entry.timer); entry.timer = undefined; }
+        if (!entry.readers) {
+          clearTimeout(entry.timer);
+          entry.timer = undefined;
+          if (def.cancellable) cancelIfUnused(current.key, entry);
+        }
       };
     },
     { name: `server-resource:${def.name}:read` },

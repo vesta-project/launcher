@@ -1,10 +1,12 @@
 //! Binary file responses retain their admission through the final body frame.
 use crate::{
     scheduler::Admission,
-    transport::{server_busy_retry_delay, Transport},
+    transport::{
+        observe_error, observe_status, retry_after_ms, server_busy_retry_delay, Transport,
+    },
     Client, Error, ErrorCode, Result,
 };
-use reqwest::{header::HeaderMap, Method, StatusCode};
+use reqwest::{header::HeaderMap, Method};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::OwnedSemaphorePermit;
@@ -34,11 +36,11 @@ impl Response {
     }
     pub async fn chunk(&mut self) -> Result<Option<bytes::Bytes>> {
         self.transport.check_access()?;
-        let chunk = self
-            .raw
-            .chunk()
-            .await
-            .map_err(|e| self.transport.network_error(e))?;
+        let chunk = self.raw.chunk().await.map_err(|e| {
+            let error = self.transport.network_error(e);
+            observe_error(&self.transport.scheduler, &error);
+            error
+        })?;
         self.transport.check_access()?;
         Ok(chunk)
     }
@@ -94,7 +96,7 @@ impl Transport {
             Some(self.scheduler.admit_authenticated_request(true).await?)
         };
         let bulk = if input.bulk {
-            Some(self.scheduler.admit_bulk()?)
+            Some(self.scheduler.admit_bulk_request().await?)
         } else {
             None
         };
@@ -112,17 +114,26 @@ impl Transport {
         if let Some(key) = &input.key {
             request = request.header("Idempotency-Key", key);
         }
-        let raw = self.send_fallback(request, &input.path).await?;
+        let sent_at = tokio::time::Instant::now();
+        let raw = self
+            .send_fallback(request, &input.path)
+            .await
+            .map_err(|error| {
+                observe_error(&self.scheduler, &error);
+                error
+            })?;
         self.check_access()?;
         let status = raw.status();
-        let retry = raw
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok())
-            .map(|s| s.saturating_mul(1000).min(3_600_000));
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            self.scheduler.pause(retry.unwrap_or(60_000));
+        let retry = retry_after_ms(
+            raw.headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok()),
+        );
+        let status_pressure = observe_status(&self.scheduler, status.as_u16(), retry);
+        if status.is_success() && input.method == Method::GET {
+            if let Some(admission) = &control {
+                admission.read_completed(sent_at.elapsed());
+            }
         }
         let response = Response {
             raw,
@@ -136,7 +147,7 @@ impl Transport {
             }
             let bytes = response.bytes(64 * 1024).await?;
             let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            return Err(Error::wire(
+            let error = Error::wire(
                 status.as_u16(),
                 value
                     .pointer("/error/code")
@@ -145,7 +156,11 @@ impl Transport {
                 retry,
             )
             .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
-            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null)));
+            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
+            if !status_pressure {
+                observe_error(&self.scheduler, &error);
+            }
+            return Err(error);
         }
         Ok(response)
     }
