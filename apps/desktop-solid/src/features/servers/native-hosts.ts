@@ -1,20 +1,25 @@
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
 import { invoke } from '@tauri-apps/api/core';
 import type { OnAgentStart } from './native-presence';
+import type { RoleCapabilityInfo, RoleSummary } from './native-manage';
 export interface ServerRef { hostId: string; serverId: string }
 export const hostConnectionId = (ref: ServerRef) => `${ref.hostId}:${ref.serverId}`;
 export interface VestaHost { id: string; name: string; fingerprint: string; endpoints: string[]; deviceId: string; keyReference: string; accountId: string; authRevision: string }
 export interface HostDiscovery { hostId: string; name: string | null; fingerprint: string; address: string; state: 'claimed' | 'unclaimed' | null }
 /** `newDeviceSignIn` is only sent to owners: `account` lets a new device sign in with its Minecraft account, `approval` needs a link code. */
 /** `newDeviceSignIn` and `removedServerRetentionDays` are only sent to owners (the second by newer machines). */
-export interface HostInfo { hostId: string; name: string; fingerprint: string; endpoints: unknown[]; authGeneration: string; capabilities: string[]; role: string; revision: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number; defaultOnAgentStart?: OnAgentStart }
+export interface HostInfo { hostId: string; name: string; fingerprint: string; endpoints: unknown[]; authGeneration: string; capabilities: string[]; role: string; revision: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number; defaultOnAgentStart?: OnAgentStart;
+  /** The caller's own Host abilities (owners have all of them). Absent on older machines. */
+  hostCapabilities?: string[] }
 export type NewDeviceSignIn = 'account' | 'approval';
 /** `name` is the last Minecraft name the machine verified for that account, or null. */
 export interface HostOwner { accountId: string; role: 'primary_owner' | 'owner'; name: string | null }
 export interface HostUpdate { name?: string; newDeviceSignIn?: NewDeviceSignIn; removedServerRetentionDays?: number; defaultOnAgentStart?: OnAgentStart }
 export interface HostUpdateOutcome extends HostUpdate { hostId: string; name: string; newDeviceSignIn: NewDeviceSignIn; revision: string }
 /** `software`, `minecraftVersion` and `iconEtag` are absent on older machines; null means unknown or no icon. */
-export interface HostServer { serverId: string; name: string; gamePort: number; state: string; role: string; software?: { kind: string; version: string | null } | null; minecraftVersion?: string | null; iconEtag?: string | null }
+export interface HostServer { serverId: string; name: string; gamePort: number; state: string; role: string; software?: { kind: string; version: string | null } | null; minecraftVersion?: string | null; iconEtag?: string | null;
+  /** False for a server that is turned off; its card then reads `state: "disabled"`. Absent on older machines. */
+  enabled?: boolean }
 export interface HostDevice { deviceId: string; name: string; accountId: string; revoked: boolean; createdAt: string }
 export interface LinkResult { linkId: string; state: string; requestHash: string; deviceId?: string }
 /** A code the machine accepted. Pass the id to claim or link so the same exchange is reused. */
@@ -99,6 +104,17 @@ export interface HostStorage {
   caches: StorageCache[];
   other: number;
 }
+// Host access (management.md "Host access" and "Host role presets"). Versions are decimal strings.
+/** `role` is `primary_owner` or `owner` for Host owners; `capabilities` are the explicit Host grants. */
+export interface HostPerson { accountId: string; name: string | null; role: 'primary_owner' | 'owner' | null; capabilities: string[] }
+export interface HostPeople { version: string; people: HostPerson[] }
+/** `inherited` is an owner's automatic Owner membership, which can't be changed. */
+export interface HostMembership { serverId: string; name: string; roleId: string | null; inherited: boolean }
+export interface HostMemberships { version: string; memberships: HostMembership[] }
+/** `applicable` is false while the preset's rank or abilities only fit a reserved role. */
+export interface RolePreset { id: string; name: string; rank: number; capabilities: { capability: string; scope: string }[]; defaultForNewServers: boolean; applicable: boolean }
+export interface RolePresets { version: string; presets: RolePreset[] }
+export interface RolePresetPatch { name?: string; rank?: number; capabilities?: { capability: string; scope: '*' }[]; defaultForNewServers?: boolean }
 export interface HostRequestOptions { id?: string; body?: unknown; revision?: string; idempotencyKey?: string }
 const request = <T>(hostId: string, action: HostAction, options: HostRequestOptions = {}) => invoke<T>('host_request', { hostId, action, ...options });
 export const hostsNative = {
@@ -174,6 +190,30 @@ export const hostsNative = {
     request<ServerPurging>(hostId, 'server_purge', { id: serverId, body: { confirmName, keepBackups }, idempotencyKey }),
   /** Owners only, `storage`: answered from the last measurement, so it is quick. */
   storage: (hostId: string) => request<HostStorage>(hostId, 'storage'),
+  /** `host.view`: every ability, Host and server, with labels the machine words. */
+  capabilityCatalog: (hostId: string) => invoke<RoleCapabilityInfo[]>('host_capability_catalog', { hostId }),
+  /** `host.access.manage` or `host.memberships.manage`. */
+  people: (hostId: string) => invoke<HostPeople>('host_people', { hostId }),
+  /** Replaces every explicit Host grant the person has. */
+  setPersonCapabilities: (hostId: string, accountId: string, capabilities: string[], expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; person: HostPerson }>('host_person_capabilities', { hostId, accountId, capabilities, expectedVersion, intentId }),
+  personMemberships: (hostId: string, accountId: string) => invoke<HostMemberships>('host_person_memberships', { hostId, accountId }),
+  /** A role id sets the person's role on that server; null clears it. */
+  setPersonMembership: (hostId: string, accountId: string, serverId: string, roleId: string | null, expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; serverId: string; roleId: string | null }>('host_person_membership', { hostId, accountId, serverId, roleId, expectedVersion, intentId }),
+  /** `host.presets.manage`. */
+  rolePresets: (hostId: string) => invoke<RolePresets>('host_role_presets', { hostId }),
+  /** Saves a copy of one server role as a preset. */
+  createRolePreset: (hostId: string, serverId: string, roleId: string, defaultForNewServers: boolean | null, expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; preset: RolePreset }>('host_role_preset_create', { hostId, serverId, roleId, defaultForNewServers, expectedVersion, intentId }),
+  updateRolePreset: (hostId: string, presetId: string, patch: RolePresetPatch, expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; preset: RolePreset }>('host_role_preset_update', { hostId, presetId, patch, expectedVersion, intentId }),
+  /** Copies already on servers stay there. */
+  deleteRolePreset: (hostId: string, presetId: string, expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; id: string }>('host_role_preset_delete', { hostId, presetId, expectedVersion, intentId }),
+  /** Creates the preset as a role on the server, or updates the copy already there. */
+  applyRolePreset: (hostId: string, presetId: string, serverId: string, expectedVersion: string, intentId: string) =>
+    invoke<{ version: string; role: RoleSummary }>('host_role_preset_apply', { hostId, presetId, serverId, expectedVersion, intentId }),
   /** Asks for a fresh measurement; poll `storage` while `measuring` is true. */
   measureStorage: (hostId: string) => request<{ measuring: boolean }>(hostId, 'storage_measure', { body: {} }),
 };

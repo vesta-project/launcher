@@ -29,20 +29,43 @@ const hex = (length: number) => Array.from({ length }, () => '0123456789abcdef'[
 const clone = <T,>(value: T): T => structuredClone(value);
 const version = () => `v${hex(8)}`;
 
+/** Owner and Administrator mark reserved authority; Player and Public are older fixed roles. */
+const LOCKED_ROLES = new Set(['owner', 'administrator', 'player', 'public']);
 const builtinRoles: RoleSummary[] = [
   ['owner', 'Owner', 100], ['administrator', 'Administrator', 90], ['maintainer', 'Maintainer', 60],
   ['moderator', 'Moderator', 40], ['viewer', 'Viewer', 20], ['pack-user', 'Pack user', 10], ['player', 'Player', 5], ['public', 'Public', 1],
 ].map(([id, name, rank]) => ({
-  id: id as string, name: name as string, rank: rank as number, builtin: true,
+  id: id as string, name: name as string, rank: rank as number, builtin: true, editable: !LOCKED_ROLES.has(id as string), modified: false,
   capabilities: (capabilitiesForRole(id as string) ?? ['public.info']).map((capability) => ({ capability, scope: '*' })),
 }));
 const roleById = (roles: RoleSummary[], id: string) => roles.find((role) => role.id === id) ?? fail('not_found');
-const roleCatalog: RoleCapabilityInfo[] = [...(capabilitiesForRole('owner') ?? []), 'owner.recovery', 'agent.install'].map((id) => {
-  const [group, action = id] = id.split('.');
-  const label = action.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
-  const title = group!.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
-  return { id, label, group: title, description: `${label} in ${title.toLowerCase()}.`, delegable: !['credentials.manage', 'security.manage', 'backups.configure', 'backups.restore', 'recovery.export', 'owner.recovery', 'agent.install', 'access-sources.manage', 'devices.revoke'].includes(id) };
-});
+/** Abilities that cover the whole Host, worded like the machine words them. */
+const HOST_ABILITIES: [string, string, string, boolean][] = [
+  ['host.view', 'See the Host', 'See this Host and the servers you belong to.', true],
+  ['host.access.manage', 'Manage Host access', 'Give and take away Host abilities, and see linked devices.', true],
+  ['host.memberships.manage', 'Manage server roles for people', "Set or clear a person's role on each server.", true],
+  ['host.presets.manage', 'Manage role presets', 'Save, edit and apply role presets.', true],
+  ['host.servers.create', 'Create servers', 'Create new servers on this Host.', true],
+  ['host.servers.remove', 'Remove servers', 'Remove a server you can access. It can be brought back.', true],
+  ['host.settings.edit', 'Change Host settings', 'Rename the Host and change its settings.', true],
+  ['owner.recovery', 'Owner recovery', 'Recover ownership of this Host.', false],
+  ['agent.install', 'Install Vesta Server', 'Install or update Vesta Server.', false],
+];
+/** Every ability, Host and server. Server role editors use `layer: 'server'` only. */
+export const fixtureCapabilityCatalog: RoleCapabilityInfo[] = [
+  ...HOST_ABILITIES.map(([id, label, description, delegable]): RoleCapabilityInfo => ({ id, label, description, group: 'Host', layer: 'host', delegable })),
+  ...(capabilitiesForRole('owner') ?? []).map((id): RoleCapabilityInfo => {
+    const [group, action = id] = id.split('.');
+    const label = action.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+    const title = group!.replaceAll('-', ' ').replace(/^./, (letter) => letter.toUpperCase());
+    return { id, label, group: title, layer: 'server', description: `${label} in ${title.toLowerCase()}.`, delegable: !['credentials.manage', 'security.manage', 'backups.configure', 'backups.restore', 'recovery.export', 'access-sources.manage', 'devices.revoke'].includes(id) };
+  }),
+];
+const roleCatalog = fixtureCapabilityCatalog;
+/** Preview only: servers that are off, by connection id. The Host fixtures list them as disabled. */
+export const fixtureDisabled = new Set<string>(['host-people:srv-creative']);
+/** On and off per server: the version each switch is checked against. */
+const enabledVersions = new Map<ConnectionId, number>();
 
 interface ManageState {
   profiles: BackupProfileConfig[];
@@ -182,13 +205,13 @@ export function createManageFixtures(host: ManageHost) {
     host.requireOnline(target);
     if (!role || gate(target.snapshot.capabilities, 'roles.manage') !== 'allowed') host.requireCapability(target, 'roles.create');
     if (String(current.roleVersion) !== expected) fail('stale_target', 'precondition_failed');
-    if (role && (role.builtin || role.rank >= callerRank(connectionId))) fail('forbidden', 'management_forbidden');
+    if (role && (role.editable === false || role.rank >= callerRank(connectionId))) fail('forbidden', 'management_forbidden');
   };
   const validateGrants = (connectionId: ConnectionId, grants: readonly { capability: string }[]) => {
     if (new Set(grants.map((grant) => grant.capability)).size !== grants.length) fail('invalid_input', 'invalid_request');
     for (const { capability } of grants) {
       const entry = roleCatalog.find((row) => row.id === capability) ?? fail('invalid_input', 'invalid_request');
-      if (!entry.delegable) fail('forbidden', 'management_forbidden');
+      if (!entry.delegable || entry.layer !== 'server') fail('forbidden', 'management_forbidden');
       host.requireCapability(host.server(connectionId), capability);
     }
   };
@@ -435,7 +458,7 @@ export function createManageFixtures(host: ManageHost) {
       const current = state(connectionId);
       const role = roleById(current.roles, roleId);
       editable(connectionId, current, expectedVersion, role);
-      const updated = { ...role, ...clone(patch) };
+      const updated = { ...role, ...clone(patch), ...(role.builtin ? { modified: true } : {}) };
       validateRole(connectionId, updated);
       Object.assign(role, updated);
       for (const user of current.users) if (user.roles.some((assignment) => assignment.role.id === roleId)) user.rank = role.rank;
@@ -444,10 +467,41 @@ export function createManageFixtures(host: ManageHost) {
     async roleDelete(connectionId: ConnectionId, roleId: string, expectedVersion: string, _intentId: string) {
       await host.wait();
       const current = state(connectionId);
-      editable(connectionId, current, expectedVersion, roleById(current.roles, roleId));
+      const doomed = roleById(current.roles, roleId);
+      editable(connectionId, current, expectedVersion, doomed);
+      if (doomed.builtin) fail('forbidden', 'management_forbidden');
       if (current.users.some((user) => user.roles.some((assignment) => assignment.role.id === roleId))) fail('conflict', 'role_in_use');
       current.roles = current.roles.filter((role) => role.id !== roleId);
       return { id: roleId, version: bumpRoles(current) };
+    },
+    async roleReset(connectionId: ConnectionId, roleId: string, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const current = state(connectionId);
+      const role = roleById(current.roles, roleId);
+      editable(connectionId, current, expectedVersion, role);
+      const shipped = builtinRoles.find((entry) => entry.id === roleId) ?? fail('forbidden', 'management_forbidden');
+      Object.assign(role, clone(shipped));
+      for (const user of current.users) if (user.roles.some((assignment) => assignment.role.id === roleId)) user.rank = role.rank;
+      return { role: clone(role), version: bumpRoles(current) };
+    },
+    async serverEnabled(connectionId: ConnectionId) {
+      await host.wait();
+      const target = host.server(connectionId);
+      return { version: String(enabledVersions.get(connectionId) ?? 1), enabled: !fixtureDisabled.has(connectionId), canManage: gate(target.snapshot.capabilities, 'lifecycle.enable') === 'allowed' };
+    },
+    async setServerEnabled(connectionId: ConnectionId, enabled: boolean, expectedVersion: string, _intentId: string) {
+      await host.wait(enabled ? 900 : 600);
+      const target = host.server(connectionId);
+      host.requireCapability(target, 'lifecycle.enable');
+      const version = enabledVersions.get(connectionId) ?? 1;
+      if (String(version) !== expectedVersion) fail('stale_target', 'precondition_failed');
+      // A running backup keeps the server on, as the machine would.
+      if (!enabled && state(connectionId).jobs.some((entry) => entry.kind === 'backup' && (entry.state === 'running' || entry.state === 'queued'))) fail('conflict', 'backup_job_active');
+      enabledVersions.set(connectionId, version + 1);
+      if (enabled) fixtureDisabled.delete(connectionId); else fixtureDisabled.add(connectionId);
+      if (!enabled && target.snapshot.status) target.snapshot.status.state = 'stopped';
+      host.publish(target);
+      return { version: String(version + 1), enabled };
     },
     async userOverrides(connectionId: ConnectionId, userId: string, overrides: RoleOverride[], expectedVersion: string, _intentId: string) {
       await host.wait();

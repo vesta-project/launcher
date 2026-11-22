@@ -9,7 +9,10 @@
 //   vesta.fixtures.create = see fixtures-create.ts
 //   vesta.fixtures.remove = 'busy' (the server has a job running, so removing it waits) | 'old' (a machine that can't remove from here)
 //                           | 'basic' (removes, but has no removed list, deleting for good or storage yet)
+//   vesta.fixtures.hostaccess = 'delegate' (you are not an owner of people-server; see fixtures-host-access.ts)
 import { createCreateFixtures, realFixtureClock, type FixtureClock } from './fixtures-create';
+import { createHostAccessFixtures } from './fixtures-host-access';
+import { fixtureDisabled } from './fixtures-manage';
 import type { OnAgentStart } from './native-presence';
 import type { hostsNative, Folder, FolderCheck, HostDevice, HostDiscovery, HostInfo, HostServer, HostStorage, ImportJob, ImportReview, LinkResult, NewDeviceSignIn, RemovedServer, ServerRestored, VestaHost } from './native-hosts';
 
@@ -79,7 +82,7 @@ const clean = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '');
 
 interface FixtureJob extends ImportJob { startedAt: number; folder: string; name: string; port: number | null; memory: number | null; checks: number }
 
-export function createHostFixtures(options: { hosts?: string | null; found?: string | null; signin?: string | null; create?: string | null; remove?: string | null } = {}, clock: FixtureClock = realFixtureClock): HostsApi {
+export function createHostFixtures(options: { hosts?: string | null; found?: string | null; signin?: string | null; create?: string | null; remove?: string | null; hostaccess?: string | null } = {}, clock: FixtureClock = realFixtureClock): HostsApi {
   const removals = new Map<string, { serverId: string; removedAt: string; restoreUntil: string }>();
   /** Servers removed in this session, so restoring brings back what was there. */
   const parked = new Map<string, HostServer>();
@@ -141,7 +144,10 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   for (const found of seeded) {
     found.state = 'claimed';
     hosts.push({ id: found.hostId, name: found.name ?? found.address, fingerprint: found.fingerprint, endpoints: [found.address], deviceId: 'device-self', keyReference: 'fixture', accountId: 'fixture-account', authRevision: '1' });
-    servers.set(found.hostId, []);
+    // A machine with servers also has one that is turned off.
+    servers.set(found.hostId, options.hosts === 'servers' && found.hostId === 'host-people' && options.hostaccess !== undefined
+      ? [{ serverId: 'srv-creative', name: 'Creative', gamePort: 25566, state: 'disabled', enabled: false, role: 'owner', minecraftVersion: '1.21.4', software: { kind: 'paper', version: '1.21.4-130' } }]
+      : []);
     devices.set(found.hostId, [{ deviceId: 'device-self', name: 'Windows PC', accountId: 'fixture-account', revoked: false, createdAt: new Date(clock.now()).toISOString() }]);
   }
   const offline = options.hosts === 'offline';
@@ -156,6 +162,18 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   const creating = createCreateFixtures(options.create ?? null, { servers: (id) => servers.get(id), exists: (id) => hosts.some((entry) => entry.id === id) }, clock);
 
   const host = (id: string) => hosts.find((entry) => entry.id === id);
+  /** Servers as the machine lists them now: a turned off one reads as disabled. */
+  const listed = (hostId: string): HostServer[] => (servers.get(hostId) ?? []).map((server) => {
+    const off = fixtureDisabled.has(`${hostId}:${server.serverId}`);
+    return { ...server, enabled: !off, state: off ? 'disabled' : server.state === 'disabled' ? 'stopped' : server.state };
+  });
+  const access = createHostAccessFixtures({
+    servers: (hostId) => [...(hostId === 'host-people' && !listed(hostId).some((server) => server.serverId === 'srv-lobby')
+      ? [{ serverId: 'srv-lobby', name: 'Lobby', gamePort: 25565, state: 'running', role: 'owner' } satisfies HostServer] : []), ...listed(hostId)],
+    self: (hostId) => host(hostId)?.accountId ?? 'fixture-account',
+    delegate: options.hostaccess === 'delegate',
+    wait: (ms = 180) => clock.wait(ms),
+  });
   const need = (id: string) => (host(id) ? Promise.resolve(host(id)!) : reject('not_found'));
   const find = (address: string) => lan.find((entry) => entry.address.startsWith(address.replace(/:25500$/, '')) || entry.name === address);
 
@@ -236,7 +254,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     },
     signIn: async (hostId) => {
       const found = await need(hostId);
-      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: 'primary_owner', revision: '1' };
+      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: access.role(hostId), revision: '1', hostCapabilities: access.hostCapabilities(hostId) };
     },
     signInWithAccount: async (address, hostId, accountUuid, deviceName) => {
       await clock.wait(900);
@@ -272,11 +290,13 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     servers: async (hostId) => {
       await need(hostId);
       if (offline) { await clock.wait(600); return reject('unreachable'); }
-      return { servers: [...(servers.get(hostId) ?? [])], nextCursor: null };
+      return { servers: listed(hostId), nextCursor: null };
     },
     info: async (hostId): Promise<HostInfo> => {
       const found = await need(hostId);
-      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: 'primary_owner', revision: '1', newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous',
+      const role = access.role(hostId);
+      if (role !== 'primary_owner' && role !== 'owner') return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: access.hostCapabilities(hostId) };
+      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: access.hostCapabilities(hostId), newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous',
         ...(capabilities().includes('removed-server-retention') ? { removedServerRetentionDays: retention.get(hostId) ?? 7 } : {}) };
     },
     update: async (hostId, body) => {
@@ -510,6 +530,16 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       return { serverId, purgeStartedAt: new Date(clock.now()).toISOString(), bytes: found.bytes };
     },
     storage: async (hostId) => { await need(hostId); await clock.wait(200); return storageOf(hostId); },
+    capabilityCatalog: (hostId) => need(hostId).then(() => access.capabilityCatalog(hostId)),
+    people: (hostId) => need(hostId).then(() => access.people(hostId)),
+    setPersonCapabilities: (hostId, ...rest) => need(hostId).then(() => access.setPersonCapabilities(hostId, ...rest)),
+    personMemberships: (hostId, accountId) => need(hostId).then(() => access.personMemberships(hostId, accountId)),
+    setPersonMembership: (hostId, ...rest) => need(hostId).then(() => access.setPersonMembership(hostId, ...rest)),
+    rolePresets: (hostId) => need(hostId).then(() => access.rolePresets(hostId)),
+    createRolePreset: (hostId, ...rest) => need(hostId).then(() => access.createRolePreset(hostId, ...rest)),
+    updateRolePreset: (hostId, ...rest) => need(hostId).then(() => access.updateRolePreset(hostId, ...rest)),
+    deleteRolePreset: (hostId, ...rest) => need(hostId).then(() => access.deleteRolePreset(hostId, ...rest)),
+    applyRolePreset: (hostId, ...rest) => need(hostId).then(() => access.applyRolePreset(hostId, ...rest)),
     measureStorage: async (hostId) => {
       await need(hostId);
       if (measuring > clock.now()) return { measuring: true };

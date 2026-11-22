@@ -18,6 +18,8 @@ export interface StartupSettings {
   onAgentStart: OnAgentStart;
   startDelaySeconds: number;
   lastStartup: StartupReport | null;
+  /** Whether the server is on. Startup settings only apply while it is. Absent on older servers. */
+  enabled?: boolean | null;
 }
 export type StartupPatch = Partial<Pick<StartupSettings, 'onAgentStart' | 'startDelaySeconds'>>;
 

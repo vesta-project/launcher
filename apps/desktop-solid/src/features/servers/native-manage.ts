@@ -79,9 +79,18 @@ export interface BackupStorage {
 
 // ------------------------------------------------------------------ access
 
-export interface RoleSummary { id: string; name: string; rank: number; builtin: boolean; capabilities: { capability: string; scope: string }[] }
+/**
+ * `editable` is false for Owner and Administrator, which mark reserved authority. `modified`
+ * marks a built-in this server has changed (Reset to default undoes it). Both are absent on
+ * older servers.
+ */
+export interface RoleSummary { id: string; name: string; rank: number; builtin: boolean; editable?: boolean | null; modified?: boolean | null; capabilities: { capability: string; scope: string }[] }
 export interface RolesView { version: string; roles: RoleSummary[] }
-export interface RoleCapabilityInfo { id: string; label: string; description: string; group: string; delegable: boolean }
+/** `layer` says whether an ability covers the whole Host or one server; absent on older servers. */
+export interface RoleCapabilityInfo { id: string; label: string; description: string; group: string; layer?: 'host' | 'server' | null; delegable: boolean }
+/** Whether the server is on, and whether this person may switch it. */
+export interface ServerEnabled { version: string; enabled: boolean; canManage: boolean }
+export interface ServerEnabledOutcome { version: string; enabled: boolean }
 export interface RoleDraft { name: string; rank: number; capabilities: { capability: string; scope: '*' }[] }
 export type RolePatch = Partial<RoleDraft>;
 export interface RoleWriteOutcome { version: string; role: RoleSummary }
@@ -175,6 +184,14 @@ export const serversManageNative = {
     call<RoleWriteOutcome>('server_role_update', { connectionId, roleId, patch, expectedVersion, intentId }),
   roleDelete: (connectionId: ConnectionId, roleId: string, expectedVersion: string, intentId: string) =>
     call<RoleDeleteOutcome>('server_role_delete', { connectionId, roleId, expectedVersion, intentId }),
+  /** POST roles/{id}/reset: back to the shipped definition of an edited built-in. */
+  roleReset: (connectionId: ConnectionId, roleId: string, expectedVersion: string, intentId: string) =>
+    call<RoleWriteOutcome>('server_role_reset', { connectionId, roleId, expectedVersion, intentId }),
+  /** GET enabled (servers with on and off). Readable while the server is off. */
+  serverEnabled: (connectionId: ConnectionId) => call<ServerEnabled>('server_enabled', { connectionId }),
+  /** PATCH enabled. Turning off stops a running game; files, backups and people stay. */
+  setServerEnabled: (connectionId: ConnectionId, enabled: boolean, expectedVersion: string, intentId: string) =>
+    call<ServerEnabledOutcome>('server_set_enabled', { connectionId, enabled, expectedVersion, intentId }),
   userOverrides: (connectionId: ConnectionId, userId: string, overrides: RoleOverride[], expectedVersion: string, intentId: string) =>
     call<ServerUser>('server_user_overrides', { connectionId, userId, overrides, expectedVersion, intentId }),
   /** PUT users/{id}/roles. */
