@@ -13,8 +13,8 @@ import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { hostIdOf } from '../../../features/servers/host-model';
 import { hostCommand, hostInfo, loadHostInfo } from '../../../features/servers/hosts-store';
-import { newIntentId } from '../../../features/servers/model';
-import { invalidateServerResources, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { IntentMemo, newIntentId } from '../../../features/servers/model';
+import { invalidateServerResources, readServerResource, seedServerResource, useServerResource, type ServerResourceState } from '../../../features/servers/resources';
 import { ROLE_RESOURCES, usersResource } from '../../../features/servers/server-resources';
 import {
   HOST_ACCESS_RESOURCES, hostKey, hostPresetsResource, rememberResource, roleCatalogResource, rolesViewResource, versionTag, warmRemembered,
@@ -23,12 +23,12 @@ import { serverCommand } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { RoleCapabilityInfo, RoleDraft, RoleOverride, RoleSummary, RolesView as RoleList, ServerUser } from '../../../features/servers/native-manage';
 import {
-  PINNED_ROLES, draftGrants, duplicateDraft, effectiveGrant, exceptionGroups, grantBlock, grantSet, groupCatalog, groupState, groupToggleTarget, nudgeRole,
-  orderRoles, overrideFor, placeRole, rankChoices, roleEditable, roleFailure, rolePatch, roleProblems, roleUsage, serverCatalog, setOverride, sortRoles, toggleGroup,
-  type GrantBlock, type PlaceRefusal, type Placement, type RoleProblem,
+  PINNED_ROLES, applyRoleRanks, draftGrants, duplicateDraft, effectiveGrant, exceptionGroups, grantBlock, grantSet, groupCatalog, groupState, groupToggleTarget, nudgeRole,
+  orderRoles, overrideFor, pendingRoleOrder, placeRole, rankChoices, roleEditable, roleEditCount, roleFailure, rolePatch, roleProblems, roleUsage, serverCatalog, setOverride, sortRoles, toggleGroup,
+  type GrantBlock, type PlaceRefusal, type Placement, type RoleProblem, type RoleRankChange,
 } from '../../../features/servers/roles-model';
-import { ServerErrorNote } from '../parts';
-import { SettingsPanel } from '../settings-parts';
+import { ServerErrorNote, WaitingForHost } from '../parts';
+import { SaveBar, SettingsPanel } from '../settings-parts';
 import './access-roles.css';
 
 /** Rank of this device's role, used to offer only roles the server would accept. */
@@ -67,16 +67,18 @@ const FIT_GAP_PX = 16;
  * The role list and server-layer catalog for one server. The remembered copy shows at once;
  * the shared cache refreshes it in the background, and every new value is remembered again.
  */
-export function useRoleData(snapshot: Accessor<ServerSnapshot>, options: { catalog?: Accessor<boolean> } = {}) {
+export function useRoleData(snapshot: Accessor<ServerSnapshot>, options: { catalog?: Accessor<boolean>; enabled?: Accessor<boolean> } = {}) {
   const id = stableConnectionId(snapshot);
   const tag = () => versionTag(snapshot());
   // Seeding writes to the shared cache, so it runs just after this component is set up.
-  const connection = untrack(id), version = untrack(tag), withCatalog = untrack(() => options.catalog?.() ?? true);
+  const connection = untrack(id), version = untrack(tag);
+  const enabled = untrack(() => options.enabled?.() ?? true);
+  const withCatalog = untrack(() => options.catalog?.() ?? true);
   queueMicrotask(() => {
-    warmRemembered(connection, rolesViewResource, version);
+    if (enabled) warmRemembered(connection, rolesViewResource, version);
     if (withCatalog) warmRemembered(connection, roleCatalogResource, version);
   });
-  const view = useServerResource(id, rolesViewResource);
+  const view = useServerResource(id, rolesViewResource, { enabled: options.enabled });
   const catalog = useServerResource(id, roleCatalogResource, { enabled: () => options.catalog?.() ?? true });
   createEffect(() => view.value(), (value) => { if (value) rememberResource(untrack(id), rolesViewResource, untrack(tag), value); });
   createEffect(() => catalog.value(), (value) => { if (value) rememberResource(untrack(id), roleCatalogResource, untrack(tag), value); });
@@ -123,14 +125,21 @@ type Editing = { mode: 'new'; draft: RoleDraft } | { mode: 'edit'; role: RoleSum
 interface Drag { id: string; index: number; placement: Placement; pointer: number }
 
 /** Every role on this server in rank order, with who has each and what it can do. */
-export function RolesView(props: { snapshot: ServerSnapshot }) {
+export function RolesView(props: { snapshot: ServerSnapshot; data: ReturnType<typeof useRoleData> }) {
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
-  const data = useRoleData(() => props.snapshot);
+  const data = untrack(() => props.data);
   const id = data.id;
   const view = data.view;
   const users = useServerResource(id, usersResource, { enabled: () => can('principals.view') });
   const roles = data.roles;
-  const ordered = createMemo(() => orderRoles(roles()), { name: 'server-roles:ordered' });
+  const [rankDraft, setRankDraft] = createSignal<{ version: string; changes: RoleRankChange[] } | null>(null, { name: 'server-roles:rank-draft' });
+  const [rankError, setRankError] = createSignal<ServerCommandError | null>(null, { name: 'server-roles:rank-error' });
+  const orderConflict = () => !!rankDraft() && rankDraft()!.version !== view.value()?.version;
+  const draftRoles = createMemo(() => {
+    const pending = rankDraft();
+    return pending && !orderConflict() ? applyRoleRanks(roles(), pending.changes) : roles();
+  }, { name: 'server-roles:rank-preview' });
+  const ordered = createMemo(() => orderRoles(draftRoles()), { name: 'server-roles:ordered' });
   const ceiling = () => myRank(props.snapshot, roles());
   const canWrite = () => can('roles.create') || can('roles.manage');
   const canCreate = () => can('roles.create');
@@ -154,36 +163,52 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
   const duplicate = (role: RoleSummary) =>
     setEditing({ mode: 'new', draft: duplicateDraft(role, roles(), ceiling(), grantable, t('server-roles.copy-word')) });
   const create = () => setEditing({ mode: 'new', draft: { name: '', rank: rankChoices(roles(), null, ceiling())[0]?.rank ?? 1, capabilities: [] } });
-  const select = (role: RoleSummary) => setEditing({ mode: 'edit', role });
+  const select = (role: RoleSummary) => { if (selectedId() !== role.id) setEditing({ mode: 'edit', role }); };
   const selectedId = () => { const target = editing(); return target?.mode === 'edit' ? target.role.id : null; };
   // The panel follows the server's latest copy of the role it shows.
   const shown = createMemo((): Editing | null => {
     const target = editing();
     if (target?.mode !== 'edit') return target;
-    const fresh = roles().find((role) => role.id === target.role.id);
-    return fresh ? { mode: 'edit', role: fresh } : null;
+    return roles().some((role) => role.id === target.role.id) ? target : null;
   }, { name: 'server-roles:shown' });
 
-  /** Saves new ranks one by one; the list shows the new order right away. */
-  const commitRanks = async (changes: { id: string; rank: number }[], name: string) => {
+  const orderIntent = new IntentMemo();
+  const stageRanks = (moves: RoleRankChange[], name: string) => {
+    const saved = view.value();
+    if (!saved || !moves.length || saving() || orderConflict()) return;
+    const changes = pendingRoleOrder(saved.roles, applyRoleRanks(draftRoles(), moves));
+    setRankDraft(changes.length ? { version: saved.version, changes } : null);
+    setRankError(null);
+    setAnnouncement(t('server-roles.moved', { name }));
+  };
+  const discardRanks = () => { setRankDraft(null); setRankError(null); orderIntent.settle(); };
+  const commitRanks = async () => {
     const connection = id();
-    const before = view.value();
-    if (!before || !changes.length || saving()) return;
+    const saved = view.value();
+    const pending = rankDraft();
+    if (!saved || !pending || saving() || orderConflict() || !canWrite()) return;
     setSaving(true);
-    const moved = (list: RoleSummary[]) => list.map((role) => { const change = changes.find((entry) => entry.id === role.id); return change ? { ...role, rank: change.rank } : role; });
-    seedServerResource(connection, rolesViewResource, { ...before, roles: moved(before.roles) });
+    setRankError(null);
+    let current = saved;
     try {
-      let current: RoleList = before;
-      for (const change of changes) {
-        const result = await serverCommand((client) => client.roleUpdate(connection, change.id, { rank: change.rank }, current.version, newIntentId()));
+      for (const change of pending.changes) {
+        const intentId = orderIntent.idFor([connection, change, current.version]);
+        const result = await serverCommand((client) => client.roleUpdate(connection, change.id, { rank: change.rank }, current.version, intentId));
+        orderIntent.settle();
         current = { version: result.version, roles: current.roles.map((role) => (role.id === result.role.id ? result.role : role)) };
       }
       seedServerResource(connection, rolesViewResource, current);
+      discardRanks();
       invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
-      setAnnouncement(t('server-roles.moved', { name }));
     } catch (reason) {
-      invalidateServerResources(connection, [rolesViewResource.name]);
-      toast.show({ title: failureText(reason as ServerCommandError), tone: 'danger' });
+      const error = reason as ServerCommandError;
+      orderIntent.settle(error);
+      // Keep successful steps if a later write failed; any remaining changes use the last receipt.
+      const changes = pendingRoleOrder(current.roles, applyRoleRanks(saved.roles, pending.changes));
+      if (current !== saved) seedServerResource(connection, rolesViewResource, current);
+      setRankDraft(changes.length ? { ...pending, version: current.version, changes } : null);
+      setRankError(error);
+      if (roleFailure(error) === 'changed') await view.refresh();
     } finally { setSaving(false); }
   };
 
@@ -204,13 +229,13 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
     try { handle.setPointerCapture(event.pointerId); } catch { /* The list still follows the pointer. */ }
     event.preventDefault();
     const index = dropIndex(role.id, event.clientY);
-    setDrag({ id: role.id, index, placement: placeRole(roles(), role.id, index, ceiling()), pointer: event.pointerId });
+    setDrag({ id: role.id, index, placement: placeRole(draftRoles(), role.id, index, ceiling()), pointer: event.pointerId });
   };
   const moveDrag = (event: PointerEvent) => {
     const current = drag();
     if (!current || current.pointer !== event.pointerId) return;
     const index = dropIndex(current.id, event.clientY);
-    if (index !== current.index) setDrag({ ...current, index, placement: placeRole(roles(), current.id, index, ceiling()) });
+    if (index !== current.index) setDrag({ ...current, index, placement: placeRole(draftRoles(), current.id, index, ceiling()) });
   };
   const endDrag = (event: PointerEvent, cancel = false) => {
     const current = drag();
@@ -219,14 +244,14 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
     const role = roles().find((entry) => entry.id === current.id);
     if (cancel || !role) return;
     if (!current.placement.ok) { toast.show({ title: t(refusalText[current.placement.reason]), tone: 'neutral' }); return; }
-    void commitRanks(current.placement.changes, role.name);
+    stageRanks(current.placement.changes, role.name);
   };
   const keyMove = (role: RoleSummary, event: KeyboardEvent) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const placement = nudgeRole(roles(), role.id, event.key === 'ArrowUp' ? -1 : 1, ceiling());
+    const placement = nudgeRole(draftRoles(), role.id, event.key === 'ArrowUp' ? -1 : 1, ceiling());
     if (!placement.ok) { setAnnouncement(t(refusalText[placement.reason])); return; }
-    void commitRanks(placement.changes, role.name);
+    stageRanks(placement.changes, role.name);
   };
   /** Where the drop line goes: before a row, or after the last one. */
   const dropMark = (role: RoleSummary): 'before' | 'after' | undefined => {
@@ -271,7 +296,7 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
       const result = await serverCommand((client) => client.roleReset(connection, role.id, before.version, newIntentId()));
       seedServerResource(connection, rolesViewResource, { version: result.version, roles: before.roles.map((entry) => (entry.id === result.role.id ? result.role : entry)) });
       invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
-      toast.show({ title: t('server-roles.reset-done', { name: result.role.name }), tone: 'success' });
+      toast.show({ title: t('server-roles.reset-done', { name: result.role.name }), tone: 'success', duration: 2500 });
     } catch (reason) {
       const error = reason as ServerCommandError;
       if (roleFailure(error) === 'changed') void view.refresh();
@@ -286,17 +311,19 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
       const presets = await readServerResource(key, hostPresetsResource);
       await hostCommand((client) => client.createRolePreset(host, props.snapshot.connection.serverId, role.id, null, presets.version, newIntentId()));
       invalidateServerResources(key, [...HOST_ACCESS_RESOURCES]);
-      toast.show({ title: t('server-roles.preset-saved', { name: role.name }), tone: 'success' });
+      toast.show({ title: t('server-roles.preset-saved', { name: role.name }), tone: 'success', duration: 2500 });
     } catch (reason) {
       toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
     }
   };
 
-  const detail = (target: Editing) => (
-    <RoleDetail snapshot={props.snapshot} target={target} catalog={data.abilities() ?? []} people={target.mode === 'edit' && users.value() ? usage(target.role) : null}
-      readOnly={target.mode === 'edit' && !canEdit(target.role)} canDuplicate={canCreate() && rankChoices(roles(), null, ceiling()).length > 0}
-      onDuplicate={duplicate} onClose={() => setEditing(null)} onCreated={select} embedded={layout.wide()} />
-  );
+  const detail = (target: Editing) => {
+    const current = () => target.mode === 'edit' ? roles().find((role) => role.id === target.role.id) ?? target.role : null;
+    return <RoleDetail snapshot={props.snapshot} target={target} catalog={data.abilities()} catalogState={data.catalog} view={view}
+      people={target.mode === 'edit' && users.value() ? usage(target.role) : null}
+      readOnly={!!current() && !canEdit(current()!)} canDuplicate={canCreate() && !!data.abilities() && rankChoices(roles(), null, ceiling()).length > 0}
+      onDuplicate={duplicate} onClose={() => setEditing(null)} onCreated={select} embedded={layout.wide()} />;
+  };
 
   return (
     <SettingsPanel title={t('server-roles.title-server', { name: props.snapshot.connection.name })} name="access-roles"
@@ -330,11 +357,11 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
                         </span>
                       }>
                         <button type="button" data-vesta="server-role-grip" aria-label={t('server-roles.move', { name: role().name })} data-tip={t('server-roles.move-tip')}
-                          disabled={saving()} onPointerDown={(event) => startDrag(role(), event)} onKeyDown={(event) => keyMove(role(), event)}>
+                          disabled={saving() || orderConflict()} onPointerDown={(event) => startDrag(role(), event)} onKeyDown={(event) => keyMove(role(), event)}>
                           <Icon name="icons/controls/grip" size={14} />
                         </button>
                       </Show>
-                      <button type="button" data-vesta="server-role-pick" aria-pressed={selectedId() === role().id ? "true" : "false"} onClick={() => select(role())} disabled={!data.abilities()}>
+                      <button type="button" data-vesta="server-role-pick" aria-pressed={selectedId() === role().id ? "true" : "false"} onClick={() => select(role())}>
                         <span data-vesta="setting-row-label">{role().name}</span>
                         <span data-vesta="server-person-meta">
                           <Show when={users.value()}><span>{t('server-roles.people', { count: usage(role()) })}</span></Show>
@@ -383,6 +410,12 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
       <Show when={!layout.wide() && shown()} keyed>
         {(target) => detail(target)}
       </Show>
+      <WaitingForHost when={saving()} />
+      <Show when={orderConflict()} fallback={<ServerErrorNote error={rankError()} onRetry={() => void commitRanks()} />}>
+        <p data-vesta="server-callout" data-tone="warning" role="status">{t('server-roles.changed')}</p>
+      </Show>
+      <SaveBar show={!!rankDraft()} label={t('server-settings.unsaved', { count: rankDraft()?.changes.length ?? 0 })}
+        busy={saving()} disabled={orderConflict() || !canWrite()} onDiscard={discardRanks} onSave={() => void commitRanks()} />
       <Show when={moving()} keyed>
         {(role) => <ReassignDialog snapshot={props.snapshot} role={role} roles={roles()} users={users.value() ?? []} onClose={() => setMoving(null)} />}
       </Show>
@@ -395,73 +428,97 @@ export function RolesView(props: { snapshot: ServerSnapshot }) {
  * the way to start one like it. `embedded` shows it in the panel beside the list instead of a dialog.
  */
 function RoleDetail(props: {
-  snapshot: ServerSnapshot; target: Editing; catalog: RoleCapabilityInfo[]; people: number | null; readOnly: boolean; canDuplicate: boolean; embedded: boolean;
+  snapshot: ServerSnapshot; target: Editing; catalog?: RoleCapabilityInfo[];
+  catalogState: ServerResourceState<RoleCapabilityInfo[]>; view: ServerResourceState<RoleList>; people: number | null; readOnly: boolean; canDuplicate: boolean; embedded: boolean;
   onDuplicate: (role: RoleSummary) => void; onClose: () => void; onCreated: (role: RoleSummary) => void;
 }) {
   const id = stableConnectionId(() => props.snapshot);
-  const view = useServerResource(id, rolesViewResource);
+  const view = untrack(() => props.view);
+  const catalog = () => props.catalog ?? [];
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
   const start = untrack(() => (props.target.mode === 'new' ? props.target.draft : { name: props.target.role.name, rank: props.target.role.rank, capabilities: props.target.role.capabilities.map((grant) => ({ capability: grant.capability, scope: '*' as const })) }));
   const editingId = untrack(() => (props.target.mode === 'edit' ? props.target.role.id : null));
-  const [name, setName] = createSignal(start.name, { name: 'server-role-editor:name' });
-  const [selected, setSelected] = createSignal<Set<string>>(new Set(start.capabilities.map((grant) => grant.capability)), { name: 'server-role-editor:selected' });
+  const [editedName, setName] = createSignal<string | null>(null, { name: 'server-role-editor:name' });
+  const [editedGrants, setEditedGrants] = createSignal(new Map<string, boolean>(), { name: 'server-role-editor:edited-grants' });
+  const intent = new IntentMemo();
   const [busy, setBusy] = createSignal(false, { name: 'server-role-editor:busy' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-role-editor:error' });
   const roles = () => view.value()?.roles ?? [];
-  const groups = createMemo(() => groupCatalog(props.catalog), { name: 'server-role-editor:groups' });
-  const original = untrack(() => (props.target.mode === 'edit' ? grantSet(props.target.role) : new Set<string>()));
+  const groups = createMemo(() => groupCatalog(catalog()), { name: 'server-role-editor:groups' });
   const block = (item: RoleCapabilityInfo): GrantBlock => (props.readOnly ? null : grantBlock(item, can));
   // A blocked row can't change: one the role already has stays checked, so editing other
   // rows never asks the server to drop or add something you can't give.
   const editable = (capability: string) => {
-    const item = props.catalog.find((entry) => entry.id === capability);
+    const item = catalog().find((entry) => entry.id === capability);
     return !props.readOnly && !!item && grantBlock(item, can) === null;
   };
   const existing = () => (props.target.mode === 'edit' ? roles().find((role) => role.id === editingId) ?? props.target.role : null);
   const rank = () => existing()?.rank ?? start.rank;
+  const name = () => editedName() ?? existing()?.name ?? start.name;
+  const savedGrants = createMemo(() => grantSet(existing() ?? start), { name: 'server-role-editor:saved-grants' });
+  const selected = createMemo(() => {
+    const grants = new Set(savedGrants());
+    for (const [ability, on] of editedGrants()) {
+      if (on) grants.add(ability);
+      else grants.delete(ability);
+    }
+    return grants;
+  }, { name: 'server-role-editor:selected' });
+  const setSelected = (next: ReadonlySet<string>) => {
+    const saved = savedGrants();
+    const changes = new Map<string, boolean>();
+    for (const ability of new Set([...saved, ...next])) {
+      if (saved.has(ability) !== next.has(ability)) changes.set(ability, next.has(ability));
+    }
+    setEditedGrants(changes);
+  };
   const problems = () => roleProblems({ name: name(), rank: rank() }, roles(), editingId).filter((problem) => problem !== 'no-place' || props.target.mode === 'new');
-  // Abilities from the Host layer aren't shown here; a role keeps whatever it has of them.
-  const hidden = () => [...original].filter((capability) => !props.catalog.some((item) => item.id === capability));
   const draft = (): RoleDraft => ({
     name: name().trim(), rank: rank(),
-    capabilities: [...draftGrants(selected(), props.catalog), ...hidden().map((capability) => ({ capability, scope: '*' as const }))],
+    capabilities: draftGrants(selected(), catalog()),
   });
-  const patch = () => { const role = existing(); if (!role) return null; const { rank: _rank, ...changes } = rolePatch(role, draft()) ?? {}; return Object.keys(changes).length ? changes : null; };
-  const dirty = () => props.target.mode === 'new' || !!patch();
+  const patch = createMemo(() => { const role = existing(); return role ? rolePatch(role, draft()) : null; }, { name: 'server-role-editor:patch' });
+  const changed = createMemo(() => { const role = existing(); return role ? roleEditCount(role, draft()) : 0; }, { name: 'server-role-editor:change-count' });
+  const dirty = () => props.target.mode === 'new' || changed() > 0;
   const shownProblem = () => (name().trim() || props.target.mode === 'edit' ? problems()[0] : problems().find((problem) => problem !== 'name-empty'));
-  const discard = () => { setName(start.name); setSelected(new Set(start.capabilities.map((grant) => grant.capability))); setError(null); };
+  const discard = () => { setName(null); setEditedGrants(new Map()); setError(null); };
 
   const save = async () => {
     const value = view.value();
-    if (!value || problems().length || busy()) return;
+    if (!value || !props.catalog || props.readOnly || problems().length || busy() || !dirty()) return;
     setBusy(true); setError(null);
     const connection = id();
     try {
       if (props.target.mode === 'new') {
-        const result = await serverCommand((client) => client.roleCreate(connection, draft(), value.version, newIntentId()));
+        const next = draft();
+        const result = await serverCommand((client) => client.roleCreate(connection, next, value.version, intent.idFor([connection, next, value.version])));
+        intent.settle();
         seedServerResource(connection, rolesViewResource, { version: result.version, roles: [...value.roles, result.role] });
-        toast.show({ title: t('server-roles.created', { name: result.role.name }), tone: 'success' });
+        toast.show({ title: t('server-roles.created', { name: result.role.name }), tone: 'success', duration: 2500 });
         invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
         props.onCreated(result.role);
         return;
       }
       const changes = patch();
       if (changes && editingId) {
-        const result = await serverCommand((client) => client.roleUpdate(connection, editingId, changes, value.version, newIntentId()));
+        const result = await serverCommand((client) => client.roleUpdate(connection, editingId, changes, value.version, intent.idFor([connection, editingId, changes, value.version])));
+        intent.settle();
+        discard();
         seedServerResource(connection, rolesViewResource, { version: result.version, roles: value.roles.map((role) => (role.id === result.role.id ? result.role : role)) });
-        toast.show({ title: t('server-roles.saved'), tone: 'success' });
+        toast.show({ title: t('server-roles.saved'), tone: 'success', duration: 2500 });
       }
       invalidateServerResources(connection, ROLE_RESOURCES.filter((entry) => entry !== rolesViewResource.name));
       if (!props.embedded) props.onClose();
     } catch (reason) {
       const failure = reason as ServerCommandError;
+      intent.settle(failure);
       setError(failure);
       // Someone saved first: load theirs. The fields here keep what was typed.
       if (roleFailure(failure) === 'changed') await view.refresh();
     } finally { setBusy(false); }
   };
 
-  const title = () => props.target.mode === 'new' ? t('server-roles.new-title') : props.target.role.name;
+  const title = () => existing()?.name ?? t('server-roles.new-title');
   const locked = () => props.target.mode === 'edit' && PINNED_ROLES.has(props.target.role.id);
   // A role you can't change lists only what it can do, as text rather than greyed-out boxes.
   const granted = createMemo(() => groups().map((group) => ({ name: group.name, items: group.items.filter((item) => selected().has(item.id)) })).filter((group) => group.items.length),
@@ -488,15 +545,17 @@ function RoleDetail(props: {
     <div data-vesta="server-role-editor">
       <Show when={error()}>
         {(failure) => (
-          <Show when={roleFailure(failure()) !== 'other'} fallback={<ServerErrorNote error={failure()} />}>
+          <Show when={roleFailure(failure()) !== 'other'} fallback={<ServerErrorNote error={failure()} onRetry={() => void save()} />}>
             <p data-vesta="server-callout" data-tone="warning" role="status">{failureText(failure())}</p>
           </Show>
         )}
       </Show>
       <Show when={!props.readOnly}>
-        <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={setName} maxlength={64} autocomplete="off"
+        <TextField size="sm" label={t('server-roles.name')} value={name()} onChange={(value) => setName(value.trim() === existing()?.name ? null : value)} maxlength={64} autocomplete="off"
           error={shownProblem() ? t(problemText[shownProblem()!]) : undefined} />
       </Show>
+      <WaitingForHost when={busy()} />
+      <Show when={props.catalog} fallback={<Show when={props.catalogState.error()} fallback={<Skeleton height={80} radius={0} />}><ServerErrorNote error={props.catalogState.error()} onRetry={() => void props.catalogState.refresh()} /></Show>}>
       <section data-vesta="server-role-abilities" aria-label={t('server-roles.can')} data-readonly={props.readOnly ? '' : undefined}>
         <Show when={!props.readOnly} fallback={
           <For each={granted()} keyed={(group) => group.name} fallback={<p data-vesta="server-muted">{t('server-roles.abilities', { count: 0 })}</p>}>
@@ -555,6 +614,7 @@ function RoleDetail(props: {
           </For>
         </Show>
       </section>
+      </Show>
     </div>
   );
   const actions = () => (
@@ -572,7 +632,8 @@ function RoleDetail(props: {
           {t(props.embedded && props.target.mode === 'edit' ? 'server-roles.discard' : 'common.cancel')}
         </Button>
       </Show>
-      <Button size={props.embedded ? 'sm' : undefined} tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !view.value()} onClick={() => void save()}>
+      <Show when={changed() > 0}><span data-vesta="server-muted">{t('server-settings.unsaved', { count: changed() })}</span></Show>
+      <Button size={props.embedded ? 'sm' : undefined} tone="accent" disabled={busy() || problems().length > 0 || !dirty() || !props.catalog || !view.value()} onClick={() => void save()}>
         {t(props.target.mode === 'new' ? 'server-roles.create' : 'server-roles.save')}
       </Button>
     </Show>
@@ -641,7 +702,7 @@ function ReassignDialog(props: { snapshot: ServerSnapshot; role: RoleSummary; ro
       invalidateServerResources(connection, [rolesViewResource.name]);
       const view = await readServerResource(connection, rolesViewResource);
       await serverCommand((client) => client.roleDelete(connection, props.role.id, view.version, newIntentId()));
-      toast.show({ title: t('server-roles.deleted', { name: props.role.name }), tone: 'success' });
+      toast.show({ title: t('server-roles.deleted', { name: props.role.name }), tone: 'success', duration: 2500 });
       props.onClose();
     } catch (reason) { setError(reason as ServerCommandError); }
     finally { invalidateServerResources(connection, [...ROLE_RESOURCES]); setBusy(false); }

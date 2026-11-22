@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   duplicateDraft, effectiveGrant, exceptionGroups, grantBlock, groupCatalog, groupState, groupToggleTarget, rankChoiceFor, rankChoices,
-  roleFailure, rolePatch, roleProblems, setOverride, toggleGroup,
+  roleEditCount, roleFailure, rolePatch, roleProblems, setOverride, toggleGroup,
 } from '../src/features/servers/roles-model';
 
 const item = (id, group, delegable = true) => ({ id, label: id, description: '', group, delegable });
@@ -67,6 +67,14 @@ describe('[roles] place among roles', () => {
     expect(roleProblems({ name: 'moderator', rank: 30 }, presets, null)).toEqual(['name-taken']);
     expect(roleProblems({ name: 'Helpers', rank: 80 }, presets, null)).toEqual(['no-place']);
     expect(roleProblems({ name: 'Helpers', rank: 30 }, presets, null)).toEqual([]);
+  });
+
+  test('pending count follows net name and ability changes', () => {
+    const saved = role('helpers', 33, false, ['files.read', 'status.view']);
+    const draft = (name, ...abilities) => ({ name, rank: saved.rank, capabilities: abilities.map((capability) => ({ capability, scope: '*' })) });
+    expect(roleEditCount(saved, draft('Helpers ', 'status.view', 'files.read'))).toBe(0);
+    expect(roleEditCount(saved, draft('Builders', 'status.view', 'files.delete'))).toBe(3);
+    expect(roleEditCount(saved, draft('Helpers', 'files.read', 'status.view'))).toBe(0);
   });
 
   test('an edit sends only what changed', () => {

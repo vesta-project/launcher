@@ -12,7 +12,7 @@ import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { age, newIntentId, roleLabel } from '../../../features/servers/model';
-import { invalidateServerResources, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { invalidateServerResources, prefetchServerResource, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { accessSourcesResource, devicesResource, invitationsResource, rolesResource, usersResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
@@ -21,6 +21,7 @@ import { Sensitive, ServerErrorNote } from '../parts';
 import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
 import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
+import { warmRoles } from '../../../features/servers/access-resources';
 import { ExceptionsEditor, RolesView, assignableRoles, myRank, useRoleData } from './access-roles';
 import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
 import type { RoleOverride } from '../../../features/servers/native-manage';
@@ -41,18 +42,27 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
     ...(can('invitations.create') ? [{ value: 'invitations' as const, label: 'servers.access.invitations' as MessageId }] : []),
     ...(can('access-sources.manage') ? [{ value: 'rules' as const, label: 'servers.access.rules' as MessageId }] : []),
   ];
+  const canManageRoles = () => can('roles.create') || can('roles.manage');
+  const roleData = useRoleData(() => props.snapshot, {
+    catalog: canManageRoles,
+    enabled: () => canManageRoles() || can('principals.view') || can('devices.revoke') || can('invitations.create'),
+  });
+  const openView = (next: View) => {
+    setView(next);
+    if (next === 'roles') warmRoles(props.snapshot, prefetchServerResource);
+  };
   const [view, setView] = createSignal<View>(untrack(() => views()[0]?.value ?? 'people'), { name: 'server-access:view' });
   return (
     <SettingsPage>
       <Show when={views().length > 1}>
         <div data-vesta="server-settings-bar">
-          <SegmentedControl size="md" aria-label={t('servers.tab.access')} value={view()} onChange={(value) => setView(value as View)}
+          <SegmentedControl size="md" aria-label={t('servers.tab.access')} value={view()} onChange={(value) => openView(value as View)}
             options={views().map((entry) => ({ value: entry.value, label: t(entry.label) }))} />
         </div>
       </Show>
-      <Show when={view() === 'people'}><PeopleView snapshot={props.snapshot} /></Show>
-      <Show when={view() === 'roles'}><RolesView snapshot={props.snapshot} /></Show>
-      <Show when={view() === 'invitations'}><InvitationsView snapshot={props.snapshot} /></Show>
+      <Show when={view() === 'people'}><PeopleView snapshot={props.snapshot} roleData={roleData} /></Show>
+      <Show when={view() === 'roles'}><RolesView snapshot={props.snapshot} data={roleData} /></Show>
+      <Show when={view() === 'invitations'}><InvitationsView snapshot={props.snapshot} roleData={roleData} /></Show>
       <Show when={view() === 'rules'}><RulesView snapshot={props.snapshot} /></Show>
     </SettingsPage>
   );
@@ -60,11 +70,10 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
 
 
 /** Roles from the shared cache; an unavailable list offers nothing rather than guessing. */
-function useRoles(snapshot: () => ServerSnapshot) {
+function useRoles(data: ReturnType<typeof useRoleData>) {
   // The versioned list is what role edits write, so custom roles show up as soon as they're
   // saved; older Vesta Servers without it keep the plain list.
-  const data = useRoleData(snapshot, { catalog: () => false });
-  const legacy = useServerResource(data.id, rolesResource, { enabled: () => !!data.view.error() && !data.view.value() });
+  const legacy = useServerResource(data.id, rolesResource, { enabled: () => data.view.error()?.code === 'unsupported' && !data.view.value() });
   return () => data.view.value()?.roles ?? legacy.value() ?? [];
 }
 
@@ -72,10 +81,10 @@ function useRoles(snapshot: () => ServerSnapshot) {
  * People with management roles first, each with their devices nested under them; pack users
  * (who only download the pack) folded into one group. Revoke and rename stay per device.
  */
-function PeopleView(props: { snapshot: ServerSnapshot }) {
+function PeopleView(props: { snapshot: ServerSnapshot; roleData: ReturnType<typeof useRoleData> }) {
   const id = stableConnectionId(() => props.snapshot);
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
-  const roles = useRoles(() => props.snapshot);
+  const roles = useRoles(props.roleData);
   const users = useServerResource(id, usersResource, { enabled: () => can('principals.view') });
   const devices = useServerResource(id, devicesResource, { enabled: () => can('devices.revoke') });
   const groups = createMemo(() => groupAccess(users.value(), devices.value()), { name: 'server-access:groups' });
@@ -154,7 +163,7 @@ function PeopleView(props: { snapshot: ServerSnapshot }) {
         </SettingsPanel>
       </SettingsColumns>
       <Show when={editing()} keyed>
-        {(user) => <RoleDialog snapshot={props.snapshot} user={user} roles={roles()} onClose={() => setEditing(null)} onSaved={saved} />}
+        {(user) => <RoleDialog snapshot={props.snapshot} roleData={props.roleData} user={user} roles={roles()} onClose={() => setEditing(null)} onSaved={saved} />}
       </Show>
       <Show when={renaming()} keyed>
         {(device) => <RenameDialog snapshot={props.snapshot} device={device} onClose={() => setRenaming(null)} onSaved={(name) => { renamed(device, name); setRenaming(null); }} />}
@@ -280,12 +289,10 @@ function RenameDialog(props: { snapshot: ServerSnapshot; device: ServerDevice; o
  * One person's role and, for people who manage roles, their exceptions on top of it. A role
  * change and exception edits save separately: changing the role clears exceptions on the server.
  */
-function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: RoleSummary[]; onClose: () => void; onSaved: (user: ServerUser) => void }) {
+function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: RoleSummary[]; roleData: ReturnType<typeof useRoleData>; onClose: () => void; onSaved: (user: ServerUser) => void }) {
   const id = stableConnectionId(() => props.snapshot);
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
   const canExceptions = () => can('roles.manage');
-  // Server abilities only: Host abilities are given on the Host page.
-  const catalog = useRoleData(() => props.snapshot, { catalog: canExceptions });
   // The person as last read; a 412 re-reads them and the draft stays on top.
   const [user, setUser] = createSignal(untrack(() => props.user), { name: 'server-role:user' });
   const assignable = () => assignableRoles(props.snapshot, props.roles, user());
@@ -298,7 +305,7 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
   const exceptionsChanged = () => !roleChanged() && !sameOverrides(overrides(), user().overrides ?? []);
   const role = () => props.roles.find((entry) => entry.id === current()) ?? user().roles[0]?.role ?? null;
   const save = async () => {
-    if (busy()) return;
+    if (busy() || !(roleChanged() || exceptionsChanged())) return;
     setBusy(true); setError(null);
     const connection = id();
     try {
@@ -341,7 +348,7 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
             <p data-vesta="server-muted">{t('server-roles.exceptions-help')}</p>
             <Show when={roleChanged()} fallback={
               <Show when={current()} fallback={<p data-vesta="server-muted">{t('server-roles.exceptions-need-role')}</p>}>
-                <Show when={catalog.abilities()} fallback={<ServerErrorNote error={catalog.catalog.error()} onRetry={() => void catalog.catalog.refresh()} />}>
+                <Show when={props.roleData.abilities()} fallback={<ServerErrorNote error={props.roleData.catalog.error()} onRetry={() => void props.roleData.catalog.refresh()} />}>
                   {(list) => <ExceptionsEditor catalog={list()} role={role()} value={overrides()} disabled={busy()} holds={can} onChange={setOverrides} />}
                 </Show>
               </Show>
@@ -352,7 +359,7 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
         </Show>
         <Show when={error()}>
           {(failure) => (
-            <Show when={failureCopy(failure())} fallback={<ServerErrorNote error={failure()} />}>
+            <Show when={failureCopy(failure())} fallback={<ServerErrorNote error={failure()} onRetry={() => void save()} />}>
               {(copy) => <p data-vesta="server-callout" data-tone="warning" role="status">{copy()}</p>}
             </Show>
           )}
@@ -362,10 +369,10 @@ function RoleDialog(props: { snapshot: ServerSnapshot; user: ServerUser; roles: 
   );
 }
 
-function InvitationsView(props: { snapshot: ServerSnapshot }) {
+function InvitationsView(props: { snapshot: ServerSnapshot; roleData: ReturnType<typeof useRoleData> }) {
   const now = useServersClock();
   const id = stableConnectionId(() => props.snapshot);
-  const roles = useRoles(() => props.snapshot);
+  const roles = useRoles(props.roleData);
   const invitations = useServerResource(id, invitationsResource);
   const [creating, setCreating] = createSignal(false, { name: 'server-access:creating' });
   const reload = () => invalidateServerResources(id(), [invitationsResource.name]);

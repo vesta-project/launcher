@@ -39,5 +39,5 @@
   :where([data-vesta="host-presets"] > li[data-inapplicable]) :where([data-vesta="setting-row-label"]) { color: var(--vesta-color-text-muted); }
   :where([data-vesta="host-access-dialog"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5, var(--vesta-space-4)); }
   :where([data-vesta="host-access-memberships"]) { display: flex; flex-direction: column; }
-  :where([data-vesta="host-access-memberships"]) > :where([data-vesta="setting-row"]) { padding-inline: 0; }
+  :where([data-vesta="host-access-memberships"]) > div > :where([data-vesta="setting-row"]) { padding-inline: 0; }
 }

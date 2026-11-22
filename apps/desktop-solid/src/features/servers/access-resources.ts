@@ -8,7 +8,7 @@ import type { ConnectionId, ServerSnapshot } from './native';
 import type { RoleCapabilityInfo, RolesView, ServerEnabled } from './native-manage';
 import type { HostMemberships, HostPeople, RolePresets } from './native-hosts';
 import { hostCommand } from './hosts-store';
-import { cancellableServerResource, invalidateServerResources, peekServerResource, seedServerResource, serverResource, type ServerResourceDef } from './resources';
+import { cancellableServerResource, peekServerResource, seedServerResource, serverResource, type ServerResourceDef } from './resources';
 import { serverCommand } from './store';
 
 /** The catalog only changes with the server's version, so it stays fresh as long as the cache keeps it. */
@@ -84,9 +84,8 @@ export function warmRemembered<T>(id: ConnectionId, def: ServerResourceDef<T, un
   if (!REMEMBERED.has(def.name) || peekServerResource(id, def) !== undefined) return false;
   const saved = readSaved()[savedKey(id, def.name)];
   if (!saved || saved.tag !== tag) return false;
-  try { seedServerResource(id, def, saved.value as T); }
+  try { seedServerResource(id, def, saved.value as T, undefined, false); }
   catch { return false; }
-  invalidateServerResources(id, [def.name]);
   return true;
 }
 

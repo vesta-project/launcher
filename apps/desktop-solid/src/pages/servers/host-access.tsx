@@ -16,15 +16,15 @@ import { hostConnectionId, type HostMembership, type HostPerson } from '../../fe
 import type { RoleCapabilityInfo, RoleSummary } from '../../features/servers/native-manage';
 import type { ConnectionId, ServerCommandError } from '../../features/servers/native';
 import { newIntentId } from '../../features/servers/model';
-import { invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from '../../features/servers/resources';
+import { serverLoadingSince, invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from '../../features/servers/resources';
 import { ROLE_RESOURCES } from '../../features/servers/server-resources';
 import {
-  HOST_ACCESS_RESOURCES, hostCatalogResource, hostKey, hostMembershipsResource, hostPeopleResource, rolesViewResource,
+  HOST_ACCESS_RESOURCES, hostCatalogResource, hostKey, hostMembershipsResource, hostPeopleResource, rolesViewResource, versionTag, warmRemembered,
 } from '../../features/servers/access-resources';
 import { draftGrants, hostCatalog, roleFailure, sortRoles } from '../../features/servers/roles-model';
 import { serverSnapshot } from '../../features/servers/store';
 import { Card as Panel } from '../settings/parts';
-import { ServerErrorNote } from './parts';
+import { HostReadWait, ServerErrorNote } from './parts';
 import { SettingsColumns } from './settings-parts';
 import { PresetsPanel } from './host-presets';
 import { myRank } from './tabs/access-roles';
@@ -63,6 +63,7 @@ export function HostAccessPage(props: { hostId: string }) {
           </Button>
           <div><h1>{t('host-access.title')}</h1></div>
         </header>
+        <HostReadWait since={serverLoadingSince(hostKey(props.hostId))} />
         <Show when={abilities.info()} fallback={<Skeleton height={160} radius={0} />}>
           <Show when={supported()} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('host-access.unsupported')}</p>}>
             <Show when={canPeople() || canPresets()} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('host-access.no-access')}</p>}>
@@ -223,7 +224,24 @@ function MembershipRow(props: { hostId: string; person: HostPerson; row: HostMem
   const key = () => hostKey(props.hostId);
   const connection = () => hostConnectionId({ hostId: props.hostId, serverId: props.row.serverId }) as ConnectionId;
   const snapshot = () => serverSnapshot(connection());
-  const view = useServerResource(connection, rolesViewResource, { enabled: () => !!snapshot() && !props.row.inherited });
+  const [visible, setVisible] = createSignal(false, { name: 'host-membership:visible' });
+  let rowElement: HTMLDivElement | undefined;
+  onSettled(() => {
+    if (!rowElement || typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      warmRoleList();
+      observer.disconnect();
+    });
+    observer.observe(rowElement);
+    return () => observer.disconnect();
+  });
+  const view = useServerResource(connection, rolesViewResource, { enabled: () => visible() && !!snapshot() && !props.row.inherited });
+  const warmRoleList = () => {
+    const current = snapshot();
+    if (current && !props.row.inherited) warmRemembered(connection(), rolesViewResource, versionTag(current));
+    setVisible(true);
+  };
   const off = () => hostServers(props.hostId).find((server) => server.serverId === props.row.serverId)?.state === 'disabled';
   const roles = (): RoleSummary[] => view.value()?.roles ?? [];
   // Roles you could give there: below your own rank, never Owner, Administrator for owners only.
@@ -265,12 +283,14 @@ function MembershipRow(props: { hostId: string; person: HostPerson; row: HostMem
   /** The list this row came from, as the cache holds it now. */
   const rows = () => peekServerResource(key(), hostMembershipsResource, props.person.accountId);
   return (
-    <SettingRow label={props.row.name}>
-      <Show when={off()}><Badge size="sm" variant="soft" tone="neutral">{t('host-access.server-off')}</Badge></Show>
-      <Show when={!props.row.inherited} fallback={<span data-vesta="server-setting-value">{t('host-access.owner')}</span>}>
-        <Select size="sm" aria-label={t('host-access.servers')} value={props.row.roleId ?? NO_ROLE} disabled={!snapshot() || !view.value()}
-          onChange={change} options={options()} />
-      </Show>
-    </SettingRow>
+    <div ref={(element) => { rowElement = element; }} onPointerEnter={warmRoleList}>
+      <SettingRow label={props.row.name}>
+        <Show when={off()}><Badge size="sm" variant="soft" tone="neutral">{t('host-access.server-off')}</Badge></Show>
+        <Show when={!props.row.inherited} fallback={<span data-vesta="server-setting-value">{t('host-access.owner')}</span>}>
+          <Select size="sm" aria-label={t('host-access.servers')} value={props.row.roleId ?? NO_ROLE} disabled={!snapshot() || !view.value()}
+            onChange={change} options={options()} />
+        </Show>
+      </SettingRow>
+    </div>
   );
 }

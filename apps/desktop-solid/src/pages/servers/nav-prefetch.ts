@@ -33,7 +33,7 @@ export function prefetchServerTarget(snapshot: ServerSnapshot, target: string) {
     overview: ['tasks.view', 'pack.edit', 'metrics.view'], files: ['files.list'], resources: ['files.list', 'pack.edit'], pack: ['pack.edit'], activity: ['tasks.view'],
     backups: ['backups.view'], general: ['config.view'], game: ['config.view'], world: ['config.view'],
     sftp: ['config.view'], software: ['content.install'], presence: ['config.view'], players: ['players.view'],
-    access: ['principals.view', 'invitations.create', 'devices.revoke', 'access-sources.manage'], automation: ['automation.view'],
+    access: ['principals.view', 'roles.create', 'roles.manage', 'invitations.create', 'devices.revoke', 'access-sources.manage'], automation: ['automation.view'],
   };
   if (agentReachable(snapshot) && anyVisible(snapshot.capabilities, needs[target] ?? [])) prefetchers.get(target)?.(snapshot);
 }
@@ -88,9 +88,11 @@ registerServerPrefetch('players', (snapshot) => {
 });
 registerServerPrefetch('access', (snapshot) => {
   const id = snapshot.connection.id;
+  // Put roles and the catalog ahead of secondary Access data in the Host queue.
+  if (can(snapshot, 'roles.create') || can(snapshot, 'roles.manage')) {
+    warmRoles(snapshot, (connection, def) => prefetchServerResource(connection, def));
+  }
   if (can(snapshot, 'principals.view')) prefetchServerResource(id, usersResource);
-  // Every Access view reads the versioned role list, and role dialogs the catalog.
-  warmRoles(snapshot, (connection, def) => prefetchServerResource(connection, def));
   if (can(snapshot, 'invitations.create')) prefetchServerResource(id, invitationsResource);
   if (can(snapshot, 'devices.revoke')) prefetchServerResource(id, devicesResource);
   if (can(snapshot, 'access-sources.manage')) prefetchServerResource(id, accessSourcesResource);

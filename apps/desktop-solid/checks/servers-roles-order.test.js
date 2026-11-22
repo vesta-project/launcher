@@ -1,7 +1,7 @@
 // Roles screen: ordering by drag and keyboard, the server ability layer, the remembered role
 // cache, and the fixture rules for editable built-ins and Reset to default.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { nudgeRole, orderRoles, placeRole, roleEditable, serverCatalog, hostCatalog } from '../src/features/servers/roles-model';
+import { applyRoleRanks, nudgeRole, orderRoles, pendingRoleOrder, placeRole, roleEditable, serverCatalog, hostCatalog } from '../src/features/servers/roles-model';
 
 const role = (id, rank, extra = {}) => ({ id, name: id, rank, builtin: ['owner', 'administrator', 'maintainer', 'moderator', 'viewer', 'pack-user'].includes(id), capabilities: [], ...extra });
 const shipped = () => [
@@ -22,6 +22,16 @@ describe('[roles] order', () => {
 
   test('dropping where it already is changes nothing', () => {
     expect(placeRole(shipped(), 'moderator', 3, 100)).toEqual({ ok: true, changes: [] });
+  });
+
+  test('moving back to the saved order clears the draft even with different ranks', () => {
+    const saved = shipped();
+    const first = nudgeRole(saved, 'viewer', -1, 100);
+    const moved = applyRoleRanks(saved, first.changes);
+    expect(pendingRoleOrder(saved, moved)).toHaveLength(1);
+    const returnMove = nudgeRole(moved, 'viewer', 1, 100);
+    const restored = applyRoleRanks(moved, returnMove.changes);
+    expect(pendingRoleOrder(saved, restored)).toEqual([]);
   });
 
   test('drops above the pinned roles or your own rank are refused with a reason', () => {

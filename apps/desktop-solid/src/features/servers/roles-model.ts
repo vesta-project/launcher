@@ -143,6 +143,15 @@ export function rolePatch(role: RoleSummary, draft: RoleDraft): Partial<RoleDraf
   return Object.keys(patch).length ? patch : null;
 }
 
+/** Count names and individual abilities that differ from the saved role. */
+export function roleEditCount(role: RoleSummary, draft: RoleDraft): number {
+  const saved = grantSet(role);
+  const next = new Set(draft.capabilities.map((grant) => grant.capability));
+  return Number(draft.name.trim() !== role.name)
+    + [...saved].filter((ability) => !next.has(ability)).length
+    + [...next].filter((ability) => !saved.has(ability)).length;
+}
+
 // --------------------------------------------------------------- exceptions
 
 export type Effect = RoleOverride['effect'];
@@ -221,7 +230,26 @@ export const orderRoles = (roles: readonly RoleSummary[]) => {
 // ------------------------------------------------------------------ ranking
 
 export type PlaceRefusal = 'locked' | 'too-high' | 'pinned' | 'no-room';
-export type Placement = { ok: true; changes: { id: string; rank: number }[] } | { ok: false; reason: PlaceRefusal };
+export type RoleRankChange = { id: string; rank: number };
+
+export function applyRoleRanks(roles: readonly RoleSummary[], changes: readonly RoleRankChange[]): RoleSummary[] {
+  const ranks = new Map(changes.map(({ id, rank }) => [id, rank]));
+  return roles.map((role) => {
+    const rank = ranks.get(role.id);
+    return rank === undefined || rank === role.rank ? role : { ...role, rank };
+  });
+}
+
+/** Returning to the saved order clears the draft even if the proposed ranks differ. */
+export function pendingRoleOrder(saved: readonly RoleSummary[], proposed: readonly RoleSummary[]): RoleRankChange[] {
+  const previous = orderRoles(saved);
+  const next = orderRoles(proposed);
+  if (next.every((role, index) => role.id === previous[index]?.id)) return [];
+  const ranks = new Map(saved.map(({ id, rank }) => [id, rank]));
+  return next.filter(({ id, rank }) => ranks.get(id) !== rank).map(({ id, rank }) => ({ id, rank }));
+}
+
+export type Placement = { ok: true; changes: RoleRankChange[] } | { ok: false; reason: PlaceRefusal };
 
 /**
  * Moving one role to a place in the list. `index` is where it lands among the other roles,
@@ -232,7 +260,9 @@ export type Placement = { ok: true; changes: { id: string; rank: number }[] } | 
 export function placeRole(roles: readonly RoleSummary[], id: string, index: number, ceiling: number): Placement {
   const moving = roles.find((role) => role.id === id);
   if (!moving || !roleEditable(moving) || moving.rank >= ceiling) return { ok: false, reason: 'locked' };
-  const others = orderRoles(roles.filter((role) => role.id !== id));
+  const original = orderRoles(roles);
+  if (original[index]?.id === id) return { ok: true, changes: [] };
+  const others = original.filter((role) => role.id !== id);
   const pinned = others.filter((role) => PINNED_ROLES.has(role.id)).length;
   if (index < pinned) return { ok: false, reason: 'pinned' };
   const order = [...others.slice(0, index), moving, ...others.slice(index)];

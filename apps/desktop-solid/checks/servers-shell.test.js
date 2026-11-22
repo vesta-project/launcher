@@ -521,6 +521,60 @@ test('[shell] successful reload clears a previous timeout in every mounted reade
   owner.dispose();
 }));
 
+test('[roles] moving the catalog read to Access entry removes the wait on the later Roles switch', () => resourceHarness(async (api, c) => {
+  async function measure(connection, early) {
+    let calls = 0;
+    const fake = (value, ms) => new Promise((resolve) => {
+      calls++;
+      c.setTimeout(() => resolve(value), ms);
+    });
+    const list = api.cancellableServerResource('roles-measure:list', () => fake([{ id: 'moderator' }], 120));
+    const catalog = api.cancellableServerResource('roles-measure:catalog', () => fake(['status.view'], 120));
+    const secondary = api.cancellableServerResource('roles-measure:people', () => fake([], 600));
+    const page = api.createRoot((dispose) => {
+      const [open, setOpen] = api.createSignal(false);
+      const roles = api.useServerResource(() => connection, list);
+      const abilities = api.useServerResource(() => connection, catalog, { enabled: () => early || open() });
+      const people = api.useServerResource(() => connection, secondary);
+      return { open: () => setOpen(true), roles, abilities, people, dispose };
+    });
+    await c.settle();
+    await c.advance(150);
+    const clickedAt = c.now;
+    page.open();
+    await c.settle();
+    if (!api.untrack(page.abilities.value)) await c.advance(120);
+    const elapsed = c.now - clickedAt;
+    expect(api.untrack(page.roles.value)).toEqual([{ id: 'moderator' }]);
+    expect(api.untrack(page.abilities.value)).toEqual(['status.view']);
+    expect(api.untrack(page.people.value)).toBeUndefined();
+    // Role selection reads from the same cache, with no new IPC.
+    expect(await api.readServerResource(connection, list)).toEqual([{ id: 'moderator' }]);
+    expect(calls).toBe(3);
+    page.dispose();
+    return elapsed;
+  }
+  const { artifact } = await api.captureArtifact(async () => {
+    const before = await measure('roles-before', false);
+    const after = await measure('roles-after', true);
+    expect([before, after]).toEqual([120, 0]);
+    console.log('Fake Host Roles switch: '+ before + ' ms before, ' + after + ' ms after');
+  }, { scenario: 'roles-switch-with-warm-catalog' });
+  api.expectNoDiagnostics(artifact);
+}));
+
+test('[shell] only unfinished reads owned by a mounted view count as loading', () => resourceHarness(async (api, c) => {
+  const def = api.serverResource('slow-visible-read', () => new Promise((resolve) => c.setTimeout(() => resolve('loaded'), 4000)));
+  const view = api.createRoot((dispose) => ({ dispose, read: api.useServerResource(() => 'loading-host', def) }));
+  await c.settle();
+  expect(api.untrack(() => api.serverLoadingSince('loading-host'))).toBe(c.now);
+  await c.advance(3000);
+  expect(c.now - api.untrack(() => api.serverLoadingSince('loading-host'))).toBe(3000);
+  await c.advance(1000);
+  expect(api.untrack(() => api.serverLoadingSince('loading-host'))).toBeNull();
+  view.dispose();
+}));
+
 test('[shell] a shared cancellable read stops when the last view closes', () => resourceHarness(async (api, c) => {
   let attempts = 0;
   let active;
