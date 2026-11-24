@@ -119,6 +119,18 @@
     min-inline-size: 8.5rem;
   }
 
+  /* The direction toggle wears the field box of the Select it belongs to (knobs only). */
+  :where(.browse-sort-order) {
+    --button-bg: var(--vesta-color-surface-sunken);
+    --button-border-color: var(--vesta-color-border);
+    --button-fg: var(--vesta-color-text-muted);
+  }
+
+  :where(.browse-sort-order):hover {
+    --button-border-color: var(--vesta-color-border-strong);
+    --button-fg: var(--vesta-color-text);
+  }
+
   @container browse (max-width: 720px) {
     :where([data-vesta='browse']) {
       --browse-card-min: 240px;

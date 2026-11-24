@@ -198,20 +198,31 @@
   :where([data-vesta='browse-chip-remove']) {
     display: grid;
     place-items: center;
-    inline-size: 16px;
-    block-size: 16px;
-    margin-inline-end: 1px;
+    flex: none;
+    /* Inset evenly inside the chip, so the hover square never rides its edge. */
+    inline-size: 14px;
+    block-size: 14px;
+    margin-inline: 1px 2px;
+    padding: 0;
     border: 0;
-    border-radius: var(--vesta-radius-sm);
+    border-radius: calc(var(--vesta-radius-sm) - 1px);
     background: transparent;
     color: inherit;
     opacity: 0.7;
     cursor: default;
+    transition-property: background-color, opacity;
+    transition-duration: var(--vesta-duration-fast);
+    transition-timing-function: var(--vesta-ease-standard);
   }
 
+  /* Tinted from the chip's own text colour: a fill layer on the chip's fill barely showed. */
   :where([data-vesta='browse-chip-remove']):hover {
-    background: var(--vesta-color-fill-hover);
+    background: color-mix(in oklab, currentColor 18%, transparent);
     opacity: 1;
+  }
+
+  :where([data-vesta='browse-chip-remove']):active {
+    background: color-mix(in oklab, currentColor 26%, transparent);
   }
 
   :where([data-vesta='browse-chip-body'], [data-vesta='browse-chip-remove']):focus-visible {

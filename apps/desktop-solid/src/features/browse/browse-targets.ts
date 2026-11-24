@@ -164,11 +164,13 @@ const ordered = (types: Iterable<ResourceType>) => {
  * server datapacks and a modpack. With pack edit rights the client modpack adds resource
  * packs and shaders. Client-only mods for a plugin or vanilla server's modpack are reached
  * from its pack page (which opens Browse on Mods explicitly), so the tabs stay about the
- * software here: Paper shows Plugins, not Mods.
+ * software here: Paper shows Plugins, not Mods. Plugins are only ever offered for the Bukkit
+ * family: software the launcher does not recognise gets neither Mods nor Plugins.
  */
 export function serverTypes(target: Pick<ServerTarget, 'software' | 'canEditPack'>): ResourceType[] | undefined {
   const family = softwareFamily(target.software);
-  if (family === 'unknown') return undefined;
+  // Still loading, or unreadable: every tab stays and the install state explains.
+  if (family === 'unknown' && !target.software) return undefined;
   const types = new Set<ResourceType>(['datapack', 'modpack']);
   if (family === 'modded') types.add('mod');
   if (family === 'plugin') types.add('plugin');
@@ -243,8 +245,19 @@ export function serverScope(
 ): ServerFilters & { type: ResourceType; types: ResourceType[] | undefined } {
   const types = serverTypes(target);
   const primary = primaryServerType(softwareFamily(target.software));
-  const type = !types || types.includes(current) || !primary ? current : primary;
+  const type = !types || types.includes(current) ? current : primary ?? 'datapack';
   return { ...serverFilters(target), type, types };
+}
+
+/**
+ * The type Browse opens on when a server asks for one (its Resources tab's Add content).
+ * Plugins only for the Bukkit family: a modded or vanilla server asking for them, for example
+ * because its Host reports a plugins folder, opens on what its software runs instead.
+ */
+export function serverEntryType(type: ResourceType, software: string | null | undefined): ResourceType {
+  if (type !== 'plugin' || !software) return type;
+  const family = softwareFamily(software);
+  return family === 'plugin' ? type : primaryServerType(family) ?? 'datapack';
 }
 
 /* ---- Installed marking ---- */

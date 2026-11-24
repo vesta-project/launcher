@@ -48,6 +48,7 @@ import { loadVersions, seedProjects } from './browse-projects';
 import {
   sameServerTarget,
   serverInstallState,
+  serverEntryType,
   serverScope,
   targetPath,
   type BrowseTargetRef,
@@ -348,6 +349,8 @@ export function syncTarget(id: string | undefined) {
   const instance = targetEntry();
   if (!instance || appliedTarget === id) return;
   appliedTarget = id;
+  // Instances never run plugins; those are for Bukkit-family servers only.
+  if (untrack(type) === 'plugin') setType('mod');
   setGameVersionSignal(instance.minecraftVersion);
   const kind = (instance.modloader || 'vanilla').toLowerCase();
   setLoaderSignal(typeUsesLoader(type()) && kind !== 'vanilla' ? kind : null);
@@ -452,9 +455,10 @@ export function updateServerTarget(info: ServerTarget | undefined, installedKeys
 export function browseForServer(focus: {
   id: string; name: string; type: ResourceType; minecraftVersion: string | null; loader: string | null; destination?: 'server' | 'modpack';
 }) {
-  setType(focus.type);
+  const type = serverEntryType(focus.type, focus.loader);
+  setType(type);
   setGameVersionSignal(focus.minecraftVersion || null);
-  setLoaderSignal(focus.type === 'mod' && focus.loader ? focus.loader.toLowerCase() : null);
+  setLoaderSignal(type === 'mod' && focus.loader ? focus.loader.toLowerCase() : null);
   firstPage();
   syncServerTarget(focus.id);
   setServerDestinationHint(focus.destination);

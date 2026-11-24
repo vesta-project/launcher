@@ -6,6 +6,7 @@ import {
   SEARCH_THRESHOLD,
   serverFilters,
   serverInstallState,
+  serverEntryType,
   serverInstalledKeys,
   serverScope,
   serverTargetInfo,
@@ -127,6 +128,19 @@ describe('filter mapping per software family', () => {
     expect(serverTypes(server({ software: null }))).toBeUndefined();
     expect(serverTypes(server({ software: undefined }))).toBeUndefined();
     expect(serverScope(server({ software: null, minecraftVersion: null }), 'shader')).toMatchObject({ type: 'shader', gameVersion: null, loader: null });
+  });
+
+  test('plugins are offered only for the Bukkit family', () => {
+    for (const software of ['fabric', 'forge', 'neoforge', 'quilt', 'vanilla', 'velocity']) {
+      expect(serverTypes(server({ software, canEditPack: true }))).not.toContain('plugin');
+      expect(serverScope(server({ software }), 'plugin').type).not.toBe('plugin');
+      expect(serverEntryType('plugin', software)).not.toBe('plugin');
+    }
+    expect(serverTypes(server({ software: 'pufferfish' }))).toContain('plugin');
+    expect(serverEntryType('plugin', 'paper')).toBe('plugin');
+    expect(serverEntryType('plugin', 'fabric')).toBe('mod');
+    expect(serverEntryType('plugin', 'vanilla')).toBe('datapack');
+    expect(serverEntryType('mod', 'vanilla')).toBe('mod');
   });
 });
 

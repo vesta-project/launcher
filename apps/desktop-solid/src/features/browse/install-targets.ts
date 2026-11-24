@@ -54,7 +54,9 @@ const runs = (value: Side) => value !== 'unsupported';
 
 export type ServerFamily = 'modded' | 'plugin' | 'vanilla' | 'unknown';
 const MOD_SOFTWARE = ['fabric', 'quilt', 'forge', 'neoforge'];
-const PLUGIN_SOFTWARE = ['paper', 'folia', 'purpur', 'spigot', 'bukkit'];
+/** Bukkit-family servers: the only ones that run plugins. Paper forks run Paper plugins. */
+const PAPER_FORKS = ['pufferfish', 'leaves', 'leaf', 'gale', 'divinemc', 'canvas'];
+const PLUGIN_SOFTWARE = ['paper', 'folia', 'purpur', 'spigot', 'bukkit', ...PAPER_FORKS];
 
 export function softwareFamily(software: string | null | undefined): ServerFamily {
   const id = (software ?? '').toLowerCase();
@@ -78,7 +80,7 @@ export function pluginLoadersFor(software: string | null | undefined): string[] 
     case 'bukkit':
       return ['bukkit'];
     default:
-      return [];
+      return PAPER_FORKS.includes((software ?? '').toLowerCase()) ? ['paper', 'spigot', 'bukkit'] : [];
   }
 }
 

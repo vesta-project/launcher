@@ -15,6 +15,7 @@ import {
   sort,
   sortOrder,
   source,
+  target,
   type,
 } from '../../features/browse/browse-store';
 import { t } from '../../localization';
@@ -55,7 +56,9 @@ export function Toolbar() {
   const allowedTypes = createMemo(
     () => {
       const server = serverTarget();
-      return server ? serverTypes(server) : undefined;
+      if (server) return serverTypes(server);
+      // Plugins run only on Bukkit-family servers, never in an instance.
+      return target() ? sourceById(source()).types.filter((value) => value !== 'plugin') : undefined;
     },
     { name: 'browseServerTypes' },
   );
@@ -148,13 +151,16 @@ export function Toolbar() {
             onChange={setSort}
           />
           <Show when={sourceById(source()).sortOrder}>
+            {/* Outlined like the Select beside it, with a sort glyph rather than a chevron
+                that read as the Select's own disclosure arrow. */}
             <IconButton
               size="sm"
-              variant="ghost"
+              variant="outline"
+              class="browse-sort-order"
               label={sortOrder() === 'asc' ? t('browse.order-ascending') : t('browse.order-descending')}
               icon={
                 <Icon
-                  name={sortOrder() === 'asc' ? 'icons/controls/chevron-up' : 'icons/controls/chevron-down'}
+                  name={sortOrder() === 'asc' ? 'icons/content/sort-ascending' : 'icons/content/sort-descending'}
                   size={14}
                 />
               }
