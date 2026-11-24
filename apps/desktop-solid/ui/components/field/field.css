@@ -95,7 +95,13 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    line-height: var(--vesta-leading-tight);
+    /*
+     * `normal`, not a tight unitless value: a line box shorter than the font's own ascent and
+     * descent makes the single-line editor taller than its box, so dragging a selection up or
+     * down scrolled the text vertically. The input already stretches to the control height and
+     * the browser centres the line inside it.
+     */
+    line-height: normal;
   }
 
   :where([data-vesta='field-input'])::placeholder {
