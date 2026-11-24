@@ -29,6 +29,51 @@
     border-color: var(--field-border-color-hover);
   }
 
+  /*
+   * Fitting to the options: the value and a hidden stack of every label share one grid
+   * cell, so the trigger's narrowest size is its longest option. A width set by the
+   * layout still applies when it is wider; a narrower one grows to fit. The stack is
+   * capped by --select-fit-max so one very long option cannot take over a row.
+   */
+  :where([data-vesta='field'][data-fit]) {
+    min-inline-size: min-content;
+    max-inline-size: 100%;
+  }
+
+  :where([data-vesta='select-value-box']) {
+    display: grid;
+    flex: 1;
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='field'][data-fit] [data-vesta='select-value-box']) {
+    min-inline-size: auto;
+  }
+
+  :where([data-vesta='select-value-box']) > * {
+    grid-area: 1 / 1;
+  }
+
+  :where([data-vesta='select-sizer']) {
+    display: grid;
+    max-inline-size: var(--select-fit-max, 22em);
+    block-size: 0;
+    /* clip, not hidden: a scroll container would contribute no minimum width to the grid. */
+    overflow: clip;
+    visibility: hidden;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='select-sizer']) > * {
+    grid-area: 1 / 1;
+  }
+
+  :where([data-vesta='select-sizer'][data-icons]) {
+    padding-inline-start: calc(var(--field-icon-size) + var(--field-gap));
+  }
+
   :where([data-vesta='select-value']) {
     display: flex;
     flex: 1;

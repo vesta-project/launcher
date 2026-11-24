@@ -1,6 +1,6 @@
 import { Select as KobalteSelect } from "@kobalte/core/select";
 import type { JSX } from "@solidjs/web";
-import { children, createMemo, createSignal, Show, untrack, useContext } from "solid-js";
+import { children, createMemo, createSignal, For, Show, untrack, useContext } from "solid-js";
 import { LONG_LIST, PAGE_SIZE, boundOptions, nearEnd } from "../combobox/options";
 import type { ControlSize } from "../../foundation/types";
 import { CheckGlyph, ChevronDownGlyph } from "../../internal/icons";
@@ -74,6 +74,14 @@ export function Select(props: SelectProps) {
     const size = pageSize();
     return size === undefined ? options() : boundOptions(options(), () => true, selected(), size * pages());
   }, { name: "selectCollection" });
+  // Long, paged lists are not measured: their widest label would make the trigger huge.
+  const fitLabels = createMemo(
+    () => (pageSize() === undefined
+      ? [...new Set([props.placeholder ?? "Select…", ...options().map((option) => option.label)])]
+      : undefined),
+    { name: "selectFitLabels" },
+  );
+  const hasIcons = createMemo(() => options().some((option) => option.icon != null), { name: "selectHasIcons" });
   const revealMore = (event: Event & { currentTarget: HTMLDivElement }) => {
     const size = untrack(pageSize);
     if (size !== undefined && size * untrack(pages) < untrack(options).length && nearEnd(event.currentTarget)) {
@@ -85,6 +93,7 @@ export function Select(props: SelectProps) {
     <KobalteSelect<SelectOption>
       data-vesta="field"
       data-size={props.size ?? "md"}
+      data-fit={fitLabels() ? "" : undefined}
       class={props.class}
       style={props.style}
       // Omit unset id — Kobalte stringifies undefined into the literal "undefined".
@@ -147,20 +156,31 @@ export function Select(props: SelectProps) {
         data-vesta="field-control"
         aria-label={props["aria-label"]}
       >
-        <KobalteSelect.Value<SelectOption> data-vesta="select-value">
-          {(state) => (
-            <>
-              <Show when={state.selectedOption()?.icon}>
-                <span data-vesta="field-icon" aria-hidden="true">
-                  {renderIcon(state.selectedOption()?.icon)}
+        <span data-vesta="select-value-box">
+          <KobalteSelect.Value<SelectOption> data-vesta="select-value">
+            {(state) => (
+              <>
+                <Show when={state.selectedOption()?.icon}>
+                  <span data-vesta="field-icon" aria-hidden="true">
+                    {renderIcon(state.selectedOption()?.icon)}
+                  </span>
+                </Show>
+                <span data-vesta="select-value-text">
+                  {state.selectedOption()?.label}
                 </span>
-              </Show>
-              <span data-vesta="select-value-text">
-                {state.selectedOption()?.label}
+              </>
+            )}
+          </KobalteSelect.Value>
+          {/* Every label stacked out of sight, so the trigger is as wide as its longest
+              option: no choice is cut off and the width never jumps when the value changes. */}
+          <Show when={fitLabels()}>
+            {(labels) => (
+              <span data-vesta="select-sizer" data-icons={hasIcons() ? "" : undefined} aria-hidden="true">
+                <For each={labels()}>{(text) => <span>{text}</span>}</For>
               </span>
-            </>
-          )}
-        </KobalteSelect.Value>
+            )}
+          </Show>
+        </span>
         <KobalteSelect.Icon data-vesta="select-chevron">
           <ChevronDownGlyph />
         </KobalteSelect.Icon>
