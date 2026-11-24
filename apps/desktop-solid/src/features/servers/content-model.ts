@@ -198,7 +198,12 @@ export function contentGates(
   snapshot: Pick<ServerSnapshot, 'status'> & { capabilities?: CapabilityView },
 ): ContentGates {
   const caps = inventory.capabilities;
-  const allowed = gate(snapshot.capabilities, 'content.install') === 'allowed';
+  // The inventory flags are already worked out from the caller's own access. Only a session
+  // answer or a refusal overrides them: a guess from a role name (or no answer yet, common on a
+  // Host server) must not hide Add from an owner.
+  const view = snapshot.capabilities;
+  const confirmed = view?.source === 'session' || !!view?.refused.includes('content.install');
+  const allowed = confirmed ? gate(view, 'content.install') === 'allowed' : true;
   const running = !!snapshot.status && snapshot.status.state !== 'stopped' && snapshot.status.lifecycle !== 'sleeping';
   const generation = snapshot.status?.generation ?? null;
   const datapack = running ? (caps.datapackToggleRunning ?? caps.toggle) && generation !== null : caps.datapackToggleOffline ?? caps.toggle;

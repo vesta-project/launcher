@@ -71,6 +71,10 @@ describe('server resources inventory view model', () => {
     expect(gates).toMatchObject({ running: true, install: true, remove: true, toggle: true, cancel: true, datapackToggle: true });
     const denied = contentGates(inventory, { ...running, capabilities: { source: 'session', granted: ['files.list'], refused: [] } });
     expect(denied.install || denied.remove || denied.toggle || denied.cancel).toBe(false);
+    // Before the session answers, or when only a role name is known, the inventory's own flags decide.
+    expect(contentGates(inventory, { ...running, capabilities: undefined }).install).toBe(true);
+    expect(contentGates(inventory, { ...running, capabilities: { source: 'role_defaults', granted: [], refused: [] } }).install).toBe(true);
+    expect(contentGates(inventory, { ...running, capabilities: { source: 'unknown', granted: [], refused: ['content.install'] } }).install).toBe(false);
     inventory.capabilities.datapackToggleRunning = false;
     expect(contentGates(inventory, running).datapackToggle).toBe(false);
     expect(contentGates(inventory, stopped).datapackToggle).toBe(true);

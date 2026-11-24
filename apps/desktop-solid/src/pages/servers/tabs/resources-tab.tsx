@@ -444,7 +444,8 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             </Button>
           </Show>
           <Show when={gates()?.install}>
-            <Button size="sm" tone="accent" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-content.add')}</Button>
+            {/* Outline, not accent: the server header's Start or Wake is the page's one primary action. */}
+            <Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-content.add')}</Button>
           </Show>
         </div>
       </div>
