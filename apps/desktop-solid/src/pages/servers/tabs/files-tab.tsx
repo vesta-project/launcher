@@ -34,6 +34,7 @@ import { getDropController } from '../../../features/file-drop/native-bridge';
 import { nativeInstances } from '../../../features/instances/native-service';
 import { usingFixtures } from '../../../features/servers/service';
 import { draggingFiles, droppedPaths, folderAt } from './files-drop';
+import { useFileMarquee } from './files-marquee';
 import './files-tab.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -87,10 +88,11 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   let anchor: string | null = null;
   const canTrash = (entry: FileEntry) => fileActions(props.snapshot.capabilities, pathOf(entry), entry).delete;
   const selectable = createMemo(() => sorted().filter(canTrash).map((entry) => entry.name), { name: 'server-files:selectable' });
+  const marquee = useFileMarquee({ enabled: () => routePath() !== null && selectable().length > 0, picked, onSelect: setPicked });
   const selection = createMemo(() => sorted().filter((entry) => picked().has(entry.name) && canTrash(entry)), { name: 'server-files:selection' });
   const isPicked = (entry: FileEntry) => picked().has(entry.name) && canTrash(entry);
   const allPicked = () => selectable().length > 0 && selection().length === selectable().length;
-  const clearSelection = () => { anchor = null; setPicked(new Set<string>()); };
+  const clearSelection = () => { marquee.finish(); anchor = null; setPicked(new Set<string>()); };
   const toggle = (name: string, on = !picked().has(name)) => {
     anchor = name;
     setPicked((current) => { const next = new Set(current); if (on) next.add(name); else next.delete(name); return next; });
@@ -153,7 +155,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   const listKeys = (event: KeyboardEvent & { currentTarget: HTMLElement }) => {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     // Menus and dialogs opened from a row are portalled elsewhere; their keys aren't the list's.
-    if (!event.target.closest('[data-vesta="server-file-list"]')) return;
+    if (event.target !== event.currentTarget && !event.target.closest('[data-vesta="server-file-list"]')) return;
     if (event.target.closest('textarea, [contenteditable], input:not([type="checkbox"])')) return;
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.altKey && event.target.matches('[data-vesta="server-file-row"]')) {
       const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-vesta="server-file-row"]')];
@@ -161,7 +163,10 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
       if (next) { event.preventDefault(); next.focus(); }
       return;
     }
-    if (event.key === 'Escape' && picked().size) { event.preventDefault(); event.stopPropagation(); clearSelection(); return; }
+    if (event.key === 'Escape') {
+      if (marquee.escape()) { event.preventDefault(); event.stopPropagation(); return; }
+      if (picked().size) { event.preventDefault(); event.stopPropagation(); clearSelection(); return; }
+    }
     if ((event.key === 'a' || event.key === 'A') && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
       if (selectable().length) { event.preventDefault(); selectAll(true); }
       return;
@@ -431,7 +436,10 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
 
       <Show when={opened()} keyed fallback={
         <Show when={view() === 'browse'} fallback={<TrashView snapshot={props.snapshot} onRestored={refresh} />}>
-          <div data-vesta="server-pane-body" class="server-files-body" ref={dropElement} {...domHandlers}
+          <div data-vesta="server-pane-body" class="server-files-body" ref={dropElement} tabindex={-1} {...domHandlers}
+            onPointerDown={marquee.onPointerDown} onPointerMove={marquee.onPointerMove} onPointerUp={marquee.onPointerUp}
+            onPointerCancel={marquee.onPointerCancel} onPointerLeave={marquee.onPointerLeave} onLostPointerCapture={marquee.onPointerCancel}
+            onScroll={marquee.onScroll} onKeyDown={listKeys}
             data-drop-zone={domDropZone ? '' : undefined}
             data-drop-target={domDrag() ? 'active' : undefined} data-drop-hint={domDrag() ? dropHint() : undefined}>
             <Show when={routePath() === null}>
@@ -443,7 +451,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                 <EmptyState variant="inline" icon="icons/content/folder" title={t('server-files.empty-title')} description={t('server-files.empty-description')} />
               }>
                 <div data-vesta="server-file-list" role="grid" aria-label={t('server-files.location')} aria-multiselectable="true"
-                  data-selectable={showChecks() ? '' : undefined} data-selecting={selection().length ? '' : undefined} onKeyDown={listKeys}>
+                  data-selectable={showChecks() ? '' : undefined} data-selecting={selection().length ? '' : undefined}>
                   <div data-vesta="server-file-head" role="row">
                     <Show when={showChecks()}>
                     <span role="columnheader" data-vesta="server-file-check">
@@ -531,6 +539,10 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                   <Button size="sm" variant="ghost" disabled={loading()} onClick={() => void load(directory(), true)}>{t('server-files.load-more')}</Button>
                 </Show>
               </Show>
+            </Show>
+            <Show when={marquee.box()}>
+              {(box) => <div data-vesta="server-file-marquee" aria-hidden="true"
+                style={{ left: `${box().x}px`, top: `${box().y}px`, width: `${box().width}px`, height: `${box().height}px` }} />}
             </Show>
           </div>
         </Show>

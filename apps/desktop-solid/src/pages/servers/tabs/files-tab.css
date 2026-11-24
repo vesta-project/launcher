@@ -42,6 +42,7 @@
   }
 
   :where(.server-files-body) {
+    position: relative;
     gap: 0;
     padding-block-start: var(--vesta-space-2);
   }
@@ -91,7 +92,16 @@
     border-radius: var(--vesta-radius-sm);
     cursor: default;
     outline: none;
+    user-select: none;
     transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta="server-file-marquee"]) {
+    position: absolute;
+    box-sizing: border-box;
+    border: var(--vesta-border-width) solid var(--vesta-color-accent);
+    background: color-mix(in oklab, var(--vesta-color-accent) 15%, transparent);
+    pointer-events: none;
   }
 
   /* A highlighted row drops its hairline so the rounded block reads clean. */
