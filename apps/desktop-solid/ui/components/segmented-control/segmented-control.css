@@ -180,6 +180,12 @@
     cursor: inherit;
   }
 
+  /* Small controls are exactly one sm control tall, like the fields and buttons beside them:
+     the label's breathing room would otherwise push the track a pixel past it. */
+  :where([data-vesta='segmented-field'][data-size='sm']) :where([data-vesta='segmented-label']) {
+    padding-block: 0;
+  }
+
   :where([data-vesta='segmented-text']) {
     display: block;
     min-inline-size: 0;

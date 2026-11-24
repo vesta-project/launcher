@@ -39,6 +39,9 @@
   }
 
   :where([data-vesta="console-search-group"]) :where(.console-search, .console-source) {
+    /* The group draws the border, so its controls give up those pixels: the whole group is
+       one sm control tall, the same as every other tab toolbar (Resources, Worlds, Browse). */
+    --field-height: calc(var(--vesta-size-control-sm) - 2 * var(--vesta-border-width));
     --field-bg: transparent;
     --field-border-color: transparent;
     --field-border-color-hover: transparent;
