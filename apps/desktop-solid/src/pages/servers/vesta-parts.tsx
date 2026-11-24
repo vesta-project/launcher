@@ -196,7 +196,8 @@ export function CodeInput(props: {
   );
 }
 
-/** Numbered steps across the top of a flow. */
+/** Numbered steps across the top of a flow. A finished step, including one skipped because it
+ *  was already satisfied (like signing in), shows a check instead of its number. */
 export function Steps<T extends string>(props: { steps: readonly { id: T; label: MessageId }[]; current: T | 'done' }) {
   const index = () => (props.current === 'done' ? props.steps.length : props.steps.findIndex((entry) => entry.id === props.current));
   return (
@@ -205,7 +206,10 @@ export function Steps<T extends string>(props: { steps: readonly { id: T; label:
         <For each={props.steps}>
           {(entry, at) => (
             <li data-state={at() < index() ? 'done' : at() === index() ? 'current' : 'next'} aria-current={at() === index() ? 'step' : undefined}>
-              <span>{at() + 1}</span>{t(entry.label)}
+              <span aria-hidden={at() < index() ? 'true' : undefined}>
+                <Show when={at() < index()} fallback={at() + 1}><Icon name="icons/controls/check" size={14} /></Show>
+              </span>
+              {t(entry.label)}
             </li>
           )}
         </For>

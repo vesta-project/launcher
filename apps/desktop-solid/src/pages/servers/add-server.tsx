@@ -1,5 +1,5 @@
 import { Button, Checkbox, TextField } from '@vesta/ui';
-import { For, Match, Show, Switch, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { Match, Show, Switch, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { Board } from '../../components/board';
 import { Icon } from '../../components/icon';
 import { transitionTo } from '../../app/transition';
@@ -12,6 +12,7 @@ import type { Discovery, ServerCommandError, ServerSnapshot } from '../../featur
 import type { MessageId } from '../../localization/messages';
 import { roleLabel } from '../../features/servers/model';
 import { FingerprintView, ServerErrorNote } from './parts';
+import { Steps } from './vesta-parts';
 
 type Step = 'address' | 'verify' | 'sign-in' | 'done';
 
@@ -119,9 +120,7 @@ export function AddServer(props: { connectionId?: string } = {}) {
   return (
     <Board class="servers-board">
       <div data-vesta="server-add">
-        <nav data-vesta="server-add-steps" aria-label={t('servers.add-steps')}>
-          <StepIndicator current={step()} />
-        </nav>
+        <Steps steps={steps} current={step()} />
         <Switch>
           <Match when={step() === 'address'}>
             <form data-vesta="server-add-panel" onSubmit={discover}>
@@ -242,23 +241,8 @@ export function AddServer(props: { connectionId?: string } = {}) {
   );
 }
 
-const steps: { id: Step; label: MessageId }[] = [
+const steps: { id: Exclude<Step, 'done'>; label: MessageId }[] = [
   { id: 'address', label: 'servers.step.address' },
   { id: 'verify', label: 'servers.step.verify' },
   { id: 'sign-in', label: 'servers.step.sign-in' },
 ];
-
-function StepIndicator(props: { current: Step }) {
-  const index = () => (props.current === 'done' ? steps.length : steps.findIndex((entry) => entry.id === props.current));
-  return (
-    <ol>
-      <For each={steps}>
-        {(entry, at) => (
-          <li data-state={at() < index() ? 'done' : at() === index() ? 'current' : 'next'} aria-current={at() === index() ? 'step' : undefined}>
-            <span>{at() + 1}</span>{t(entry.label)}
-          </li>
-        )}
-      </For>
-    </ol>
-  );
-}

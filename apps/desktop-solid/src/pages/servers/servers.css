@@ -61,7 +61,8 @@
   }
   :where([data-vesta="server-add-steps"]) li[data-state="current"] { color: var(--vesta-color-text); font-weight: var(--vesta-weight-medium); }
   :where([data-vesta="server-add-steps"]) li[data-state="current"] span { border-color: var(--vesta-color-accent); background: var(--vesta-color-accent); color: var(--vesta-color-on-accent); }
-  :where([data-vesta="server-add-steps"]) li[data-state="done"] span { border-color: var(--vesta-color-accent); color: var(--vesta-color-accent-text); }
+  :where([data-vesta="server-add-steps"]) li[data-state="done"] { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-add-steps"]) li[data-state="done"] span { border-color: var(--vesta-color-accent-border); background: color-mix(in srgb, var(--vesta-color-accent) 18%, transparent); color: var(--vesta-color-accent-text); }
   /* A step is the page itself, under the steps: no card floating in the board. */
   :where([data-vesta="server-add-panel"]) {
     display: flex;
