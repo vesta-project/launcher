@@ -29,6 +29,33 @@
     cursor: default;
   }
 
+  /*
+   * Icons inside a control never take the pointer, so the control itself is always the
+   * event target. Otherwise a press that lands on an SVG path targets an SVGElement: checks
+   * like `instanceof HTMLElement` or `target === currentTarget` skip it, and a re-rendered
+   * glyph between press and release leaves the click with no target at all.
+   */
+  :where(
+      button,
+      a[href],
+      label,
+      summary,
+      [role='button'],
+      [role='link'],
+      [role='menuitem'],
+      [role='menuitemradio'],
+      [role='menuitemcheckbox'],
+      [role='option'],
+      [role='tab'],
+      [role='radio'],
+      [role='checkbox'],
+      [role='switch'],
+      [data-vesta='segmented-item']
+    )
+    :where(svg, [data-vesta='icon']) {
+    pointer-events: none;
+  }
+
   :where([data-vesta][data-disabled]) {
     opacity: var(--vesta-opacity-disabled);
   }
