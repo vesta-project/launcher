@@ -8,6 +8,8 @@ import { initials, serverArt } from '../../features/servers/art';
 import { lifecycleControls, minecraftFact, quickAction, statusDot } from '../../features/servers/model';
 import { pinnedServers, serverIcon, updateServer } from '../../features/servers/store';
 import { KillDialog } from './kill';
+import { PowerContextItem } from './power-menu';
+import { hostListsOff } from '../../features/servers/power';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
 import { Icon } from '../../components/icon';
 import './servers.css';
@@ -23,7 +25,8 @@ export function RailServerPins() {
             const href = () => `/servers/${snapshot().connection.id}`;
             const lifecycle = useLifecycle(snapshot);
             const [killing, setKilling] = createSignal(false, { name: 'rail-pin:killing' });
-            const quick = () => quickAction(snapshot());
+            // A turned off server can't start, so its menu leads with Turn on instead.
+            const quick = () => (hostListsOff(snapshot()) ? null : quickAction(snapshot()));
             const busy = () => !!lifecycle.busy() || lifecycleControls(snapshot()).progress !== null;
             const label = () => `${snapshot().connection.name}
 ${t(minecraftFact(snapshot().status).message)}`;
@@ -66,6 +69,7 @@ ${t(minecraftFact(snapshot().status).message)}`;
                 <Show when={lifecycleControls(snapshot()).primary === 'kill'}>
                   <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
                 </Show>
+                <PowerContextItem snapshot={snapshot()} />
                 <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={() => transitionTo(href())}>{t('servers.open')}</ContextMenuItem>
                 <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>
                 <ContextMenuSeparator />

@@ -1,5 +1,5 @@
 import { Button, IconButton, Menu, MenuItem, MenuSeparator } from '@vesta/ui';
-import { Show, createSignal } from 'solid-js';
+import { Show, createSignal, onCleanup } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { HeaderIdentity } from '../library/instance/header-identity';
 import { t } from '../../localization';
@@ -20,7 +20,7 @@ import { refreshServerWithFeedback } from './refresh-button';
 import { RemoveServerDialog } from './remove-dialog';
 import { turnOffLabel, usePower } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
-
+import './server-header.css';
 
 /**
  * The instance header's layout: art banner, icon tile, title and meta, then actions, then one
@@ -47,12 +47,15 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
   const address = () => joinAddress(props.snapshot);
   // A turned off server says so instead of the usual connection and lifecycle notices.
   const notice = () => (power.off() ? null : headerNotice(props.snapshot, now(), serverPressure(id()), serverContactAt(id())));
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(copiedTimer));
   const copyAddress = async () => {
     const value = address();
     if (!value) return;
     await navigator.clipboard?.writeText(value);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => setCopied(false), 1500);
   };
 
   return (
@@ -60,44 +63,45 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
       <div data-vesta="instance-header-art" aria-hidden="true" />
       <div data-vesta="instance-header-main">
         <HeaderIdentity icon={serverIcon(id()) ?? serverArt(props.snapshot.connection.serverId || id(), initials(props.snapshot.connection.name))} title={props.snapshot.connection.name}>
-          <Show when={props.snapshot.info?.minecraftVersion}>{(version) => <span>{version()}</span>}</Show>
-          <Show when={players() !== null}>
-            <span>{t('servers.players.count', { count: players()! })}</span>
-          </Show>
+          {/* Most important first: what it is doing, then where to join. Version and players
+              are secondary and drop out of a narrow header (cards, Overview and Software keep them). */}
+          <Show when={sleeping()}><span data-header-fact="status">{t(sleepingMessage(sleepPolicy.value()?.policy))}</span></Show>
+          <Show when={uptime()}>{(time) => <span data-vesta="server-header-uptime" data-header-fact="status">{t('servers.uptime', { time: time() })}</span>}</Show>
           <Show when={address()}>
             {(value) => (
-              <span data-vesta="server-header-address">
-                <Sensitive label={t('servers.join-address')}>{value()}</Sensitive>
-                <IconButton size="sm" variant="ghost" label={copied() ? t('servers.copied') : t('servers.copy-join-address')}
-                  icon={<Icon name={copied() ? 'icons/controls/check' : 'icons/actions/copy'} />} onClick={() => void copyAddress()} />
+              <span data-header-fact="address">
+                {/* The whole address copies. With privacy mode on, the first click reveals it instead. */}
+                <button type="button" data-vesta="server-header-address" data-copied={copied() ? '' : undefined}
+                  aria-label={t('servers.copy-join-address')} data-tip={copied() ? undefined : t('servers.copy-join-address')}
+                  onClick={() => void copyAddress()}>
+                  <Sensitive label={t('servers.join-address')}>{value()}</Sensitive>
+                  <Icon name={copied() ? 'icons/controls/check' : 'icons/actions/copy'} size={14} />
+                </button>
+                <Show when={copied()}><span data-vesta="server-header-copied" role="status">{t('servers.copied')}</span></Show>
               </span>
             )}
           </Show>
-          <Show when={uptime()}>{(time) => <span data-vesta="server-header-uptime">{t('servers.uptime', { time: time() })}</span>}</Show>
-          <Show when={sleeping()}><span>{t(sleepingMessage(sleepPolicy.value()?.policy))}</span></Show>
+          <Show when={props.snapshot.info?.minecraftVersion}>{(version) => <span data-header-fact="secondary">{version()}</span>}</Show>
+          <Show when={players() !== null}>
+            <span data-header-fact="secondary">{t('servers.players.count', { count: players()! })}</span>
+          </Show>
         </HeaderIdentity>
         <div data-vesta="instance-header-actions">
-          <IconButton variant="ghost" label={t('servers.settings.title')} icon={<Icon name="icons/rail/settings" />} onClick={props.onOpenSettings} />
+          {/* Settings stays one click away in the menu; the gear goes from a narrow header. */}
+          <IconButton variant="ghost" class="server-header-settings" label={t('servers.settings.title')} icon={<Icon name="icons/rail/settings" />} onClick={props.onOpenSettings} />
+          {/* On and off is a first class control, beside Start and Stop. Off shows Turn on as the main action instead. */}
+          <Show when={power.canManage() && !power.off() && !power.pending()}>
+            <IconButton variant="ghost" label={t(turnOffLabel(props.snapshot))} icon={<Icon name="icons/actions/power" />}
+              disabled={!!power.busy()} onClick={power.turnOff} />
+          </Show>
           <Menu
             placement="bottom-end"
             trigger={(menuProps) => (
               <IconButton {...menuProps} variant="ghost" label={t('servers.actions')} tooltip={false} icon={<Icon name="icons/content/ellipsis-v" />} />
             )}
           >
-            <MenuItem disabled={serverRefreshing(id())} onSelect={() => void refreshServerWithFeedback(id())}>{t('servers.refresh')}</MenuItem>
-            <MenuItem onSelect={props.onOpenSettings}>{t('servers.settings.title')}</MenuItem>
-            <Show when={address()}>
-              <MenuItem onSelect={() => void copyAddress()}>{t('servers.copy-join-address')}</MenuItem>
-            </Show>
-            <MenuItem onSelect={() => void updateServer(id(), { pinned: !props.snapshot.connection.pinned })}>
-              {props.snapshot.connection.pinned ? t('common.unpin') : t('servers.pin')}
-            </MenuItem>
-            <Show when={power.canManage() && !power.off() && !power.pending()}>
-              <MenuSeparator />
-              <MenuItem icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onSelect={power.turnOff}>{t(turnOffLabel(props.snapshot))}</MenuItem>
-            </Show>
+            {/* Power first: Stop the game, then turn the whole server on or off. */}
             <Show when={controls().stop && !sleeping() && !power.off() && !power.pending()}>
-              <MenuSeparator />
               <MenuItem
                 icon={<Icon name="icons/actions/stop" />}
                 disabled={!!lifecycle.busy() || lifecycle.pending('stop')}
@@ -106,10 +110,25 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
                 {t('servers.lifecycle.stop')}
               </MenuItem>
             </Show>
+            <Show when={power.canManage()}>
+              <MenuItem icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onSelect={power.toggle}>{t(power.actionLabel())}</MenuItem>
+            </Show>
+            <Show when={power.canManage() || (controls().stop && !sleeping() && !power.off() && !power.pending())}>
+              <MenuSeparator />
+            </Show>
+            <MenuItem icon={<Icon name="icons/rail/settings" />} onSelect={props.onOpenSettings}>{t('servers.settings.title')}</MenuItem>
+            <Show when={address()}>
+              <MenuItem icon={<Icon name="icons/actions/copy" />} onSelect={() => void copyAddress()}>{t('servers.copy-join-address')}</MenuItem>
+            </Show>
+            <MenuItem icon={<Icon name={props.snapshot.connection.pinned ? 'icons/actions/unpin' : 'icons/actions/pin'} />}
+              onSelect={() => void updateServer(id(), { pinned: !props.snapshot.connection.pinned })}>
+              {props.snapshot.connection.pinned ? t('common.unpin') : t('servers.pin')}
+            </MenuItem>
+            <MenuItem icon={<Icon name="icons/actions/refresh" />} disabled={serverRefreshing(id())} onSelect={() => void refreshServerWithFeedback(id())}>{t('servers.refresh')}</MenuItem>
             <MenuSeparator />
             {/* An owner of the server's Vesta Server removes it there. Everyone else forgets it on this device. */}
-            <Show when={machineRemove()} fallback={<MenuItem onSelect={() => setRemoving(true)}>{t('servers.forget')}</MenuItem>}>
-              {(where) => <MenuItem tone="danger" onSelect={() => setRemovingFromMachine(true)}>{t('servers.host-remove.menu', { machine: where() })}</MenuItem>}
+            <Show when={machineRemove()} fallback={<MenuItem icon={<Icon name="icons/actions/close" />} onSelect={() => setRemoving(true)}>{t('servers.forget')}</MenuItem>}>
+              {(where) => <MenuItem icon={<Icon name="icons/actions/delete" />} tone="danger" onSelect={() => setRemovingFromMachine(true)}>{t('servers.host-remove.menu', { machine: where() })}</MenuItem>}
             </Show>
           </Menu>
           <Show when={power.off() || power.pending()} fallback={<LifecycleBar snapshot={props.snapshot} lifecycle={lifecycle} />}>

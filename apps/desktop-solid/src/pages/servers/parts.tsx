@@ -161,7 +161,8 @@ export function Sensitive(props: { children: JSX.Element; label?: string }) {
   const hidden = () => setting('servers_privacy_mode') && !revealed();
   const reveal = (event: Event) => {
     if (!setting('servers_privacy_mode')) return;
-    event.stopPropagation();
+    // Only the revealing click is kept here; once shown, a click reaches the parent (copy).
+    if (hidden()) event.stopPropagation();
     setRevealed(true);
     clearTimeout(timer);
     timer = setTimeout(() => setRevealed(false), 8000);

@@ -1,0 +1,92 @@
+/*
+ * Server header additions over the shared instance header.
+ * Hooks: [data-server-header] [data-header-fact] (status | address | secondary),
+ *        [data-vesta=server-header-address] (data-copied), [data-vesta=server-header-copied],
+ *        .server-header-settings
+ *
+ * Narrow headers keep the name, what the server is doing, its address and the main action.
+ * Secondary facts and the settings gear (also in the menu) drop out, and the actions take
+ * their own row so the name never squeezes into a column.
+ */
+@layer launcher {
+  /* The whole address is the copy button. */
+  [data-server-header] [data-vesta="server-header-address"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    margin-inline: calc(var(--vesta-space-1) * -1);
+    padding: 0 var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-shadow: inherit;
+    cursor: default;
+    transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"]:hover {
+    background: color-mix(in oklab, var(--vesta-color-media-text) 14%, transparent);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"]:focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"] > [data-vesta="icon"] {
+    flex: none;
+    opacity: 0.75;
+  }
+
+  [data-server-header] [data-vesta="server-header-address"][data-copied] > [data-vesta="icon"] {
+    color: var(--vesta-color-success-text);
+    opacity: 1;
+  }
+
+  [data-server-header] [data-header-fact="address"] {
+    gap: var(--vesta-space-2);
+  }
+
+  [data-server-header] [data-vesta="server-header-copied"] {
+    color: var(--vesta-color-media-text);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+    animation: server-header-copied var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+
+  @keyframes server-header-copied {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @container app (max-width: 720px) {
+    [data-server-header] [data-header-fact="secondary"],
+    [data-server-header] .server-header-settings {
+      display: none;
+    }
+  }
+
+  /* Actions on their own row, at the end, under the name and facts. */
+  @container app (max-width: 600px) {
+    [data-server-header] [data-vesta="instance-header-main"] {
+      flex-wrap: wrap;
+      align-items: center;
+      row-gap: var(--vesta-space-2);
+    }
+
+    [data-server-header] [data-vesta="instance-header-actions"] {
+      flex: 1 1 100%;
+      justify-content: flex-end;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-server-header] [data-vesta="server-header-copied"] {
+      animation: none;
+    }
+  }
+}
