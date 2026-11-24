@@ -671,10 +671,12 @@ servers-presence-sample-reason = Updating mods
 
 servers-profile-title = Server profile
 servers-profile-icon = Server icon
-servers-profile-icon-description = Shown to everyone who connects from Vesta. Any image works; it is cropped square and resized.
+servers-profile-icon-description = Everyone who connects from Vesta sees this icon and name. Any picture works and gets cropped to a square.
 servers-profile-icon-upload = Choose image
 servers-profile-icon-remove = Remove
 servers-profile-icon-unreadable = That image could not be read
+servers-profile-icon-current = Current icon
+servers-profile-icon-generated = Made from the name
 servers-profile-name = Display name
 servers-profile-name-description = The name players see for this server.
 servers-profile-name-required = Enter a name

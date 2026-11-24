@@ -431,3 +431,21 @@
 @layer launcher {
   :where([data-vesta="server-panel-actions"]) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2); margin-inline-start: auto; }
 }
+
+/* General: icon and name side by side, the same arrangement as an instance's General settings. */
+@layer launcher {
+  :where([data-vesta="server-identity"]) {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-1);
+  }
+  :where([data-vesta="server-identity"] > div) { flex: 1; max-inline-size: 360px; }
+  :where([data-vesta="server-identity"]) [data-vesta="server-profile-icon"] { inline-size: 56px; block-size: 56px; }
+  :where([data-vesta="server-identity-help"]) {
+    margin: 0;
+    padding: 0 var(--vesta-space-4) var(--vesta-space-3);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+}

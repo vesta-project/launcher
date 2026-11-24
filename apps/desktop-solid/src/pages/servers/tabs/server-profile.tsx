@@ -1,12 +1,13 @@
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
-import { Button, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
-import { Show, createSignal } from 'solid-js';
+import { IconPicker, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
+import { Show, createMemo, createSignal } from 'solid-js';
 import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
 import { serverArt, initials } from '../../../features/servers/art';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { normalizeServerIcon } from '../../../features/servers/icon-image';
+import { defaultInstanceIcons } from '../../../features/instances/icon-catalog';
 import { IntentMemo } from '../../../features/servers/model';
 import { seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { brandingResource, eulaResource } from '../../../features/servers/server-resources';
@@ -34,7 +35,6 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
   const textIntents = new IntentMemo();
   const iconIntents = new IntentMemo();
   const eulaIntents = new IntentMemo();
-  let picker: HTMLInputElement | undefined;
   const canEdit = () => gate(props.snapshot.capabilities, 'config.edit') === 'allowed';
 
   const name = () => nameDraft() ?? branding.value()?.name ?? '';
@@ -103,6 +103,24 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     await writeIcon((intentId) => serverCommand((client) => client.setIcon(id(), png, intentId)), { set: png }, png);
   };
   const clear = () => writeIcon((intentId) => serverCommand((client) => client.clearIcon(id(), intentId)), { clear: true }, null);
+  const fallbackArt = () => serverArt(props.snapshot.connection.serverId || id(), initials(branding.value()?.name ?? props.snapshot.connection.name));
+  /** A built-in icon is redrawn into the PNG the server stores, like an upload. "generated" clears it. */
+  const chooseIcon = async (value: string) => {
+    if (value === 'current' || busy()) return;
+    if (value === 'generated') { await clear(); return; }
+    const src = defaultInstanceIcons.find((option) => option.value === value)?.src;
+    if (!src) return;
+    try { await pick(new File([await (await fetch(src)).blob()], 'icon')); }
+    catch { toast.show({ title: t('servers.profile.icon-unreadable'), tone: 'danger' }); }
+  };
+  const iconOptions = createMemo(() => {
+    const current = serverIcon(id());
+    return [
+      ...(current ? [{ value: 'current', src: current, label: t('servers.profile.icon-current') }] : []),
+      { value: 'generated', src: fallbackArt(), label: t('servers.profile.icon-generated') },
+      ...defaultInstanceIcons,
+    ];
+  }, { name: 'server-profile:icon-options' });
 
   const setEula = async (accepted: boolean) => {
     if (busy()) return;
@@ -112,7 +130,6 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     catch (reason) { const failure = reason as ServerCommandError; eulaIntents.settle(failure); setError(failure); }
     finally { setBusy(false); }
   };
-  const fallbackArt = () => serverArt(props.snapshot.connection.serverId || id(), initials(branding.value()?.name ?? props.snapshot.connection.name));
 
   return (
     <SettingsPage saveBar={
@@ -129,18 +146,17 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
         <ServerErrorNote error={error() ?? branding.error()} onRetry={() => void branding.refresh()} />
         <Show when={branding.value()} fallback={<Show when={!branding.error()}><Skeleton height={180} radius={0} /></Show>}>
           <div data-vesta="settings-panel-body" data-server-profile>
-            <SettingRow label={t('servers.profile.icon')} description={t('servers.profile.icon-description')}>
-              <img data-vesta="server-profile-icon" src={serverIcon(id()) ?? fallbackArt()} alt="" draggable="false" />
-              <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
-                onChange={(event) => { const input = event.currentTarget; void pick(input.files?.[0]); input.value = ''; }} />
-              <Button size="sm" variant="outline" disabled={!canEdit() || busy()} onClick={() => picker?.click()}>{t('servers.profile.icon-upload')}</Button>
-              <Show when={serverIcon(id())}>
-                <Button size="sm" variant="ghost" disabled={!canEdit() || busy()} onClick={() => void clear()}>{t('servers.profile.icon-remove')}</Button>
+            {/* Same icon and name pattern as an instance's General settings. */}
+            <div data-vesta="server-identity">
+              <Show when={canEdit()} fallback={<img data-vesta="server-profile-icon" src={serverIcon(id()) ?? fallbackArt()} alt={t('servers.profile.icon')} draggable="false" />}>
+                <IconPicker value={serverIcon(id()) ? 'current' : 'generated'} preview={serverIcon(id()) ?? fallbackArt()} options={iconOptions()}
+                  onSelect={(value) => void chooseIcon(value)} onUpload={(file) => { if (!busy()) void pick(file); }} />
               </Show>
-            </SettingRow>
-            <SettingRow label={t('servers.profile.name')} description={t('servers.profile.name-description')}>
-              <TextField size="sm" aria-label={t('servers.profile.name')} value={name()} disabled={!canEdit()} error={nameProblem()} onChange={value => { editRevision.begin(); setNameDraft(value); }} />
-            </SettingRow>
+              <div>
+                <TextField size="sm" label={t('servers.profile.name')} value={name()} disabled={!canEdit()} error={nameProblem()} onChange={value => { editRevision.begin(); setNameDraft(value); }} />
+              </div>
+            </div>
+            <p data-vesta="server-identity-help">{t('servers.profile.icon-description')}</p>
             <div data-vesta="server-setting-block">
               <div data-vesta="setting-row-copy">
                 <span data-vesta="setting-row-label">{t('servers.profile.description')}</span>

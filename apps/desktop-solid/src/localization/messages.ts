@@ -2537,6 +2537,8 @@ export const messageIds = [
   "servers.profile.icon-upload",
   "servers.profile.icon-remove",
   "servers.profile.icon-unreadable",
+  "servers.profile.icon-current",
+  "servers.profile.icon-generated",
   "servers.profile.name",
   "servers.profile.name-description",
   "servers.profile.name-required",
