@@ -1,8 +1,9 @@
-import { Button, IconButton, Select } from '@vesta/ui';
-import { For, Show, createMemo, type Component } from 'solid-js';
+import { Button, IconButton } from '@vesta/ui';
+import { For, Show, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
+import { SectionSwitcher, useSectionSidebar } from '../../components/section-nav';
 import { t } from '../../localization';
 import { accessFact, connectionFact } from '../../features/servers/model';
 import { paneState, settingsGroups, visibleSections, type SettingsSectionId } from '../../features/servers/shell-model';
@@ -50,12 +51,7 @@ export function ServerSettings(props: {
     .filter((group) => group.items.length > 0);
   const active = () => (sections().some((section) => section.id === props.section) ? props.section : sections()[0]?.id ?? 'connection');
   const current = () => sections().find((section) => section.id === active())!;
-  // Stable option identities: snapshot updates must not rebuild the open list and move its
-  // focus off the selected section. Icons are factories so trigger and item each get one.
-  const sectionOptions = createMemo(
-    () => sections().map((section) => ({ value: section.id, label: t(section.label), icon: () => <Icon name={section.icon} size={16} /> })),
-    { name: 'server-settings:section-options', equals: (a, b) => a.length === b.length && a.every((option, index) => option.value === b[index]!.value && option.label === b[index]!.label) },
-  );
+  const sideNav = useSectionSidebar();
 
   return (
     <div data-vesta="instance-settings" data-server-settings>
@@ -88,16 +84,16 @@ export function ServerSettings(props: {
       </nav>
 
       <div data-vesta="settings-content">
-        <div data-vesta="pane-toolbar" data-server-settings-narrow>
-          <IconButton size="sm" variant="ghost" label={t('instance-settings.back')} icon={<Icon name="icons/navigation/arrow-back" />} onClick={props.onBack} />
-          <Select
-            size="sm"
+        {/* Narrow: the same switcher bar as the server's main sections, with Back first. */}
+        <Show when={!sideNav()}>
+          <SectionSwitcher
             aria-label={t('servers.settings.sections')}
             value={active()}
             onChange={(value) => props.onSection(value as SettingsSectionId)}
-            options={sectionOptions()}
+            options={sections().map((section) => ({ value: section.id, label: t(section.label), icon: section.icon }))}
+            leading={<IconButton size="sm" variant="ghost" label={t('instance-settings.back')} icon={<Icon name="icons/navigation/arrow-back" />} onClick={props.onBack} />}
           />
-        </div>
+        </Show>
         <Show when={active()} keyed>
           {(section) => (
             <div class={views[section].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>

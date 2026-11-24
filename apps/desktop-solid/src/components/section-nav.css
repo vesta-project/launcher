@@ -1,0 +1,24 @@
+/*
+ * Narrow section bar: the chrome strip that stands in for a section sidebar.
+ * Hooks: [data-vesta=section-switcher], .section-switcher-select
+ * Reads --instance-gutter and --instance-bar-bg when inside an instance-style page.
+ */
+@layer launcher {
+  :where([data-vesta="section-switcher"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 44px;
+    padding: var(--vesta-space-1-5) var(--instance-gutter, var(--vesta-space-3));
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--instance-bar-bg, var(--vesta-color-surface-sunken));
+  }
+
+  /* The switcher takes the room, up to a comfortable reading width. */
+  :where([data-vesta="section-switcher"]) > .section-switcher-select {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 320px;
+  }
+}

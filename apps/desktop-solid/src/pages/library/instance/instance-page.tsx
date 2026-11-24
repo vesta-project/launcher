@@ -5,15 +5,14 @@ import {
   For,
   Show,
   createSignal,
-  onCleanup,
   untrack,
   type Component,
 } from "solid-js";
-import { isServer } from "@solidjs/web";
 import { canGoBack, route } from "../../../app/router";
 import { Board } from "../../../components/board";
 import { EmptyState } from "../../../components/empty-state";
 import { Icon } from "../../../components/icon";
+import { SectionSwitcher, useSectionSidebar } from "../../../components/section-nav";
 import { transitionTo } from "../../../app/transition";
 import { resourcesFor, worldsFor } from "../../../features/instances/details";
 import {
@@ -114,21 +113,10 @@ export function InstancePage(props: { id: string }) {
   );
 }
 
-/** Wide windows get a section sidebar, like the old launcher; narrow ones a tab strip. */
-const sideNavQuery = "(min-width: 960px)";
-function useSideNav() {
-  if (isServer) return () => false;
-  const media = matchMedia(sideNavQuery);
-  const [wide, setWide] = createSignal(media.matches);
-  const change = () => setWide(media.matches);
-  media.addEventListener("change", change);
-  onCleanup(() => media.removeEventListener("change", change));
-  return wide;
-}
-
+/** Wide windows get a section sidebar; narrow ones a section switcher bar (see section-nav). */
 function InstanceContent(props: { id: string }) {
   useNativeDetails(untrack(() => props.id));
-  const sideNav = useSideNav();
+  const sideNav = useSectionSidebar();
   const entry = () => findInstance(props.id)!;
   useNativePack(untrack(() => props.id));
   const linkedToServer = () => versionStore(props.id).state().pack?.source === "Server" || !!serverLinkOf(props.id);
@@ -176,6 +164,31 @@ function InstanceContent(props: { id: string }) {
               onChange={open}
               class="instance-tabs"
             >
+              <Show
+                when={sideNav()}
+                fallback={
+                  <SectionSwitcher
+                    aria-label={t("nav.instance-sections")}
+                    value={active()}
+                    onChange={open}
+                    options={tabs().map((tab) => ({
+                      value: tab.id,
+                      label: t(tab.label),
+                      icon: tab.icon,
+                      note: tab.id === "resources" && updates()
+                        ? t("instance.updates-count", { count: updates() })
+                        : undefined,
+                    }))}
+                    trailing={
+                      <Show when={updates() > 0 && active() !== "resources"}>
+                        <Button size="sm" variant="ghost" icon={<Icon name="icons/content/layers" />} onClick={() => open("resources")}>
+                          {t("instance.updates-count", { count: updates() })}
+                        </Button>
+                      </Show>
+                    }
+                  />
+                }
+              >
               <TabList aria-label={t("nav.instance-sections")}>
                 <For each={tabs()}>
                   {(tab) => (
@@ -199,6 +212,7 @@ function InstanceContent(props: { id: string }) {
                   )}
                 </For>
               </TabList>
+              </Show>
               <For each={tabs()}>
                 {(tab) => (
                   <Show when={active() === tab.id}>

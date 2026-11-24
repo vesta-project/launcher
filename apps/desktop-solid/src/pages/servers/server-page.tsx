@@ -1,10 +1,11 @@
 import { ModpackTab } from './pack/modpack-tab';
 import { Button, Tab, TabList, TabPanel, Tabs } from '@vesta/ui';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack, type Component } from 'solid-js';
-import { Dynamic, isServer } from '@solidjs/web';
+import { For, Show, createEffect, createMemo, createSignal, untrack, type Component } from 'solid-js';
+import { Dynamic } from '@solidjs/web';
 import { Board } from '../../components/board';
 import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
+import { SectionSwitcher, useSectionSidebar } from '../../components/section-nav';
 import { canGoBack, route } from '../../app/router';
 import { transitionTo } from '../../app/transition';
 import { t } from '../../localization';
@@ -50,17 +51,6 @@ const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; 
 /** A sidebar row: an entry, or the heading that starts a group. */
 type NavItem = { key: string; entry: ServerNavEntry; heading?: undefined } | { key: string; heading: MessageId; entry?: undefined };
 
-const sideNavQuery = '(min-width: 960px)';
-function useSideNav() {
-  if (isServer) return () => false;
-  const media = matchMedia(sideNavQuery);
-  const [wide, setWide] = createSignal(media.matches, { name: 'servers:side-nav' });
-  const change = () => setWide(media.matches);
-  media.addEventListener('change', change);
-  onCleanup(() => media.removeEventListener('change', change));
-  return wide;
-}
-
 export function ServerWorkspace(props: { id: string }) {
   return (
     <Show
@@ -88,7 +78,7 @@ function ServerContent(props: { id: string }) {
   // One status subscription per open workspace; native code shares the stream.
   useServerTopic(() => props.id, 'status');
   useServerTopic(() => gate(serverSnapshot(props.id)?.capabilities, 'tasks.view') === 'allowed' ? props.id : undefined, 'operations');
-  const sideNav = useSideNav();
+  const sideNav = useSectionSidebar();
   const snapshot = () => serverSnapshot(props.id)!;
   const id = stableConnectionId(snapshot);
   const reachable = createMemo(() => agentReachable(snapshot()), { name: 'server-workspace:reachable' });
@@ -189,6 +179,11 @@ function ServerContent(props: { id: string }) {
               when={settings()}
               fallback={
                 <Tabs size="sm" orientation={sideNav() ? 'vertical' : 'horizontal'} value={activeEntry()} onChange={openEntry} class="instance-tabs">
+                  {/* Wide: the section sidebar. Narrow: one switcher bar, so no section is off screen. */}
+                  <Show when={sideNav()} fallback={
+                    <SectionSwitcher aria-label={t('servers.sections')} value={activeEntry()} onChange={openEntry}
+                      options={entries().map((entry) => ({ value: entry.value, label: t(entry.label), icon: entry.icon }))} />
+                  }>
                   <TabList aria-label={t('servers.sections')}>
                     <For each={navItems()} keyed={(item) => item.key}>
                       {(item) => (
@@ -202,6 +197,7 @@ function ServerContent(props: { id: string }) {
                       )}
                     </For>
                   </TabList>
+                  </Show>
                   <For each={entries()} keyed={(entry) => entry.value}>
                     {(entry) => (
                       <Show when={activeEntry() === entry().value}>
