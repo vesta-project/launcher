@@ -5,7 +5,7 @@ import { serverEnabledResource } from './access-resources';
 import { stableConnectionId } from './connection-id';
 import { refreshHosts } from './hosts-store';
 import { createPowerChanges } from './power-changes';
-import { hostListsOff, powerFailure, powerSupported, turnOffLabel } from './power-model';
+import { hostListsOff, powerFailure, powerSupported, retryWhileBusy, turnOffLabel } from './power-model';
 import { newIntentId } from './model';
 import type { ServerSnapshot } from './native';
 import { invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from './resources';
@@ -44,10 +44,15 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
         undoLabel: t('common.undo'),
       }),
       async () => {
-        const current = await readServerResource(connection, serverEnabledResource).catch(() => before);
-        if (current.enabled === enabled) return;
-        const result = await serverCommand((client) => client.setServerEnabled(connection, enabled, current.version, newIntentId()));
-        seedServerResource(connection, serverEnabledResource, { ...current, ...result });
+        // A refused attempt changed nothing, so each try reads the version again and sends a new intent.
+        const outcome = await retryWhileBusy(async () => {
+          const current = await readServerResource(connection, serverEnabledResource).catch(() => before);
+          if (current.enabled === enabled) return null;
+          const result = await serverCommand((client) => client.setServerEnabled(connection, enabled, current.version, newIntentId()));
+          return { ...current, ...result };
+        });
+        if (!outcome) return;
+        seedServerResource(connection, serverEnabledResource, outcome);
         invalidateServerResources(connection);
         void refreshServers();
         void refreshHosts().catch(() => undefined);

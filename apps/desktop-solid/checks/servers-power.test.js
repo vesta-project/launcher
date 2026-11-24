@@ -35,6 +35,41 @@ describe('[power] wording', () => {
   });
 });
 
+describe('[power] busy Host', () => {
+  test('a brief server_busy is tried again, other refusals are not', async () => {
+    const { retryWhileBusy } = await import('../src/features/servers/power-model');
+    const waits = [];
+    const wait = async (ms) => { waits.push(ms); };
+    let tries = 0;
+    const result = await retryWhileBusy(async () => {
+      tries += 1;
+      if (tries < 3) throw { code: 'conflict', reason: 'server_busy' };
+      return 'off';
+    }, wait);
+    expect(result).toBe('off');
+    expect(tries).toBe(3);
+    expect(waits).toEqual([500, 1000]);
+
+    let backup = 0;
+    await expect(retryWhileBusy(async () => { backup += 1; throw { code: 'conflict', reason: 'backup_job_active' }; }, wait))
+      .rejects.toMatchObject({ reason: 'backup_job_active' });
+    expect(backup).toBe(1);
+
+    let local = 0;
+    await expect(retryWhileBusy(async () => { local += 1; throw { code: 'server_busy', reason: 'server_busy', localPressure: true }; }, wait))
+      .rejects.toMatchObject({ localPressure: true });
+    expect(local).toBe(1);
+  });
+
+  test('a Host that stays busy gives up with its answer', async () => {
+    const { retryWhileBusy } = await import('../src/features/servers/power-model');
+    let tries = 0;
+    await expect(retryWhileBusy(async () => { tries += 1; throw { code: 'conflict', reason: 'server_busy' }; }, async () => {}))
+      .rejects.toMatchObject({ reason: 'server_busy' });
+    expect(tries).toBe(6);
+  });
+});
+
 describe('[power] fixture', () => {
   test('switches with versions, refuses while a backup runs, and lists the server as off', async () => {
     const { createFixtureServers } = await import('../src/features/servers/fixtures');

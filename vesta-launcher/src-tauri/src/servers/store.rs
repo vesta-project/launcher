@@ -476,6 +476,46 @@ mod tests {
         }
     }
     #[test]
+    fn a_full_journal_forgets_settled_intents_but_never_open_ones() {
+        let intent = |n: usize, terminal: bool, uncertain: bool| PendingIntent {
+            connection_id: "connection".into(),
+            key: format!("intent-{n}"),
+            key_version: 2,
+            auth_revision: None,
+            action: "enabled".into(),
+            payload_hash: "payload-hash".into(),
+            operation_id: None,
+            created_at_ms: n as i64,
+            terminal,
+            uncertain,
+        };
+        let mut store = Store::default();
+        store.intents.push(intent(0, false, true));
+        store.intents.push(intent(1, true, true));
+        for n in 2..MAX_INTENTS {
+            store.intents.push(intent(n, true, false));
+        }
+        store
+            .reserve_management_intent(intent(MAX_INTENTS, false, true), false)
+            .unwrap();
+        assert_eq!(store.intents.len(), MAX_INTENTS);
+        let keys: Vec<_> = store.intents.iter().map(|i| i.key.as_str()).collect();
+        assert!(keys.contains(&"intent-0"));
+        assert!(keys.contains(&"intent-1"));
+        assert!(!keys.contains(&"intent-2"));
+
+        let mut open = Store::default();
+        for n in 0..MAX_INTENTS {
+            open.intents.push(intent(n, false, true));
+        }
+        assert_eq!(
+            open.reserve_management_intent(intent(MAX_INTENTS, false, true), false)
+                .unwrap_err()
+                .code,
+            ErrorCode::ServerBusy
+        );
+    }
+    #[test]
     fn session_only_connections_and_journals_never_survive_restart() {
         let root = tempfile::tempdir().unwrap();
         let snapshot: ServerSnapshot = serde_json::from_value(serde_json::json!({
@@ -586,6 +626,7 @@ pub struct Store {
 }
 const FILE: &str = "server-connections-v1.json";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_INTENTS: usize = 4096;
 fn failed(error: impl std::fmt::Display) -> Error {
     log::error!("Unable to persist server connection state: {error}");
     Error::new(ErrorCode::Internal)
@@ -811,11 +852,27 @@ impl Store {
                 Ok(())
             };
         }
-        if self.intents.len() >= 4096 {
+        if !self.make_room_for_intent() {
             return Err(Error::new(ErrorCode::ServerBusy));
         }
         self.intents.push(pending);
         Ok(())
+    }
+    /// Keeps the journal under its cap by forgetting the oldest settled intent.
+    /// Settled means the Host's answer is known and final, so it is never replayed.
+    /// Without this every write, such as turning a server off, failed as busy once
+    /// a profile had made 4096 changes.
+    pub fn make_room_for_intent(&mut self) -> bool {
+        if self.intents.len() < MAX_INTENTS {
+            return true;
+        }
+        match self.intents.iter().position(|i| i.terminal && !i.uncertain) {
+            Some(index) => {
+                self.intents.remove(index);
+                true
+            }
+            None => false,
+        }
     }
     pub fn load(root: &Path) -> Result<Self> {
         let file = match std::fs::File::open(root.join(FILE)) {
@@ -832,7 +889,7 @@ impl Store {
         }
         let mut store: Self = serde_json::from_slice(&bytes).map_err(failed)?;
         if store.connections.len() > 100
-            || store.intents.len() > 4096
+            || store.intents.len() > MAX_INTENTS
             || store.pending_enrollment_keys.len() > 32
             || store.pending_credential_deletions.len() > 256
         {

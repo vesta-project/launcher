@@ -32,6 +32,30 @@ export function serverOff(snapshot: ServerSnapshot): boolean {
 export const turnOffLabel = (snapshot: Pick<ServerSnapshot, 'status'>): MessageId =>
   snapshot.status && snapshot.status.state !== 'stopped' ? 'servers.power.turn-off-stop' : 'servers.power.turn-off';
 
+/** The Host refuses a switch for a moment while automation applies an action or a job is admitted. */
+export function powerBusy(reason: unknown): boolean {
+  const error = toServerError(reason);
+  return error.reason === 'server_busy' && !error.localPressure;
+}
+
+const busyDelaysMs = [500, 1000, 2000, 3000, 4000];
+
+/** Tries a switch again while the Host says it is briefly busy, then gives up with that answer. */
+export async function retryWhileBusy<T>(
+  attempt: () => Promise<T>,
+  wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+): Promise<T> {
+  for (const delay of busyDelaysMs) {
+    try {
+      return await attempt();
+    } catch (reason) {
+      if (!powerBusy(reason)) throw reason;
+      await wait(delay);
+    }
+  }
+  return attempt();
+}
+
 /** Why switching failed, in words. */
 export function powerFailure(reason: unknown): MessageId {
   const error = toServerError(reason);

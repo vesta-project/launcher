@@ -1373,7 +1373,7 @@ impl ServerManager {
                 // The same explicit intent may replay the agent's durable receipt.
                 return Ok(());
             }
-            if s.intents.len() >= 4096 {
+            if !s.make_room_for_intent() {
                 return Err(Error::new(ErrorCode::ServerBusy));
             }
             s.intents.push(PendingIntent {
