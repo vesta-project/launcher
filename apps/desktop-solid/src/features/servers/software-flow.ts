@@ -86,3 +86,21 @@ export function changeBlocker(input: {
   if (!input.stopped) return 'server-hosting.stop-to-change';
   return null;
 }
+
+/**
+ * Why Settings → Software shows what runs instead of the pickers, said beside it. Unavailable
+ * software and a needed recovery have their own callouts, so they aren't repeated here.
+ */
+export function softwareLockReason(input: {
+  jobRunning: boolean; custom: boolean; changeAllowed: boolean;
+  lifecycle: string | null | undefined; running: boolean;
+}): MessageId | null {
+  if (input.jobRunning) return 'server-hosting.locked-job';
+  if (!input.changeAllowed) {
+    if (input.lifecycle === 'sleeping') return 'server-hosting.locked-asleep';
+    if (input.running) return 'server-hosting.locked-running';
+    return 'server-hosting.stop-to-change';
+  }
+  if (input.custom) return 'server-hosting.locked-custom';
+  return null;
+}

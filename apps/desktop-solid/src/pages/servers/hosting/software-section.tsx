@@ -20,7 +20,7 @@ import { javaInventoryResource, softwareJobsResource, softwareResource, software
 import type { ServerJavaInventory } from '../../../features/servers/native-java';
 import { isJavaJob, javaCompatibility, runtimeFor } from '../../../features/servers/server-java-model';
 import {
-  changeBlocker, initialChoice, keepMinecraft, latestVersionLabel, selectable, softwareIcon, softwareVersionKind,
+  changeBlocker, initialChoice, keepMinecraft, latestVersionLabel, selectable, softwareIcon, softwareLockReason, softwareVersionKind,
   type SoftwareChoice,
 } from '../../../features/servers/software-flow';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
@@ -55,6 +55,11 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   const stopped = () => softwareChangeAllowed(props.snapshot);
   const latest = () => jobs.value()?.[0];
   const busy = () => jobActive(latest());
+  /** Why the pickers are hidden, said under what runs; unavailable and recovery have their own callouts. */
+  const lockReason = (state: SoftwareState) => (!state.available || state.recoveryRequired ? null : softwareLockReason({
+    jobRunning: busy(), custom: launchKind(state).kind === 'custom', changeAllowed: stopped(),
+    lifecycle: props.snapshot.status?.lifecycle, running: props.snapshot.status?.state === 'running',
+  }));
 
   // Follow an accepted job until it ends: 2 s backing off to 10 s, only while this pane is open.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,6 +129,14 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                     <Show when={java.value()?.selected}>{(runtime) => <p data-vesta="server-hosting-hint" style={{ display: 'flex', gap: 'var(--vesta-space-2)' }}><span>{runtime().vendor}</span><span>Java {runtime().major}</span></p>}</Show>
                   </div>
                 </div>
+                <Show when={lockReason(state())}>
+                  {(message) => (
+                    <p data-vesta="server-software-locked" role="note">
+                      <Icon name="icons/status/info" size={14} />
+                      <span>{t(message())}</span>
+                    </p>
+                  )}
+                </Show>
               </SettingsPanel>
             }>
             <SettingsPanel title={t('server-hosting.software-label')} name="software" action={<RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />}>

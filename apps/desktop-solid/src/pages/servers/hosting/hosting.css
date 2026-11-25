@@ -173,6 +173,9 @@
 
 @layer launcher {
   :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: 0 var(--vesta-space-4) var(--vesta-space-4); }
+  /* Why the pickers are hidden right now, under what runs. */
+  :where([data-vesta="server-software-locked"]) { display: flex; align-items: start; gap: var(--vesta-space-2); margin: 0; padding: 0 var(--vesta-space-4) var(--vesta-space-4); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-software-locked"]) > [data-vesta="icon"] { flex: none; margin-block-start: 2px; }
 }
 
 /* Custom JAR: what the agent reported, and a folder browser limited to .jar files. */

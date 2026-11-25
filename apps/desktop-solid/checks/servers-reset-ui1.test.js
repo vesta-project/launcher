@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { SOFTWARE_IDS } from '../src/features/servers/hosting-native';
 import { freshnessVisible, minecraftFactNow } from '../src/features/servers/model';
 import {
-  changeBlocker, choiceState, initialChoice, keepMinecraft, latestVersionLabel, softwareIcon, softwareVersionKind, softwareVersionText,
+  changeBlocker, choiceState, initialChoice, keepMinecraft, latestVersionLabel, softwareIcon, softwareLockReason, softwareVersionKind, softwareVersionText,
 } from '../src/features/servers/software-flow';
 import { keepBothName, planUploads, uploadConflict, uploadLabel } from '../src/features/servers/files-model';
 
@@ -80,6 +80,15 @@ describe('[software] inline change flow', () => {
     expect(changeBlocker({ ...base, stopped: false, jobRunning: true })).toBe('server-hosting.reason-busy');
     expect(changeBlocker({ ...base, recoveryRequired: true, stopped: false })).toBe('server-hosting.recovery-banner');
     expect(changeBlocker({ ...base, available: false })).toBe('server-hosting.software-unavailable');
+  });
+
+  test('Software says why it can not be changed right now', () => {
+    const base = { jobRunning: false, custom: false, changeAllowed: true, lifecycle: null, running: false };
+    expect(softwareLockReason(base)).toBeNull();
+    expect(softwareLockReason({ ...base, changeAllowed: false, running: true, lifecycle: 'running' })).toBe('server-hosting.locked-running');
+    expect(softwareLockReason({ ...base, changeAllowed: false, lifecycle: 'sleeping' })).toBe('server-hosting.locked-asleep');
+    expect(softwareLockReason({ ...base, changeAllowed: false, running: true, jobRunning: true })).toBe('server-hosting.locked-job');
+    expect(softwareLockReason({ ...base, custom: true })).toBe('server-hosting.locked-custom');
   });
 
   test('every software has a bundled mark', () => {
