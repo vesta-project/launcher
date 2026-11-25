@@ -15,7 +15,7 @@ const stopped = { status: { state: 'stopped', generation: null }, capabilities: 
 const known = new Set(messageIds);
 
 describe('server resources inventory view model', () => {
-  test('kinds follow the software, keep leftovers and always include datapacks', () => {
+  test('filters include supported kinds, leftover mods and datapacks', () => {
     expect(contentKinds(seedContentInventory('fabric'))).toEqual(['mod', 'datapack']);
     expect(contentKinds(seedContentInventory('paper'))).toEqual(['plugin', 'datapack']);
     expect(contentKinds(seedContentInventory('vanilla'))).toEqual(['datapack']);
@@ -25,6 +25,19 @@ describe('server resources inventory view model', () => {
     expect(primaryKind(seedContentInventory('fabric'))).toBe('mod');
     expect(primaryKind(seedContentInventory('paper'))).toBe('plugin');
     expect(primaryKind(seedContentInventory('vanilla'))).toBe('datapack');
+  });
+
+  test('Plugins requires Bukkit-family software and Host support', () => {
+    const paper = seedContentInventory('paper');
+    const fabric = seedContentInventory('fabric');
+    fabric.capabilities.pluginsSupported = true;
+    fabric.items.push(paper.items[0]);
+    expect(contentKinds(fabric)).toEqual(['mod', 'datapack']);
+    expect(contentRows(fabric.items, { filter: 'all', query: '' }).some((row) => row.entry.kind === 'plugin')).toBe(true);
+
+    expect(contentKinds({ ...paper, software: 'Pufferfish' })).toEqual(['plugin', 'datapack']);
+    expect(contentKinds({ ...paper, software: null })).toEqual(['datapack']);
+    expect(contentKinds({ ...paper, capabilities: { ...paper.capabilities, pluginsSupported: false } })).toEqual(['datapack']);
   });
 
   test('names prefer the provider, then declared metadata, then the file', () => {

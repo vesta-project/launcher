@@ -3,7 +3,7 @@ import { contentPathKind, isContentEntry } from './content-kind';
 // lists, the rows (grouped, filtered, searched), what each row may do, the staged-change
 // labels, update availability and the request each action sends. No IO here.
 import type { MessageId } from '../../localization/messages';
-import { serverVersion } from '../browse/install-targets';
+import { serverVersion, softwareFamily } from '../browse/install-targets';
 import type { ResourceProject, ResourceVersion } from '../browse/browse-model';
 import { gate } from './capabilities';
 import { errorMessage } from './errors';
@@ -35,16 +35,15 @@ export const groupLabel: Record<ServerContentKind, MessageId> = {
 };
 
 /**
- * Kinds the server can hold: what its software supports, plus anything already on disk (an
- * unsupported leftover is still shown, never hidden). Datapacks work on every server.
+ * Available filters. A Plugins filter requires both Bukkit-family software and Host support.
+ * All still lists files left on disk, and Datapacks is available on every server.
  */
-export function contentKinds(inventory: Pick<ServerContentInventory, 'capabilities' | 'items'>): ServerContentKind[] {
+export function contentKinds(inventory: Pick<ServerContentInventory, 'software' | 'capabilities' | 'items'>): ServerContentKind[] {
   const present = new Set(inventory.items.filter(isContentEntry).map((item) => item.kind));
-  return CONTENT_KINDS.filter((kind) =>
-    kind === 'datapack'
-    || present.has(kind)
-    || (kind === 'mod' && inventory.capabilities.modsSupported)
-    || (kind === 'plugin' && inventory.capabilities.pluginsSupported));
+  return CONTENT_KINDS.filter((kind) => {
+    if (kind === 'plugin') return inventory.capabilities.pluginsSupported && softwareFamily(inventory.software) === 'plugin';
+    return kind === 'datapack' || present.has(kind) || (kind === 'mod' && inventory.capabilities.modsSupported);
+  });
 }
 
 /** The kind Add content opens Browse on: the software's own kind first. */
