@@ -2,7 +2,7 @@ use super::*;
 use vesta_server_client::{
     host::{HostSession, VestaHost},
     host_manage::RolePresetPatch,
-    management::RoleCapability,
+    management::{DefaultAccessSettings, RoleCapability, ServerVisibility},
 };
 
 async fn host_session(a: &Agent) -> Arc<HostSession> {
@@ -23,6 +23,85 @@ async fn host_session(a: &Agent) -> Arc<HostSession> {
     );
     session.install(&json!({"hostId":"host-1","deviceId":"device-1","accountId":"account-1","session":"session","expiresAt":"2099-01-01T00:00:00Z"})).await.unwrap();
     session
+}
+
+#[tokio::test]
+async fn server_default_access_round_trips_and_reports_conflicts() {
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let session = host_session(&a).await;
+    let server_id = "11111111-1111-4111-8111-111111111111";
+    let endpoint = Endpoint::host(&a.address)
+        .unwrap()
+        .for_server(server_id)
+        .unwrap();
+    let transport = Transport::for_host(endpoint, session.clone()).unwrap();
+    let client = Client::for_host(transport, server_id.into(), session);
+    let path = format!("/v1/servers/{server_id}/manage/default-access");
+    let version = "9007199254740993";
+    let mut projection = json!({
+        "version":version,"default_role_id":"pack-user","visibility":"public",
+        "can_manage_visibility":true,"eligible_roles":[{"id":"pack-user","name":"Pack User"}]
+    });
+    a.set("GET", &path, projection.clone());
+    let current = client.default_access().await.unwrap();
+    assert_eq!(current.version, version);
+    assert_eq!(current.visibility, ServerVisibility::Public);
+    assert_eq!(current.default_role_id.as_deref(), Some("pack-user"));
+    assert!(current.can_manage_visibility);
+    assert_eq!(current.eligible_roles[0].id, "pack-user");
+    assert_eq!(current.eligible_roles[0].name, "Pack User");
+    assert!(a.calls(&path)[0].body.is_null());
+
+    let settings = DefaultAccessSettings {
+        default_role_id: None,
+        visibility: ServerVisibility::Private,
+    };
+    a.reply("PUT", &path, 412, json!({"code":"precondition_failed"}));
+    let stale = client
+        .set_default_access(&settings, version, "stale")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (stale.code, stale.reason.as_deref()),
+        (ErrorCode::StaleTarget, Some("precondition_failed"))
+    );
+
+    let fresh = "9007199254740994";
+    projection["version"] = json!(fresh);
+    a.set("GET", &path, projection.clone());
+    let current = client.default_access().await.unwrap();
+    assert_eq!(current.version, fresh);
+    projection["version"] = json!("9007199254740995");
+    projection["default_role_id"] = Value::Null;
+    projection["visibility"] = json!("private");
+    a.set("PUT", &path, projection);
+    let saved = client
+        .set_default_access(&settings, &current.version, "clear")
+        .await
+        .unwrap();
+    assert_eq!(saved.default_role_id, None);
+    assert_eq!(saved.visibility, ServerVisibility::Private);
+    let call = a.calls(&path).pop().unwrap();
+    assert_eq!(
+        call.body,
+        json!({"expected_version":fresh,"default_role_id":null,"visibility":"private"})
+    );
+    assert!(call.key.is_some());
+
+    a.reply("PUT", &path, 403, json!({"code":"management_forbidden"}));
+    let unsafe_settings = DefaultAccessSettings {
+        default_role_id: Some("owner".into()),
+        visibility: ServerVisibility::Private,
+    };
+    let denied = client
+        .set_default_access(&unsafe_settings, &saved.version, "unsafe")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (denied.code, denied.reason.as_deref()),
+        (ErrorCode::Forbidden, Some("management_forbidden"))
+    );
 }
 
 #[tokio::test]

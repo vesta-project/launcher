@@ -162,6 +162,36 @@ dto!(AccessSources {
     password: String,
     version: String
 });
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerVisibility {
+    Private,
+    Public,
+}
+dto!(DefaultAccessRole {
+    id: String,
+    name: String
+});
+dto!(DefaultAccess {
+    version: String,
+    default_role_id: Option<String>,
+    visibility: ServerVisibility,
+    can_manage_visibility: bool,
+    eligible_roles: Vec<DefaultAccessRole>
+});
+dto!(DefaultAccessSettings {
+    default_role_id: Option<String>,
+    visibility: ServerVisibility
+});
+impl DefaultAccessSettings {
+    pub fn wire(&self, expected: &str) -> Value {
+        json!({
+            "expected_version": expected,
+            "default_role_id": self.default_role_id,
+            "visibility": self.visibility,
+        })
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccessPatch {
@@ -943,6 +973,29 @@ impl Client {
         access(
             self.get("access-sources", true, "access-sources.manage")
                 .await?,
+        )
+    }
+    pub async fn default_access(&self) -> Result<DefaultAccess> {
+        decode(
+            self.get("default-access", true, "access-sources.manage")
+                .await?,
+        )
+    }
+    pub async fn set_default_access(
+        &self,
+        settings: &DefaultAccessSettings,
+        expected: &str,
+        intent: &str,
+    ) -> Result<DefaultAccess> {
+        decode(
+            self.management_mutate(
+                Method::PUT,
+                "default-access",
+                Some(settings.wire(expected)),
+                intent,
+                "access-sources.manage",
+            )
+            .await?,
         )
     }
     pub async fn access_sources_update(

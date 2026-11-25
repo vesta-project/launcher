@@ -214,6 +214,8 @@ pub fn run(context: tauri::Context) {
             commands::servers_manage::server_devices,
             commands::servers_manage::server_invitations,
             commands::servers_manage::server_access_sources,
+            commands::servers_manage::server_default_access,
+            commands::servers_manage::server_set_default_access,
             commands::servers_manage::server_backup_run,
             commands::servers_manage::server_backup_verify,
             commands::servers_manage::server_backup_restore_copy,

@@ -617,6 +617,51 @@ pub async fn server_invitation_revoke(
 }
 
 #[tauri::command]
+pub async fn server_default_access(
+    app: AppHandle,
+    webview: Webview,
+    on_start: Option<JavaScriptChannelId>,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<DefaultAccess> {
+    cancellable_read(webview, on_start, |mut cancel| {
+        manager.management_read(&app, &connection_id, |client| async move {
+            cancel.run(client.default_access()).await
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn server_set_default_access(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    settings: DefaultAccessSettings,
+    expected_version: String,
+    intent_id: String,
+) -> Result<DefaultAccess> {
+    let payload = settings.wire(&expected_version);
+    let intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &intent,
+            "default-access",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .set_default_access(&settings, &expected_version, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn server_access_sources_update(
     app: AppHandle,
     manager: Manager<'_>,
