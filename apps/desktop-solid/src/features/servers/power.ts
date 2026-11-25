@@ -69,8 +69,18 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
     if (writing) return writing === 'on' ? 'servers.power.turning-on' : 'servers.power.turning-off';
     return off() ? 'servers.power.turn-on' : turnOffLabel(snapshot());
   };
+  /** The switch the page should already show: set from the click until the Host has it. */
+  const target = (): { enabled: boolean; undoable: boolean } | null => {
+    const change = pending();
+    return change ? { enabled: change.enabled, undoable: change.phase === 'undo' } : null;
+  };
+  /** Takes back a switch still in its Undo window, from any control (also closes its toast). */
+  const undo = () => {
+    const change = pending();
+    if (change?.phase === 'undo') change.cancel();
+  };
   return {
-    supported, state, off, canManage, busy, pending, actionLabel,
+    supported, state, off, canManage, busy, pending, target, undo, actionLabel,
     toggle: () => switchTo(off()),
     turnOff: () => switchTo(false),
   };

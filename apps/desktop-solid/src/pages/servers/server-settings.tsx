@@ -3,7 +3,7 @@ import { For, Show, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
-import { SectionSwitcher, useSectionSidebar } from '../../components/section-nav';
+import { SectionTabs, useSectionSidebar } from '../../components/section-nav';
 import { t } from '../../localization';
 import { accessFact, connectionFact } from '../../features/servers/model';
 import { paneState, settingsGroups, visibleSections, type SettingsSectionId } from '../../features/servers/shell-model';
@@ -14,7 +14,7 @@ import { AccessTab } from './tabs/access-tab';
 import { AutomationTab } from './tabs/automation-tab';
 import { BackupsSettings } from './tabs/backups-tab';
 import { ConnectionTab } from './tabs/connection-tab';
-import { PowerSection } from './tabs/power-tab';
+import { StartupSection } from './tabs/startup-tab';
 import { AdvancedSection, GameplaySection } from './tabs/properties-tab';
 import { ServerProfilePanel } from './tabs/server-profile';
 import { SoftwareSection } from './hosting/software-section';
@@ -27,7 +27,7 @@ const views: Record<SettingsSectionId, { view: Component<{ snapshot: ServerSnaps
   gameplay: { view: GameplaySection, flush: true },
   world: { view: WorldSection, flush: true },
   software: { view: SoftwareSection, flush: true },
-  power: { view: PowerSection, flush: true },
+  startup: { view: StartupSection, flush: true },
   schedules: { view: AutomationTab, flush: true },
   backups: { view: BackupsSettings, flush: true },
   advanced: { view: AdvancedSection, flush: true },
@@ -87,7 +87,7 @@ export function ServerSettings(props: {
       <div data-vesta="settings-content">
         {/* Narrow: the same switcher bar as the server's main sections, with Back first. */}
         <Show when={!sideNav()}>
-          <SectionSwitcher
+          <SectionTabs
             aria-label={t('servers.settings.sections')}
             value={active()}
             onChange={(value) => props.onSection(value as SettingsSectionId)}

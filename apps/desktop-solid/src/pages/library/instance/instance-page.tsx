@@ -12,7 +12,7 @@ import { canGoBack, route } from "../../../app/router";
 import { Board } from "../../../components/board";
 import { EmptyState } from "../../../components/empty-state";
 import { Icon } from "../../../components/icon";
-import { SectionSwitcher, useSectionSidebar } from "../../../components/section-nav";
+import { SectionTabs, useSectionSidebar } from "../../../components/section-nav";
 import { transitionTo } from "../../../app/transition";
 import { resourcesFor, worldsFor } from "../../../features/instances/details";
 import {
@@ -167,7 +167,7 @@ function InstanceContent(props: { id: string }) {
               <Show
                 when={sideNav()}
                 fallback={
-                  <SectionSwitcher
+                  <SectionTabs
                     aria-label={t("nav.instance-sections")}
                     value={active()}
                     onChange={open}
@@ -179,13 +179,6 @@ function InstanceContent(props: { id: string }) {
                         ? t("instance.updates-count", { count: updates() })
                         : undefined,
                     }))}
-                    trailing={
-                      <Show when={updates() > 0 && active() !== "resources"}>
-                        <Button size="sm" variant="ghost" icon={<Icon name="icons/content/layers" />} onClick={() => open("resources")}>
-                          {t("instance.updates-count", { count: updates() })}
-                        </Button>
-                      </Show>
-                    }
                   />
                 }
               >

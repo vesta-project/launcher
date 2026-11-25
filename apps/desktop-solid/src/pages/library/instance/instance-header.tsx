@@ -14,8 +14,7 @@ import {
 } from "../../../features/instances/native-service";
 import { t } from "../../../localization";
 import { activeOperationLabel, operationLabel } from "../../../features/instances/operation-label";
-import "./instance-header.css";
-import { HeaderIdentity } from "./header-identity";
+import { PageHeader } from "../../../components/page-header";
 import { InstanceActionItems } from "../../../features/instances/action-menu";
 
 const loaderLogos: Record<string, string> = {
@@ -119,8 +118,8 @@ function notice(entry: InstanceEntry) {
 }
 
 /**
- * Compact instance header: art band, identity, facts, then status and actions in one row.
- * Navigation captures the whole header so its identity stays with the art.
+ * Instance header: the shared page header with Play as its primary action. Navigation
+ * captures the whole header so its identity stays with the art.
  */
 export function InstanceHeader(props: {
   entry: InstanceEntry;
@@ -148,16 +147,18 @@ export function InstanceHeader(props: {
   const loaderLogo = () => loaderLogos[instance().modloader];
 
   return (
-    <header
-      data-vesta="instance-header"
-      data-instance-id={instance().id}
-      data-compact={props.compact ? "" : undefined}
-      style={{ "--header-image": `url('${instance().image}')` } as never}
-    >
-      <div data-vesta="instance-header-art" aria-hidden="true" />
-
-      <div data-vesta="instance-header-main">
-        <HeaderIdentity icon={instance().image} title={instance().name}>
+    <PageHeader
+      attributes={{ "data-instance-id": instance().id }}
+      art={instance().image}
+      icon={instance().image}
+      title={instance().name}
+      compact={props.compact}
+      settingsLabel={t("instance.settings")}
+      onOpenSettings={props.onOpenSettings}
+      menuLabel={t("instance.actions")}
+      menu={<InstanceActionItems instance={instance()} state={props.entry.state} pending={instancePending(instance().id)} />}
+      meta={
+        <>
           <span>{instance().minecraftVersion}</span>
           <span data-vesta="instance-header-loader">
             <Show when={loaderLogo()}>
@@ -170,29 +171,10 @@ export function InstanceHeader(props: {
               time: formatPlaytime(statsFor(instance().id).playtimeMinutes),
             })}
           </span>
-        </HeaderIdentity>
-
-        <div data-vesta="instance-header-actions">
-          <IconButton
-            variant="ghost"
-            label={t("instance.settings")}
-            icon={<Icon name="icons/rail/settings" />}
-            onClick={props.onOpenSettings}
-          />
-          <Menu
-            placement="bottom-end"
-            trigger={(menuProps) => (
-              <IconButton
-                {...menuProps}
-                variant="ghost"
-                label={t("instance.actions")}
-                tooltip={false}
-                icon={<Icon name="icons/content/ellipsis-v" />}
-              />
-            )}
-          >
-            <InstanceActionItems instance={instance()} state={props.entry.state} pending={instancePending(instance().id)} />
-          </Menu>
+        </>
+      }
+      primary={
+        <>
           <Button
             tone={action().tone}
             disabled={action().disabled || instancePending(instance().id)}
@@ -201,42 +183,44 @@ export function InstanceHeader(props: {
           >
             {action().label}
           </Button>
+          {/* Joined to Play inside its slot, so showing it never moves the gear or menu. */}
           <Show when={props.entry.state.kind === 'idle' && destinations().supported && (worldsFor(instance().id).length || destinations().servers.some(server => server.target))}>
-            <Menu trigger={(triggerProps) => <IconButton {...triggerProps} label={t('overview.continue-playing')} icon={<Icon name="icons/controls/chevron-down" />} disabled={instancePending(instance().id)} />}>
+            <Menu trigger={(triggerProps) => <IconButton {...triggerProps} data-split label={t('overview.continue-playing')} icon={<Icon name="icons/controls/chevron-down" />} disabled={instancePending(instance().id)} />}>
               <For each={worldsFor(instance().id)}>{world => <MenuItem icon={<Icon name="icons/content/globe" />} disabled={world.running} onSelect={() => void launchNativeTarget(instance().id, { kind: 'world', folder: world.id })}>{world.name}</MenuItem>}</For>
               <For each={destinations().servers.filter(server => server.target)}>{server => <MenuItem icon={<Icon name="icons/content/globe" />} onSelect={() => { if (server.target) void launchNativeTarget(instance().id, server.target); }}>{server.name}</MenuItem>}</For>
             </Menu>
           </Show>
-        </div>
-      </div>
-
-      <Show when={problem()}>
-        {(current) => (
-          <div
-            data-vesta="instance-notice"
-            data-tone={current().tone}
-            role="alert"
-          >
-            <Icon name="icons/status/error" size={14} />
-            <p>
-              <strong>{current().title}</strong>
-              <Show when={current().text}>
-                <span>{current().text}</span>
+        </>
+      }
+      notices={
+        <Show when={problem()}>
+          {(current) => (
+            <div
+              data-vesta="instance-notice"
+              data-tone={current().tone}
+              role="alert"
+            >
+              <Icon name="icons/status/error" size={14} />
+              <p>
+                <strong>{current().title}</strong>
+                <Show when={current().text}>
+                  <span>{current().text}</span>
+                </Show>
+              </p>
+              <Show when={current().action}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  tone="danger"
+                  onClick={props.onOpenCrash}
+                >
+                  {current().action}
+                </Button>
               </Show>
-            </p>
-            <Show when={current().action}>
-              <Button
-                size="sm"
-                variant="outline"
-                tone="danger"
-                onClick={props.onOpenCrash}
-              >
-                {current().action}
-              </Button>
-            </Show>
-          </div>
-        )}
-      </Show>
-    </header>
+            </div>
+          )}
+        </Show>
+      }
+    />
   );
 }

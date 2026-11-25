@@ -42,6 +42,7 @@ nav-settings = Settings
 nav-primary = Primary navigation
 nav-launcher = Launcher
 nav-instance-sections = Instance sections
+nav-more-sections = More
 nav-back-to-library = Back to Library
 nav-location = Location
 nav-minimize = Minimize

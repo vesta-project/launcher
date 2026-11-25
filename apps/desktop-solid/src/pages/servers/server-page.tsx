@@ -5,7 +5,7 @@ import { Dynamic } from '@solidjs/web';
 import { Board } from '../../components/board';
 import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
-import { SectionSwitcher, useSectionSidebar } from '../../components/section-nav';
+import { SectionTabs, useSectionSidebar } from '../../components/section-nav';
 import { canGoBack, route } from '../../app/router';
 import { transitionTo } from '../../app/transition';
 import { t } from '../../localization';
@@ -33,7 +33,7 @@ import { FingerprintView, ServerErrorNote } from './parts';
 import { ServerHeader } from './server-header';
 import { ServerOfflinePane, ServerSettings } from './server-settings';
 import { ServerShellContext } from './shell-context';
-import '../library/instance/instance-header.css';
+import '../../components/page-header.css';
 import '../library/instance/instance-page.css';
 
 const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; flush: boolean }> = {
@@ -183,7 +183,7 @@ function ServerContent(props: { id: string }) {
                 <Tabs size="sm" orientation={sideNav() ? 'vertical' : 'horizontal'} value={activeEntry()} onChange={openEntry} class="instance-tabs">
                   {/* Wide: the section sidebar. Narrow: one switcher bar, so no section is off screen. */}
                   <Show when={sideNav()} fallback={
-                    <SectionSwitcher aria-label={t('servers.sections')} value={activeEntry()} onChange={openEntry}
+                    <SectionTabs aria-label={t('servers.sections')} value={activeEntry()} onChange={openEntry}
                       options={entries().map((entry) => ({ value: entry.value, label: t(entry.label), icon: entry.icon }))} />
                   }>
                   <TabList aria-label={t('servers.sections')}>

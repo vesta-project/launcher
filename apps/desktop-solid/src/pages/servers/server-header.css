@@ -1,12 +1,11 @@
 /*
  * Server header additions over the shared instance header.
- * Hooks: [data-server-header] [data-header-fact] (status | address | secondary),
+ * Hooks: [data-server-header] [data-header-fact] (status | address | secondary; data-power-off),
  *        [data-vesta=server-header-address] (data-copied), [data-vesta=server-header-copied],
- *        .server-header-settings
+ *        [data-power-change] on the on and off strip while a switch is on its way
  *
- * Narrow headers keep the name, what the server is doing, its address and the main action.
- * Secondary facts and the settings gear (also in the menu) drop out, and the actions take
- * their own row so the name never squeezes into a column.
+ * Narrow headers keep the name, what the server is doing, its address and the actions.
+ * Secondary facts drop out. Layout (actions, narrow row) is the shared page header.
  */
 @layer launcher {
   /* The whole address is the copy button. */
@@ -63,29 +62,26 @@
     }
   }
 
+  [data-server-header] [data-header-fact="status"][data-power-off] {
+    gap: var(--vesta-space-1);
+    color: var(--vesta-color-media-text);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  /* A switch still on its way: the strip draws the eye once as it appears. */
+  [data-server-header] [data-vesta="instance-notice"][data-power-change] {
+    animation: server-header-copied var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+
   @container app (max-width: 720px) {
-    [data-server-header] [data-header-fact="secondary"],
-    [data-server-header] .server-header-settings {
+    [data-server-header] [data-header-fact="secondary"] {
       display: none;
     }
   }
 
-  /* Actions on their own row, at the end, under the name and facts. */
-  @container app (max-width: 600px) {
-    [data-server-header] [data-vesta="instance-header-main"] {
-      flex-wrap: wrap;
-      align-items: center;
-      row-gap: var(--vesta-space-2);
-    }
-
-    [data-server-header] [data-vesta="instance-header-actions"] {
-      flex: 1 1 100%;
-      justify-content: flex-end;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    [data-server-header] [data-vesta="server-header-copied"] {
+    [data-server-header] [data-vesta="server-header-copied"],
+    [data-server-header] [data-vesta="instance-notice"][data-power-change] {
       animation: none;
     }
   }

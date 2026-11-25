@@ -1,13 +1,16 @@
 /*
- * Instance header: a compact art band with identity and actions in one row.
+ * Page header (instance details and servers, see page-header.tsx): a compact art band with
+ * identity and actions in one row. The hooks keep their instance-header names.
  * Hooks: [data-vesta=instance-header] -art -main -icon -copy -title -meta -loader -playtime -actions
  *        -status -dot
+ *        [data-vesta=page-header-primary] (the primary action slot), [data-vesta=page-header-note]
  *        [data-vesta=instance-notice]
  * States: notice: data-tone (danger | warning); status: data-tone
- * Knobs: --header-height, --header-icon-size, --header-art-opacity
+ * Knobs: --header-height, --header-icon-size, --header-art-opacity, --header-primary-width
  *
- * Height follows the window: roomy when tall, tight when short. All inline spacing
- * comes from --instance-gutter, shared with the tabs and panels below.
+ * One height whatever the window size, so resizing never moves the actions. Only the
+ * compact band (settings) changes it, and that change animates. All inline spacing comes
+ * from --instance-gutter, shared with the tabs and panels below.
  */
 @layer launcher {
   :where([data-vesta="instance-header"]) {
@@ -110,6 +113,34 @@
     flex: none;
     align-items: center;
     gap: var(--vesta-space-2);
+  }
+
+  /* The primary action keeps one width floor, so Play, Stop, Start, Wake or Turn on swap in
+     place and the gear and menu beside it never move. Its control fills the slot. */
+  :where([data-vesta="page-header-primary"]) {
+    --header-primary-width: 8.5rem;
+
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    min-inline-size: var(--header-primary-width);
+  }
+
+  :where([data-vesta="page-header-primary"]) > :where(*) {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* A split chevron (Continue playing) keeps its own size. */
+  :where([data-vesta="page-header-primary"]) > :where([data-split]) {
+    flex: none;
+  }
+
+  :where([data-vesta="page-header-note"]) {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent);
+    font-size: var(--vesta-text-sm);
+    text-align: center;
   }
 
   /* Live state beside the actions, in the same place in full and compact headers. */
@@ -215,25 +246,6 @@
     color: color-mix(in oklab, var(--vesta-color-media-text) 85%, transparent);
   }
 
-  /* Short windows: smaller art band and icon, so tabs and content keep the room. */
-  @media (max-height: 700px) {
-    :where([data-vesta="instance-header"]) {
-      --header-height: 112px;
-      --header-icon-size: 40px;
-    }
-
-    :where([data-vesta="instance-header-main"]) {
-      padding-block: var(--vesta-space-3);
-    }
-  }
-
-  @media (min-height: 860px) {
-    :where([data-vesta="instance-header"]) {
-      --header-height: 156px;
-      --header-icon-size: 64px;
-    }
-  }
-
   :where([data-vesta="instance-header"][data-compact]) {
     --header-height: 72px;
     --header-icon-size: 40px;
@@ -264,6 +276,20 @@
       block-size: 1px;
       overflow: hidden;
       clip-path: inset(50%);
+    }
+  }
+
+  /* Very narrow: the actions take their own row at the end, so the name never squeezes. */
+  @container app (max-width: 600px) {
+    :where([data-vesta="instance-header-main"]) {
+      flex-wrap: wrap;
+      align-content: flex-end;
+      row-gap: var(--vesta-space-2);
+    }
+
+    :where([data-vesta="instance-header-actions"]) {
+      flex: 1 1 100%;
+      justify-content: flex-end;
     }
   }
 
