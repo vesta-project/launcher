@@ -23,6 +23,7 @@ const api = (): Promise<HostsApi> => (nativeServers
   : (fixtureApi ??= import('./host-fixtures').then((module) => module.createHostFixtures({
     hosts: fixtureScenario('hosts') ?? 'servers', found: fixtureScenario('import'), signin: fixtureScenario('signin'), create: fixtureScenario('create'), remove: fixtureScenario('remove'),
     hostaccess: fixtureScenario('hostaccess') ?? 'owner',
+    defaultAccess: fixtureScenario('defaultaccess'),
   }))));
 
 /** Run a host command, normalizing rejections into the closed error model. */

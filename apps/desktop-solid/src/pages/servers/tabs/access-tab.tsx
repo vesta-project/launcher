@@ -10,7 +10,7 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
-import { errorMessage } from '../../../features/servers/errors';
+import { errorMessage, toServerError } from '../../../features/servers/errors';
 import { age, newIntentId, roleLabel } from '../../../features/servers/model';
 import { invalidateServerResources, prefetchServerResource, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { accessSourcesResource, devicesResource, invitationsResource, rolesResource, usersResource } from '../../../features/servers/server-resources';
@@ -21,10 +21,11 @@ import { Sensitive, ServerErrorNote } from '../parts';
 import { SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
 import { activeDevices, deviceNameProblem, groupAccess, invitableRoles, renamable, type AccessPerson } from '../../../features/servers/access-model';
 import { IntentMemo } from '../../../features/servers/model';
-import { warmRoles } from '../../../features/servers/access-resources';
+import { defaultAccessResource, warmRoles } from '../../../features/servers/access-resources';
 import { ExceptionsEditor, RolesView, assignableRoles, myRank, useRoleData } from './access-roles';
 import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
 import type { RoleOverride } from '../../../features/servers/native-manage';
+import { DefaultAccessPanel } from './default-access-panel';
 
 type View = 'people' | 'roles' | 'invitations' | 'rules';
 
@@ -35,6 +36,17 @@ const SAFE_SOURCE_ROLES = ['public', 'player'];
 
 export function AccessTab(props: { snapshot: ServerSnapshot }) {
   const can = (capability: string) => gate(props.snapshot.capabilities, capability) === 'allowed';
+  const hostId = () => hostIdOf(props.snapshot);
+  const [hostError, setHostError] = createSignal<ServerCommandError | null>(null, { name: 'server-access:host-error' });
+  const readHost = async (host: string) => {
+    setHostError(null);
+    try { await loadHostInfo(host); }
+    catch (reason) { setHostError(toServerError(reason)); }
+  };
+  onSettled(() => {
+    const host = untrack(hostId);
+    if (host && !hostInfo(host)) void readHost(host);
+  });
   const views = (): { value: View; label: MessageId }[] => [
     // People and their devices are one view: devices sit under the person they belong to.
     ...(can('principals.view') || can('devices.revoke') ? [{ value: 'people' as const, label: 'servers.access.people' as MessageId }] : []),
@@ -59,6 +71,18 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
           <SegmentedControl size="md" aria-label={t('servers.tab.access')} value={view()} onChange={(value) => openView(value as View)}
             options={views().map((entry) => ({ value: entry.value, label: t(entry.label) }))} />
         </div>
+      </Show>
+      <Show when={can('access-sources.manage') && hostId()}>
+        {(host) => (
+          <>
+            <Show when={!hostInfo(host()) && hostError()}>
+              <ServerErrorNote error={hostError()} onRetry={() => void readHost(host())} />
+            </Show>
+            <Show when={hostInfo(host())?.capabilities.includes('public-access')}>
+              <DefaultAccessPanel connectionId={props.snapshot.connection.id} hostId={host()} />
+            </Show>
+          </>
+        )}
       </Show>
       <Show when={view() === 'people'}><PeopleView snapshot={props.snapshot} roleData={roleData} /></Show>
       <Show when={view() === 'roles'}><RolesView snapshot={props.snapshot} data={roleData} /></Show>
@@ -103,7 +127,6 @@ function PeopleView(props: { snapshot: ServerSnapshot; roleData: ReturnType<type
   const hostId = () => hostIdOf(props.snapshot);
   const machine = () => { const id = hostId(); return id ? vestaHost(id)?.name ?? null : null; };
   const ownsMachine = () => { const id = hostId(); return !!id && canManageHost(hostInfo(id)?.role); };
-  onSettled(() => { const id = untrack(hostId); if (id && !hostInfo(id)) loadHostInfo(id).catch(() => undefined); });
   const Person = (row: { entry: AccessPerson }) => (
     <PersonRow snapshot={props.snapshot} person={row.entry} roles={roles()} canManage={canManage()} canRevoke={can('devices.revoke')} machine={machine()}
       allDevices={devices.value() ?? []} onRole={setEditing} onRevoke={target => {
@@ -511,8 +534,13 @@ function RulesView(props: { snapshot: ServerSnapshot }) {
   const update = async (patch: Partial<Omit<AccessSources, 'version'>>) => {
     const current = sources.value();
     if (!current || busy()) return;
+    const connection = id();
     setBusy(true);
-    try { seedServerResource(id(), accessSourcesResource, await serverCommand((client) => client.updateAccessSources(id(), patch, current.version, newIntentId()))); }
+    try {
+      const next = await serverCommand((client) => client.updateAccessSources(connection, patch, current.version, newIntentId()));
+      seedServerResource(connection, accessSourcesResource, next);
+      if (hosted()) invalidateServerResources(connection, [defaultAccessResource.name]);
+    }
     catch (reason) {
       toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
       if ((reason as ServerCommandError).code === 'stale_target') void sources.refresh();

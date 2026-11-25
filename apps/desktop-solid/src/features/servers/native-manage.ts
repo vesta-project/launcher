@@ -145,6 +145,17 @@ export interface AccessSources {
   version: string;
 }
 
+export interface DefaultAccessSettings {
+  defaultRoleId: string | null;
+  visibility: 'private' | 'public';
+}
+
+export interface DefaultAccess extends DefaultAccessSettings {
+  version: string;
+  canManageVisibility: boolean;
+  eligibleRoles: { id: string; name: string }[];
+}
+
 // ------------------------------------------------------------------ pack
 
 export interface PackOutcome { hostedRevision: string; minimumRevision: string }
@@ -213,6 +224,10 @@ export const serversManageNative = {
   /** PATCH access-sources; only the fields given change. */
   updateAccessSources: (connectionId: ConnectionId, patch: Partial<Omit<AccessSources, 'version'>>, expectedVersion: string, intentId: string) =>
     call<AccessSources>('server_access_sources_update', { connectionId, patch, expectedVersion, intentId }),
+  defaultAccess: (connectionId: ConnectionId, signal?: AbortSignal) =>
+    invokeServerRead<DefaultAccess>('server_default_access', { connectionId }, signal),
+  setDefaultAccess: (connectionId: ConnectionId, settings: DefaultAccessSettings, expectedVersion: string, intentId: string) =>
+    call<DefaultAccess>('server_set_default_access', { connectionId, settings, expectedVersion, intentId }),
 
   /** POST pack/publish with the expected hosted revision ("0" when unpublished). */
   packPublish: (connectionId: ConnectionId, expectedRevision: string, intentId: string) => call<PackOutcome>('server_pack_publish', { connectionId, expectedRevision, intentId }),

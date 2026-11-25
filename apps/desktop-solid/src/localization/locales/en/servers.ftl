@@ -589,6 +589,17 @@ servers-access-invitations = Invitations
 servers-access-devices = Devices
 servers-access-devices-help = Every launcher signed in to this server. Revoking one signs it out for good.
 servers-access-rules = Join rules
+servers-access-default-title = Default access
+servers-access-default-role = Everyone who joins gets
+servers-access-default-role-help = Players linked to this Host get this role if they don’t already have a role on this server.
+servers-access-default-none = Nothing (invite only)
+servers-access-default-none-public = A Host owner must make this server private to clear the role.
+servers-access-default-suggested = Suggested for players who need the pack
+servers-access-default-public = Public server
+servers-access-default-public-help = Let players find this server and get its pack after linking to the Host.
+servers-access-default-public-needs-role = Choose a default role to let players find this server and get its pack.
+servers-access-default-saved = Default access saved
+servers-access-default-changed = These settings changed. Check the latest settings and try again.
 servers-access-devices-count = { $count ->
     [one] { $count } device
    *[other] { $count } devices

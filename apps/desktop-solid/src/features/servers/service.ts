@@ -45,6 +45,7 @@ function nativeApi(): ServersApi {
  * A Vesta Server scenario with no servers yet (`vesta.fixtures.hosts`, see host-fixtures.ts) starts the list empty.
  */
 const fixtureOptions = () => ({
+  defaultAccess: globalThis.localStorage?.getItem('vesta.fixtures.defaultaccess'),
   ...(globalThis.localStorage?.getItem('vesta.fixtures.backups') === 'off' ? { backupsConfigured: false } : {}),
   ...(['none', 'one', 'offline'].includes(globalThis.localStorage?.getItem('vesta.fixtures.hosts') ?? '') ? { seeded: false } : {}),
   // A machine with servers also lists one of them, opened as its owner.

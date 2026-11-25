@@ -55,7 +55,7 @@ export const rolesResource = serverResource('roles', (id) => serverCommand((clie
 // The role list and catalog are remembered between visits; see access-resources.ts.
 export { roleCatalogResource, rolesViewResource } from './access-resources';
 /** Role writes change role names, ranks and assignments everywhere they show. */
-export const ROLE_RESOURCES = ['roles', 'roles-view', 'users', 'invitations'] as const;
+export const ROLE_RESOURCES = ['roles', 'roles-view', 'users', 'invitations', 'default-access'] as const;
 export const invitationsResource = serverResource('invitations', (id) => serverCommand((client) => client.invitations(id)));
 export const devicesResource = serverResource('devices', (id) => serverCommand((client) => client.devices(id)));
 export const accessSourcesResource = serverResource('access-sources', (id) => serverCommand((client) => client.accessSources(id)));

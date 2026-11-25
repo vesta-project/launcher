@@ -4,7 +4,7 @@
 // invitation codes, and monotonic pack revisions.
 import type { ConnectionId, ServerCommandError, ServerOperation } from './native';
 import type {
-  AccessSources, BackupJob, BackupOverview, BackupSnapshot, BackupStorage, Invitation, IssuedInvitation,
+  AccessSources, BackupJob, BackupOverview, BackupSnapshot, BackupStorage, DefaultAccess, DefaultAccessSettings, Invitation, IssuedInvitation,
   PackOutcome, RoleCapabilityInfo, RoleDraft, RoleOverride, RolePatch, RoleSummary, ServerDevice, ServerUser,
 } from './native-manage';
 import { capabilitiesForRole, gate, roleKey } from './capabilities';
@@ -39,6 +39,9 @@ const builtinRoles: RoleSummary[] = [
   capabilities: (capabilitiesForRole(id as string) ?? ['public.info']).map((capability) => ({ capability, scope: '*' })),
 }));
 const roleById = (roles: RoleSummary[], id: string) => roles.find((role) => role.id === id) ?? fail('not_found');
+const SAFE_DEFAULT_ABILITIES = new Set(['public.info', 'pack.download', 'pack.realtime', 'pack.access']);
+const safeDefaultRole = (role: RoleSummary) => role.capabilities.every(({ capability, scope }) =>
+  scope === '*' && (SAFE_DEFAULT_ABILITIES.has(capability) || (role.id === 'pack-user' && capability === 'status.view')));
 /** Abilities that cover the whole Host, worded like the machine words them. */
 const HOST_ABILITIES: [string, string, string, boolean][] = [
   ['host.view', 'See the Host', 'See this Host and the servers you belong to.', true],
@@ -89,6 +92,7 @@ interface ManageState {
   devices: ServerDevice[];
   invitations: Invitation[];
   access: AccessSources;
+  defaultAccess: DefaultAccessSettings;
 }
 
 function seed(): ManageState {
@@ -156,10 +160,11 @@ function seed(): ManageState {
     ],
     invitations: [{ id: `inv-${hex(6)}`, role: roleById(roles, 'moderator'), createdAtMs: now - 600_000, expiresAtMs: now + 2_400_000, createdBy: 'PlayerOne' }],
     access: { anonymous: 'public', newUser: 'public', whitelist: 'player', whitelistEnabled: true, password: 'player', version: version() },
+    defaultAccess: { defaultRoleId: null, visibility: 'private' },
   };
 }
 
-export function createManageFixtures(host: ManageHost) {
+export function createManageFixtures(host: ManageHost, defaultAccessScenario?: string | null) {
   const states = new Map<ConnectionId, ManageState>();
   const state = (id: ConnectionId) => {
     const target = host.server(id);
@@ -171,7 +176,10 @@ export function createManageFixtures(host: ManageHost) {
         value.backupLimits = { maxSnapshots: null, maxRepositoryBytes: null, minFreeBytes: 1_073_741_824 };
       }
       // On a Vesta Server, the machine's owner is marked and counts every device it linked to the machine.
-      if (target.snapshot.connection.signInMethod === 'host') value.users = value.users.map((user) => (user.id === 'p-self' ? { ...user, machineOwner: true, deviceCount: 3 } : user));
+      if (target.snapshot.connection.signInMethod === 'host') {
+        if (roleKey(target.snapshot.connection.role) === 'owner') value.users = value.users.map((user) => (user.id === 'p-self' ? { ...user, machineOwner: true, deviceCount: 3 } : user));
+        if (defaultAccessScenario === 'public' || defaultAccessScenario === 'delegate') value.defaultAccess = { defaultRoleId: 'pack-user', visibility: 'public' };
+      }
       states.set(id, value);
     }
     return value;
@@ -194,6 +202,18 @@ export function createManageFixtures(host: ManageHost) {
     const revision = String(++current.roleVersion);
     for (const user of current.users) user.version = revision;
     return revision;
+  };
+  const defaultAccessView = (id: ConnectionId): DefaultAccess => {
+    const target = host.server(id);
+    if (target.snapshot.connection.signInMethod !== 'host' || defaultAccessScenario === 'old') fail('unsupported');
+    host.requireCapability(target, 'access-sources.manage');
+    const current = state(id);
+    return {
+      ...current.defaultAccess,
+      version: String(current.roleVersion),
+      canManageVisibility: roleKey(target.snapshot.connection.role) === 'owner',
+      eligibleRoles: current.roles.filter(safeDefaultRole).map(({ id, name }) => ({ id, name })),
+    };
   };
   const viewRoles = (id: ConnectionId) => {
     const target = host.server(id);
@@ -460,6 +480,7 @@ export function createManageFixtures(host: ManageHost) {
       editable(connectionId, current, expectedVersion, role);
       const updated = { ...role, ...clone(patch), ...(role.builtin ? { modified: true } : {}) };
       validateRole(connectionId, updated);
+      if (current.defaultAccess.defaultRoleId === roleId && !safeDefaultRole(updated)) fail('forbidden', 'management_forbidden');
       Object.assign(role, updated);
       for (const user of current.users) if (user.roles.some((assignment) => assignment.role.id === roleId)) user.rank = role.rank;
       return { role: clone(role), version: bumpRoles(current) };
@@ -470,7 +491,7 @@ export function createManageFixtures(host: ManageHost) {
       const doomed = roleById(current.roles, roleId);
       editable(connectionId, current, expectedVersion, doomed);
       if (doomed.builtin) fail('forbidden', 'management_forbidden');
-      if (current.users.some((user) => user.roles.some((assignment) => assignment.role.id === roleId))) fail('conflict', 'role_in_use');
+      if (current.defaultAccess.defaultRoleId === roleId || current.users.some((user) => user.roles.some((assignment) => assignment.role.id === roleId))) fail('conflict', 'role_in_use');
       current.roles = current.roles.filter((role) => role.id !== roleId);
       return { id: roleId, version: bumpRoles(current) };
     },
@@ -597,6 +618,24 @@ export function createManageFixtures(host: ManageHost) {
       }
       current.access = { ...current.access, ...patch, version: version() };
       return clone(current.access);
+    },
+    async defaultAccess(connectionId: ConnectionId) {
+      await host.wait();
+      return defaultAccessView(connectionId);
+    },
+    async setDefaultAccess(connectionId: ConnectionId, settings: DefaultAccessSettings, expectedVersion: string, _intentId: string) {
+      await host.wait();
+      const before = defaultAccessView(connectionId);
+      if (before.version !== expectedVersion) fail('stale_target', 'precondition_failed');
+      if (before.visibility !== settings.visibility && !before.canManageVisibility) fail('forbidden', 'management_forbidden');
+      if (settings.visibility === 'public' && settings.defaultRoleId === null) fail('invalid_input', 'invalid_request');
+      const current = state(connectionId);
+      if (settings.defaultRoleId !== null && !safeDefaultRole(roleById(current.roles, settings.defaultRoleId))) fail('forbidden', 'management_forbidden');
+      if (before.visibility !== settings.visibility || before.defaultRoleId !== settings.defaultRoleId) {
+        current.defaultAccess = { ...settings };
+        bumpRoles(current);
+      }
+      return defaultAccessView(connectionId);
     },
 
     async packPublish(connectionId: ConnectionId, expectedRevision: string, _intentId: string): Promise<PackOutcome> {

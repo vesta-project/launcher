@@ -178,9 +178,17 @@ export function machineServer(): FixtureServer {
   };
 }
 
-export function createFixtureServers(options: { seeded?: boolean; latencyMs?: number; backupsConfigured?: boolean; machineServer?: boolean; hostInventory?: () => { host: VestaHost; servers: HostServer[] }[] } = {}): ServersApi {
+export function createFixtureServers(options: { seeded?: boolean; latencyMs?: number; backupsConfigured?: boolean; machineServer?: boolean; defaultAccess?: string | null; hostInventory?: () => { host: VestaHost; servers: HostServer[] }[] } = {}): ServersApi {
+  const makeHostServer = () => {
+    const fixture = machineServer();
+    if (options.defaultAccess === 'delegate') {
+      fixture.snapshot.connection.role = 'maintainer';
+      fixture.snapshot.capabilities = { source: 'session', roles: ['maintainer'], granted: [...capabilitiesForRole('maintainer') ?? [], 'access-sources.manage'], refused: [] };
+    }
+    return fixture;
+  };
   const seeded = options.seeded ?? true ? seed() : [];
-  if (options.machineServer) seeded.push(machineServer());
+  if (options.machineServer) seeded.push(makeHostServer());
   const servers = new Map<ConnectionId, FixtureServer>(seeded.map((server) => [server.snapshot.connection.id, server]));
   if (options.backupsConfigured !== undefined) {
     const target = servers.get('fixture-survival');
@@ -195,7 +203,7 @@ export function createFixtureServers(options: { seeded?: boolean; latencyMs?: nu
         const id = hostConnectionId({ hostId: host.id, serverId: entry.serverId });
         seen.add(id);
         if (servers.has(id)) continue;
-        const fixture = machineServer();
+        const fixture = makeHostServer();
         const snapshot = fixture.snapshot;
         snapshot.connection = { ...snapshot.connection, id, name: entry.name, serverId: entry.serverId, endpoint: host.endpoints[0] ?? '' };
         if (snapshot.info) snapshot.info = { ...snapshot.info, name: entry.name, serverId: entry.serverId, minecraftVersion: entry.minecraftVersion ?? '' };
@@ -323,7 +331,7 @@ export function createFixtureServers(options: { seeded?: boolean; latencyMs?: nu
 
   const manage = createManageFixtures({ server, requireOnline, requireCapability, record, publish, wait,
     backupFailed: (id: ConnectionId, profile: string, errorCode: string): void => { backupFailed(id, profile, errorCode); },
-  } as unknown as ManageHost);
+  } as unknown as ManageHost, options.defaultAccess);
   /** The fixture caller is always `p-self`; ranks come from the access fixture's users. */
   const principals = async (id: ConnectionId) => {
     const { users } = await manage.users(id, 0);

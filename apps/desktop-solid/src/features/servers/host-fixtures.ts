@@ -10,6 +10,7 @@
 //   vesta.fixtures.remove = 'busy' (the server has a job running, so removing it waits) | 'old' (a machine that can't remove from here)
 //                           | 'basic' (removes, but has no removed list, deleting for good or storage yet)
 //   vesta.fixtures.hostaccess = 'delegate' (you are not an owner of people-server; see fixtures-host-access.ts)
+//   vesta.fixtures.defaultaccess = 'old' (feature absent), 'public' (already public), or 'delegate' (role only)
 import { createCreateFixtures, realFixtureClock, type FixtureClock } from './fixtures-create';
 import { createHostAccessFixtures } from './fixtures-host-access';
 import { fixtureDisabled } from './fixtures-manage';
@@ -82,14 +83,15 @@ const clean = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '');
 
 interface FixtureJob extends ImportJob { startedAt: number; folder: string; name: string; port: number | null; memory: number | null; checks: number }
 
-export function createHostFixtures(options: { hosts?: string | null; found?: string | null; signin?: string | null; create?: string | null; remove?: string | null; hostaccess?: string | null } = {}, clock: FixtureClock = realFixtureClock): HostsApi {
+export function createHostFixtures(options: { hosts?: string | null; found?: string | null; signin?: string | null; create?: string | null; remove?: string | null; hostaccess?: string | null; defaultAccess?: string | null } = {}, clock: FixtureClock = realFixtureClock): HostsApi {
   const removals = new Map<string, { serverId: string; removedAt: string; restoreUntil: string }>();
   /** Servers removed in this session, so restoring brings back what was there. */
   const parked = new Map<string, HostServer>();
   // An older machine doesn't list removal, so the launcher never offers it there.
   const capabilities = () => (options.remove === 'old' ? CAPABILITIES
     : options.remove === 'basic' ? [...CAPABILITIES, 'server-remove']
-    : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement']);
+    : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement',
+      ...(options.defaultAccess === 'old' ? [] : ['public-access'])]);
   const retention = new Map<string, number>();
   const restores = new Map<string, ServerRestored>();
   const GB = 1024 ** 3;
@@ -166,14 +168,16 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   /** Servers as the machine lists them now: a turned off one reads as disabled. */
   const listed = (hostId: string): HostServer[] => (servers.get(hostId) ?? []).map((server) => {
     const off = fixtureDisabled.has(`${hostId}:${server.serverId}`);
-    return { ...server, enabled: !off, state: off ? 'disabled' : server.state === 'disabled' ? 'stopped' : server.state };
+    return { ...server, role: options.defaultAccess === 'delegate' ? 'maintainer' : server.role, enabled: !off, state: off ? 'disabled' : server.state === 'disabled' ? 'stopped' : server.state };
   });
   const access = createHostAccessFixtures({
     servers: (hostId) => listed(hostId),
     self: (hostId) => host(hostId)?.accountId ?? 'fixture-account',
-    delegate: options.hostaccess === 'delegate',
+    delegate: options.hostaccess === 'delegate' || options.defaultAccess === 'delegate',
     wait: (ms = 180) => clock.wait(ms),
   });
+  const hostCapabilities = (hostId: string) => options.defaultAccess === 'delegate'
+    ? [...access.hostCapabilities(hostId), 'access-sources.manage'] : access.hostCapabilities(hostId);
   const need = (id: string) => (host(id) ? Promise.resolve(host(id)!) : reject('not_found'));
   const find = (address: string) => lan.find((entry) => entry.address.startsWith(address.replace(/:25500$/, '')) || entry.name === address);
 
@@ -254,7 +258,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     },
     signIn: async (hostId) => {
       const found = await need(hostId);
-      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: access.role(hostId), revision: '1', hostCapabilities: access.hostCapabilities(hostId) };
+      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role: access.role(hostId), revision: '1', hostCapabilities: hostCapabilities(hostId) };
     },
     signInWithAccount: async (address, hostId, accountUuid, deviceName) => {
       await clock.wait(900);
@@ -295,8 +299,8 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     info: async (hostId): Promise<HostInfo> => {
       const found = await need(hostId);
       const role = access.role(hostId);
-      if (role !== 'primary_owner' && role !== 'owner') return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: access.hostCapabilities(hostId) };
-      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: access.hostCapabilities(hostId), newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous',
+      if (role !== 'primary_owner' && role !== 'owner') return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: hostCapabilities(hostId) };
+      return { hostId, name: found.name, fingerprint: found.fingerprint, endpoints: found.endpoints, authGeneration: '1', capabilities: capabilities(), role, revision: '1', hostCapabilities: hostCapabilities(hostId), newDeviceSignIn: signInPolicy.get(hostId) ?? 'account', defaultOnAgentStart: startupDefaults.get(hostId) ?? 'restore_previous',
         ...(capabilities().includes('removed-server-retention') ? { removedServerRetentionDays: retention.get(hostId) ?? 7 } : {}) };
     },
     update: async (hostId, body) => {

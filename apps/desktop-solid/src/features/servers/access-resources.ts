@@ -20,6 +20,8 @@ export const rolesViewResource = cancellableServerResource('roles-view', (id, _,
 export const roleCatalogResource = cancellableServerResource('role-catalog', (id, _, signal) => serverCommand((client) => client.roleCapabilities(id, signal)), CATALOG_FRESH_MS);
 /** Whether the server is on (newer Vesta Servers). Readable while it is off. */
 export const serverEnabledResource = serverResource('server-enabled', (id): Promise<ServerEnabled> => serverCommand((client) => client.serverEnabled(id)));
+/** Host policy and the current set of safe roles for linked accounts. */
+export const defaultAccessResource = cancellableServerResource('default-access', (id, _, signal) => serverCommand((client) => client.defaultAccess(id, signal)));
 
 // Host reads use the same cache under a `host:` key, so they get the same freshness, sharing
 // and quiet retries as server reads.
