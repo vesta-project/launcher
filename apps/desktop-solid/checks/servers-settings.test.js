@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   MOTD_KEY, diffChanges, groupRows, groupSummary, matchedByKey, matchesSearch, parseProperties, propertyDef, propertyGroups,
-  propertySchema, propertySearchText, unreportedKeys,
+  propertySchema, propertyScope, propertyScopes, propertySearchText, scopeShowsRaw, unreportedKeys,
 } from '../src/features/servers/properties-model';
 import { activeCodesAt, applyMotdFormat, motdTokens, parseMotd, serializeMotd, stripMotdCodes } from '../src/features/servers/motd-model';
 import { banExpiry, filterCounts, filterPlayers, mergePlayers, playerChips, resolveWhitelistPlayer, shortUuid } from '../src/features/servers/player-manager';
@@ -214,5 +214,27 @@ describe('[players] one manager over whitelist, operators, bans and the live ros
     expect(banExpiry('2026-11-01T10:00:00.000Z')).toEqual({ permanent: false, atMs: Date.UTC(2026, 10, 1, 10) });
     expect(banExpiry('soon')).toBeNull();
     expect(shortUuid('853c80ef-3c37-49fd-aa49-938b674adae6')).toBe('853c80ef');
+  });
+});
+
+describe('[game settings] one place per setting', () => {
+  test('server.properties splits across Gameplay, World and Advanced; the MOTD is only in General', () => {
+    expect(propertyScope(MOTD_KEY)).toBeNull();
+    expect(propertyScope('difficulty')).toBe('gameplay');
+    expect(propertyScope('white-list')).toBe('gameplay');
+    expect(propertyScope('online-mode')).toBe('gameplay');
+    expect(propertyScope('hardcore')).toBe('world');
+    expect(propertyScope('level-type')).toBe('world');
+    expect(propertyScope('enable-rcon')).toBe('advanced');
+    // Every described key lives in exactly one section.
+    for (const def of propertySchema.filter((entry) => entry.key !== MOTD_KEY)) {
+      const owners = Object.entries(propertyScopes).filter(([, groups]) => groups.includes(def.group));
+      expect(owners).toHaveLength(1);
+    }
+    // Entries outside the schema are listed once, in Advanced.
+    expect(scopeShowsRaw('advanced')).toBe(true);
+    expect(scopeShowsRaw('gameplay') || scopeShowsRaw('world')).toBe(false);
+    expect(unreportedKeys({ typed: {} }, 'world')).toEqual(['level-type']);
+    expect(unreportedKeys({ typed: {} }, 'gameplay')).toEqual([]);
   });
 });

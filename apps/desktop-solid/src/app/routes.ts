@@ -7,7 +7,8 @@ export function normalizeServerPath(path: string): string {
   const [page, id, detail, item] = path.split('/').filter(Boolean);
   if (page !== 'servers' || !id || id === 'host' || id === 'setup' || id === 'add') return path;
   const location = resolveServerLocation(detail, item);
-  return location.redirect ? `/servers/${id}/${location.redirect}` : path;
+  if (location.redirect === undefined) return path;
+  return location.redirect ? `/servers/${id}/${location.redirect}` : `/servers/${id}`;
 }
 
 export interface NavItem {

@@ -162,7 +162,7 @@ export function PlayerManager(props: { snapshot: ServerSnapshot }) {
             <IconButton size="md" variant="ghost" tone={whitelistOn() ? 'accent' : 'neutral'}
               label={`${t(whitelistOn() ? 'servers.people.whitelist-on' : 'servers.people.whitelist-off')} ${t('servers.people.whitelist-change')}`}
               icon={<Icon name={whitelistOn() ? 'icons/security/shield-check' : 'icons/security/shield-off'} />}
-              onClick={() => shell?.openSection?.('game')} />
+              onClick={() => shell?.openSection?.('gameplay')} />
           </Show>
           <div data-server-player-add>
             <Show when={moderate() || operator()}>

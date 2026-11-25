@@ -63,7 +63,8 @@ export function ActivityRow(props: { operation: ServerOperation; now: number; co
   );
 }
 
-export function ActivityTab(props: { snapshot: ServerSnapshot }) {
+/** Every task, newest first, opened in place from the Overview ("Show all"); `onBack` returns there. */
+export function ActivityTab(props: { snapshot: ServerSnapshot; onBack?: () => void }) {
   const now = useServersClock();
   const id = () => props.snapshot.connection.id;
   const [filter, setFilter] = createSignal<'all' | 'mine'>('all', { name: 'server-activity:filter' });
@@ -88,6 +89,9 @@ export function ActivityTab(props: { snapshot: ServerSnapshot }) {
   return (
     <div data-vesta="server-activity">
       <div data-vesta="pane-toolbar">
+        <Show when={props.onBack}>
+          {(back) => <Button size="sm" variant="ghost" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => back()()}>{t('servers.tab.overview')}</Button>}
+        </Show>
         <SegmentedControl
           size="md"
           aria-label={t('servers.activity.filter')}

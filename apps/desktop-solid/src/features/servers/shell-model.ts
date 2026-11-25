@@ -7,8 +7,9 @@ import { anyVisible, gate, roleKey } from './capabilities';
 import { age, connectionFact, lastSeenAt, lifecycleControls, readinessReasonMessage, supervisorWarnings } from './model';
 import type { ServerErrorCode, ServerSnapshot } from './native';
 
-export type MainTabId = 'overview' | 'console' | 'resources' | 'pack' | 'files' | 'automation' | 'backups' | 'activity';
-export type SettingsSectionId = 'general' | 'game' | 'world' | 'software' | 'sftp' | 'presence' | 'players' | 'access' | 'connection';
+export type MainTabId = 'overview' | 'console' | 'players' | 'resources' | 'pack' | 'backups' | 'files';
+export type SettingsSectionId =
+  | 'general' | 'gameplay' | 'world' | 'software' | 'power' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
 export type SettingsGroupId = 'server' | 'people' | 'device';
 
 export interface ShellTab<Id extends string = string> {
@@ -29,27 +30,31 @@ export interface ShellSection extends ShellTab<SettingsSectionId> {
   machine?: boolean;
 }
 
+/**
+ * Main sections are what you open while the server is in use. What you set once and
+ * rarely touch lives in Settings, behind the gear.
+ */
 export const mainTabs: readonly ShellTab<MainTabId>[] = [
   { id: 'overview', label: 'servers.tab.overview', icon: 'icons/navigation/home', needs: [], live: false },
   { id: 'console', label: 'servers.tab.console', icon: 'icons/content/terminal', needs: ['console.read'], live: true },
+  { id: 'players', label: 'servers.tab.players', icon: 'icons/content/people', needs: ['players.view'], live: true },
   { id: 'resources', label: 'server-content.tab', icon: 'icons/content/layers', needs: ['files.list'], live: true },
   { id: 'pack', label: 'server-pack.title', icon: 'icons/content/modpack', needs: ['pack.edit', 'pack.download', 'pack.access'], live: true },
-  { id: 'files', label: 'server-files.tab', icon: 'icons/content/folder', needs: ['files.list'], live: true },
-  { id: 'automation', label: 'servers.tab.automation', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
   { id: 'backups', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.view', 'backups.configure'], live: true },
-  { id: 'activity', label: 'servers.tab.activity', icon: 'icons/content/history', needs: ['tasks.view'], live: true },
+  { id: 'files', label: 'server-files.tab', icon: 'icons/content/folder', needs: ['files.list'], live: true },
 ];
 
 const ACCESS_NEEDS = ['principals.view', 'invitations.create', 'devices.revoke', 'access-sources.manage'];
 
 export const settingsSections: readonly ShellSection[] = [
   { id: 'general', group: 'server', label: 'servers.settings.general', icon: 'icons/rail/settings', needs: ['config.view'], live: true },
-  { id: 'game', group: 'server', label: 'servers.settings.game', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
+  { id: 'gameplay', group: 'server', label: 'servers.settings.gameplay', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
   { id: 'world', group: 'server', label: 'server-hosting.world', icon: 'icons/content/globe', needs: ['config.view'], live: true },
   { id: 'software', group: 'server', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
-  { id: 'sftp', group: 'server', label: 'server-hosting.sftp', icon: 'icons/security/folder-lock', needs: ['config.view'], live: true, machine: true },
-  { id: 'presence', group: 'server', label: 'servers.tab.presence', icon: 'icons/status/live', needs: ['config.view'], live: true },
-  { id: 'players', group: 'people', label: 'servers.tab.players', icon: 'icons/content/people', needs: ['players.view'], live: true },
+  { id: 'power', group: 'server', label: 'servers.settings.power', icon: 'icons/actions/power', needs: ['config.view'], live: true },
+  { id: 'schedules', group: 'server', label: 'servers.settings.schedules', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
+  { id: 'backups', group: 'server', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.configure'], live: true },
+  { id: 'advanced', group: 'server', label: 'servers.settings.advanced', icon: 'icons/content/code', needs: ['config.view'], live: true },
   { id: 'access', group: 'people', label: 'servers.tab.access', icon: 'icons/security/shield', needs: ACCESS_NEEDS, live: true },
   { id: 'connection', group: 'device', label: 'servers.tab.connection', icon: 'icons/security/network', needs: [], live: false },
 ];
@@ -60,13 +65,26 @@ export const settingsGroups: readonly { id: SettingsGroupId; label: MessageId }[
   { id: 'device', label: 'servers.settings.group-device' },
 ];
 
-/** Tab ids from before settings mode, and where each now lives. */
-export const legacyTabs: Readonly<Record<string, SettingsSectionId>> = {
+/**
+ * Old top-level locations and where each now lives, as the path after `/servers/<id>/`
+ * (empty is the Overview): tab ids from before settings mode, and main sections that
+ * moved into Settings or the Overview.
+ */
+export const legacyTabs: Readonly<Record<string, string>> = {
+  presence: 'settings/power',
+  access: 'settings/access',
+  connection: 'settings/connection',
+  settings: 'settings/gameplay',
+  automation: 'settings/schedules',
+  activity: '',
+};
+
+/** Settings sections that moved or split, and where each now lives. */
+export const legacySections: Readonly<Record<string, string>> = {
+  game: 'settings/gameplay',
+  presence: 'settings/power',
   players: 'players',
-  presence: 'presence',
-  access: 'access',
-  connection: 'connection',
-  settings: 'game',
+  sftp: 'files',
 };
 
 export type ServerLocation =
@@ -76,23 +94,30 @@ export type ServerLocation =
 const isMainTab = (value: string | undefined): value is MainTabId => mainTabs.some((tab) => tab.id === value);
 const isSection = (value: string | undefined): value is SettingsSectionId => settingsSections.some((section) => section.id === value);
 
+/** A canonical path after `/servers/<id>/` as a location, with that path as the redirect. */
+function redirectTo(path: string): ServerLocation & { redirect: string } {
+  const [detail, item] = path.split('/');
+  if (detail === 'settings' && isSection(item)) return { mode: 'settings', section: item, redirect: path };
+  return { mode: 'main', tab: isMainTab(detail) ? detail : 'overview', redirect: path };
+}
+
 /**
  * Where `/servers/<id>/<detail>/<item>` points. `redirect` is set when the URL is an old
- * or partial form that should be replaced with the canonical one.
+ * or partial form that should be replaced with the canonical one (empty is the Overview).
  */
 export function resolveServerLocation(detail: string | undefined, item: string | undefined): ServerLocation & { redirect?: string } {
   if (detail === 'settings') {
     if (isSection(item)) return { mode: 'settings', section: item };
+    if (item && legacySections[item] !== undefined) return redirectTo(legacySections[item]!);
     // `/settings` alone used to be the server.properties tab.
-    return { mode: 'settings', section: item ? 'general' : 'game', redirect: `settings/${item ? 'general' : 'game'}` };
+    return redirectTo(item ? 'settings/general' : 'settings/gameplay');
   }
-  if (detail && legacyTabs[detail]) {
-    const section = legacyTabs[detail]!;
-    return { mode: 'settings', section, redirect: `settings/${section}` };
-  }
+  // A schedule being edited keeps its own URL (`automation/<workflow>`) inside Settings.
+  if (detail === 'automation' && item) return { mode: 'settings', section: 'schedules' };
+  if (detail && legacyTabs[detail] !== undefined) return redirectTo(legacyTabs[detail]!);
   // The server's own modpack lives with its software, like an instance's linked pack replaces
   // its versions; the old Server modpack location redirects there.
-  if (detail === 'pack' && item === 'server') return { mode: 'settings', section: 'software', redirect: 'settings/software' };
+  if (detail === 'pack' && item === 'server') return redirectTo('settings/software');
   if (isMainTab(detail)) return { mode: 'main', tab: detail };
   return { mode: 'main', tab: 'overview' };
 }
@@ -149,9 +174,15 @@ export function navEntryPath(id: string, value: string): string {
 }
 
 /**
- * The settings sections this person can open. SFTP belongs to a Vesta Server machine (its own
- * settings) and the machine refuses it per server, so it is left out there. Access stays: the
- * machine serves per-server roles and invites (host-v1 README, "Server access").
+ * SFTP for this one server, opened from Files. A server on a Vesta Server machine has it in
+ * the machine's own settings and the machine refuses it per server, so it is left out there.
+ */
+export const sftpHere = (snapshot: Pick<ServerSnapshot, 'capabilities'> & { connection?: { signInMethod?: string } }) =>
+  snapshot.connection?.signInMethod !== 'host' && anyVisible(snapshot.capabilities, ['config.view']);
+
+/**
+ * The settings sections this person can open. Access stays on a Vesta Server machine: it
+ * serves per-server roles and invites (host-v1 README, "Server access").
  */
 export function visibleSections(snapshot: Pick<ServerSnapshot, 'capabilities'> & { connection?: { role: string | null; signInMethod?: string } }): ShellSection[] {
   const role = snapshot.connection?.role;

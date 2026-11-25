@@ -612,6 +612,8 @@
   /* Overview: who is online, one compact row each. */
   :where([data-vesta="server-recent"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
   :where([data-vesta="server-recent"]) h2 { display: flex; align-items: baseline; gap: var(--vesta-space-2); }
+  /* "Show all" on Recent tasks sits at the end of the heading row. */
+  :where([data-vesta="server-recent"]) h2 > :where([data-vesta="button"]) { margin-inline-start: auto; }
   :where([data-server-players] [data-vesta="server-activity-row"]) { align-items: center; }
 }
 

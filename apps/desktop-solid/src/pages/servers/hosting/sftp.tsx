@@ -2,7 +2,6 @@ import { errorMessage } from '../../../features/servers/errors';
 import { Badge, Button, Dialog, Skeleton, Switch as Toggle, TextArea, TextField, toast } from '@vesta/ui';
 import { For, Show, createSignal, untrack } from 'solid-js';
 import { isTauri } from '@tauri-apps/api/core';
-import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
 import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
@@ -17,7 +16,6 @@ import { IntentMemo, newIntentId } from '../../../features/servers/model';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { sftpKeysResource, sftpResource } from '../../../features/servers/server-resources';
-import { serverPath } from '../../../features/servers/shell-model';
 import { serverCommand } from '../../../features/servers/store';
 import { Sensitive } from '../parts';
 import { CopyValue, SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
@@ -33,7 +31,7 @@ const linkFor = (snapshot: ServerSnapshot, status: SftpStatus, path = '') =>
 // ------------------------------------------------------------------ files toolbar
 
 /** "Open in SFTP": the link for the folder being browsed, with Copy, Open and a way to the SFTP settings. Opened from the Files menu. */
-export function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onClose: () => void }) {
+export function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onClose: () => void; onSettings: () => void }) {
   const id = stableConnectionId(() => props.snapshot);
   const status = useServerResource(id, sftpResource);
   const keys = useServerResource(id, sftpKeysResource, { enabled: () => mayManageKeys(props.snapshot) });
@@ -43,10 +41,7 @@ export function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onCl
   const link = () => (status.value() ? linkFor(props.snapshot, status.value()!, props.path) : '');
   const needsKey = () => !!keys.value() && !!status.value() && !hasOwnKey(keys.value()!, status.value()!.username, Date.now());
 
-  const settings = () => {
-    props.onClose();
-    transitionTo(serverPath(id(), { mode: 'settings', section: 'sftp' }));
-  };
+  const settings = () => props.onSettings();
   // Native opens the server root from the trusted connection; the browser preview opens the link itself.
   const launch = async () => {
     setOpening(true); setOpenError(null);
@@ -102,7 +97,7 @@ export function SftpDialog(props: { snapshot: ServerSnapshot; path: string; onCl
 
 // ------------------------------------------------------------------ settings section
 
-/** Settings → SFTP: the service, how to connect, and the SSH keys that may sign in. */
+/** Files, SFTP: the service, how to connect, and the SSH keys that may sign in. */
 export function SftpSection(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const status = useServerResource(id, sftpResource);

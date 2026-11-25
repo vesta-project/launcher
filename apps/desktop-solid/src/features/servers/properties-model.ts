@@ -239,8 +239,28 @@ export function groupRows(group: PropertyGroup, parsed: Pick<ParsedProperties, '
 }
 
 /** Read-only keys the server didn't report, so the page can say so once. */
-export const unreportedKeys = (parsed: Pick<ParsedProperties, 'typed'>) =>
-  propertySchema.filter((def) => def.readOnly && !(def.key in parsed.typed)).map((def) => def.key);
+export const unreportedKeys = (parsed: Pick<ParsedProperties, 'typed'>, scope?: PropertyScope) =>
+  propertySchema.filter((def) => def.readOnly && !(def.key in parsed.typed) && (!scope || propertyScopes[scope].includes(def.group))).map((def) => def.key);
+
+/**
+ * The settings sections `server.properties` is split across: Gameplay (how the game plays and
+ * who can join), World (how the world behaves) and Advanced (commands, remote control, and every
+ * entry Vesta doesn't describe). The MOTD is edited once, in General.
+ */
+export type PropertyScope = 'gameplay' | 'world' | 'advanced';
+export const propertyScopes: Readonly<Record<PropertyScope, readonly PropertyGroup[]>> = {
+  gameplay: ['essentials', 'network'],
+  world: ['world'],
+  advanced: ['advanced'],
+};
+/** The section a key is edited in, or null for the MOTD (General) and unknown keys. */
+export function propertyScope(key: string): PropertyScope | null {
+  const def = byKey.get(key);
+  if (!def || def.key === MOTD_KEY) return null;
+  return (Object.keys(propertyScopes) as PropertyScope[]).find((scope) => propertyScopes[scope].includes(def.group)) ?? null;
+}
+/** Advanced also lists the read-only entries outside the schema. */
+export const scopeShowsRaw = (scope: PropertyScope) => scope === 'advanced';
 
 /** What a collapsed group's header summarises: rows, unsaved edits, and values away from the default. */
 export function groupSummary(defs: readonly PropertyDef[], typed: Record<string, PropertyValue>, changes: Record<string, PropertyValue>) {

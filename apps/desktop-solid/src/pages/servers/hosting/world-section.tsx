@@ -19,6 +19,7 @@ import {
 } from '../../../features/servers/world-model';
 import { setting } from '../../../features/settings/config';
 import { copyText, SettingsPage, SettingsPanel } from '../settings-parts';
+import { PropertiesSaveBar, PropertyGroups, usePropertiesDraft } from '../tabs/properties-tab';
 import { HostingError } from './parts';
 import './hosting.css';
 import './world-section.css';
@@ -27,15 +28,20 @@ import './world-section.css';
 export function WorldSection(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const world = useServerResource(id, worldResource);
+  // The world's own server.properties rules (hardcore, mobs, flight...) are edited here too.
+  const rules = usePropertiesDraft(() => props.snapshot);
 
   return (
-    <SettingsPage>
+    <SettingsPage saveBar={<PropertiesSaveBar draft={rules} />}>
       <HostingError error={world.error()} onRetry={() => void world.refresh()} />
       <Show when={world.value()} fallback={<Show when={!world.error()}><Skeleton height={168} radius={12} /><Skeleton height={120} radius={12} /></Show>}>
+        {(current) => <WorldHero snapshot={props.snapshot} world={current()} />}
+      </Show>
+      <PropertyGroups draft={rules} scope="world" />
+      <Show when={world.value()}>
         {(current) => (
           // One column: a datapack list can be long, so it lives inline with a bounded preview.
           <>
-            <WorldHero snapshot={props.snapshot} world={current()} />
             <Datapacks snapshot={props.snapshot} world={current()} onChanged={() => void world.refresh()} />
             <Dimensions world={current()} />
           </>

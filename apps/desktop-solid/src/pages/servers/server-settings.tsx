@@ -11,12 +11,12 @@ import { serverRefreshing, useServersClock } from '../../features/servers/store'
 import type { ServerSnapshot } from '../../features/servers/native';
 import { refreshServerWithFeedback } from './refresh-button';
 import { AccessTab } from './tabs/access-tab';
+import { AutomationTab } from './tabs/automation-tab';
+import { BackupsSettings } from './tabs/backups-tab';
 import { ConnectionTab } from './tabs/connection-tab';
-import { PlayerManager } from './tabs/players-tab';
-import { PresenceTab } from './tabs/presence-tab';
-import { PropertiesTab } from './tabs/properties-tab';
+import { PowerSection } from './tabs/power-tab';
+import { AdvancedSection, GameplaySection } from './tabs/properties-tab';
 import { ServerProfilePanel } from './tabs/server-profile';
-import { SftpSection } from './hosting/sftp';
 import { SoftwareSection } from './hosting/software-section';
 import { WorldSection } from './hosting/world-section';
 import '../library/instance/settings-tab.css';
@@ -24,12 +24,13 @@ import '../settings/settings-page.css';
 
 const views: Record<SettingsSectionId, { view: Component<{ snapshot: ServerSnapshot }>; flush: boolean }> = {
   general: { view: ServerProfilePanel, flush: true },
-  game: { view: PropertiesTab, flush: true },
+  gameplay: { view: GameplaySection, flush: true },
   world: { view: WorldSection, flush: true },
   software: { view: SoftwareSection, flush: true },
-  sftp: { view: SftpSection, flush: true },
-  presence: { view: PresenceTab, flush: true },
-  players: { view: PlayerManager, flush: true },
+  power: { view: PowerSection, flush: true },
+  schedules: { view: AutomationTab, flush: true },
+  backups: { view: BackupsSettings, flush: true },
+  advanced: { view: AdvancedSection, flush: true },
   access: { view: AccessTab, flush: true },
   connection: { view: ConnectionTab, flush: true },
 };

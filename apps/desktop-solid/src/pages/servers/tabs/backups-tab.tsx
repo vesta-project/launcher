@@ -20,6 +20,7 @@ import { BackupHistory } from './backup-history';
 import { formatBytes } from '../../../features/servers/files-model';
 import { ServerErrorNote } from '../parts';
 import { PaneRefreshButton } from '../refresh-button';
+import { SectionLink, SettingsPage, TabLink } from '../settings-parts';
 import { backupsConfigured } from '../../../features/servers/shell-model';
 import { BackupProfilesEditor, BackupSetup, BackupsEnabled, ProfileUsage, retentionSummary, retentionText as retention } from './backup-profiles';
 import '../../library/instance/settings-tab.css';
@@ -152,10 +153,17 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
         <Show when={!settingUp()} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={(profile) => { setEnabled(profile); void refresh(); }} />}>
         <div data-vesta="backups-layout">
         <div data-vesta="backups-main">
-        <Show when={canConfigure()} fallback={
-        <section data-vesta="settings-panel">
-          <h3>{t('servers.backups.profiles')}</h3>
-          <Show when={configured()}><p data-vesta="server-muted" class="server-panel-note">{t('servers.backup-setup.view-only')}</p></Show>
+        <section data-vesta="settings-panel" data-server-panel="backup-list">
+          <header data-vesta="server-panel-head">
+            <div><h3>{t('servers.backups.profiles')}</h3></div>
+            {/* How often and how many to keep are set once, in Settings. */}
+            <Show when={canConfigure()}>
+              <div data-vesta="server-panel-head-action">
+                <SectionLink section="backups">{t('servers.backups.change-schedule')}</SectionLink>
+              </div>
+            </Show>
+          </header>
+          <Show when={configured() && !canConfigure()}><p data-vesta="server-muted" class="server-panel-note">{t('servers.backup-setup.view-only')}</p></Show>
           <div data-vesta="settings-panel-body">
             <Show when={overview()?.profiles.length} fallback={<p data-vesta="server-muted" class="server-panel-note">{loading() ? t('servers.loading') : overview() ? t('servers.backups.no-profiles') : t('servers.backups.not-loaded')}</p>}>
               <For each={overview()?.profiles ?? []}>
@@ -180,9 +188,6 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
             </Show>
           </div>
         </section>
-        }>
-          <BackupProfilesEditor snapshot={props.snapshot} actions={profileActions} />
-        </Show>
         <Show when={configured()}><BackupHistory snapshot={props.snapshot} onRestore={setRestoring} onStarted={(job) => { setStarted(job); void refresh(); }} /></Show>
         </div>
         <aside data-vesta="backups-side">
@@ -316,5 +321,28 @@ function RestoreDialog(props: { snapshot: ServerSnapshot; profile: string; point
       </Show>
       <ServerErrorNote error={error()} />
     </Dialog>
+  );
+}
+
+/**
+ * Settings, Backups: the profiles (how often, how many to keep, where), set once. The list of
+ * restore points and Restore stay in the Backups section, one link away.
+ */
+export function BackupsSettings(props: { snapshot: ServerSnapshot }) {
+  const connection = stableConnectionId(() => props.snapshot);
+  const backups = useServerResource(connection, backupsResource);
+  const configured = () => backupsConfigured(props.snapshot, backups.value() ?? null);
+  return (
+    <SettingsPage>
+      <ServerErrorNote error={backups.error()} onRetry={() => void backups.refresh()} />
+      <Show when={configured() !== false} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={() => void backups.refresh()} />}>
+        <BackupProfilesEditor snapshot={props.snapshot} actions={() => null} />
+      </Show>
+      <Show when={configured()}>
+        <p data-vesta="server-settings-footnote">
+          {t('servers.backups.restore-there')} <TabLink tab="backups">{t('servers.backups.see-backups')}</TabLink>
+        </p>
+      </Show>
+    </SettingsPage>
   );
 }

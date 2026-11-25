@@ -204,10 +204,9 @@ server-settings-key-rcon-password = RCON password
 server-settings-key-enable-query = Query protocol
 server-settings-key-query-port = Query port
 
-# Game settings page.
+# Gameplay, World and Advanced settings pages.
 server-settings-group-essentials = Essentials
 server-settings-malformed-short = Invalid value in the file
-server-settings-motd-title = Server list message (MOTD)
 server-settings-motd-preview-aria = Server list preview for { $name }: { $value }
 server-settings-search = Search settings
 server-settings-no-results = No settings match your search.
@@ -260,13 +259,13 @@ server-settings-help-enable-query = Answers the query protocol used by some serv
 server-settings-help-query-port = The port the query protocol listens on.
 server-files-raw-tip = Managed in Settings. You can edit it here with confirmation.
 server-files-raw-notice-title = Usually managed in Settings.
-server-files-raw-notice-game = Game settings checks each value for you; editing here saves exactly what you type.
+server-files-raw-notice-game = Gameplay settings check each value for you. Editing here saves exactly what you type.
 server-files-raw-notice-players = Players keeps these lists in sync with the server; editing here saves exactly what you type.
 server-files-raw-open-there = Open there
 server-files-raw-confirm-title = Save { $name } as typed?
 server-files-raw-confirm-description = This file is read by Minecraft itself. A mistake here can stop the server from starting or change who can join.
-server-files-raw-risk-checks-game = Settings → Game normally checks every value. This saves your text as it is (the file is still checked for valid syntax).
-server-files-raw-risk-checks-players = Settings → Players normally manages this list. This saves your text as it is (it must still be valid JSON).
+server-files-raw-risk-checks-game = Gameplay settings normally check every value. This saves your text as it is (the file is still checked for valid syntax).
+server-files-raw-risk-checks-players = Players normally manages this list. This saves your text as it is (it must still be valid JSON).
 server-files-raw-risk-trash = The current version goes to the trash, so you can restore it.
 server-files-raw-risk-restart = Minecraft reads it the next time the server starts.
 server-files-raw-risk-overwrite = The file changed on the server since you opened it. Saving replaces that newer copy.

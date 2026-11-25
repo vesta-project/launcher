@@ -179,7 +179,7 @@ describe('[protected files] who may edit raw', () => {
     expect(owner).toEqual({ open: true, edit: true, rename: false, delete: false, download: true });
     const maintainer = fileActions(roleView('maintainer'), 'ops.json', { kind: 'file', size: '3', protection: 'confirm_edit' });
     expect(maintainer).toEqual({ open: false, edit: false, rename: false, delete: false, download: false });
-    expect(protectedSection('server.properties')).toBe('game');
+    expect(protectedSection('server.properties')).toBe('gameplay');
     expect(protectedSection('banned-ips.json')).toBe('players');
   });
 });

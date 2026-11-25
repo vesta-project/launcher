@@ -13,7 +13,7 @@ import { IntentMemo } from '../../../features/servers/model';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import {
   IDLE, protectedAccess, protectedErrorEvent, protectedErrorMessage, protectedEditReducer, protectedEditSends, protectedNotice, protectedResultEvent,
-  protectedLeaveDestination, protectedSection, type ProtectedEdit, type ProtectedEditEvent,
+  protectedLeaveDestination, protectedPath, protectedSection, type ProtectedEdit, type ProtectedEditEvent,
 } from '../../../features/servers/protected-edit';
 import type { MessageId } from '../../../localization/messages';
 import type { ServerCommandError, ServerSnapshot, TextFile } from '../../../features/servers/native';
@@ -226,7 +226,7 @@ export function FileEditor(props: {
           <div data-vesta="server-file-raw-notice" role="note">
             <span><Icon name="icons/security/shield" size={14} /><span><strong>{t('server-files.raw-notice-title')}</strong> {t(protectedNotice(props.path))}</span></span>
             <Button size="sm" variant="outline" icon={<Icon name="icons/actions/external-link" />}
-              onClick={() => transitionTo(`/servers/${id()}/settings/${protectedSection(props.path)}`)}>{t('server-files.raw-open-there')}</Button>
+              onClick={() => transitionTo(`/servers/${id()}/${protectedPath(props.path)}`)}>{t('server-files.raw-open-there')}</Button>
           </div>
         </Show>
         <Show when={rawProblem()}>{(message) => <p data-vesta="server-callout" data-tone="danger" role="alert">{t(message())}</p>}</Show>
@@ -263,7 +263,7 @@ export function FileEditor(props: {
         </>}
       >
         <ul data-vesta="server-file-raw-risk">
-          <li>{t(protectedSection(props.path) === 'game' ? 'server-files.raw-risk-checks-game' : 'server-files.raw-risk-checks-players')}</li>
+          <li>{t(protectedSection(props.path) === 'gameplay' ? 'server-files.raw-risk-checks-game' : 'server-files.raw-risk-checks-players')}</li>
           <li>{t('server-files.raw-risk-trash')}</li>
           <li>{t('server-files.raw-risk-restart')}</li>
           <Show when={overwriting()}><li>{t('server-files.raw-risk-overwrite')}</li></Show>

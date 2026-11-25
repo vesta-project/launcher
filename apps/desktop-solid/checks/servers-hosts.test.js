@@ -495,7 +495,7 @@ describe('[hosts] players', () => {
     const page = source('src/pages/servers/tabs/players-tab.tsx');
     expect(page).toContain("gate(props.snapshot.capabilities, 'config.edit') === 'allowed'");
     expect(page).toContain('<Show when={changesWhitelist() && whitelistOn() !== null && shell?.openSection}>');
-    expect(page).toContain("onClick={() => shell?.openSection?.('game')}");
+    expect(page).toContain("onClick={() => shell?.openSection?.('gameplay')}");
     expect(page).toContain('useServerResource(id, propertiesResource, { enabled: changesWhitelist })');
   });
 });

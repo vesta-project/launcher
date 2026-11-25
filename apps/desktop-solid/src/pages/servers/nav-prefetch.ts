@@ -8,7 +8,7 @@ import { initialChoice, selectable } from '../../features/servers/software-flow'
 import { gameStopped } from '../../features/servers/hosting-model';
 import {
   accessSourcesResource, backupStorageResource, contentResource, backupsResource, bansResource, brandingResource, devicesResource, invitationsResource,
-  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, sftpResource,
+  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, startupResource,
   usersResource, whitelistResource, worldResource, warmSoftwareMetadata, packWorkspaceResource, metricsHistoryResource,
 } from '../../features/servers/server-resources';
 import { workflowsResource } from './automation/resources';
@@ -30,10 +30,10 @@ export function registerServerPrefetch(target: string, prefetch: Prefetcher) {
 
 export function prefetchServerTarget(snapshot: ServerSnapshot, target: string) {
   const needs: Record<string, readonly string[]> = {
-    overview: ['tasks.view', 'pack.edit', 'metrics.view'], files: ['files.list'], resources: ['files.list', 'pack.edit'], pack: ['pack.edit'], activity: ['tasks.view'],
-    backups: ['backups.view'], general: ['config.view'], game: ['config.view'], world: ['config.view'],
-    sftp: ['config.view'], software: ['content.install'], presence: ['config.view'], players: ['players.view'],
-    access: ['principals.view', 'roles.create', 'roles.manage', 'invitations.create', 'devices.revoke', 'access-sources.manage'], automation: ['automation.view'],
+    overview: ['tasks.view', 'pack.edit', 'metrics.view'], files: ['files.list'], resources: ['files.list', 'pack.edit'], pack: ['pack.edit'],
+    backups: ['backups.view', 'backups.configure'], general: ['config.view'], gameplay: ['config.view'], world: ['config.view'], advanced: ['config.view'],
+    software: ['content.install'], power: ['config.view'], players: ['players.view'],
+    access: ['principals.view', 'roles.create', 'roles.manage', 'invitations.create', 'devices.revoke', 'access-sources.manage'], schedules: ['automation.view'],
   };
   if (agentReachable(snapshot) && anyVisible(snapshot.capabilities, needs[target] ?? [])) prefetchers.get(target)?.(snapshot);
 }
@@ -60,15 +60,23 @@ registerServerPrefetch('pack', (snapshot) => {
     prefetchServerResource(snapshot.connection.id, packWorkspaceResource);
   }
 });
-registerServerPrefetch('activity', (snapshot) => prefetchServerResource(snapshot.connection.id, operationsResource));
+
 registerServerPrefetch('backups', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, backupsResource);
   prefetchServerResource(snapshot.connection.id, backupStorageResource);
 });
-registerServerPrefetch('general', (snapshot) => prefetchServerResource(snapshot.connection.id, brandingResource));
-registerServerPrefetch('game', (snapshot) => prefetchServerResource(snapshot.connection.id, propertiesResource));
-registerServerPrefetch('world', (snapshot) => prefetchServerResource(snapshot.connection.id, worldResource));
-registerServerPrefetch('sftp', (snapshot) => prefetchServerResource(snapshot.connection.id, sftpResource));
+registerServerPrefetch('general', (snapshot) => {
+  prefetchServerResource(snapshot.connection.id, brandingResource);
+  prefetchServerResource(snapshot.connection.id, propertiesResource);
+  prefetchServerResource(snapshot.connection.id, motdPolicyResource);
+});
+registerServerPrefetch('gameplay', (snapshot) => prefetchServerResource(snapshot.connection.id, propertiesResource));
+registerServerPrefetch('advanced', (snapshot) => prefetchServerResource(snapshot.connection.id, propertiesResource));
+registerServerPrefetch('world', (snapshot) => {
+  prefetchServerResource(snapshot.connection.id, worldResource);
+  prefetchServerResource(snapshot.connection.id, propertiesResource);
+});
+
 registerServerPrefetch('software', (snapshot) => {
   void readServerResource(snapshot.connection.id, softwareResource).then((state) => {
     if (!state.available || state.recoveryRequired || !gameStopped(snapshot)) return;
@@ -77,9 +85,9 @@ registerServerPrefetch('software', (snapshot) => {
   }).catch(() => {});
   prefetchServerResource(snapshot.connection.id, softwareJobsResource);
 });
-registerServerPrefetch('presence', (snapshot) => {
+registerServerPrefetch('power', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, sleepPolicyResource);
-  prefetchServerResource(snapshot.connection.id, motdPolicyResource);
+  prefetchServerResource(snapshot.connection.id, startupResource);
 });
 registerServerPrefetch('players', (snapshot) => {
   const id = snapshot.connection.id;
@@ -98,7 +106,7 @@ registerServerPrefetch('access', (snapshot) => {
   if (can(snapshot, 'access-sources.manage')) prefetchServerResource(id, accessSourcesResource);
 });
 // Workflow summaries only; definitions and run history wait until they are shown.
-registerServerPrefetch('automation', (snapshot) => {
+registerServerPrefetch('schedules', (snapshot) => {
   if (can(snapshot, 'automation.view')) prefetchServerResource(snapshot.connection.id, workflowsResource);
 });
 

@@ -1,12 +1,12 @@
-// The few pieces every server settings section is built from, so General, Game, Sleep &
-// status, Players and Access read as one page type: titled panels, collapsible groups, a
+// The few pieces every server settings section is built from, so General, Gameplay, Power,
+// Backups and Access read as one page type: titled panels, collapsible groups, a
 // search field and the floating save bar.
 import { Button, IconButton, TextField, toast } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { t } from '../../localization';
-import type { SettingsSectionId } from '../../features/servers/shell-model';
+import type { MainTabId, SettingsSectionId } from '../../features/servers/shell-model';
 import { useServerShell } from './shell-context';
 import './server-settings.css';
 import { Card } from '../settings/parts';
@@ -141,5 +141,15 @@ export function CopyValue(props: { value: string; label: string; children?: JSX.
       <code>{props.children ?? props.value}</code>
       <IconButton size="sm" variant="ghost" label={props.label} icon={<Icon name="icons/actions/copy" />} onClick={() => copyText(props.value)} />
     </span>
+  );
+}
+
+/** A link-styled button to a main section, e.g. "See backups" from Settings, Backups. */
+export function TabLink(props: { tab: MainTabId; children: JSX.Element }) {
+  const shell = useServerShell();
+  return (
+    <Show when={shell?.openTab}>
+      <Button size="sm" variant="ghost" onClick={() => shell?.openTab?.(props.tab)}>{props.children}</Button>
+    </Show>
   );
 }

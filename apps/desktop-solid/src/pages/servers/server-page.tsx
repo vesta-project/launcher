@@ -22,12 +22,11 @@ import {
 } from '../../features/servers/shell-model';
 import { putSnapshot, removeServer, serverCommand, serverSnapshot, serversLoaded, useServerTopic } from '../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
-import { ActivityTab } from './tabs/activity-tab';
-import { AutomationTab } from './tabs/automation-tab';
 import { BackupsTab } from './tabs/backups-tab';
 import { ConsoleTab } from './tabs/console-tab';
 import { FilesTab } from './tabs/files-tab';
 import { OverviewTab } from './tabs/overview-tab';
+import { PlayerManager } from './tabs/players-tab';
 import { ServerResourcesTab } from './tabs/resources-tab';
 import { prefetchServerTarget, useServerNavPrefetch } from './nav-prefetch';
 import { FingerprintView, ServerErrorNote } from './parts';
@@ -40,12 +39,11 @@ import '../library/instance/instance-page.css';
 const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; flush: boolean }> = {
   overview: { view: OverviewTab, flush: false },
   console: { view: ConsoleTab, flush: true },
+  players: { view: PlayerManager, flush: true },
   resources: { view: ServerResourcesTab, flush: true },
   pack: { view: ModpackTab, flush: true },
-  files: { view: FilesTab, flush: true },
-  automation: { view: AutomationTab, flush: true },
   backups: { view: BackupsTab, flush: true },
-  activity: { view: ActivityTab, flush: true },
+  files: { view: FilesTab, flush: true },
 };
 
 /** A sidebar row: an entry, or the heading that starts a group. */
@@ -152,13 +150,17 @@ function ServerContent(props: { id: string }) {
     setPreviousTab(activeTab());
     transitionTo(serverPath(props.id, { mode: 'settings', section: visibleSections(snapshot())[0]?.id ?? 'connection' }));
   };
-  // Sections are sibling views: switching replaces the entry, so Back leaves settings.
-  const openSection = (next: SettingsSectionId) => transitionTo(serverPath(props.id, { mode: 'settings', section: next }), undefined, { replace: true });
+  // Sections are sibling views: switching replaces the entry, so Back leaves settings. A link
+  // from a main section (Backups to its schedule) opens settings as a new entry instead.
+  const openSection = (next: SettingsSectionId) => {
+    if (!settings()) setPreviousTab(activeTab());
+    transitionTo(serverPath(props.id, { mode: 'settings', section: next }), undefined, { replace: settings() });
+  };
   const back = () => (canGoBack() ? history.back() : open(previousTab()));
   const blocked = () => snapshot().state.access === 'fingerprint_changed' || snapshot().state.access === 'credentials_rejected';
 
   return (
-    <ServerShellContext value={{ snapshot, openSection }}>
+    <ServerShellContext value={{ snapshot, openSection, openTab: open }}>
       <Board fixed class="instance-board servers-workspace">
         <div data-vesta="instance-layout" ref={(element) => { layout = element; }}>
           <ServerHeader snapshot={snapshot()} compact={settings()} onOpenSettings={openSettings} />

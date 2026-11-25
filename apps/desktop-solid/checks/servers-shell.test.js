@@ -3,7 +3,7 @@ import { canInstallServerModpack, capabilitiesForRole, roleKey } from '../src/fe
 import { machineServer } from '../src/features/servers/fixtures';
 import {
   activeNavEntry, agentReachable, backupsConfigured, extraWarnings, headerExplains, headerNotice, isQuietError, joinAddress,
-  knownPlayerCount, legacyTabs, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
+  knownPlayerCount, legacySections, legacyTabs, mainTabs, settingsSections, sftpHere, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
   visibleSections,
 } from '../src/features/servers/shell-model';
 import {
@@ -42,33 +42,42 @@ describe('[shell] routing', () => {
     expect(resolveServerLocation('nonsense', undefined)).toEqual({ mode: 'main', tab: 'overview' });
   });
 
-  test('old tab ids redirect to their settings section', () => {
-    expect(resolveServerLocation('players', undefined)).toEqual({ mode: 'settings', section: 'players', redirect: 'settings/players' });
-    expect(resolveServerLocation('presence', undefined)).toMatchObject({ section: 'presence', redirect: 'settings/presence' });
+  test('old tab ids and moved sections redirect to where they live now', () => {
+    expect(resolveServerLocation('players', undefined)).toEqual({ mode: 'main', tab: 'players' });
+    expect(resolveServerLocation('settings', 'players')).toEqual({ mode: 'main', tab: 'players', redirect: 'players' });
+    expect(resolveServerLocation('presence', undefined)).toMatchObject({ section: 'power', redirect: 'settings/power' });
+    expect(resolveServerLocation('settings', 'presence')).toMatchObject({ section: 'power', redirect: 'settings/power' });
+    expect(resolveServerLocation('settings', 'game')).toMatchObject({ section: 'gameplay', redirect: 'settings/gameplay' });
+    expect(resolveServerLocation('settings', 'sftp')).toEqual({ mode: 'main', tab: 'files', redirect: 'files' });
+    expect(resolveServerLocation('automation', undefined)).toMatchObject({ section: 'schedules', redirect: 'settings/schedules' });
+    // A schedule being edited keeps its own URL inside Settings.
+    expect(resolveServerLocation('automation', 'new')).toEqual({ mode: 'settings', section: 'schedules' });
+    expect(resolveServerLocation('activity', undefined)).toEqual({ mode: 'main', tab: 'overview', redirect: '' });
     expect(resolveServerLocation('access', undefined)).toMatchObject({ section: 'access', redirect: 'settings/access' });
     expect(resolveServerLocation('connection', undefined)).toMatchObject({ section: 'connection', redirect: 'settings/connection' });
     // `/settings` was the server.properties tab.
-    expect(resolveServerLocation('settings', undefined)).toMatchObject({ section: 'game', redirect: 'settings/game' });
+    expect(resolveServerLocation('settings', undefined)).toMatchObject({ section: 'gameplay', redirect: 'settings/gameplay' });
     expect(resolveServerLocation('settings', 'bogus')).toMatchObject({ section: 'general', redirect: 'settings/general' });
     for (const id of Object.keys(legacyTabs)) expect(resolveServerLocation(id, undefined).redirect).toBeDefined();
+    for (const id of Object.keys(legacySections)) expect(resolveServerLocation('settings', id).redirect).toBeDefined();
   });
 
   test('paths round-trip', () => {
     expect(serverPath('c1', { mode: 'main', tab: 'overview' })).toBe('/servers/c1');
-    expect(serverPath('c1', { mode: 'main', tab: 'activity' })).toBe('/servers/c1/activity');
-    expect(serverPath('c1', { mode: 'settings', section: 'game' })).toBe('/servers/c1/settings/game');
-    const [, , , detail, item] = serverPath('c1', { mode: 'settings', section: 'players' }).split('/');
-    expect(resolveServerLocation(detail, item)).toEqual({ mode: 'settings', section: 'players' });
+    expect(serverPath('c1', { mode: 'main', tab: 'players' })).toBe('/servers/c1/players');
+    expect(serverPath('c1', { mode: 'settings', section: 'gameplay' })).toBe('/servers/c1/settings/gameplay');
+    const [, , , detail, item] = serverPath('c1', { mode: 'settings', section: 'power' }).split('/');
+    expect(resolveServerLocation(detail, item)).toEqual({ mode: 'settings', section: 'power' });
   });
 
-  test('the main nav has no players, settings, access or connection tabs', () => {
+  test('the main nav is what you use while playing; set once things are in Settings', () => {
     const ids = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true }).map((tab) => tab.id);
-    expect(ids).toEqual(['overview', 'console', 'resources', 'pack', 'files', 'automation', 'backups', 'activity']);
+    expect(ids).toEqual(['overview', 'console', 'players', 'resources', 'pack', 'backups', 'files']);
   });
 
   test('the Modpack entry is what players get; editors see it as Player modpack, in place', () => {
     const tabs = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true });
-    const order = ['overview', 'console', 'resources', 'pack', 'files', 'automation', 'backups', 'activity'];
+    const order = ['overview', 'console', 'players', 'resources', 'pack', 'backups', 'files'];
     const editor = serverNavEntries(tabs, true);
     expect(editor.map((entry) => entry.value)).toEqual(order);
     expect(editor.find((entry) => entry.value === 'pack')?.label).toBe('server-pack.section-client');
@@ -106,8 +115,13 @@ describe('[shell] routing', () => {
   });
 
   test('settings sections follow capabilities; connection is always there', () => {
-    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'game', 'world', 'software', 'sftp', 'presence', 'players', 'access', 'connection']);
-    expect(visibleSections(snapshot({}, 'viewer')).map((section) => section.id)).toEqual(['players', 'connection']);
+    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(snapshot({}, 'viewer')).map((section) => section.id)).toEqual(['connection']);
+    // Capability gates moved with their content.
+    const needs = (id) => settingsSections.find((section) => section.id === id)?.needs;
+    expect(needs('schedules')).toEqual(['automation.view']);
+    expect(needs('backups')).toEqual(['backups.configure']);
+    expect(mainTabs.find((tab) => tab.id === 'players')?.needs).toEqual(['players.view']);
     expect(visibleSections(snapshot({}, 'pack-user')).map((section) => section.id)).toEqual(['connection']);
   });
 
@@ -116,9 +130,12 @@ describe('[shell] routing', () => {
     // SFTP lives in the machine's own settings; who has access to this server stays here.
     const owned = machineServer().snapshot;
     expect(owned.connection.signInMethod).toBe('host');
-    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'game', 'world', 'software', 'presence', 'players', 'access', 'connection']);
+    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    // SFTP lives in the machine's own settings, so Files does not offer it here.
+    expect(sftpHere(owned)).toBe(false);
+    expect(sftpHere(snapshot())).toBe(true);
     const promoted = { ...owned, connection: { ...owned.connection, role: 'owner' } };
-    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'game', 'world', 'software', 'presence', 'players', 'access', 'connection']);
+    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
     expect(roleKey('primary_owner')).toBe('owner');
     expect(canInstallServerModpack({ ...owned.capabilities, roles: undefined }, 'primary_owner')).toBe(true);
   });
@@ -457,23 +474,24 @@ test('[shell] eviction bounds metadata and removing a connection releases resour
 }));
 
 test('[shell] legacy URLs normalize at initial load, hashchange and navigate using replace', () => resourceHarness(async (api, c) => {
-  expect(api.untrack(api.route)).toMatchObject({ page: 'servers', section: 'c1', detail: 'settings', item: 'players' });
-  expect(c.location.hash).toBe('#/servers/c1/settings/players');
+  expect(api.untrack(api.route)).toMatchObject({ page: 'servers', section: 'c1', detail: 'settings', item: 'power' });
+  expect(c.location.hash).toBe('#/servers/c1/settings/power');
   expect(c.history.state).toEqual({ vesta: 2, from: '/servers' });
-  for (const [old, section] of Object.entries(legacyTabs)) {
+  for (const [old, target] of Object.entries(legacyTabs)) {
+    const [detail, item] = target ? target.split('/') : [];
     c.location.hash = `#/servers/c1/${old}`;
     c.listeners.hashchange(); api.flush();
-    expect(api.untrack(api.route)).toMatchObject({ detail: 'settings', item: section });
-    expect(c.location.hash).toBe(`#/servers/c1/settings/${section}`);
+    expect(api.untrack(api.route)).toMatchObject({ detail, item });
+    expect(c.location.hash).toBe(target ? `#/servers/c1/${target}` : '#/servers/c1');
     api.navigate(`/servers/c2/${old}`); api.flush();
-    expect(api.untrack(api.route)).toMatchObject({ section: 'c2', detail: 'settings', item: section });
+    expect(api.untrack(api.route)).toMatchObject({ section: 'c2', detail, item });
   }
   expect(c.history.pushes).toHaveLength(0);
   expect(api.untrack(api.canGoBack)).toBe(true);
   expect(api.previousPath()).toBe('/servers');
   api.navigate('/servers/c1/files'); api.flush();
   expect(c.history.pushes).toEqual(['#/servers/c1/files']);
-}, '/servers/c1/players'));
+}, '/servers/c1/presence'));
 
 test('[shell] backup polling follows long jobs through terminal, refreshes projections and disposes timers', () => resourceHarness(async (api, c) => {
   let polls = 0, projections = 0;

@@ -24,9 +24,10 @@ import type { FileEntry, Page, ServerCommandError, ServerSnapshot, TrashEntry, U
 import { cachedListing, hoverIntent, invalidateListings, listingPlan, prefetchListing, readListing, reconcileEntries } from '../../../features/servers/file-listing';
 import { ServerErrorNote } from '../parts';
 import { FileEditor } from './file-editor';
-import { protectedSection } from '../../../features/servers/protected-edit';
+import { protectedPath, protectedSection } from '../../../features/servers/protected-edit';
 import { LogFile } from './log-file';
-import { SftpDialog } from '../hosting/sftp';
+import { SftpDialog, SftpSection } from '../hosting/sftp';
+import { sftpHere } from '../../../features/servers/shell-model';
 import { PaneRefreshButton } from '../refresh-button';
 import { gate } from '../../../features/servers/capabilities';
 import { useNativeDropZone } from '../../../features/file-drop/zone';
@@ -66,7 +67,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   const [cursor, setCursor] = createSignal<string | null>(null, { name: 'server-files:cursor' });
   const [loading, setLoading] = createSignal(true, { name: 'server-files:loading' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-files:error' });
-  const [view, setView] = createSignal<'browse' | 'trash'>('browse', { name: 'server-files:view' });
+  const [view, setView] = createSignal<'browse' | 'trash' | 'sftp'>('browse', { name: 'server-files:view' });
   const [opened, setOpened] = createSignal<Opened | null>(null, { name: 'server-files:opened' });
   const [naming, setNaming] = createSignal<NameRequest | null>(null, { name: 'server-files:naming' });
   const [uploads, setUploads] = createSignal<UploadBatch | null>(null, { name: 'server-files:uploads' });
@@ -256,7 +257,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
 
   /** Raw protected documents open in the editor for owners/admins; everyone else is sent to Settings. */
   const access = (entry: FileEntry) => protectedAccess(props.snapshot.capabilities, pathOf(entry), entry.protection);
-  const openSettings = (path: string) => transitionTo(`/servers/${id()}/settings/${protectedSection(path)}`);
+  const openSettings = (path: string) => transitionTo(`/servers/${id()}/${protectedPath(path)}`);
   const open = (entry: FileEntry) => {
     const path = pathOf(entry);
     if (access(entry) === 'redirect') { openSettings(path); return; }
@@ -353,7 +354,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
       <>
         <Show when={guarded()}>
           <Item icon={<Icon name="icons/actions/external-link" />} onSelect={() => openSettings(path())}>
-            {t(protectedSection(path()) === 'game' ? 'server-files.open-in-settings' : 'server-files.open-in-players')}
+            {t(protectedSection(path()) === 'gameplay' ? 'server-files.open-in-settings' : 'server-files.open-in-players')}
           </Item>
         </Show>
         <Show when={access(entry) !== 'redirect' && (allowed().open || entry.kind === 'directory')}>
@@ -395,6 +396,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
             )}
           </For>
           <Show when={view() === 'trash'}><BreadcrumbItem>{t('server-files.trash')}</BreadcrumbItem></Show>
+          <Show when={view() === 'sftp'}><BreadcrumbItem>{t('server-hosting.sftp')}</BreadcrumbItem></Show>
           <Show when={opened()}>{(file) => <BreadcrumbItem>{baseName(file().path)}</BreadcrumbItem>}</Show>
         </Breadcrumbs>
         </Show>
@@ -420,13 +422,13 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
               <Show when={folder().newFile}><MenuItem icon={<Icon name="icons/content/file-add" />} onSelect={() => setNaming({ kind: 'file' })}>{t('server-files.new-file')}</MenuItem></Show>
               <Show when={folder().newFolder}><MenuItem icon={<Icon name="icons/content/folder" />} onSelect={() => setNaming({ kind: 'folder' })}>{t('server-files.new-folder')}</MenuItem></Show>
               <Show when={folder().newFile || folder().newFolder}><MenuSeparator /></Show>
-              <Show when={gate(props.snapshot.capabilities, 'config.view') === 'allowed'}>
+              <Show when={sftpHere(props.snapshot)}>
                 <MenuItem icon={<Icon name="icons/actions/external-link" />} onSelect={() => setSftpOpen(true)}>{t('server-hosting.sftp-open-here')}</MenuItem>
               </Show>
               <Show when={folder().trash}>
                 <MenuItem icon={<Icon name="icons/actions/delete" />} onSelect={() => setView('trash')}>{t('server-files.trash')}</MenuItem>
               </Show>
-              <Show when={folder().newFile || folder().newFolder || folder().trash || gate(props.snapshot.capabilities, 'config.view') === 'allowed'}><MenuSeparator /></Show>
+              <Show when={folder().newFile || folder().newFolder || folder().trash || sftpHere(props.snapshot)}><MenuSeparator /></Show>
               <MenuCheckboxItem checked={showChecks()} onChange={setShowChecks}>{t('server-files.show-checkboxes')}</MenuCheckboxItem>
             </Menu>
           </Show>
@@ -435,7 +437,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
       </header>
 
       <Show when={opened()} keyed fallback={
-        <Show when={view() === 'browse'} fallback={<TrashView snapshot={props.snapshot} onRestored={refresh} />}>
+        <Show when={view() === 'browse'} fallback={view() === 'sftp' ? <SftpSection snapshot={props.snapshot} /> : <TrashView snapshot={props.snapshot} onRestored={refresh} />}>
           <div data-vesta="server-pane-body" class="server-files-body" ref={dropElement} tabindex={-1} {...domHandlers}
             onPointerDown={marquee.onPointerDown} onPointerMove={marquee.onPointerMove} onPointerUp={marquee.onPointerUp}
             onPointerCancel={marquee.onPointerCancel} onPointerLeave={marquee.onPointerLeave} onLostPointerCapture={marquee.onPointerCancel}
@@ -557,7 +559,7 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
       </Show>
 
       <Show when={sftpOpen()}>
-        <SftpDialog snapshot={props.snapshot} path={directory()} onClose={() => setSftpOpen(false)} />
+        <SftpDialog snapshot={props.snapshot} path={directory()} onClose={() => setSftpOpen(false)} onSettings={() => { setSftpOpen(false); setView('sftp'); }} />
       </Show>
       <Show when={naming()} keyed>
         {(request) => (

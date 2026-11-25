@@ -1,25 +1,32 @@
 import { transitionTo } from '../../../app/transition';
-import { For, Show } from 'solid-js';
+import { For, Show, createSignal } from 'solid-js';
 import { Button } from '@vesta/ui';
-
-
 import { stableConnectionId } from '../../../features/servers/connection-id';
-
-
 import { t } from '../../../localization';
 import { anyVisible, gate } from '../../../features/servers/capabilities';
+import { softwareLabel } from '../../../features/servers/host-add-model';
 import { serverPressure, useServerResource } from '../../../features/servers/resources';
-import { operationsResource } from '../../../features/servers/server-resources';
+import { operationsResource, softwareResource } from '../../../features/servers/server-resources';
 import { agentReachable, extraWarnings, headerNotice } from '../../../features/servers/shell-model';
 import { OnlinePlayersPanel } from './players-tab';
-import { ActivityRow } from './activity-tab';
+import { ActivityRow, ActivityTab } from './activity-tab';
 import { serverOperations, useServerTopic, useServersClock } from '../../../features/servers/store';
 import type { ServerSnapshot } from '../../../features/servers/native';
 import { OverviewGraphs } from './overview-graphs';
 import { Sensitive, ServerErrorNote } from '../parts';
 import { PlayOnServerCard, canGetModpack, useClientPackOffer } from '../pack/get-modpack';
 
+/** The server's home; "Show all" on Recent tasks opens the full history in its place. */
 export function OverviewTab(props: { snapshot: ServerSnapshot }) {
+  const [history, setHistory] = createSignal(false, { name: 'server-overview:history' });
+  return (
+    <Show when={history()} fallback={<OverviewHome snapshot={props.snapshot} onHistory={() => setHistory(true)} />}>
+      <ActivityTab snapshot={props.snapshot} onBack={() => setHistory(false)} />
+    </Show>
+  );
+}
+
+function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }) {
   const now = useServersClock();
   const id = stableConnectionId(() => props.snapshot);
   const metricsAllowed = () => gate(props.snapshot.capabilities, 'metrics.view') === 'allowed';
@@ -28,6 +35,17 @@ export function OverviewTab(props: { snapshot: ServerSnapshot }) {
   const recent = () => serverOperations(id()).slice(0, 4);
   // Recent tasks: one cached read per connection; the operations topic keeps it current.
   const operations = useServerResource(id, operationsResource, { enabled: () => agentReachable(props.snapshot) && anyVisible(props.snapshot.capabilities, ['tasks.view']) });
+  // What it runs, for people who may see the software (the header drops it when narrow).
+  const software = useServerResource(id, softwareResource, {
+    enabled: () => agentReachable(props.snapshot) && gate(props.snapshot.capabilities, 'content.install') === 'allowed',
+  });
+  const softwareText = () => {
+    const current = software.value()?.current;
+    if (!current) return null;
+    if (current.customJar) return t('servers.overview.custom-jar');
+    const name = softwareLabel(current.software);
+    return name && current.loaderVersion ? `${name} ${current.loaderVersion}` : name;
+  };
   const offer = useClientPackOffer(() => props.snapshot);
   /** Warnings beyond the one the header strip already shows. */
   const warnings = () => extraWarnings(props.snapshot, headerNotice(props.snapshot, now(), serverPressure(id())));
@@ -74,7 +92,10 @@ export function OverviewTab(props: { snapshot: ServerSnapshot }) {
 
       <Show when={recent().length > 0}>
         <section data-vesta="server-recent">
-          <h2>{t('servers.overview.recent')}</h2>
+          <h2>
+            {t('servers.overview.recent')}
+            <Button size="sm" variant="ghost" onClick={() => props.onHistory()}>{t('servers.overview.show-all')}</Button>
+          </h2>
           <ul data-vesta="server-activity-list">
             <For each={recent()} keyed={(operation) => operation.operationId}>
               {(operation) => <ActivityRow operation={operation()} now={now()} compact />}
@@ -84,6 +105,8 @@ export function OverviewTab(props: { snapshot: ServerSnapshot }) {
       </Show>
 
       <dl data-vesta="server-about">
+        <Show when={props.snapshot.info?.minecraftVersion}><dt>{t('servers.overview.minecraft')}</dt><dd>{props.snapshot.info?.minecraftVersion}</dd></Show>
+        <Show when={softwareText()}><dt>{t('server-hosting.software')}</dt><dd>{softwareText()}</dd></Show>
         <Show when={props.snapshot.info?.agentVersion}><dt>{t('servers.overview.agent')}</dt><dd>{props.snapshot.info?.agentVersion}</dd></Show>
         <dt>{t('servers.server-id')}</dt><dd><code><Sensitive label={t('servers.server-id')}>{props.snapshot.connection.serverId}</Sensitive></code></dd>
       </dl>

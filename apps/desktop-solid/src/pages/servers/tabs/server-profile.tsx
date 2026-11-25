@@ -16,7 +16,7 @@ import { serverCommand, serverIcon, setServerIcon } from '../../../features/serv
 import { ServerErrorNote } from '../parts';
 import { SaveBar, SettingsPage, SettingsPanel } from '../settings-parts';
 import { HostRemoveRow } from '../host-remove-dialog';
-import { ServerStorageDetail } from '../server-storage';
+import { useServerListMessage } from './server-list-message';
 
 const NAME_LIMIT = 128;
 const DESCRIPTION_LIMIT = 1024;
@@ -131,10 +131,21 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     finally { setBusy(false); }
   };
 
+  // The server list message saves with the profile, under one save bar.
+  const list = useServerListMessage(() => props.snapshot);
+  const total = () => changeCount() + list.dirtyCount();
+  const saveAll = async () => {
+    const before = changeCount();
+    if (before) await save();
+    const saved = await list.save();
+    if (saved && !before) toast.show({ title: t('servers.presence.saved'), tone: 'success' });
+  };
+  const discardAll = () => { discard(); list.discard(); };
+
   return (
     <SettingsPage saveBar={
-      <SaveBar show={changeCount() > 0} label={t('server-settings.unsaved', { count: changeCount() })} busy={busy()}
-        disabled={editRevision.conflict() || !canEdit() || !!nameProblem() || !!descriptionProblem()} onDiscard={discard} onSave={() => void save()} />
+      <SaveBar show={total() > 0} label={t('server-settings.unsaved', { count: total() })} busy={busy() || list.busy()}
+        disabled={editRevision.conflict() || !canEdit() || !!nameProblem() || !!descriptionProblem() || list.blocked()} onDiscard={discardAll} onSave={() => void saveAll()} />
     }>
       <SettingsPanel title={t('servers.profile.title')} name="profile">
         <SettingRow label={t('servers.eula.title')} description={t('servers.eula.setting-description')}>
@@ -168,13 +179,7 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
           </div>
         </Show>
       </SettingsPanel>
-      <Show when={gate(props.snapshot.capabilities, 'storage.view') === 'allowed'}>
-        <SettingsPanel title={t('vesta-server.storage.title')} name="storage">
-          <div data-vesta="server-setting-block">
-            <ServerStorageDetail connectionId={props.snapshot.connection.id} />
-          </div>
-        </SettingsPanel>
-      </Show>
+      <list.Panel />
       <HostRemoveRow snapshot={props.snapshot} />
     </SettingsPage>
   );

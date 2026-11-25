@@ -9,10 +9,13 @@ export { protectedAccess, type ProtectedAccess } from './files-model';
 import type { PropertiesUpdateResult, ServerCommandError, TextFile } from './native';
 
 /** Where the structured editor for this document lives. */
-export const protectedSection = (path: string): 'game' | 'players' => (baseName(path).toLowerCase() === 'server.properties' ? 'game' : 'players');
+export const protectedSection = (path: string): 'gameplay' | 'players' => (baseName(path).toLowerCase() === 'server.properties' ? 'gameplay' : 'players');
+
+/** The path after `/servers/<id>/` for that editor: Settings, Gameplay, or the Players section. */
+export const protectedPath = (path: string): string => (protectedSection(path) === 'gameplay' ? 'settings/gameplay' : 'players');
 
 export const protectedNotice = (path: string): MessageId =>
-  protectedSection(path) === 'game' ? 'server-files.raw-notice-game' : 'server-files.raw-notice-players';
+  protectedSection(path) === 'gameplay' ? 'server-files.raw-notice-game' : 'server-files.raw-notice-players';
 
 // ------------------------------------------------------------------ state machine
 
