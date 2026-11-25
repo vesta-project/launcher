@@ -79,6 +79,8 @@ function ToastItem(props: { toastId: number; options: Accessor<ToastOptions> }) 
   const hasProgress = () => options().progress !== undefined;
   const persistent = () => options().persistent ?? (hasProgress() && options().progress !== 100);
   const close = () => toast.dismiss(props.toastId);
+  // A title with its actions and nothing else fits one row: actions sit at the end, wrapping under a long title.
+  const inline = () => !options().description && !hasProgress() && !!options().actions?.length;
 
   return (
     <KobalteToast
@@ -86,6 +88,7 @@ function ToastItem(props: { toastId: number; options: Accessor<ToastOptions> }) 
       toastId={props.toastId}
       data-vesta="toast"
       data-tone={tone()}
+      data-layout={inline() ? "inline" : undefined}
       duration={options().duration ?? 5000}
       persistent={persistent()}
       priority={options().urgent ? 'high' : 'low'}
@@ -144,12 +147,15 @@ function ToastItem(props: { toastId: number; options: Accessor<ToastOptions> }) 
 
 /** Imperative toast API. Toasts appear in the matching <ToastRegion>. */
 export const toast = {
-  /** Apply locally now; keep the irreversible request out of the undo window. */
+  /**
+   * Apply locally now; keep the irreversible request out of the undo window. Closing the toast
+   * only hides it: the change still goes through when the window ends.
+   */
   undo(options: { title: string; undoLabel: string; apply: () => void; rollback: () => void; commit: () => Promise<unknown>; onError: (reason: unknown) => void; delay?: number }) {
     options.apply();
     let cancel = () => {};
     const undo = () => { cancel(); toast.dismiss(id); };
-    const id = toast.show({ title: options.title, persistent: true, dismissible: false,
+    const id = toast.show({ title: options.title, persistent: true,
       actions: [{ label: options.undoLabel, onClick: undo }] });
     cancel = deferAction({ ...options, delay: options.delay ?? 6000, onCommit: () => toast.dismiss(id) });
     return undo;

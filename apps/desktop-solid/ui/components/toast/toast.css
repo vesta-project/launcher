@@ -7,7 +7,7 @@
  * Hooks:   [data-vesta=toast-region] [data-vesta=toast-list] [data-vesta=toast]
  *          [data-vesta=toast-icon] [data-vesta=toast-body] [data-vesta=toast-title]
  *          [data-vesta=toast-description] [data-vesta=toast-actions]
- * States:  region: data-placement; toast: data-tone, data-opened, data-closed,
+ * States:  region: data-placement; toast: data-tone, data-layout (inline), data-opened, data-closed,
  *          data-swipe (start | move | cancel | end)
  * Knobs:   region: --toast-width, --toast-margin, --toast-gap;
  *          toast: overlay surface knobs (--overlay-bg, …) plus --toast-icon-well
@@ -165,6 +165,35 @@
     grid-row: 1;
     margin-block: calc((var(--vesta-text-md) * var(--vesta-leading-tight) - var(--vesta-size-control-sm)) / 2);
     margin-inline-end: calc(var(--vesta-space-1) * -1);
+  }
+
+  /* Short toasts (a title and its actions): one row, actions at the end. A long title wraps
+     and the actions drop under it, still at the end. */
+  :where([data-vesta='toast'][data-layout='inline']) {
+    align-items: center;
+  }
+
+  :where([data-vesta='toast'][data-layout='inline']) :where([data-vesta='toast-icon']),
+  :where([data-vesta='toast'][data-layout='inline']) > :where([data-vesta='button']) {
+    margin-block: 0;
+  }
+
+  :where([data-vesta='toast'][data-layout='inline']) :where([data-vesta='toast-body']) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1-5) var(--vesta-space-3);
+  }
+
+  :where([data-vesta='toast'][data-layout='inline']) :where([data-vesta='toast-title']) {
+    flex: 1 1 10rem;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='toast'][data-layout='inline']) :where([data-vesta='toast-actions']) {
+    flex-wrap: nowrap;
+    margin-block-start: 0;
+    margin-inline-start: auto;
   }
 
   @keyframes vesta-toast-enter {
