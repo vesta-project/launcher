@@ -7,6 +7,11 @@
 @layer ui.tokens, ui.base, ui.components;
 
 @layer ui.components {
+  /* One line tall at every size, whatever the steppers hold. */
+  :where([data-vesta='field-control']:has(> [data-vesta='number-field-steppers'])) {
+    block-size: var(--field-height);
+  }
+
   :where([data-vesta='number-field-steppers']) {
     display: flex;
     flex: none;
@@ -22,6 +27,9 @@
     align-items: center;
     justify-content: center;
     inline-size: var(--field-height);
+    /* The steps split the field's height, so a number field is as tall as a select or text field of its size. */
+    min-block-size: 0;
+    overflow: hidden;
     margin: 0;
     padding: 0;
     border: 0;
@@ -44,7 +52,7 @@
   }
 
   :where([data-vesta='number-field-step']) > :where(svg) {
-    inline-size: var(--vesta-size-icon-sm);
-    block-size: var(--vesta-size-icon-sm);
+    inline-size: min(var(--vesta-size-icon-sm), calc(var(--field-height) / 2 - 2px));
+    block-size: min(var(--vesta-size-icon-sm), calc(var(--field-height) / 2 - 2px));
   }
 }

@@ -137,25 +137,24 @@ function ProfileFields(props: { connectionId: string; row: Row; others: readonly
   );
   return (
     <div data-vesta="backup-form">
-      <div data-vesta="backup-form-name">
-        <TextField size="sm" label={t('servers.backup-setup.name')} value={props.row.profile.name}
-          disabled={props.readOnly} autocomplete="off" spellcheck="false"
-          error={has('name') ? t(problemText.name) : has('name-taken') ? t(problemText['name-taken']) : undefined}
-          onChange={(next: string) => patch({ name: next.toLowerCase().replace(/\s+/g, '-') })} />
-      </div>
-      <div data-vesta="backup-form-column">
-        <div data-vesta="backup-form-field">
-          <span data-vesta="backup-form-label">{t('servers.backup-setup.scope')}</span>
-          <SegmentedControl size="sm" aria-label={t('servers.backup-setup.scope')} value={props.row.scope} disabled={props.readOnly}
-            onChange={(value) => props.onChange({ scope: value as Row['scope'] })}
-            options={[{ value: 'all', label: t('servers.backup-setup.scope-all') }, { value: 'some', label: t('servers.backup-setup.scope-some') }]} />
+      {/* One row per question: its label on the left, its controls on the right, all aligned. */}
+      <FormRow label={t('servers.backup-setup.name')}>
+        <div data-vesta="backup-form-name">
+          <TextField size="sm" aria-label={t('servers.backup-setup.name')} value={props.row.profile.name}
+            disabled={props.readOnly} autocomplete="off" spellcheck="false"
+            error={has('name') ? t(problemText.name) : has('name-taken') ? t(problemText['name-taken']) : undefined}
+            onChange={(next: string) => patch({ name: next.toLowerCase().replace(/\s+/g, '-') })} />
         </div>
+      </FormRow>
+
+      <FormRow label={t('servers.backup-setup.scope')}>
+        <SegmentedControl size="sm" aria-label={t('servers.backup-setup.scope')} value={props.row.scope} disabled={props.readOnly}
+          onChange={(value) => props.onChange({ scope: value as Row['scope'] })}
+          options={[{ value: 'all', label: t('servers.backup-setup.scope-all') }, { value: 'some', label: t('servers.backup-setup.scope-some') }]} />
         <Show when={props.row.scope === 'some'}>
-          <div data-vesta="backup-form-field">
-            <BackupFileSelection connectionId={props.connectionId} value={props.row.includeText} disabled={props.readOnly} onChange={next => props.onChange({ includeText: next })} />
-            <span data-vesta="backup-form-help">{props.row.includeText.split('\n').filter(Boolean).join(', ')}</span>
-            <Show when={has('include')}><span role="alert">{t(problemText.include)}</span></Show>
-          </div>
+          <BackupFileSelection connectionId={props.connectionId} value={props.row.includeText} disabled={props.readOnly} onChange={next => props.onChange({ includeText: next })} />
+          <span data-vesta="backup-form-help">{props.row.includeText.split('\n').filter(Boolean).join(', ')}</span>
+          <Show when={has('include')}><span role="alert">{t(problemText.include)}</span></Show>
         </Show>
         <button type="button" data-vesta="backup-advanced" aria-expanded={showSkip() || has('exclude') ? 'true' : 'false'}
           disabled={has('exclude')} onClick={() => setShowSkip(!showSkip())}>
@@ -163,56 +162,65 @@ function ProfileFields(props: { connectionId: string; row: Row; others: readonly
           {t('servers.backup-setup.exclude')}
         </button>
         <Show when={showSkip() || has('exclude')}>
-          <TextArea size="sm" rows={2} aria-label={t('servers.backup-setup.exclude')}
-            description={t('servers.backup-setup.exclude-help')} placeholder={'logs/\n*.tmp'} value={props.row.excludeText} disabled={props.readOnly}
-            error={has('exclude') ? t(problemText.exclude) : undefined} onChange={(next: string) => props.onChange({ excludeText: next })} />
+          <div data-vesta="backup-form-wide">
+            <TextArea size="sm" rows={2} aria-label={t('servers.backup-setup.exclude')}
+              description={t('servers.backup-setup.exclude-help')} placeholder={'logs/\n*.tmp'} value={props.row.excludeText} disabled={props.readOnly}
+              error={has('exclude') ? t(problemText.exclude) : undefined} onChange={(next: string) => props.onChange({ excludeText: next })} />
+          </div>
         </Show>
-      </div>
-      <div data-vesta="backup-form-column">
-        <div data-vesta="backup-form-field">
-          <span data-vesta="backup-form-label">{t('servers.backup-setup.mode')}</span>
-          <SegmentedControl size="sm" aria-label={t('servers.backup-setup.mode')} value={props.row.profile.mode} disabled={props.readOnly}
-            onChange={(value) => patch({ mode: value as BackupProfileConfig['mode'] })}
-            options={[{ value: 'online', label: t('servers.backups.mode-online') }, { value: 'stopped', label: t('servers.backups.mode-stopped') }]} />
-          <span data-vesta="backup-form-help">
-            {t(props.row.profile.mode === 'online' ? 'servers.backup-setup.mode-online-help' : 'servers.backup-setup.mode-stopped-help')}
-          </span>
-        </div>
+      </FormRow>
 
-        <div data-vesta="backup-form-field">
-          <span data-vesta="backup-form-label">{t('servers.backup-setup.retention')}</span>
-          {/* One grid, so every count lines up; opening Advanced only adds rows under the toggle. */}
-          <div data-vesta="backup-keep">
-            {keepRow(NEWEST, [...ADVANCED, ...legacy])}
-            <button type="button" data-vesta="backup-advanced" aria-expanded={advanced() ? 'true' : 'false'} onClick={() => setAdvanced(!advanced())}>
-              <Icon name="icons/controls/chevron-right" size={12} />
-              {t('servers.backup-setup.advanced')}
-            </button>
-            <Show when={advanced()}>
-              <For each={[...ADVANCED, ...legacy]}>{(rule) => keepRow(rule)}</For>
-            </Show>
-          </div>
-          <Show when={has('keep-range')}><p data-vesta="server-callout" data-tone="danger">{t(problemText['keep-range'])}</p></Show>
-          <Show when={!has('keep-range') && keepsEverything(props.row.profile)}>
-            <p data-vesta="server-callout" data-tone="warning">{t('servers.backup-setup.keeps-everything')}</p>
+      <FormRow label={t('servers.backup-setup.mode')}>
+        <SegmentedControl size="sm" aria-label={t('servers.backup-setup.mode')} value={props.row.profile.mode} disabled={props.readOnly}
+          onChange={(value) => patch({ mode: value as BackupProfileConfig['mode'] })}
+          options={[{ value: 'online', label: t('servers.backups.mode-online') }, { value: 'stopped', label: t('servers.backups.mode-stopped') }]} />
+        <span data-vesta="backup-form-help">
+          {t(props.row.profile.mode === 'online' ? 'servers.backup-setup.mode-online-help' : 'servers.backup-setup.mode-stopped-help')}
+        </span>
+      </FormRow>
+
+      <FormRow label={t('servers.backup-setup.retention')}>
+        {/* One grid, so every count lines up; opening Advanced only adds rows under the toggle. */}
+        <div data-vesta="backup-keep">
+          {keepRow(NEWEST, [...ADVANCED, ...legacy])}
+          <button type="button" data-vesta="backup-advanced" aria-expanded={advanced() ? 'true' : 'false'} onClick={() => setAdvanced(!advanced())}>
+            <Icon name="icons/controls/chevron-right" size={12} />
+            {t('servers.backup-setup.advanced')}
+          </button>
+          <Show when={advanced()}>
+            <For each={[...ADVANCED, ...legacy]}>{(rule) => keepRow(rule)}</For>
           </Show>
         </div>
+        <Show when={has('keep-range')}><p data-vesta="server-callout" data-tone="danger">{t(problemText['keep-range'])}</p></Show>
+        <Show when={!has('keep-range') && keepsEverything(props.row.profile)}>
+          <p data-vesta="server-callout" data-tone="warning">{t('servers.backup-setup.keeps-everything')}</p>
+        </Show>
+      </FormRow>
 
-        <div data-vesta="backup-form-field">
-          <span data-vesta="backup-form-label">{t('servers.backup-setup.size-limits')}</span>
-          <div data-vesta="backup-size-limits">
-            <SizeLimitField label={t('servers.backup-setup.max-snapshot')} value={props.row.profile.maxSnapshotBytes ?? null} fallback={5 * 1024 ** 3}
-              disabled={props.readOnly} onChange={(maxSnapshotBytes) => patch({ maxSnapshotBytes })} />
-            <SizeLimitField label={t('servers.backup-setup.max-collection')} value={props.row.profile.maxCollectionBytes ?? null} fallback={20 * 1024 ** 3}
-              disabled={props.readOnly} onChange={(maxCollectionBytes) => patch({ maxCollectionBytes })} />
-          </div>
-          <Show when={props.usage}>
-            {(usage) => <ProfileUsage used={usage().collectionBytes} limit={props.row.profile.maxCollectionBytes ?? null} />}
-          </Show>
-          <span data-vesta="backup-form-help">{t('servers.backup-setup.size-help')}</span>
-          <Show when={has('size-limit')}><span role="alert">{t('servers.backup-setup.size-problem')}</span></Show>
+      <FormRow label={t('servers.backup-setup.size-limits')}>
+        {/* Same columns as the counts above: switch and name, size, unit. */}
+        <div data-vesta="backup-size-limits">
+          <SizeLimitField label={t('servers.backup-setup.max-snapshot')} value={props.row.profile.maxSnapshotBytes ?? null} fallback={5 * 1024 ** 3}
+            disabled={props.readOnly} onChange={(maxSnapshotBytes) => patch({ maxSnapshotBytes })} />
+          <SizeLimitField label={t('servers.backup-setup.max-collection')} value={props.row.profile.maxCollectionBytes ?? null} fallback={20 * 1024 ** 3}
+            disabled={props.readOnly} onChange={(maxCollectionBytes) => patch({ maxCollectionBytes })} />
         </div>
-      </div>
+        <Show when={props.usage}>
+          {(usage) => <ProfileUsage used={usage().collectionBytes} limit={props.row.profile.maxCollectionBytes ?? null} />}
+        </Show>
+        <span data-vesta="backup-form-help">{t('servers.backup-setup.size-help')}</span>
+        <Show when={has('size-limit')}><span role="alert">{t('servers.backup-setup.size-problem')}</span></Show>
+      </FormRow>
+    </div>
+  );
+}
+
+/** One question of the backup form: the label column, then its controls stacked on the right. */
+function FormRow(props: { label: string; children: JSX.Element }) {
+  return (
+    <div data-vesta="backup-form-row" role="group" aria-label={props.label}>
+      <span data-vesta="backup-form-label">{props.label}</span>
+      <div data-vesta="backup-form-body">{props.children}</div>
     </div>
   );
 }
