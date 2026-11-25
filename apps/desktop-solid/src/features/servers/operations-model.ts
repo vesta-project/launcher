@@ -21,18 +21,6 @@ export function operationStateMessage(operation: ServerOperation): MessageId {
   }
 }
 
-const intents: Record<string, MessageId> = {
-  'lifecycle.start': 'servers.intent.start',
-  'lifecycle.stop': 'servers.intent.stop',
-  'lifecycle.restart': 'servers.intent.restart',
-  'lifecycle.kill': 'servers.intent.kill',
-  'console.command': 'servers.intent.command',
-  'players.moderate': 'servers.intent.moderate',
-};
-
-export const operationTitle = (operation: ServerOperation): MessageId =>
-  (operation.intent && intents[operation.intent]) || 'servers.intent.other';
-
 /** Merge by id, keeping the most recently updated record, newest first. */
 export function mergeOperations(current: readonly ServerOperation[], incoming: readonly ServerOperation[], limit = 100) {
   const byId = new Map(current.map((operation) => [operation.operationId, operation]));
@@ -58,7 +46,7 @@ export function busyIntent(operations: readonly ServerOperation[], intent: strin
 }
 
 export interface OperationDescription {
-  /** Who: `you`, a person's name, or the agent/automation. */
+  /** Who: `you`, a person's name, Vesta Server itself or a schedule. */
   actor: { message: MessageId; args?: Record<string, string> };
   /** Device the request came from, when the agent reports it. */
   device: string | null;
@@ -69,6 +57,8 @@ export interface OperationDescription {
   /** Extra detail, e.g. a ban reason. */
   detail: string | null;
   outcome: MessageId | null;
+  /** The action is a whole sentence with no actor, e.g. "Minecraft stopped". */
+  event?: boolean;
   /** Ban length, localized by the caller as the action's `time` argument. */
   duration?: { message: MessageId; count: number };
 }
@@ -90,7 +80,24 @@ const lifecycleMessages: Record<string, MessageId> = {
   stop: 'servers.task.stop',
   restart: 'servers.task.restart',
   kill: 'servers.task.force-kill',
+  sleep: 'servers.task.sleep',
+  wake: 'servers.task.wake',
 };
+
+/** What happened, from the operation's kind (or this launcher's own intent) when there is no summary. */
+const kindMessages: Record<string, MessageId> = {
+  'lifecycle.start': 'servers.task.start',
+  'lifecycle.stop': 'servers.task.stop',
+  'lifecycle.restart': 'servers.task.restart',
+  'lifecycle.kill': 'servers.task.force-kill',
+  'lifecycle.sleep': 'servers.task.sleep',
+  'lifecycle.wake': 'servers.task.wake',
+  'console.command': 'servers.task.command-hidden',
+  'players.moderate': 'servers.task.player-action',
+};
+
+/** Names the Vesta Server gives its own automation, rather than a schedule the owner named. */
+const ENGINE_NAMES: ReadonlySet<string> = new Set(['Vesta automation', 'Workflow engine']);
 
 const outcomeMessages: Record<string, MessageId> = {
   stdin_written: 'servers.outcome.delivered',
@@ -114,7 +121,12 @@ export function describeOperation(operation: ServerOperation): OperationDescript
     ? { message: 'servers.activity.actor-unknown' }
     : operation.actor.kind === 'principal'
       ? operation.actor.self ? { message: 'servers.activity.actor-you' } : { message: 'servers.activity.actor-person', args: { name: operation.actor.displayName } }
-      : { message: operation.actor.kind === 'workflow' ? 'servers.activity.actor-workflow' : 'servers.activity.actor-system', args: { name: operation.actor.name } };
+      : operation.actor.kind === 'system'
+        // Vesta Server reports itself under an internal name; people know it as Vesta Server.
+        ? { message: 'servers.activity.actor-system' }
+        : ENGINE_NAMES.has(operation.actor.name) || !operation.actor.name.trim()
+          ? { message: 'servers.activity.actor-schedule' }
+          : { message: 'servers.activity.actor-workflow', args: { name: operation.actor.name } };
   const device = operation.actor?.kind === 'principal' ? operation.actor.deviceName : null;
   const outcome = operation.outcome ? outcomeMessages[operation.outcome] ?? null : null;
   const summary = operation.summary;
@@ -134,14 +146,25 @@ export function describeOperation(operation: ServerOperation): OperationDescript
       return { ...base, action: { message, args: { name: summary.player, value: summary.action } }, detail: summary.reason ?? null };
     }
     case 'lifecycle':
-      return { ...base, action: { message: lifecycleMessages[summary.action] ?? 'servers.intent.other' } };
+      return { ...base, action: { message: lifecycleMessages[summary.action] ?? 'servers.task.other' } };
     case 'backup':
       return { ...base, action: { message: 'servers.task.backup', args: { value: summary.action, name: summary.profile } } };
     case 'file':
       return { ...base, action: { message: 'servers.task.file', args: { value: summary.action, path: summary.to ? `${summary.path} → ${summary.to}` : summary.path } } };
-    case 'purged':
-      return { ...base, action: { message: operationTitle(operation) }, detail: null, outcome: outcome ?? null };
     default:
-      return { ...base, action: { message: operationTitle(operation) } };
+      return { ...base, ...fallbackAction(operation, outcome) };
   }
+}
+
+/**
+ * What happened when there is no summary (purged, or started outside this launcher): the
+ * operation's kind, then this launcher's intent, then what the outcome says happened, so a
+ * row never reads as a bare "Server task".
+ */
+function fallbackAction(operation: ServerOperation, outcome: MessageId | null): Pick<OperationDescription, 'action' | 'outcome' | 'event'> {
+  const known = (operation.kind && kindMessages[operation.kind]) || (operation.intent && kindMessages[operation.intent]);
+  if (known) return { action: { message: known }, outcome };
+  // Minecraft exiting is the whole story; the outcome would only repeat it.
+  if (operation.outcome === 'process_exited') return { action: { message: 'servers.task.minecraft-exited' }, outcome: null, event: true };
+  return { action: { message: 'servers.task.other' }, outcome };
 }

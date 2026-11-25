@@ -9,7 +9,7 @@ import type { ServerErrorCode, ServerSnapshot } from './native';
 
 export type MainTabId = 'overview' | 'console' | 'players' | 'resources' | 'pack' | 'backups' | 'files';
 export type SettingsSectionId =
-  | 'general' | 'gameplay' | 'world' | 'software' | 'power' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
+  | 'general' | 'gameplay' | 'world' | 'software' | 'startup' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
 export type SettingsGroupId = 'server' | 'people' | 'device';
 
 export interface ShellTab<Id extends string = string> {
@@ -51,7 +51,7 @@ export const settingsSections: readonly ShellSection[] = [
   { id: 'gameplay', group: 'server', label: 'servers.settings.gameplay', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
   { id: 'world', group: 'server', label: 'server-hosting.world', icon: 'icons/content/globe', needs: ['config.view'], live: true },
   { id: 'software', group: 'server', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
-  { id: 'power', group: 'server', label: 'servers.settings.power', icon: 'icons/actions/power', needs: ['config.view'], live: true },
+  { id: 'startup', group: 'server', label: 'servers.settings.startup', icon: 'icons/status/moon', needs: ['config.view'], live: true },
   { id: 'schedules', group: 'server', label: 'servers.settings.schedules', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
   { id: 'backups', group: 'server', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.configure'], live: true },
   { id: 'advanced', group: 'server', label: 'servers.settings.advanced', icon: 'icons/content/code', needs: ['config.view'], live: true },
@@ -71,7 +71,7 @@ export const settingsGroups: readonly { id: SettingsGroupId; label: MessageId }[
  * moved into Settings or the Overview.
  */
 export const legacyTabs: Readonly<Record<string, string>> = {
-  presence: 'settings/power',
+  presence: 'settings/startup',
   access: 'settings/access',
   connection: 'settings/connection',
   settings: 'settings/gameplay',
@@ -82,7 +82,9 @@ export const legacyTabs: Readonly<Record<string, string>> = {
 /** Settings sections that moved or split, and where each now lives. */
 export const legacySections: Readonly<Record<string, string>> = {
   game: 'settings/gameplay',
-  presence: 'settings/power',
+  presence: 'settings/startup',
+  // Power held On and off (now in the header menu), startup, sleep and storage (now on the Overview).
+  power: 'settings/startup',
   players: 'players',
   sftp: 'files',
 };

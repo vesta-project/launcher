@@ -45,8 +45,10 @@ describe('[shell] routing', () => {
   test('old tab ids and moved sections redirect to where they live now', () => {
     expect(resolveServerLocation('players', undefined)).toEqual({ mode: 'main', tab: 'players' });
     expect(resolveServerLocation('settings', 'players')).toEqual({ mode: 'main', tab: 'players', redirect: 'players' });
-    expect(resolveServerLocation('presence', undefined)).toMatchObject({ section: 'power', redirect: 'settings/power' });
-    expect(resolveServerLocation('settings', 'presence')).toMatchObject({ section: 'power', redirect: 'settings/power' });
+    expect(resolveServerLocation('presence', undefined)).toMatchObject({ section: 'startup', redirect: 'settings/startup' });
+    expect(resolveServerLocation('settings', 'presence')).toMatchObject({ section: 'startup', redirect: 'settings/startup' });
+    // Power is gone: On and off is in the header menu, storage on the Overview.
+    expect(resolveServerLocation('settings', 'power')).toMatchObject({ section: 'startup', redirect: 'settings/startup' });
     expect(resolveServerLocation('settings', 'game')).toMatchObject({ section: 'gameplay', redirect: 'settings/gameplay' });
     expect(resolveServerLocation('settings', 'sftp')).toEqual({ mode: 'main', tab: 'files', redirect: 'files' });
     expect(resolveServerLocation('automation', undefined)).toMatchObject({ section: 'schedules', redirect: 'settings/schedules' });
@@ -66,8 +68,8 @@ describe('[shell] routing', () => {
     expect(serverPath('c1', { mode: 'main', tab: 'overview' })).toBe('/servers/c1');
     expect(serverPath('c1', { mode: 'main', tab: 'players' })).toBe('/servers/c1/players');
     expect(serverPath('c1', { mode: 'settings', section: 'gameplay' })).toBe('/servers/c1/settings/gameplay');
-    const [, , , detail, item] = serverPath('c1', { mode: 'settings', section: 'power' }).split('/');
-    expect(resolveServerLocation(detail, item)).toEqual({ mode: 'settings', section: 'power' });
+    const [, , , detail, item] = serverPath('c1', { mode: 'settings', section: 'startup' }).split('/');
+    expect(resolveServerLocation(detail, item)).toEqual({ mode: 'settings', section: 'startup' });
   });
 
   test('the main nav is what you use while playing; set once things are in Settings', () => {
@@ -115,7 +117,7 @@ describe('[shell] routing', () => {
   });
 
   test('settings sections follow capabilities; connection is always there', () => {
-    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
     expect(visibleSections(snapshot({}, 'viewer')).map((section) => section.id)).toEqual(['connection']);
     // Capability gates moved with their content.
     const needs = (id) => settingsSections.find((section) => section.id === id)?.needs;
@@ -130,12 +132,12 @@ describe('[shell] routing', () => {
     // SFTP lives in the machine's own settings; who has access to this server stays here.
     const owned = machineServer().snapshot;
     expect(owned.connection.signInMethod).toBe('host');
-    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
     // SFTP lives in the machine's own settings, so Files does not offer it here.
     expect(sftpHere(owned)).toBe(false);
     expect(sftpHere(snapshot())).toBe(true);
     const promoted = { ...owned, connection: { ...owned.connection, role: 'owner' } };
-    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'power', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
     expect(roleKey('primary_owner')).toBe('owner');
     expect(canInstallServerModpack({ ...owned.capabilities, roles: undefined }, 'primary_owner')).toBe(true);
   });
@@ -474,8 +476,8 @@ test('[shell] eviction bounds metadata and removing a connection releases resour
 }));
 
 test('[shell] legacy URLs normalize at initial load, hashchange and navigate using replace', () => resourceHarness(async (api, c) => {
-  expect(api.untrack(api.route)).toMatchObject({ page: 'servers', section: 'c1', detail: 'settings', item: 'power' });
-  expect(c.location.hash).toBe('#/servers/c1/settings/power');
+  expect(api.untrack(api.route)).toMatchObject({ page: 'servers', section: 'c1', detail: 'settings', item: 'startup' });
+  expect(c.location.hash).toBe('#/servers/c1/settings/startup');
   expect(c.history.state).toEqual({ vesta: 2, from: '/servers' });
   for (const [old, target] of Object.entries(legacyTabs)) {
     const [detail, item] = target ? target.split('/') : [];

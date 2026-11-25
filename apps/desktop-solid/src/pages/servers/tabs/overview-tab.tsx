@@ -15,6 +15,8 @@ import type { ServerSnapshot } from '../../../features/servers/native';
 import { OverviewGraphs } from './overview-graphs';
 import { Sensitive, ServerErrorNote } from '../parts';
 import { PlayOnServerCard, canGetModpack, useClientPackOffer } from '../pack/get-modpack';
+import { ServerStorageDetail } from '../server-storage';
+import { Icon } from '../../../components/icon';
 
 /** The server's home; "Show all" on Recent tasks opens the full history in its place. */
 export function OverviewTab(props: { snapshot: ServerSnapshot }) {
@@ -47,6 +49,10 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
     return name && current.loaderVersion ? `${name} ${current.loaderVersion}` : name;
   };
   const offer = useClientPackOffer(() => props.snapshot);
+  // Nothing until the pack answer is in, so the play card never replaces another card.
+  const packCard = () => (offer.known() && props.snapshot.pack && !offer.offers() ? props.snapshot.pack : null);
+  // The disk this server uses, read from the server itself, for people who may see it.
+  const storageVisible = () => agentReachable(props.snapshot) && gate(props.snapshot.capabilities, 'storage.view') === 'allowed';
   /** Warnings beyond the one the header strip already shows. */
   const warnings = () => extraWarnings(props.snapshot, headerNotice(props.snapshot, now(), serverPressure(id())));
 
@@ -64,9 +70,12 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
         <Show when={canGetModpack(props.snapshot) && offer.offers()}>
           <PlayOnServerCard snapshot={props.snapshot} />
         </Show>
-        <Show when={props.snapshot.pack && !offer.offers() ? props.snapshot.pack : null}>
-          {(pack) => (
-            <section data-vesta="server-cards">
+      </Show>
+
+      <Show when={packCard() || storageVisible()}>
+        <section data-vesta="server-cards">
+          <Show when={packCard()}>
+            {(pack) => (
               <article data-vesta="server-stat">
                 <h2>{t('servers.overview.pack')}</h2>
                 <Show when={pack().status === 'published'} fallback={<p data-vesta="server-muted">{t('servers.overview.pack-unpublished')}</p>}>
@@ -77,9 +86,23 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
                 </Show>
                 <PackActions snapshot={props.snapshot} />
               </article>
-            </section>
-          )}
-        </Show>
+            )}
+          </Show>
+          <Show when={storageVisible()}>
+            <article data-vesta="server-stat" data-card="storage">
+              <h2>{t('vesta-server.storage.title')}</h2>
+              <ServerStorageDetail connectionId={props.snapshot.connection.id} compact />
+              <Show when={gate(props.snapshot.capabilities, 'files.list') === 'allowed'}>
+                <div data-vesta="server-stat-actions">
+                  <Button size="sm" variant="outline" icon={<Icon name="icons/content/folder" />}
+                    onClick={() => transitionTo(`/servers/${encodeURIComponent(props.snapshot.connection.id)}/files`)}>
+                    {t('servers.overview.open-files')}
+                  </Button>
+                </div>
+              </Show>
+            </article>
+          </Show>
+        </section>
       </Show>
 
       <Show when={metricsAllowed()}>

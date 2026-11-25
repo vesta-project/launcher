@@ -29,7 +29,7 @@ export function ActivityRow(props: { operation: ServerOperation; now: number; co
   const description = () => describeOperation(props.operation);
   const when = () => age(props.operation.createdAtMs, props.now);
   const actorName = () => t(description().actor.message, description().actor.args);
-  const automated = () => props.operation.actor?.kind === 'workflow' || props.operation.actor?.kind === 'system';
+  const automated = () => description().event || props.operation.actor?.kind === 'workflow' || props.operation.actor?.kind === 'system';
   const action = () => {
     const current = description();
     const args = { ...current.action.args, ...(current.duration ? { time: t(current.duration.message, { count: current.duration.count }) } : {}) };
@@ -44,7 +44,9 @@ export function ActivityRow(props: { operation: ServerOperation; now: number; co
       </span>
       <div data-vesta="server-activity-body">
         <p data-vesta="server-activity-line">
-          <strong>{actorName()}</strong> {action()}
+          <Show when={!description().event} fallback={<strong>{action()}</strong>}>
+            <strong>{actorName()}</strong> {action()}
+          </Show>
         </p>
         <Show when={description().command}>
           {(command) => <code data-vesta="server-activity-command">{command()}</code>}

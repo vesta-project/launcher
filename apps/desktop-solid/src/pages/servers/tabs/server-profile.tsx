@@ -1,5 +1,5 @@
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
-import { IconPicker, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
+import { Button, IconPicker, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
 import { Show, createMemo, createSignal } from 'solid-js';
 import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
@@ -10,7 +10,8 @@ import { normalizeServerIcon } from '../../../features/servers/icon-image';
 import { defaultInstanceIcons } from '../../../features/instances/icon-catalog';
 import { IntentMemo } from '../../../features/servers/model';
 import { seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { brandingResource, eulaResource } from '../../../features/servers/server-resources';
+import { brandingResource, eulaResource, motdPolicyResource } from '../../../features/servers/server-resources';
+import { syncGameIcon } from '../../../features/servers/game-icon';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { serverCommand, serverIcon, setServerIcon } from '../../../features/servers/store';
 import { ServerErrorNote } from '../parts';
@@ -62,6 +63,8 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     try {
       seedServerResource(id(), brandingResource, await serverCommand((client) => client.updateBranding(id(), changes, current.revision, intentId)));
       textIntents.settle();
+      // Art made from the name follows a rename, in the launcher and in Minecraft's list.
+      if (changes.name !== undefined && !iconPng()) void followInGame(shownIcon(null, changes.name), { previous: shownIcon(null, current.name) });
       discard();
       toast.show({ title: t('servers.profile.saved'), tone: 'success' });
     } catch (reason) {
@@ -78,13 +81,32 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
   const reconcileIcon = async () => {
     try { setServerIcon(id(), await serverCommand((client) => client.icon(id()))); } catch { /* keep the cached icon */ }
   };
+  /** What the launcher shows for this server: its own icon, or the art made from `name`. */
+  const shownIcon = (png: string | null, name?: string) =>
+    png ? `data:image/png;base64,${png}` : serverArt(props.snapshot.connection.serverId || id(), initials(name ?? branding.value()?.name ?? props.snapshot.connection.name));
+  const iconPng = () => serverIcon(id())?.replace(/^data:image\/png;base64,/, '') ?? null;
+  // Minecraft's own server list (while Vesta Server answers for it) follows the launcher's icon.
+  const motd = useServerResource(id, motdPolicyResource, { enabled: canEdit });
+  const [gameIconBusy, setGameIconBusy] = createSignal(false, { name: 'server-profile:game-icon-busy' });
+  const followInGame = async (next: string, options: { previous?: string | null; force?: boolean }) => {
+    setGameIconBusy(true);
+    try {
+      const result = await syncGameIcon(id(), next, options);
+      if (result === 'too-big') toast.show({ title: t('servers.profile.game-icon-too-big'), tone: 'warning' });
+      else if (options.force && result === 'set') toast.show({ title: t('servers.profile.game-icon-set'), tone: 'success' });
+    } catch {
+      toast.show({ title: t('servers.profile.game-icon-failed'), tone: 'warning' });
+    } finally { setGameIconBusy(false); }
+  };
   const writeIcon = async (run: (intentId: string) => Promise<void>, key: unknown, next: string | null) => {
     const intentId = iconIntents.idFor(key);
+    const before = shownIcon(iconPng());
     setBusy(true); setError(null);
     try {
       await run(intentId);
       iconIntents.settle();
       setServerIcon(id(), next);
+      void followInGame(shownIcon(next), { previous: before });
     } catch (reason) {
       const failure = reason as ServerCommandError;
       iconIntents.settle(failure);
@@ -103,7 +125,7 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     await writeIcon((intentId) => serverCommand((client) => client.setIcon(id(), png, intentId)), { set: png }, png);
   };
   const clear = () => writeIcon((intentId) => serverCommand((client) => client.clearIcon(id(), intentId)), { clear: true }, null);
-  const fallbackArt = () => serverArt(props.snapshot.connection.serverId || id(), initials(branding.value()?.name ?? props.snapshot.connection.name));
+  const fallbackArt = () => shownIcon(null);
   /** A built-in icon is redrawn into the PNG the server stores, like an upload. "generated" clears it. */
   const chooseIcon = async (value: string) => {
     if (value === 'current' || busy()) return;
@@ -168,6 +190,14 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
               </div>
             </div>
             <p data-vesta="server-identity-help">{t('servers.profile.icon-description')}</p>
+            {/* Servers set up before the in-game icon followed this one still show Vesta Server's plain icon. */}
+            <Show when={canEdit() && motd.value() && !motd.value()!.document.normalIconPng}>
+              <SettingRow label={t('servers.profile.game-icon')} description={t('servers.profile.game-icon-help')}>
+                <Button size="sm" variant="outline" disabled={gameIconBusy()} onClick={() => void followInGame(shownIcon(iconPng()), { force: true })}>
+                  {t('servers.profile.game-icon-use')}
+                </Button>
+              </SettingRow>
+            </Show>
             <div data-vesta="server-setting-block">
               <div data-vesta="setting-row-copy">
                 <span data-vesta="setting-row-label">{t('servers.profile.description')}</span>

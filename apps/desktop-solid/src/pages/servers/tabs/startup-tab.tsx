@@ -19,9 +19,7 @@ import { SLEEP_BOUNDS, type OnAgentStart, type SleepPolicy, type StartupPatch } 
 import { AGENT_START_CHOICES, agentStartAllowed, agentStartChoice, liveBlocker, sleepBlockerCopy, type AgentStartChoice } from '../../../features/servers/sleep-model';
 import { Icon } from '../../../components/icon';
 import { ServerErrorNote } from '../parts';
-import { SaveBar, SettingsColumns, SettingsPage, SettingsPanel } from '../settings-parts';
-import { PowerPanel } from '../power-panel';
-import { ServerStorageDetail } from '../server-storage';
+import { SaveBar, SettingsPage, SettingsPanel } from '../settings-parts';
 import { powerSupported } from '../../../features/servers/power';
 
 const agentStartLabels: Record<AgentStartChoice, MessageId> = {
@@ -32,11 +30,12 @@ const agentStartLabels: Record<AgentStartChoice, MessageId> = {
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
- * Power: whether the server is on, how it starts, when Minecraft sleeps and wakes, and the
- * disk it uses. Sleep and startup share one save bar; each saves against its own revision.
- * The server list message for each state is in General.
+ * Startup and sleep: what Minecraft does when Vesta Server starts and when it sleeps and wakes.
+ * Sleep and startup share one save bar; each saves against its own revision. On and off is in
+ * the header menu, the disk it uses is on the Overview, and the server list message for each
+ * state is in General.
  */
-export function PowerSection(props: { snapshot: ServerSnapshot }) {
+export function StartupSection(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const canEdit = () => gate(props.snapshot.capabilities, 'config.edit') === 'allowed';
   const sleep = useServerResource(id, sleepPolicyResource);
@@ -188,91 +187,77 @@ export function PowerSection(props: { snapshot: ServerSnapshot }) {
     );
   };
 
-  // The disk this server uses, for people who may see it; beside the controls on wide panes.
-  const storagePanel = () => (
-    <Show when={gate(props.snapshot.capabilities, 'storage.view') === 'allowed'}>
-      <SettingsPanel title={t('vesta-server.storage.title')} name="storage">
-        <div data-vesta="server-setting-block">
-          <ServerStorageDetail connectionId={props.snapshot.connection.id} />
-        </div>
-      </SettingsPanel>
-    </Show>
-  );
-
   return (
     <SettingsPage saveBar={
       <SaveBar show={dirtyCount() > 0} label={t('server-settings.unsaved', { count: dirtyCount() })} busy={busy()}
         disabled={sleepRevision.conflict() || !canEdit()} onDiscard={discard} onSave={() => void save()} />
     }>
-      <PowerPanel snapshot={props.snapshot} />
-      <SettingsColumns aside={storagePanel()}>
-        <Show when={!legacyStartup()}>{startupPanel()}</Show>
-        <SettingsPanel title={t('servers.presence.sleep')} name="sleep" action={
-          <Show when={sleepNow()}>{copy => (
-            <span data-vesta="server-sleep-now" data-kind={copy().kind} role="status">
-              <Icon name={copy().kind === 'asleep' ? 'icons/status/moon' : copy().kind === 'counting' ? 'icons/content/timer' : 'icons/status/info'} size={14} />
-              <span>{t(copy().message, copy().args)}</span>
-            </span>
-          )}</Show>
-        }>
-          <EditConflictNotice id={id()} resource="sleep-policy" show={sleepRevision.conflict()} current={sleep.value()} onReview={sleepRevision.review} />
-          <ServerErrorNote error={sleepError() ?? sleep.error()} onRetry={() => void sleep.refresh()} />
-          <Show when={policy()} fallback={<Show when={!sleep.error()}><Skeleton height={160} radius={0} /></Show>}>
-            {(current) => (
-              <div data-vesta="settings-panel-body">
-                <SettingRow label={t('servers.presence.sleep-enabled')} description={t('servers.presence.sleep-enabled-help')}>
-                  <Toggle size="sm" aria-label={t('servers.presence.sleep-enabled')} disabled={!canEdit()} checked={current().enabled} onChange={(value: boolean) => patchSleep({ enabled: value })} />
-                </SettingRow>
-                <Show when={current().enabled}>
-                  <div data-vesta="settings-reveal">
-                    <SettingRow label={t('servers.presence.idle')} description={t('servers.presence.idle-help')}>
-                      <NumberField size="sm" aria-label={t('servers.presence.idle')} disabled={!canEdit()} value={minutes()} min={1} max={SLEEP_BOUNDS.idleSeconds[1] / 60}
-                        onChange={(value: number) => patchSleep({ idleSeconds: Math.round(value) * 60 })} />
-                    </SettingRow>
-                    <SettingRow label={t('servers.presence.warning')} description={t('servers.presence.warning-help')}>
-                      <NumberField size="sm" aria-label={t('servers.presence.warning')} disabled={!canEdit()} value={current().warningSeconds} min={SLEEP_BOUNDS.warningSeconds[0]} max={SLEEP_BOUNDS.warningSeconds[1]}
-                        onChange={(value: number) => patchSleep({ warningSeconds: Math.round(value) })} />
-                    </SettingRow>
-                  </div>
-                </Show>
-                <SettingRow label={t('servers.presence.offline-status')} description={t('servers.presence.offline-status-help')}>
-                  <Toggle size="sm" aria-label={t('servers.presence.offline-status')} disabled={!canEdit()} checked={current().offlineStatus}
-                    onChange={(value: boolean) => { if (!value && startupView()?.onAgentStart === 'sleep') patchStartup({ onAgentStart: 'stay_stopped' }); patchSleep({
-                      offlineStatus: value, wakeOnJoin: value && current().wakeOnJoin,
-                      // The agent refuses to sleep at startup without the responder.
-                      ...(value || agentStart() !== 'sleep' ? {} : { onAgentStart: 'stay_stopped' as const }),
-                    }); }} />
-                </SettingRow>
-                <SettingRow label={t('servers.presence.wake')} description={current().offlineStatus ? t('servers.presence.wake-help') : t('servers.presence.wake-needs')}>
-                  <Toggle size="sm" aria-label={t('servers.presence.wake')} disabled={!canEdit() || !current().offlineStatus} checked={current().wakeOnJoin}
-                    onChange={(value: boolean) => patchSleep({ wakeOnJoin: value })} />
-                </SettingRow>
-                <Show when={current().wakeOnJoin}>
-                  <div data-vesta="settings-reveal">
-                    <SettingRow label={t('servers.presence.cooldown')} description={t('servers.presence.cooldown-help')}>
-                      <NumberField size="sm" aria-label={t('servers.presence.cooldown')} disabled={!canEdit()} value={current().startCooldownSeconds}
-                        min={SLEEP_BOUNDS.startCooldownSeconds[0]} max={SLEEP_BOUNDS.startCooldownSeconds[1]}
-                        onChange={(value: number) => patchSleep({ startCooldownSeconds: Math.round(value) })} />
-                    </SettingRow>
-                  </div>
-                </Show>
-                <Show when={legacyStartup()}>
-                <SettingRow label={t('servers.presence.agent-start')}
-                  description={current().offlineStatus ? t('servers.presence.agent-start-help') : `${t('servers.presence.agent-start-help')} ${t('servers.presence.agent-start-sleep-needs')}`}>
-                  <Select size="sm" aria-label={t('servers.presence.agent-start')} disabled={!canEdit()} value={agentStart()}
-                    onChange={(value) => {
-                      if (value === agentStart()) return;
-                      const choice = value as AgentStartChoice;
-                      patchSleep({ onAgentStart: choice === 'restore_previous' ? null : choice });
-                    }}
-                    options={AGENT_START_CHOICES.map((choice) => ({ value: choice, label: t(agentStartLabels[choice]), disabled: !agentStartAllowed(choice, current()) }))} />
-                </SettingRow>
-                </Show>
-              </div>
-            )}
-          </Show>
-        </SettingsPanel>
-      </SettingsColumns>
+      <Show when={!legacyStartup()}>{startupPanel()}</Show>
+      <SettingsPanel title={t('servers.presence.sleep')} name="sleep" action={
+        <Show when={sleepNow()}>{copy => (
+          <span data-vesta="server-sleep-now" data-kind={copy().kind} role="status">
+            <Icon name={copy().kind === 'asleep' ? 'icons/status/moon' : copy().kind === 'counting' ? 'icons/content/timer' : 'icons/status/info'} size={14} />
+            <span>{t(copy().message, copy().args)}</span>
+          </span>
+        )}</Show>
+      }>
+        <EditConflictNotice id={id()} resource="sleep-policy" show={sleepRevision.conflict()} current={sleep.value()} onReview={sleepRevision.review} />
+        <ServerErrorNote error={sleepError() ?? sleep.error()} onRetry={() => void sleep.refresh()} />
+        <Show when={policy()} fallback={<Show when={!sleep.error()}><Skeleton height={160} radius={0} /></Show>}>
+          {(current) => (
+            <div data-vesta="settings-panel-body">
+              <SettingRow label={t('servers.presence.sleep-enabled')} description={t('servers.presence.sleep-enabled-help')}>
+                <Toggle size="sm" aria-label={t('servers.presence.sleep-enabled')} disabled={!canEdit()} checked={current().enabled} onChange={(value: boolean) => patchSleep({ enabled: value })} />
+              </SettingRow>
+              <Show when={current().enabled}>
+                <div data-vesta="settings-reveal">
+                  <SettingRow label={t('servers.presence.idle')} description={t('servers.presence.idle-help')}>
+                    <NumberField size="sm" aria-label={t('servers.presence.idle')} disabled={!canEdit()} value={minutes()} min={1} max={SLEEP_BOUNDS.idleSeconds[1] / 60}
+                      onChange={(value: number) => patchSleep({ idleSeconds: Math.round(value) * 60 })} />
+                  </SettingRow>
+                  <SettingRow label={t('servers.presence.warning')} description={t('servers.presence.warning-help')}>
+                    <NumberField size="sm" aria-label={t('servers.presence.warning')} disabled={!canEdit()} value={current().warningSeconds} min={SLEEP_BOUNDS.warningSeconds[0]} max={SLEEP_BOUNDS.warningSeconds[1]}
+                      onChange={(value: number) => patchSleep({ warningSeconds: Math.round(value) })} />
+                  </SettingRow>
+                </div>
+              </Show>
+              <SettingRow label={t('servers.presence.offline-status')} description={t('servers.presence.offline-status-help')}>
+                <Toggle size="sm" aria-label={t('servers.presence.offline-status')} disabled={!canEdit()} checked={current().offlineStatus}
+                  onChange={(value: boolean) => { if (!value && startupView()?.onAgentStart === 'sleep') patchStartup({ onAgentStart: 'stay_stopped' }); patchSleep({
+                    offlineStatus: value, wakeOnJoin: value && current().wakeOnJoin,
+                    // The agent refuses to sleep at startup without the responder.
+                    ...(value || agentStart() !== 'sleep' ? {} : { onAgentStart: 'stay_stopped' as const }),
+                  }); }} />
+              </SettingRow>
+              <SettingRow label={t('servers.presence.wake')} description={current().offlineStatus ? t('servers.presence.wake-help') : t('servers.presence.wake-needs')}>
+                <Toggle size="sm" aria-label={t('servers.presence.wake')} disabled={!canEdit() || !current().offlineStatus} checked={current().wakeOnJoin}
+                  onChange={(value: boolean) => patchSleep({ wakeOnJoin: value })} />
+              </SettingRow>
+              <Show when={current().wakeOnJoin}>
+                <div data-vesta="settings-reveal">
+                  <SettingRow label={t('servers.presence.cooldown')} description={t('servers.presence.cooldown-help')}>
+                    <NumberField size="sm" aria-label={t('servers.presence.cooldown')} disabled={!canEdit()} value={current().startCooldownSeconds}
+                      min={SLEEP_BOUNDS.startCooldownSeconds[0]} max={SLEEP_BOUNDS.startCooldownSeconds[1]}
+                      onChange={(value: number) => patchSleep({ startCooldownSeconds: Math.round(value) })} />
+                  </SettingRow>
+                </div>
+              </Show>
+              <Show when={legacyStartup()}>
+              <SettingRow label={t('servers.presence.agent-start')}
+                description={current().offlineStatus ? t('servers.presence.agent-start-help') : `${t('servers.presence.agent-start-help')} ${t('servers.presence.agent-start-sleep-needs')}`}>
+                <Select size="sm" aria-label={t('servers.presence.agent-start')} disabled={!canEdit()} value={agentStart()}
+                  onChange={(value) => {
+                    if (value === agentStart()) return;
+                    const choice = value as AgentStartChoice;
+                    patchSleep({ onAgentStart: choice === 'restore_previous' ? null : choice });
+                  }}
+                  options={AGENT_START_CHOICES.map((choice) => ({ value: choice, label: t(agentStartLabels[choice]), disabled: !agentStartAllowed(choice, current()) }))} />
+              </SettingRow>
+              </Show>
+            </div>
+          )}
+        </Show>
+      </SettingsPanel>
     </SettingsPage>
   );
 }

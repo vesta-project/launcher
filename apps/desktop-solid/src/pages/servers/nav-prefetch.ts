@@ -85,7 +85,7 @@ registerServerPrefetch('software', (snapshot) => {
   }).catch(() => {});
   prefetchServerResource(snapshot.connection.id, softwareJobsResource);
 });
-registerServerPrefetch('power', (snapshot) => {
+registerServerPrefetch('startup', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, sleepPolicyResource);
   prefetchServerResource(snapshot.connection.id, startupResource);
 });

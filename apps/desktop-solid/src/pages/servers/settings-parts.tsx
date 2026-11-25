@@ -1,4 +1,4 @@
-// The few pieces every server settings section is built from, so General, Gameplay, Power,
+// The few pieces every server settings section is built from, so General, Gameplay, Startup and sleep,
 // Backups and Access read as one page type: titled panels, collapsible groups, a
 // search field and the floating save bar.
 import { Button, IconButton, TextField, toast } from '@vesta/ui';

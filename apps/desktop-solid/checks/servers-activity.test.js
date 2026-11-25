@@ -18,7 +18,20 @@ describe('[activity] tasks say who did what, exactly', () => {
   });
   test('automation and older agents without details still read sensibly', () => {
     expect(describeOperation(op({ actor: { kind: 'workflow', name: 'Nightly restart' }, summary: { kind: 'lifecycle', action: 'restart', targetGeneration: null, resultGeneration: null } }))).toMatchObject({ actor: { message: 'servers.activity.actor-workflow', args: { name: 'Nightly restart' } }, action: { message: 'servers.task.restart' } });
-    expect(describeOperation(op({ intent: 'lifecycle.stop' }))).toMatchObject({ actor: { message: 'servers.activity.actor-unknown' }, action: { message: 'servers.intent.stop' } });
+    expect(describeOperation(op({ intent: 'lifecycle.stop' }))).toMatchObject({ actor: { message: 'servers.activity.actor-unknown' }, action: { message: 'servers.task.stop' } });
+  });
+  test('Vesta Server is named as itself, never by its internal name', () => {
+    const system = { kind: 'system', name: 'Vesta agent' };
+    expect(describeOperation(op({ actor: system, summary: { kind: 'console.command', command: 'say hi' } })).actor).toEqual({ message: 'servers.activity.actor-system' });
+    expect(describeOperation(op({ actor: { kind: 'workflow', name: 'Vesta automation' } })).actor).toEqual({ message: 'servers.activity.actor-schedule' });
+  });
+  test('tasks without a summary say what happened from their kind or outcome', () => {
+    const system = { kind: 'system', name: 'Vesta agent' };
+    expect(describeOperation(op({ actor: system, kind: 'lifecycle.sleep' })).action).toEqual({ message: 'servers.task.sleep' });
+    expect(describeOperation(op({ actor: system, summary: { kind: 'lifecycle', action: 'wake', targetGeneration: null, resultGeneration: null } })).action).toEqual({ message: 'servers.task.wake' });
+    expect(describeOperation(op({ actor: system, kind: 'other', outcome: 'process_exited' }))).toMatchObject({ action: { message: 'servers.task.minecraft-exited' }, event: true, outcome: null });
+    expect(describeOperation(op({ actor: system, kind: 'other' })).action).toEqual({ message: 'servers.task.other' });
+    expect(describeOperation(op({ summary: { kind: 'purged' }, kind: 'lifecycle.stop' })).action).toEqual({ message: 'servers.task.stop' });
   });
   test('ban lengths use the largest whole unit', () => {
     expect(banDuration(3600)).toEqual({ message: 'servers.age.hours', count: 1 });
