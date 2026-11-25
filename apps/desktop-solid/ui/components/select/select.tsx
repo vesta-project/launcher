@@ -1,6 +1,6 @@
 import { Select as KobalteSelect } from "@kobalte/core/select";
 import type { JSX } from "@solidjs/web";
-import { children, createMemo, createSignal, For, Show, untrack, useContext } from "solid-js";
+import { children, createMemo, createSignal, For, onCleanup, Show, untrack, useContext } from "solid-js";
 import { LONG_LIST, PAGE_SIZE, boundOptions, nearEnd } from "../combobox/options";
 import type { ControlSize } from "../../foundation/types";
 import { CheckGlyph, ChevronDownGlyph } from "../../internal/icons";
@@ -82,6 +82,15 @@ export function Select(props: SelectProps) {
     { name: "selectFitLabels" },
   );
   const hasIcons = createMemo(() => options().some((option) => option.icon != null), { name: "selectHasIcons" });
+  // Kobalte picks an option on pointer up. When the list opens under the pointer (a press near
+  // the window edge, or a trigger that moved while it opened), the press that opened it would
+  // pick or close it on release. The release of the opening press never selects.
+  let content: HTMLElement | undefined;
+  const ignoreOpeningRelease = (event: PointerEvent) => {
+    window.removeEventListener("pointerup", ignoreOpeningRelease, true);
+    if (content?.contains(event.target as Node)) event.stopPropagation();
+  };
+  onCleanup(() => window.removeEventListener("pointerup", ignoreOpeningRelease, true));
   const revealMore = (event: Event & { currentTarget: HTMLDivElement }) => {
     const size = untrack(pageSize);
     if (size !== undefined && size * untrack(pages) < untrack(options).length && nearEnd(event.currentTarget)) {
@@ -155,6 +164,7 @@ export function Select(props: SelectProps) {
       <KobalteSelect.Trigger
         data-vesta="field-control"
         aria-label={props["aria-label"]}
+        onPointerDown={() => window.addEventListener("pointerup", ignoreOpeningRelease, true)}
       >
         <span data-vesta="select-value-box">
           <KobalteSelect.Value<SelectOption> data-vesta="select-value">
@@ -196,7 +206,7 @@ export function Select(props: SelectProps) {
         </KobalteSelect.ErrorMessage>
       </Show>
       <KobalteSelect.Portal mount={mount}>
-        <KobalteSelect.Content data-vesta="select-content" onScroll={revealMore} data-vesta-popover-owner={popoverOwners.join(' ') || undefined}>
+        <KobalteSelect.Content ref={(element: HTMLElement) => { content = element; }} data-vesta="select-content" onScroll={revealMore} data-vesta-popover-owner={popoverOwners.join(' ') || undefined}>
           <KobalteSelect.Listbox data-vesta="select-listbox" />
         </KobalteSelect.Content>
       </KobalteSelect.Portal>
