@@ -28,7 +28,10 @@ import { t } from '../../localization';
 import { openInstallSource } from '../create/install-navigation';
 import { openExternal } from '../../features/links/external-links';
 import { canTargetInstance } from '../../features/browse/install-targets';
-import { offerModpack } from '../../features/servers/modpack-handoff';
+import { clearModpackPick, offerModpack } from '../../features/servers/modpack-handoff';
+import { modpackPath, serverModpackPath } from '../../features/servers/modpack-area-model';
+import { visibleSections } from '../../features/servers/shell-model';
+import { serverSnapshot, serversLoaded } from '../../features/servers/store';
 import { navigate } from '../../app/router';
 
 /** The project waiting for an instance choice; the picker dialog is open while this is set. */
@@ -94,6 +97,9 @@ export function openLocalPackInstall(
  * A modpack chosen for a server target. The server's Modpack area takes it from here: use it as
  * the server's modpack (a provider pointer, nothing hosted) and/or install it on the server
  * through the reviewed `packInstallPlan`/`packInstallApply` flow.
+ *
+ * Server installs land on Settings → Software; client-pack installs on the Modpack tab. The pick
+ * is only kept once the server is known, so a missing route does not leave a stale install draft.
  */
 export function installModpackOnServer(
   project: ResourceProject,
@@ -102,15 +108,35 @@ export function installModpackOnServer(
 ): void {
   if (project.source !== 'modrinth' && project.source !== 'curseforge') return;
   const target = untrack(serverTarget);
-  if (!target || target.id !== server.id || !(untrack(serverDestinationHint) === 'modpack' ? target.canEditPack : target.canInstallModpack)) {
+  const forClient = untrack(serverDestinationHint) === 'modpack';
+  if (!target || target.id !== server.id || !(forClient ? target.canEditPack : target.canInstallModpack)) {
     setNotice({ tone: 'danger', text: t('server-pack.link-no-permission') });
     return;
   }
+  // Avoid encoding the id: server routes match the store key as-is (same as serverModpackPath).
+  const path = forClient ? modpackPath(server.id, 'overview') : serverModpackPath(server.id);
+  const snapshot = untrack(() => serverSnapshot(server.id));
+  if (untrack(serversLoaded) && !snapshot) {
+    clearModpackPick(server.id);
+    setNotice({ tone: 'danger', text: t('servers.not-found') });
+    return;
+  }
+  // Older hosts may lack Settings → Software; do not keep a pick the UI cannot open.
+  if (!forClient && snapshot && !visibleSections(snapshot).some((section) => section.id === 'software')) {
+    clearModpackPick(server.id);
+    setNotice({ tone: 'warning', text: t('servers.error.unsupported') });
+    return;
+  }
   offerModpack({
-    destination: untrack(serverDestinationHint), serverId: server.id, provider: project.source, projectId: project.id, versionId: pinned?.id ?? null,
-    name: project.name, iconUrl: project.icon_url,
+    destination: forClient ? 'modpack' : 'server',
+    serverId: server.id,
+    provider: project.source,
+    projectId: project.id,
+    versionId: pinned?.id ?? null,
+    name: project.name,
+    iconUrl: project.icon_url,
   });
-  navigate(`/servers/${encodeURIComponent(server.id)}/${untrack(serverDestinationHint) === 'modpack' ? 'pack/client' : 'pack'}`);
+  navigate(path);
 }
 
 export function reportOutcome(project: ResourceProject, instanceName: string, outcome: InstallOutcome) {

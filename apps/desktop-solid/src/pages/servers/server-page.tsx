@@ -1,6 +1,6 @@
 import { ModpackTab } from './pack/modpack-tab';
 import { Button, Tab, TabList, TabPanel, Tabs } from '@vesta/ui';
-import { For, Show, createEffect, createMemo, createSignal, untrack, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import { Board } from '../../components/board';
 import { EmptyState } from '../../components/empty-state';
@@ -22,6 +22,8 @@ import {
 } from '../../features/servers/shell-model';
 import { putSnapshot, removeServer, serverCommand, serverSnapshot, serversLoaded, useServerTopic } from '../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
+import { clearModpackPick } from '../../features/servers/modpack-handoff';
+import { openInstallReview } from '../../features/servers/pack-install-store';
 import { BackupsTab } from './tabs/backups-tab';
 import { ConsoleTab } from './tabs/console-tab';
 import { FilesTab } from './tabs/files-tab';
@@ -49,6 +51,19 @@ const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; 
 /** A sidebar row: an entry, or the heading that starts a group. */
 type NavItem = { key: string; entry: ServerNavEntry; heading?: undefined } | { key: string; heading: MessageId; entry?: undefined };
 
+/** Drop a Browse install handoff that landed on a missing server, so it cannot leak into a later visit. */
+function MissingServer(props: { id: string }) {
+  onSettled(() => {
+    clearModpackPick(props.id);
+    openInstallReview(props.id, null);
+  });
+  return (
+    <EmptyState icon="icons/rail/servers" title={t('servers.not-found')}>
+      <Button onClick={() => transitionTo('/servers')}>{t('servers.done.all-servers')}</Button>
+    </EmptyState>
+  );
+}
+
 export function ServerWorkspace(props: { id: string }) {
   return (
     <Show
@@ -56,9 +71,7 @@ export function ServerWorkspace(props: { id: string }) {
       fallback={
         <Board>
           <Show when={serversLoaded()}>
-            <EmptyState icon="icons/rail/servers" title={t('servers.not-found')}>
-              <Button onClick={() => transitionTo('/servers')}>{t('servers.done.all-servers')}</Button>
-            </EmptyState>
+            <MissingServer id={props.id} />
           </Show>
         </Board>
       }
