@@ -23,6 +23,15 @@
     transition-delay: 0ms;
     scroll-behavior: auto;
   }
+  /* Busy spinners are the only sign that work is still going, so they keep turning, just
+     slowly. Without this the rule above stops every spinner after one frame (Windows turns
+     on reduced motion when "Animation effects" is off). */
+  html[data-vesta-reduced-motion] :is([data-vesta$="spinner"], .install-import-spinner),
+  html[data-vesta-reduced-motion] :is([data-vesta="status-pill"], [data-vesta="titlebar-status-item"])[data-indeterminate]
+    :is([data-vesta="status-pill-ring-value"], [data-vesta="titlebar-update-ring-value"]) {
+    animation-duration: 2.4s;
+    animation-iteration-count: infinite;
+  }
   html[data-vesta-reduced-motion]
     :where([data-vesta="instance-header-main"], [data-vesta="instance-header-icon"]) {
     transition: none;
