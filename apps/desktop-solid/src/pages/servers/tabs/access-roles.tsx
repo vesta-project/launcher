@@ -60,8 +60,27 @@ const failureText = (error: ServerCommandError) => {
 
 /** Wide enough to show a role's abilities beside the list. */
 const WIDE_PX = 560;
-/** Room kept under the side-by-side frame so the card's edge shows. */
-const FIT_GAP_PX = 16;
+/**
+ * Everything the pane lays out under `element`: later siblings at each level, the ancestors'
+ * bottom padding and borders, and the pane's own bottom padding (room it keeps for the save
+ * bar). Out of flow siblings take no room.
+ */
+function spaceBelow(element: HTMLElement, pane: HTMLElement) {
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  let total = 0;
+  for (let node: HTMLElement = element; node !== pane && node.parentElement; node = node.parentElement) {
+    const parent = node.parentElement;
+    const style = getComputedStyle(parent);
+    const gap = /flex|grid/.test(style.display) ? px(style.rowGap) : 0;
+    total += px(getComputedStyle(node).marginBlockEnd) + px(style.paddingBlockEnd) + (parent === pane ? 0 : px(style.borderBlockEndWidth));
+    for (let sibling = node.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      const position = getComputedStyle(sibling).position;
+      if (position === 'absolute' || position === 'fixed') continue;
+      total += sibling.getBoundingClientRect().height + gap;
+    }
+  }
+  return total;
+}
 
 /**
  * The role list and server-layer catalog for one server. The remembered copy shows at once;
@@ -104,7 +123,7 @@ function useWide(px: number) {
       const pane = element.closest<HTMLElement>('[data-vesta="instance-settings-scroll"]');
       if (!pane) return;
       const top = element.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
-      element.style.setProperty('--server-roles-fit', `${Math.round(pane.clientHeight - top - FIT_GAP_PX)}px`);
+      element.style.setProperty('--server-roles-fit', `${Math.floor(pane.clientHeight - top - spaceBelow(element, pane))}px`);
     };
     observer = new ResizeObserver(() => measure?.());
     observer.observe(element);
