@@ -34,9 +34,13 @@ import { prefetchServerTarget, useServerNavPrefetch } from './nav-prefetch';
 import { FingerprintView, ServerErrorNote } from './parts';
 import { ServerHeader } from './server-header';
 import { ServerOfflinePane, ServerSettings } from './server-settings';
+import { ServerHoldLock, useServerHold } from './install-hold';
 import { ServerShellContext } from './shell-context';
 import '../../components/page-header.css';
 import '../library/instance/instance-page.css';
+
+/** Main tabs held while a modpack install or software change runs: they write the server's files. */
+const heldTabs: ReadonlySet<MainTabId> = new Set(['resources', 'files']);
 
 const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; flush: boolean }> = {
   overview: { view: OverviewTab, flush: false },
@@ -171,12 +175,13 @@ function ServerContent(props: { id: string }) {
   };
   const back = () => (canGoBack() ? history.back() : open(previousTab()));
   const blocked = () => snapshot().state.access === 'fingerprint_changed' || snapshot().state.access === 'credentials_rejected';
+  const hold = useServerHold(snapshot);
 
   return (
-    <ServerShellContext value={{ snapshot, openSection, openTab: open }}>
+    <ServerShellContext value={{ snapshot, openSection, openTab: open, hold }}>
       <Board fixed class="instance-board servers-workspace">
         <div data-vesta="instance-layout" ref={(element) => { layout = element; }}>
-          <ServerHeader snapshot={snapshot()} compact={settings()} onOpenSettings={openSettings} />
+          <ServerHeader snapshot={snapshot()} compact={settings()} onOpenSettings={openSettings} hold={hold()} />
           <Show when={activeTab() !== 'backups' && reachable()}>
             <ServerErrorNote error={backups.error()} onRetry={() => void backups.refresh()} />
           </Show>
@@ -218,7 +223,12 @@ function ServerContent(props: { id: string }) {
                       <Show when={activeEntry() === entry().value}>
                         <TabPanel forceMount value={entry().value} class={views[entry().tab.id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
                           <Show when={paneState(snapshot(), entry().tab) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
-                            <Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />
+                            {/* Tabs that write files wait for an install or software change to finish. */}
+                            <Show when={heldTabs.has(entry().tab.id)} fallback={<Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />}>
+                              <ServerHoldLock snapshot={snapshot()} hold={hold()}>
+                                <Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />
+                              </ServerHoldLock>
+                            </Show>
                           </Show>
                         </TabPanel>
                       </Show>

@@ -38,6 +38,7 @@ const args = {
   minecraft: "1.20.1",
   min: 2,
   name: "Test instance",
+  schedule: "Every day at 3:00 AM",
   path: "/tmp/folder",
   size: 18,
   source: "managed",

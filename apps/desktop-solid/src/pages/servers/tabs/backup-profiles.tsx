@@ -1,12 +1,15 @@
 import { refreshUnedited } from '../../../features/servers/edit-revision';
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
 import { Badge, Button, NumberField, SegmentedControl, Select, Skeleton, Switch, TextArea, TextField, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from '../../../components/icon';
 import { transitionTo } from '../../../app/transition';
 import { formatList, t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
+import {
+  fromEditorDraft, localOffsetMinutes, nextCronOccurrence, templateDraft,
+} from '../../../features/servers/automation-model';
 import {
   MAX_KEEP, MAX_PROFILES, diffCount, draftDiff, editDraft, keepsEverything, nextProfileName, parseList, profileProblems, retentionAdvanced,
   retentionForm, setupDraft, sizeBytes, sizeParts, SIZE_UNITS, suggestedProfile, usageShare, withRetention,
@@ -16,18 +19,28 @@ import { formatBytes } from '../../../features/servers/files-model';
 import type { BackupProfileStorage } from '../../../features/servers/native-manage';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
-import { IntentMemo } from '../../../features/servers/model';
-import { invalidateServerResources, useServerResource } from '../../../features/servers/resources';
+import { errorMessage } from '../../../features/servers/errors';
+import { IntentMemo, newIntentId } from '../../../features/servers/model';
+import { invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { backupConfigResource, backupStorageResource } from '../../../features/servers/server-resources';
 import { serverCommand } from '../../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { BackupConfigDraft, BackupConfiguration, BackupProfileConfig } from '../../../features/servers/native-backups-config';
+import type { WorkflowTrigger } from '../../../features/servers/native-automation';
 import { ServerErrorNote } from '../parts';
 import { SaveBar } from '../settings-parts';
-import { draftFromTemplate, handOffDraft } from './automation-shared';
+import { automationSelfResource, invalidateAutomation, workflowResource } from '../automation/resources';
+import { encodeItem, formatDateTime, handOffDraft, triggerText, warmTemplateDefaults } from './automation-shared';
 import { templateLabels } from '../automation/templates';
 import './backups-tab.css';
 import { BackupFileSelection } from '../backup-file-selection';
+
+/** What Turn on backups created besides the profile, when a schedule was started. */
+export interface BackupScheduleInfo {
+  workflowId: string;
+  trigger: WorkflowTrigger;
+  nextRunMs: number | null;
+}
 
 /** One profile while it is edited: list fields stay as typed text until saved. */
 interface Row { key: number; profile: BackupProfileConfig; scope: 'all' | 'some'; includeText: string; excludeText: string }
@@ -271,22 +284,67 @@ function useConfigSave(snapshot: () => ServerSnapshot, configuration: () => Back
   return { save, saving, error, stale, uncertain };
 }
 
-/** First-time setup starts with one suggested profile. */
-export function BackupSetup(props: { snapshot: ServerSnapshot; onEnabled: (profile: string) => void }) {
+/** Creates the nightly Automation workflow for a just-enabled profile, or null when it can't. */
+async function createNightlySchedule(id: string, profile: string): Promise<BackupScheduleInfo | null> {
+  const self = peekServerResource(id, automationSelfResource) ?? await readServerResource(id, automationSelfResource);
+  const draft = templateDraft('nightly-backup', {
+    name: t(templateLabels['nightly-backup'].name),
+    principalId: self.principalId,
+    offsetMinutes: localOffsetMinutes(),
+    profile,
+  });
+  const wire = fromEditorDraft(draft);
+  const result = await serverCommand((client) => client.automationWorkflowCreate(id, wire, true, newIntentId()));
+  const now = Date.now();
+  seedServerResource(id, workflowResource, {
+    id: result.workflowId,
+    name: wire.name,
+    enabled: true,
+    executionPrincipalId: wire.executionPrincipalId,
+    createdAtMs: now,
+    updatedAtMs: now,
+    revision: result.revision,
+    definition: wire.definition,
+    trigger: wire.definition.trigger,
+  }, result.workflowId);
+  invalidateAutomation(id);
+  const trigger = wire.definition.trigger;
+  return {
+    workflowId: result.workflowId,
+    trigger,
+    nextRunMs: trigger.kind === 'cron' ? nextCronOccurrence(trigger, now) : null,
+  };
+}
+
+/** First-time setup starts with one suggested profile and a nightly Automation schedule. */
+export function BackupSetup(props: {
+  snapshot: ServerSnapshot;
+  onEnabled: (profile: string, schedule: BackupScheduleInfo | null) => void;
+}) {
   const connection = stableConnectionId(() => props.snapshot);
   const config = useServerResource(connection, backupConfigResource);
   const [row, setRow] = createSignal<Row>(toRow(suggestedProfile()), { name: 'server-backup-setup:row' });
+  const [scheduling, setScheduling] = createSignal(false, { name: 'server-backup-setup:scheduling' });
   const saver = useConfigSave(() => props.snapshot, () => config.value(), () => config.refresh());
   const profile = () => fromRow(row());
   const valid = () => profileProblems(profile(), []).length === 0;
+  const canSchedule = () => gate(props.snapshot.capabilities, 'automation.manage') === 'allowed';
+  createEffect(() => canSchedule(), (allowed) => { if (allowed) warmTemplateDefaults(connection()); }, { name: 'server-backup-setup:warm' });
   const turnOn = async () => {
     const current = config.value();
-    if (!current || !valid()) return;
+    if (!current || !valid() || saver.saving() || scheduling()) return;
     const draft = { ...setupDraft(current), profiles: [profile()] };
-    if (await saver.save(draft)) {
-      toast.show({ title: t('servers.backup-setup.enabled-title'), tone: 'success' });
-      props.onEnabled(draft.profiles[0].name);
+    if (!(await saver.save(draft))) return;
+    const name = draft.profiles[0]!.name;
+    let schedule: BackupScheduleInfo | null = null;
+    if (canSchedule()) {
+      setScheduling(true);
+      try { schedule = await createNightlySchedule(props.snapshot.connection.id, name); }
+      catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'warning' }); }
+      finally { setScheduling(false); }
     }
+    toast.show({ title: t('servers.backup-setup.enabled-title'), tone: 'success' });
+    props.onEnabled(name, schedule);
   };
   return (
     <section data-vesta="settings-panel" data-server-panel="backup-setup">
@@ -299,12 +357,15 @@ export function BackupSetup(props: { snapshot: ServerSnapshot; onEnabled: (profi
           {(current) => (
             <>
               <ProfileFields connectionId={props.snapshot.connection.id} row={row()} others={[]} onChange={(patch) => setRow((value) => ({ ...value, ...patch }))} />
+              <Show when={canSchedule()}>
+                <p data-vesta="server-muted">{t('servers.backup-setup.will-schedule')}</p>
+              </Show>
               <Show when={saver.stale()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('servers.backup-setup.stale')}</p></Show>
               <Show when={saver.uncertain()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('servers.backup-setup.uncertain')}</p></Show>
               <footer data-vesta="backup-form-actions">
                 <StorageNote configuration={current()} />
-                <Button tone="accent" icon={<Icon name="icons/content/storage" />} disabled={saver.saving() || !valid()} onClick={() => void turnOn()}>
-                  {t(saver.saving() ? 'servers.backup-setup.turning-on' : saver.uncertain() ? 'servers.backup-setup.retry' : 'servers.backup-setup.turn-on')}
+                <Button tone="accent" icon={<Icon name="icons/content/storage" />} disabled={saver.saving() || scheduling() || !valid()} onClick={() => void turnOn()}>
+                  {t(saver.saving() || scheduling() ? 'servers.backup-setup.turning-on' : saver.uncertain() ? 'servers.backup-setup.retry' : 'servers.backup-setup.turn-on')}
                 </Button>
               </footer>
             </>
@@ -315,26 +376,53 @@ export function BackupSetup(props: { snapshot: ServerSnapshot; onEnabled: (profi
   );
 }
 
-/** After setup: offer the nightly Automation template (pre-filled with the new profile). */
-export function BackupsEnabled(props: { snapshot: ServerSnapshot; profile: string; onDismiss: () => void; onRun: () => void }) {
+/** After setup: show the schedule that was created, or offer to create one when that failed. */
+export function BackupsEnabled(props: {
+  snapshot: ServerSnapshot;
+  profile: string;
+  schedule: BackupScheduleInfo | null;
+  onDismiss: () => void;
+  onRun: () => void;
+}) {
   const canSchedule = () => gate(props.snapshot.capabilities, 'automation.manage') === 'allowed';
-  const schedule = () => {
-    const id = props.snapshot.connection.id;
-    const draft = draftFromTemplate(id, 'nightly-backup', t(templateLabels['nightly-backup'].name));
-    // The template picks the first profile it finds; use the one just turned on.
-    handOffDraft({ ...draft, steps: draft.steps.map((step) => (step.action.kind === 'backup' ? { ...step, action: { ...step.action, profile: props.profile } } : step)) });
-    transitionTo(`/servers/${id}/automation/new`);
+  const id = () => props.snapshot.connection.id;
+  const editSchedule = () => {
+    const schedule = props.schedule;
+    if (schedule) transitionTo(`/servers/${id()}/automation/${encodeItem(schedule.workflowId)}`);
+  };
+  const body = () => {
+    const schedule = props.schedule;
+    if (schedule?.trigger.kind === 'cron') {
+      return t('servers.backup-setup.enabled-scheduled', {
+        name: props.profile,
+        schedule: triggerText(schedule.trigger),
+        time: schedule.nextRunMs ? formatDateTime(schedule.nextRunMs) : t('servers.backup-setup.next-run-unknown'),
+      });
+    }
+    return t('servers.backup-setup.enabled-body', { name: props.profile });
   };
   return (
     <div data-vesta="server-callout" data-tone="success" role="status" data-server-backups-enabled>
-      <p><strong>{t('servers.backup-setup.enabled-title')}</strong> {t('servers.backup-setup.enabled-body', { name: props.profile })}</p>
+      <p><strong>{t('servers.backup-setup.enabled-title')}</strong> {body()}</p>
       <div data-vesta="server-backup-actions">
         <Button size="sm" variant="ghost" onClick={props.onDismiss}>{t('servers.backup-setup.dismiss')}</Button>
         <Show when={gate(props.snapshot.capabilities, 'backups.create') === 'allowed'}>
           <Button size="sm" variant="outline" onClick={props.onRun}>{t('servers.backups.run')}</Button>
         </Show>
-        <Show when={canSchedule()}>
-          <Button size="sm" tone="accent" icon={<Icon name="icons/content/timer" />} onClick={schedule}>{t('servers.backup-setup.schedule')}</Button>
+        <Show when={props.schedule}>
+          <Button size="sm" tone="accent" icon={<Icon name="icons/content/timer" />} onClick={editSchedule}>{t('servers.backup-setup.edit-schedule')}</Button>
+        </Show>
+        <Show when={!props.schedule && canSchedule()}>
+          <Button size="sm" tone="accent" icon={<Icon name="icons/content/timer" />} onClick={() => {
+            const draft = templateDraft('nightly-backup', {
+              name: t(templateLabels['nightly-backup'].name),
+              principalId: peekServerResource(id(), automationSelfResource)?.principalId ?? '',
+              offsetMinutes: localOffsetMinutes(),
+              profile: props.profile,
+            });
+            handOffDraft(draft);
+            transitionTo(`/servers/${id()}/automation/new`);
+          }}>{t('servers.backup-setup.schedule')}</Button>
         </Show>
       </div>
     </div>

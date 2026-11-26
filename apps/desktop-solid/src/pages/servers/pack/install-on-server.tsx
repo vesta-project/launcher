@@ -10,7 +10,7 @@ import { initials, serverArt } from '../../../features/servers/art';
 import { gate } from '../../../features/servers/capabilities';
 import { lifecycleControls, newIntentId } from '../../../features/servers/model';
 import {
-  defaultInstallChoices, installWarning, installDecision, linkProvider, linkSourceKind, linkSourceLabel, offerToPlayers,
+  defaultInstallChoices, installWarning, linkProvider, linkSourceKind, linkSourceLabel, offerToPlayers,
   type ConflictChoice,
 } from '../../../features/servers/modpack-area-model';
 import {
@@ -28,6 +28,7 @@ import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
 import { useModpackArea, type InstallRequestSource } from './area';
+import { InstallChanges } from './install-changes';
 import { InstallJobProgress } from './install-job';
 
 const sourceKey = (source: PackInstallSource) => JSON.stringify(source);
@@ -215,7 +216,7 @@ export function InstallOnServerDialog(props: { request: InstallRequestSource }) 
           <div data-vesta="modpack-install-done" role="status">
             <span data-vesta="modpack-done-mark"><Icon name="icons/controls/check" size={20} /></span>
             <h4>{t('server-pack.install-complete')}</h4>
-            <Show when={result().decisions?.length}><details><summary>{t('server-pack.show-changes')}</summary><ul><For each={result().decisions}>{decision => <li>{installDecision(decision, t)}</li>}</For></ul></details></Show>
+            <Show when={result().decisions?.length}><InstallChanges decisions={result().decisions!} /></Show>
             <Show when={!update()}><OfferToPlayers /></Show>
           </div>
         )}

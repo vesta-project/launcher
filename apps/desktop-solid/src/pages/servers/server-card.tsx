@@ -19,7 +19,6 @@ import { KillDialog, StartKillQuick } from './kill';
 import { RemoveServerDialog } from './remove-dialog';
 import { hostListsOff } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
-import { PowerContextItem } from './power-menu';
 import { GetModpackDialog, canGetModpack, offersClientPack } from './pack/get-modpack';
 import '../../features/instances/instance-card.css';
 
@@ -155,7 +154,6 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
         <Show when={controls().primary === 'kill'}>
           <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
         </Show>
-        <PowerContextItem snapshot={props.snapshot} />
         <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={open}>{t('servers.open')}</ContextMenuItem>
         <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>
         <Show when={canGetModpack(props.snapshot) && offersClientPack(props.snapshot)}>

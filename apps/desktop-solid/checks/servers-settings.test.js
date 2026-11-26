@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   MOTD_KEY, diffChanges, groupRows, groupSummary, matchedByKey, matchesSearch, parseProperties, propertyDef, propertyGroups,
-  propertySchema, propertyScope, propertyScopes, propertySearchText, scopeShowsRaw, unreportedKeys,
+  propertySchema, propertyScope, propertyScopes, propertySearchText, scopeShowsRaw, settingsSearchIndex, unreportedKeys,
 } from '../src/features/servers/properties-model';
 import { activeCodesAt, applyMotdFormat, motdTokens, parseMotd, serializeMotd, stripMotdCodes } from '../src/features/servers/motd-model';
 import { banExpiry, filterCounts, filterPlayers, mergePlayers, playerChips, resolveWhitelistPlayer, shortUuid } from '../src/features/servers/player-manager';
@@ -52,6 +52,14 @@ describe('[game settings] grouping, essentials, search and change detection', ()
     expect(matchedByKey(rcon, 'Remote console port', '', 'rcon.port')).toBe(true);
     expect(matchedByKey(rcon, 'Remote console port', '', 'console')).toBe(false);
     expect(matchedByKey(rcon, 'Remote console port', '', '')).toBe(false);
+  });
+
+  test('nav search index covers every property section and skips the MOTD', () => {
+    expect(settingsSearchIndex.some((entry) => entry.key === MOTD_KEY)).toBe(false);
+    expect(settingsSearchIndex.find((entry) => entry.key === 'difficulty')).toMatchObject({ section: 'gameplay' });
+    expect(settingsSearchIndex.find((entry) => entry.key === 'hardcore')).toMatchObject({ section: 'world' });
+    expect(settingsSearchIndex.find((entry) => entry.key === 'enable-rcon')).toMatchObject({ section: 'advanced' });
+    expect(new Set(settingsSearchIndex.map((entry) => entry.section))).toEqual(new Set(['gameplay', 'world', 'advanced']));
   });
 
   test('group summaries count unsaved edits and values away from the default', () => {

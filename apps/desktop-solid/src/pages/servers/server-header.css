@@ -1,6 +1,6 @@
 /*
  * Server header additions over the shared instance header.
- * Hooks: [data-server-header] [data-header-fact] (status | address | secondary; data-power-off),
+ * Hooks: [data-server-header] [data-header-fact] (status | address | secondary), [data-vesta=server-header-state] (data-power-off),
  *        [data-vesta=server-header-address] (data-copied), [data-vesta=server-header-copied],
  *        [data-power-change] on the on and off strip while a switch is on its way
  *
@@ -62,8 +62,11 @@
     }
   }
 
-  [data-server-header] [data-header-fact="status"][data-power-off] {
-    gap: var(--vesta-space-1);
+  /* The state line: the sidebar's badge mark, then the state in words. */
+  [data-server-header] [data-vesta="server-header-state"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
     color: var(--vesta-color-media-text);
     font-weight: var(--vesta-weight-semibold);
   }

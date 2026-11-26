@@ -145,7 +145,48 @@
   }
   :where([data-vesta="server-settings-footnote"]) { margin: 0; padding-inline: var(--vesta-space-1); color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
 
+  /* ---- Nav search across every settings section ---- */
+  :where([data-vesta="instance-settings-nav"]) > :where([data-vesta="server-settings-search"]) {
+    flex: none;
+    max-inline-size: none;
+    margin-block-end: var(--vesta-space-2);
+  }
+  :where([data-vesta="server-settings-narrow-search"]) {
+    padding: var(--vesta-space-2) var(--vesta-space-3) 0;
+  }
+  :where([data-vesta="server-settings-narrow-search"]) > :where([data-vesta="server-settings-search"]) {
+    max-inline-size: none;
+  }
+  :where([data-vesta="server-settings-results"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    min-block-size: 0;
+  }
+  :where([data-vesta="server-settings-results"][data-narrow]) {
+    padding: var(--vesta-space-2) var(--vesta-space-3) var(--vesta-space-3);
+    overflow-y: auto;
+  }
+  :where([data-vesta="server-settings-hit-copy"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+  :where([data-vesta="server-settings-hit-copy"]) > small {
+    overflow: hidden;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    text-overflow: ellipsis;
+  }
+
   /* ---- Property rows: unsaved mark and the file key ---- */
+  :where([data-vesta="setting-row"][data-flash]) {
+    border-radius: var(--vesta-radius-sm);
+    outline: 2px solid color-mix(in oklab, var(--vesta-color-accent) 70%, transparent);
+    outline-offset: 2px;
+    background: color-mix(in oklab, var(--vesta-color-accent) 10%, transparent);
+  }
   :where([data-vesta="setting-row"][data-edited]) :where([data-vesta="setting-row-label"])::after {
     content: "";
     display: inline-block;

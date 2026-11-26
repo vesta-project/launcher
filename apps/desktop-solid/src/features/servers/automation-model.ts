@@ -161,6 +161,33 @@ export function cronFromSchedule(schedule: CronSchedule): string {
   return `${head} ${weekdayList(schedule.weekdays)}`;
 }
 
+/**
+ * The next wall-clock fire for a friendly daily/weekly cron in the trigger's offset, or
+ * null for custom expressions the builder does not recognize.
+ */
+export function nextCronOccurrence(trigger: Extract<WorkflowTrigger, { kind: 'cron' }>, fromMs = Date.now()): number | null {
+  const schedule = scheduleFromCron(trigger.expr);
+  if (!schedule) return null;
+  const offsetMs = trigger.utcOffsetMinutes * 60_000;
+  const local = fromMs + offsetMs;
+  const date = new Date(local);
+  const at = (year: number, month: number, day: number) =>
+    Date.UTC(year, month, day, schedule.hour, schedule.minute, 0, 0) - offsetMs;
+  if (schedule.kind === 'daily') {
+    let candidate = at(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    if (candidate <= fromMs) candidate = at(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+    return candidate;
+  }
+  const wanted = new Set(schedule.weekdays.map((day) => day % 7));
+  for (let ahead = 0; ahead < 8; ahead++) {
+    const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + ahead));
+    if (!wanted.has(day.getUTCDay())) continue;
+    const candidate = at(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate());
+    if (candidate > fromMs) return candidate;
+  }
+  return null;
+}
+
 // ------------------------------------------------------------- sentences
 
 const pad = (value: number) => String(value).padStart(2, '0');

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  cronFromSchedule, cronProblem, draftProblems, flowLinks, formatOffset, fromEditorDraft, moveStep, newStep, parseCron, removeStep, renameStep,
+  cronFromSchedule, cronProblem, draftProblems, flowLinks, formatOffset, fromEditorDraft, moveStep, newStep, nextCronOccurrence, parseCron, removeStep, renameStep,
   runTriggerSentence, scheduleFromCron, stepRows, stepSummary, templateDraft, toEditorDraft, triggerSentence, workflowProblems,
 } from '../src/features/servers/automation-model';
 import { createFixtureServers } from '../src/features/servers/fixtures';
@@ -103,6 +103,17 @@ describe('[cron] the daily/weekly builder round-trips', () => {
     expect(scheduleFromCron('0 4 * * */2')).toBeNull();
     expect(scheduleFromCron('0 4 * * 0-6')).toEqual({ kind: 'daily', hour: 4, minute: 0 });
     expect(scheduleFromCron('nope')).toBeNull();
+  });
+  test('next daily and weekly fires respect the trigger offset', () => {
+    // 2024-01-01 12:00 UTC, offset +10h → local 22:00. Daily at 04:00 local is next calendar day.
+    const from = Date.UTC(2024, 0, 1, 12, 0, 0);
+    expect(nextCronOccurrence({ kind: 'cron', expr: '0 4 * * *', utcOffsetMinutes: 600 }, from)).toBe(Date.UTC(2024, 0, 1, 18, 0, 0));
+    // Same instant is already past 04:00 local on that day when local is later.
+    const after = Date.UTC(2024, 0, 1, 19, 0, 0);
+    expect(nextCronOccurrence({ kind: 'cron', expr: '0 4 * * *', utcOffsetMinutes: 600 }, after)).toBe(Date.UTC(2024, 0, 2, 18, 0, 0));
+    // Monday 01 Jan 2024. Weekly Wed 09:00 at UTC+0 → Wed 3 Jan.
+    expect(nextCronOccurrence({ kind: 'cron', expr: '0 9 * * 3', utcOffsetMinutes: 0 }, Date.UTC(2024, 0, 1, 8, 0, 0))).toBe(Date.UTC(2024, 0, 3, 9, 0, 0));
+    expect(nextCronOccurrence({ kind: 'cron', expr: '*/5 * * * *', utcOffsetMinutes: 0 }, from)).toBeNull();
   });
 });
 

@@ -1,7 +1,8 @@
-// Turn on and Turn off as a menu row, for the server context menus (Servers grid, pinned
-// servers in the sidebar). The row mounts with its menu, so a server's on and off state is
-// read only when someone opens the menu. Same switch and Undo as the header.
-import { ContextMenuItem } from '@vesta/ui';
+// Turning a whole server off and on. It is a management choice (Vesta Server won't start or
+// wake a turned off server), so it lives with the machine's settings, not in the everyday
+// header and context menus. A turned off server's own page offers Turn on in its notice.
+// Same switch and Undo everywhere.
+import { Button } from '@vesta/ui';
 import { Show } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { t } from '../../localization';
@@ -15,18 +16,21 @@ export function powerAllowed(power: ReturnType<typeof usePower>, snapshot: Serve
   return power.state.value() ? power.canManage() : gate(snapshot.capabilities, 'lifecycle.enable') === 'allowed';
 }
 
-export function PowerContextItem(props: { snapshot: ServerSnapshot }) {
+/** Turn off or Turn on for one server, as a small button in a list row. */
+export function PowerButton(props: { snapshot: ServerSnapshot }) {
   const power = usePower(() => props.snapshot);
   return (
     <Show when={powerAllowed(power, props.snapshot)}>
-      <ContextMenuItem
+      <Button
+        size="sm"
+        variant="ghost"
         icon={<Icon name="icons/actions/power" />}
         // Waits for the Host's answer: the switch needs its current version.
         disabled={!!power.busy() || !power.state.value()}
-        onSelect={power.toggle}
+        onClick={power.toggle}
       >
         {t(power.actionLabel())}
-      </ContextMenuItem>
+      </Button>
     </Show>
   );
 }

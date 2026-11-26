@@ -1,8 +1,7 @@
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
 import { Badge, Button, Dialog, NumberField, Select, Skeleton, Switch, TextField, toast } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
-import { For, Show, createMemo, createSignal } from 'solid-js';
-import { EmptyLine } from '../../../components/empty-state';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
@@ -11,16 +10,17 @@ import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { IntentMemo } from '../../../features/servers/model';
 import {
-  MAX_CHANGES, diffChanges, effectiveValue, groupRows, groupSummary, matchedByKey, matchesSearch, parseProperties, propertyDef,
-  propertyGroups, propertyScopes, propertySearchText, scopeShowsRaw, unreportedKeys, valueProblem, weakeningKeys,
+  MAX_CHANGES, diffChanges, effectiveValue, groupRows, groupSummary, parseProperties, propertyDef,
+  propertyGroups, propertyScopes, scopeShowsRaw, unreportedKeys, valueProblem, weakeningKeys,
   type PropertyDef, type PropertyGroup, type PropertyScope,
 } from '../../../features/servers/properties-model';
+import { clearSettingFocus, focusedSettingKey } from '../../../features/servers/settings-focus';
 import { useServerResource } from '../../../features/servers/resources';
 import { propertiesResource } from '../../../features/servers/server-resources';
 import { putSnapshot, serverCommand, useServersClock } from '../../../features/servers/store';
 import type { PropertyValue, ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { Sensitive, ServerErrorNote } from '../parts';
-import { SaveBar, SettingsGroup, SettingsPage, SettingsPanel, SettingsSearch } from '../settings-parts';
+import { SaveBar, SettingsGroup, SettingsPage, SettingsPanel } from '../settings-parts';
 
 const optionLabels: Record<string, MessageId> = {
   peaceful: 'server-settings.option.peaceful', easy: 'server-settings.option.easy', normal: 'server-settings.option.normal', hard: 'server-settings.option.hard',
@@ -183,28 +183,47 @@ export function PropertiesSaveBar(props: { draft: PropertiesDraft }) {
 
 /**
  * One section's share of `server.properties` as plain-language settings: Gameplay, World or
- * Advanced. The first group stays open; the rest wait folded until opened or searched.
- * `search` adds the search field and the switch that shows file keys.
+ * Advanced. The first group stays open; the rest wait folded until opened. Cross-section
+ * search lives in the settings nav. `keys` shows the switch that reveals file keys.
  */
-export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyScope; search?: boolean; children?: JSX.Element }) {
+export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyScope; keys?: boolean; children?: JSX.Element }) {
   const draft = props.draft;
-  const [query, setQuery] = createSignal('', { name: 'server-properties:query' });
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set(), { name: 'server-properties:open-groups' });
+  const [flash, setFlash] = createSignal<string | null>(null, { name: 'server-properties:flash' });
   const groups = () => propertyGroups.filter((group) => propertyScopes[props.scope].includes(group.id));
-  const searching = () => !!query().trim();
-  const matches = (def: PropertyDef) => matchesSearch(propertySearchText(def, t(def.label), t(def.help)), query());
   const rows = (group: PropertyGroup) => {
     const parsed = draft.base();
-    if (!parsed) return [];
-    const all = groupRows(group, parsed);
-    return searching() ? all.filter(matches) : all;
+    return parsed ? groupRows(group, parsed) : [];
   };
-  const rawRows = () => (scopeShowsRaw(props.scope) ? draft.base()?.raw ?? [] : [])
-    .filter((entry) => !searching() || matchesSearch(`${entry.key} ${entry.key.replace(/[.-]/g, ' ')} ${entry.value}`, query()));
-  const isOpen = (group: string) => searching() || open().has(group);
+  const rawRows = () => (scopeShowsRaw(props.scope) ? draft.base()?.raw ?? [] : []);
+  const isOpen = (group: string) => {
+    if (open().has(group)) return true;
+    const key = flash();
+    if (!key || group === 'other') return false;
+    return rows(group as PropertyGroup).some((def) => def.key === key);
+  };
   const toggle = (group: string) => setOpen((current) => { const next = new Set(current); if (!next.delete(group)) next.add(group); return next; });
-  const nothingFound = () => searching() && groups().every((group) => rows(group.id).length === 0) && rawRows().length === 0;
   const unreported = () => (draft.base() ? unreportedKeys(draft.base()!, props.scope) : []);
+
+  // Nav search jumps here: open the group, scroll the row into view and flash it briefly.
+  createEffect(
+    () => ({ key: focusedSettingKey(), ready: !!draft.base() }),
+    ({ key, ready }) => {
+      if (!key || !ready) return;
+      const def = propertyDef(key);
+      if (!def || !propertyScopes[props.scope].includes(def.group)) return;
+      setOpen((current) => new Set(current).add(def.group));
+      setFlash(key);
+      clearSettingFocus();
+      queueMicrotask(() => {
+        const row = document.querySelector<HTMLElement>(`[data-server-property="${CSS.escape(key)}"]`);
+        row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      const timer = setTimeout(() => setFlash((current) => (current === key ? null : current)), 1600);
+      onCleanup(() => clearTimeout(timer));
+    },
+    { name: 'server-properties:focus' },
+  );
 
   const control = (def: PropertyDef) => {
     const disabled = () => !draft.canEdit();
@@ -229,11 +248,11 @@ export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyS
     return t(def.help);
   };
   const Row = (row: { def: PropertyDef }) => (
-    <div data-vesta="setting-row" data-edited={row.def.key in draft.changes() ? '' : undefined} data-server-property={row.def.key}>
+    <div data-vesta="setting-row" data-edited={row.def.key in draft.changes() ? '' : undefined} data-flash={flash() === row.def.key ? '' : undefined} data-server-property={row.def.key}>
       <div data-vesta="setting-row-copy">
         <span data-vesta="setting-row-label" data-tip={row.def.key}>{t(row.def.label)}</span>
         <span data-vesta="setting-row-description">{description(row.def)}</span>
-        <Show when={showKeys() || matchedByKey(row.def, t(row.def.label), t(row.def.help), query())}>
+        <Show when={showKeys()}>
           <code data-vesta="server-setting-key">{row.def.key}</code>
         </Show>
       </div>
@@ -242,21 +261,19 @@ export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyS
   );
   /** Rows of a group; a child shows inset under its switch while that switch is on. */
   const GroupRows = (group: { id: PropertyGroup }) => (
-    <Show when={!searching()} fallback={<For each={rows(group.id)}>{(def) => <Row def={def} />}</For>}>
-      <For each={rows(group.id).filter((def) => !def.parent)}>
-        {(def) => {
-          const children = () => rows(group.id).filter((child) => child.parent === def.key);
-          return (
-            <>
-              <Row def={def} />
-              <Show when={children().length > 0 && draft.value(def) === true}>
-                <div data-vesta="settings-reveal"><For each={children()}>{(child) => <Row def={child} />}</For></div>
-              </Show>
-            </>
-          );
-        }}
-      </For>
-    </Show>
+    <For each={rows(group.id).filter((def) => !def.parent)}>
+      {(def) => {
+        const children = () => rows(group.id).filter((child) => child.parent === def.key);
+        return (
+          <>
+            <Row def={def} />
+            <Show when={children().length > 0 && draft.value(def) === true}>
+              <div data-vesta="settings-reveal"><For each={children()}>{(child) => <Row def={child} />}</For></div>
+            </Show>
+          </>
+        );
+      }}
+    </For>
   );
   const Summary = (group: { id: PropertyGroup }) => {
     const summary = () => groupSummary(rows(group.id), draft.typed(), draft.changes());
@@ -270,9 +287,8 @@ export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyS
 
   return (
     <>
-      <Show when={props.search}>
+      <Show when={props.keys}>
         <div data-vesta="server-settings-bar">
-          <SettingsSearch value={query()} onChange={setQuery} placeholder={t('server-settings.search')} />
           <Switch size="sm" checked={showKeys()} onChange={setShowKeys} label={t('server-settings.show-keys')} />
         </div>
       </Show>
@@ -317,10 +333,7 @@ export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyS
           </SettingsGroup>
         </Show>
 
-        <Show when={nothingFound()}>
-          <EmptyLine role="status">{t('server-settings.no-results')}</EmptyLine>
-        </Show>
-        <Show when={!searching() && unreported().length > 0}>
+        <Show when={unreported().length > 0}>
           <p data-vesta="server-settings-footnote">
             {t('server-settings.unreported', { name: unreported().map((key) => t(propertyDef(key)!.label)).join(', ') })}
           </p>
@@ -336,7 +349,7 @@ export function GameplaySection(props: { snapshot: ServerSnapshot }) {
   const draft = usePropertiesDraft(() => props.snapshot);
   return (
     <SettingsPage saveBar={<PropertiesSaveBar draft={draft} />}>
-      <PropertyGroups draft={draft} scope="gameplay" search />
+      <PropertyGroups draft={draft} scope="gameplay" keys />
     </SettingsPage>
   );
 }
@@ -346,7 +359,7 @@ export function AdvancedSection(props: { snapshot: ServerSnapshot }) {
   const draft = usePropertiesDraft(() => props.snapshot);
   return (
     <SettingsPage saveBar={<PropertiesSaveBar draft={draft} />}>
-      <PropertyGroups draft={draft} scope="advanced" search />
+      <PropertyGroups draft={draft} scope="advanced" keys />
     </SettingsPage>
   );
 }

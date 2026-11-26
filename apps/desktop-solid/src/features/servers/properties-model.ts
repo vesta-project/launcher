@@ -274,7 +274,7 @@ export function groupSummary(defs: readonly PropertyDef[], typed: Record<string,
 }
 
 /** Lowercased text a search matches: label, help and the file key (also with separators as spaces). */
-export const propertySearchText = (def: PropertyDef, label: string, help: string) =>
+export const propertySearchText = (def: Pick<PropertyDef, 'key'>, label: string, help: string) =>
   `${label} ${help} ${def.key} ${def.key.replace(/[.-]/g, ' ')}`.toLowerCase();
 
 /** Every query word must appear somewhere in the text. */
@@ -286,3 +286,21 @@ export function matchesSearch(text: string, query: string) {
 /** True when the query matched only through the raw key, so the row should show it. */
 export const matchedByKey = (def: PropertyDef, label: string, help: string, query: string) =>
   !!query.trim() && !matchesSearch(`${label} ${help}`, query) && matchesSearch(propertySearchText(def, '', ''), query);
+
+/**
+ * One searchable server.properties setting for the settings-nav search. Covers every key
+ * that lives in Gameplay, World or Advanced (the MOTD is edited under General instead).
+ */
+export interface SettingsSearchEntry {
+  key: string;
+  section: PropertyScope;
+  group: PropertyGroup;
+  label: MessageId;
+  help: MessageId;
+}
+
+/** Flat index of property settings, for the nav search that spans every section. */
+export const settingsSearchIndex: readonly SettingsSearchEntry[] = propertySchema.flatMap((def) => {
+  const section = propertyScope(def.key);
+  return section ? [{ key: def.key, section, group: def.group, label: def.label, help: def.help }] : [];
+});

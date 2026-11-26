@@ -21,6 +21,8 @@ import { setting } from '../../../features/settings/config';
 import { copyText, SettingsPage, SettingsPanel } from '../settings-parts';
 import { PropertiesSaveBar, PropertyGroups, usePropertiesDraft } from '../tabs/properties-tab';
 import { HostingError } from './parts';
+import { ServerHoldLock } from '../install-hold';
+import { useServerShell } from '../shell-context';
 import './hosting.css';
 import './world-section.css';
 
@@ -31,7 +33,10 @@ export function WorldSection(props: { snapshot: ServerSnapshot }) {
   // The world's own server.properties rules (hardcore, mobs, flight...) are edited here too.
   const rules = usePropertiesDraft(() => props.snapshot);
 
+  const shell = useServerShell();
   return (
+    // Worlds and their datapacks are files: held while an install or software change runs.
+    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null}>
     <SettingsPage saveBar={<PropertiesSaveBar draft={rules} />}>
       <HostingError error={world.error()} onRetry={() => void world.refresh()} />
       <Show when={world.value()} fallback={<Show when={!world.error()}><Skeleton height={168} radius={12} /><Skeleton height={120} radius={12} /></Show>}>
@@ -48,6 +53,7 @@ export function WorldSection(props: { snapshot: ServerSnapshot }) {
         )}
       </Show>
     </SettingsPage>
+    </ServerHoldLock>
   );
 }
 

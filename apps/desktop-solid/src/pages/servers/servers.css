@@ -619,11 +619,9 @@
 
 @keyframes server-spin { to { transform: rotate(1turn); } }
 
-/* Sleep tone shared by the status dot and card tag; the moon mask also draws the rail pin badge. */
+/* Sleep tone shared by the status dot and card tag. */
 :root {
   --server-sleep-tone: var(--vesta-color-accent-text);
-  /* A filled crescent, the shape of icons/status/moon. */
-  --server-moon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 2 20 20'%3E%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E%3C/svg%3E");
 }
 
 @layer launcher {
@@ -640,36 +638,6 @@
   :where([data-server-card] [data-vesta='instance-card-play'][data-variant='wake']) {
     --play-tone: var(--vesta-color-accent);
     --play-fg: var(--vesta-color-on-accent);
-  }
-  /* Rail pin asleep: a small badge on the art's corner, a crescent on the theme's artwork
-     contrast pair (the colours used for text over images), so it reads on any art and theme.
-     The crescent is a mask, so square-cornered themes keep its shape; the plate takes the
-     theme's small radius. */
-  :where([data-vesta="rail-pin"][data-status="sleeping"])::before,
-  :where([data-vesta="rail-pin"][data-status="sleeping"])::after {
-    content: "";
-    position: absolute;
-    /* Over the art, which is clipped and so paints in its own layer. */
-    z-index: 1;
-    pointer-events: none;
-  }
-  :where([data-vesta="rail-pin"][data-status="sleeping"])::before {
-    inline-size: 14px;
-    block-size: 14px;
-    inset: auto 2px 2px auto;
-    border-radius: var(--vesta-radius-sm);
-    background: color-mix(in oklab, var(--vesta-color-media-shade) 82%, transparent);
-  }
-  :where([data-vesta="rail-pin"][data-status="sleeping"])::after {
-    inline-size: 10px;
-    block-size: 10px;
-    inset: auto 4px 4px auto;
-    background: var(--vesta-color-media-text);
-    -webkit-mask: var(--server-moon-mask) center / contain no-repeat;
-    mask: var(--server-moon-mask) center / contain no-repeat;
-  }
-  @media (forced-colors: active) {
-    :where([data-vesta="rail-pin"][data-status="sleeping"])::after { background: CanvasText; }
   }
 }
 @layer launcher {

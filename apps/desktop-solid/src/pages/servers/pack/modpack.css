@@ -1837,3 +1837,100 @@
     color: var(--vesta-color-text-muted);
   }
 }
+
+/* Install result: what changed, grouped and folded, left aligned under the centred result. */
+@layer launcher {
+  :where([data-vesta="pack-changes"]) {
+    display: grid;
+    justify-items: center;
+    gap: var(--vesta-space-2);
+    inline-size: min(100%, 560px);
+    text-align: start;
+  }
+  :where([data-vesta="pack-changes-groups"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    inline-size: 100%;
+    max-block-size: 360px;
+    overflow-y: auto;
+    padding: var(--vesta-space-1);
+  }
+  :where([data-vesta="pack-changes-group"]) {
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 36px;
+    padding: var(--vesta-space-1) var(--vesta-space-3);
+    cursor: default;
+    list-style: none;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary)::-webkit-details-marker { display: none; }
+  :where([data-vesta="pack-changes-group"]) > :where(summary):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+    border-radius: var(--vesta-radius-md);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary) > :where([data-vesta="icon"]) {
+    color: var(--vesta-color-text-muted);
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="pack-changes-group"][open]) > :where(summary) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
+  :where([data-vesta="pack-changes-title"]) { font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="pack-changes-count"]) {
+    min-inline-size: 22px;
+    padding: 0 var(--vesta-space-2);
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="pack-changes-spacer"]) { flex: 1; }
+  :where([data-vesta="pack-changes-help"]) {
+    margin: 0;
+    padding: 0 var(--vesta-space-3) var(--vesta-space-2) calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) {
+    display: grid;
+    margin: 0;
+    padding: 0 0 var(--vesta-space-1);
+    list-style: none;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 32px;
+    padding: 0 var(--vesta-space-2) 0 calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li:hover) { background: var(--vesta-color-fill); }
+  :where([data-vesta="pack-changes-file"]) {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-name"]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :where([data-vesta="pack-changes-folder"]) {
+    flex: none;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+}

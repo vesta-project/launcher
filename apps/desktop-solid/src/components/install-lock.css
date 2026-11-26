@@ -1,0 +1,97 @@
+/*
+ * Install lock: a page held while a job owns its target. The page fades under a grey veil
+ * and one notice card sits in the middle of what is visible.
+ *
+ * Hooks:  [data-vesta=install-lock] -content -overlay -card -icon -progress -actions
+ * States: install-lock[data-locked]
+ * Knobs:  --install-lock-veil
+ */
+@layer launcher {
+  :where([data-vesta="install-lock"]) {
+    --install-lock-veil: color-mix(in oklab, var(--vesta-color-surface) 60%, transparent);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    /* Fill the pane exactly, like the page it wraps, so the veil covers all of it and pages
+       that size themselves to the pane (Files) keep doing so. */
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+  :where([data-vesta="install-lock-content"]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+  :where([data-vesta="install-lock"][data-locked]) > :where([data-vesta="install-lock-content"]) {
+    filter: grayscale(1);
+    opacity: 0.55;
+    user-select: none;
+  }
+
+  :where([data-vesta="install-lock-overlay"]) {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    padding: var(--vesta-space-6);
+    background: var(--install-lock-veil);
+    border-radius: inherit;
+  }
+
+  :where([data-vesta="install-lock-card"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    inline-size: min(100%, 380px);
+    padding: var(--vesta-space-6);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+    box-shadow: var(--vesta-shadow-md);
+    color: var(--vesta-color-text);
+    text-align: center;
+  }
+  :where([data-vesta="install-lock-card"]) > :where(h3) {
+    margin: 0;
+    font-size: var(--vesta-text-md);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="install-lock-card"]) > :where(p) {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+  }
+  :where([data-vesta="install-lock-icon"]) {
+    display: grid;
+    place-items: center;
+    inline-size: 40px;
+    block-size: 40px;
+    margin-block-end: var(--vesta-space-1);
+    border-radius: var(--vesta-radius-full);
+    background: color-mix(in oklab, var(--vesta-color-accent) 14%, transparent);
+    color: var(--vesta-color-accent-text);
+  }
+  :where([data-vesta="install-lock-progress"]) {
+    align-self: stretch;
+    margin-block-start: var(--vesta-space-2);
+    text-align: start;
+  }
+  :where([data-vesta="install-lock-actions"]) {
+    display: flex;
+    gap: var(--vesta-space-2);
+    margin-block-start: var(--vesta-space-2);
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta="install-lock-card"]) { border-color: CanvasText; }
+  }
+}

@@ -22,7 +22,7 @@ import { ServerErrorNote } from '../parts';
 import { PaneRefreshButton } from '../refresh-button';
 import { SectionLink, SettingsPage, TabLink } from '../settings-parts';
 import { backupsConfigured } from '../../../features/servers/shell-model';
-import { BackupProfilesEditor, BackupSetup, BackupsEnabled, ProfileUsage, retentionSummary, retentionText as retention } from './backup-profiles';
+import { BackupProfilesEditor, BackupSetup, BackupsEnabled, ProfileUsage, retentionSummary, retentionText as retention, type BackupScheduleInfo } from './backup-profiles';
 import '../../library/instance/settings-tab.css';
 
 /** Same units as the Files tab, so a size reads the same everywhere on a server. */
@@ -76,7 +76,7 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
   const canConfigure = () => can('backups.configure');
   const configured = () => backupsConfigured(props.snapshot, overview());
   const settingUp = () => configured() === false && canConfigure();
-  const [enabled, setEnabled] = createSignal<string | null>(null, { name: 'server-backups:just-enabled' });
+  const [enabled, setEnabled] = createSignal<{ profile: string; schedule: BackupScheduleInfo | null } | null>(null, { name: 'server-backups:just-enabled' });
 
   const profileActions = (name: string) => (
     <>
@@ -148,9 +148,9 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
         </Show>
 
         <Show when={enabled()}>
-          {(profile) => <BackupsEnabled snapshot={props.snapshot} profile={profile()} onDismiss={() => setEnabled(null)} onRun={() => { setEnabled(null); void start(profile()); }} />}
+          {(info) => <BackupsEnabled snapshot={props.snapshot} profile={info().profile} schedule={info().schedule} onDismiss={() => setEnabled(null)} onRun={() => { const name = info().profile; setEnabled(null); void start(name); }} />}
         </Show>
-        <Show when={!settingUp()} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={(profile) => { setEnabled(profile); void refresh(); }} />}>
+        <Show when={!settingUp()} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={(profile, schedule) => { setEnabled({ profile, schedule }); void refresh(); }} />}>
         <div data-vesta="backups-layout">
         <div data-vesta="backups-main">
         <section data-vesta="settings-panel" data-server-panel="backup-list">
@@ -335,7 +335,7 @@ export function BackupsSettings(props: { snapshot: ServerSnapshot }) {
   return (
     <SettingsPage>
       <ServerErrorNote error={backups.error()} onRetry={() => void backups.refresh()} />
-      <Show when={configured() !== false} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={() => void backups.refresh()} />}>
+      <Show when={configured() !== false} fallback={<BackupSetup snapshot={props.snapshot} onEnabled={() => { void backups.refresh(); }} />}>
         <BackupProfilesEditor snapshot={props.snapshot} actions={() => null} />
       </Show>
       <Show when={configured()}>

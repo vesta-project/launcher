@@ -29,6 +29,7 @@ import {
   quickCategories,
   selectInstallVersion,
   sourceById,
+  supportsEnvironment,
   taskMatchesInstall,
   typeUsesLoader,
   updateAvailable,
@@ -273,6 +274,20 @@ export function toggleGroup(id: string) {
   });
 }
 
+/**
+ * Modrinth-only environment chip for the chosen install target: client for instances,
+ * server for servers. Removable like any other chip. CurseForge has no equivalent filter.
+ */
+function seedEnvironment(side: 'client' | 'server') {
+  if (!supportsEnvironment(untrack(source), untrack(type))) {
+    setClientSignal(false);
+    setServerSignal(false);
+    return;
+  }
+  setClientSignal(side === 'client');
+  setServerSignal(side === 'server');
+}
+
 /** Filters are cleared together; the target lives in the route so it is navigated away. */
 export function clearFilters(options: { keepText?: boolean } = {}) {
   clearTimeout(debounce);
@@ -354,6 +369,7 @@ export function syncTarget(id: string | undefined) {
   setGameVersionSignal(instance.minecraftVersion);
   const kind = (instance.modloader || 'vanilla').toLowerCase();
   setLoaderSignal(typeUsesLoader(type()) && kind !== 'vanilla' ? kind : null);
+  seedEnvironment('client');
   firstPage();
 }
 
@@ -362,6 +378,8 @@ export function removeTarget() {
   appliedTarget = undefined;
   setGameVersionSignal(null);
   setLoaderSignal(null);
+  setClientSignal(false);
+  setServerSignal(false);
   firstPage();
   navigate('/browse', { replace: true });
 }
@@ -444,6 +462,7 @@ export function updateServerTarget(info: ServerTarget | undefined, installedKeys
   if (scope.type !== untrack(type)) setType(scope.type);
   setGameVersionSignal(scope.gameVersion);
   setLoaderSignal(scope.loader);
+  seedEnvironment('server');
   firstPage();
 }
 
@@ -459,6 +478,7 @@ export function browseForServer(focus: {
   setType(type);
   setGameVersionSignal(focus.minecraftVersion || null);
   setLoaderSignal(type === 'mod' && focus.loader ? focus.loader.toLowerCase() : null);
+  seedEnvironment('server');
   firstPage();
   syncServerTarget(focus.id);
   setServerDestinationHint(focus.destination);
@@ -473,6 +493,8 @@ export function chooseTarget(ref: BrowseTargetRef | undefined) {
       dropServerTarget();
       setGameVersionSignal(null);
       setLoaderSignal(null);
+      setClientSignal(false);
+      setServerSignal(false);
       firstPage();
       navigate('/browse', { replace: true });
       return;

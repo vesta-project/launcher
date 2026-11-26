@@ -31,6 +31,10 @@ import { CustomJarPanel } from './custom-jar';
 import { roleKey } from '../../../features/servers/capabilities';
 import { launchKind } from '../../../features/servers/content-model';
 import { SoftwareModpack } from '../pack/software-modpack';
+import { ServerHoldLock } from '../install-hold';
+import { useLifecycle } from '../lifecycle';
+import { lifecycleControls } from '../../../features/servers/model';
+import { useServerShell } from '../shell-context';
 import './hosting.css';
 
 /** A custom JAR is shown as itself, never as a managed family. */
@@ -91,8 +95,15 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   };
   const outcome = () => { const job = latest(); return job && job.id === followed() ? job : undefined; };
   const javaActions = useJavaActions(() => props.snapshot, accepted);
+  const shell = useServerShell();
+  // Software only changes while Minecraft is stopped, so the stop sits right where it is needed.
+  const lifecycle = useLifecycle(() => props.snapshot);
+  const canStop = () => !busy() && (lifecycleControls(props.snapshot).stop || lifecycleControls(props.snapshot).primary === 'stop');
 
   return (
+    // A modpack install decides the software, so this page waits for it. A software change
+    // is followed right here, so it is never held by its own job.
+    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software">
     <SettingsPage>
       <HostingError error={software.error()} onRetry={() => void software.refresh()} />
       <Show when={software.value()} fallback={<Show when={!software.error()}><Skeleton height={132} radius={12} /></Show>}>
@@ -134,6 +145,12 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                     <p data-vesta="server-software-locked" role="note">
                       <Icon name="icons/status/info" size={14} />
                       <span>{t(message())}</span>
+                      <Show when={canStop() && (message() === 'server-hosting.locked-running' || message() === 'server-hosting.locked-asleep')}>
+                        <Button size="sm" variant="outline" icon={<Icon name="icons/actions/stop" />}
+                          disabled={!!lifecycle.busy() || lifecycle.pending('stop')} onClick={() => void lifecycle.submit('stop')}>
+                          {t('servers.lifecycle.stop')}
+                        </Button>
+                      </Show>
                     </p>
                   )}
                 </Show>
@@ -153,6 +170,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
         {(state) => <RestoreDialog snapshot={props.snapshot} state={state()} onClose={() => setRestoring(false)} onAccepted={(job) => { setRestoring(false); accepted(job); }} />}
       </Show>
     </SettingsPage>
+    </ServerHoldLock>
   );
 }
 

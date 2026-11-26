@@ -4,7 +4,10 @@ import { Icon } from '../../components/icon';
 import { PageHeader } from '../../components/page-header';
 import { t } from '../../localization';
 import { initials, serverArt } from '../../features/servers/art';
-import { lifecycleControls, uptimeNow } from '../../features/servers/model';
+import { lifecycleControls, minecraftFact, statusDot, uptimeNow } from '../../features/servers/model';
+import { PinBadge, type PinState } from '../../components/pin-badge';
+import type { MessageId } from '../../localization/messages';
+import type { ServerHold } from './install-hold';
 import { serverContactAt } from '../../features/servers/contact';
 import { gate } from '../../features/servers/capabilities';
 import { serverLoadingSince, serverPressure, useServerResource } from '../../features/servers/resources';
@@ -23,15 +26,34 @@ import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 import './server-header.css';
 
 /**
- * The shared page header for a server: gear, menu, then one primary action (Start, Stop, Sleep,
- * Wake, Starting or Turn on). Rarer controls (Stop while asleep or sleep-capable, Restart, Turn
- * on or off) are in the menu. A lost Vesta Server turns the primary into a disabled
- * Offline or Reconnecting state.
- *
- * Turning on or off shows the new state at once (status, banner, primary), with Undo in the
- * banner, while the change waits out its Undo window and then reaches the Host.
+ * The server's state in the header, in the same marks as the sidebar badge. Everyday states
+ * (running, starting, sleeping, stopping, stopped) come from Minecraft. A modpack install or
+ * software change and "turned off" (Vesta Server won't start it) are said first. Sleeping is
+ * left to the caller, whose message also says how it wakes.
  */
-export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean; onOpenSettings: () => void }) {
+export function headerState(snapshot: ServerSnapshot, off: boolean, hold: ServerHold): { badge: PinState | undefined; label: MessageId } | null {
+  if (off) return { badge: 'off', label: 'servers.state.off' };
+  if (hold === 'pack') return { badge: 'busy', label: 'servers.state.installing' };
+  if (hold === 'software') return { badge: 'busy', label: 'servers.state.changing-software' };
+  const dot = statusDot(snapshot);
+  const fact = minecraftFact(snapshot.status, snapshot.publicLifecycle).message;
+  if (dot === 'offline' || dot === 'unknown' || dot === 'sleeping') return null;
+  if (fact === 'servers.minecraft.stopping') return { badge: 'busy', label: 'servers.state.stopping' };
+  if (dot === 'online') return { badge: 'running', label: 'servers.state.running' };
+  if (dot === 'starting') return { badge: 'busy', label: fact === 'servers.minecraft.waking' ? 'servers.state.waking' : 'servers.state.starting' };
+  if (dot === 'problem') return { badge: 'problem', label: fact };
+  return { badge: undefined, label: 'servers.state.stopped' };
+}
+
+/**
+ * The shared page header for a server: gear, menu, then one primary action (Start, Stop, Sleep,
+ * Wake or Starting). Rarer game controls (Stop while asleep or sleep-capable, Restart) are in
+ * the menu. Turning the whole server off and on is a management choice made from the
+ * machine's settings. A turned off server keeps its primary slot (disabled, so nothing
+ * shifts) and offers Turn on in its notice. A lost Vesta Server turns the primary into a
+ * disabled Offline or Reconnecting state.
+ */
+export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean; onOpenSettings: () => void; hold?: ServerHold }) {
   const now = useServersClock();
   const [removing, setRemoving] = createSignal(false, { name: 'server-header:removing' });
   const [copied, setCopied] = createSignal(false, { name: 'server-header:copied' });
@@ -64,6 +86,12 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => setCopied(false), 1500);
   };
+  const state = () => headerState(props.snapshot, power.off(), props.hold ?? null);
+  const stateLine = (): { badge: PinState | undefined; text: string } | null => {
+    if (sleeping()) return { badge: 'sleeping', text: t(sleepingMessage(sleepPolicy.value()?.policy)) };
+    const current = state();
+    return current ? { badge: current.badge, text: t(current.label) } : null;
+  };
   const menuStop = () => running() && controls().stop;
   const menuRestart = () => running() && controls().restart;
 
@@ -81,13 +109,14 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
         <>
           {/* Most important first: what it is doing, then where to join. Version and players
               are secondary and drop out of a narrow header (cards, Overview and Software keep them). */}
-          <Show when={power.off()}>
-            <span data-header-fact="status" data-power-off>
-              <Icon name="icons/actions/power" size={14} />
-              {t('servers.power.off')}
-            </span>
+          <Show when={stateLine()}>
+            {(current) => (
+              <span data-header-fact="status" data-vesta="server-header-state" data-power-off={power.off() ? '' : undefined}>
+                <Show when={current().badge}>{(badge) => <PinBadge state={badge()} inline />}</Show>
+                {current().text}
+              </span>
+            )}
           </Show>
-          <Show when={sleeping()}><span data-header-fact="status">{t(sleepingMessage(sleepPolicy.value()?.policy))}</span></Show>
           <Show when={uptime()}>{(time) => <span data-vesta="server-header-uptime" data-header-fact="status">{t('servers.uptime', { time: time() })}</span>}</Show>
           <Show when={address()}>
             {(value) => (
@@ -122,10 +151,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
               {t('servers.lifecycle.restart')}
             </MenuItem>
           </Show>
-          <Show when={power.canManage()}>
-            <MenuItem icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onSelect={power.toggle}>{t(power.actionLabel())}</MenuItem>
-          </Show>
-          <Show when={power.canManage() || menuStop() || menuRestart()}>
+          <Show when={menuStop() || menuRestart()}>
             <MenuSeparator />
           </Show>
           <Show when={address()}>
@@ -144,13 +170,9 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
         </>
       }
       primary={
-        <Show when={power.off()} fallback={<LifecyclePrimary snapshot={props.snapshot} lifecycle={lifecycle} held={turningOn()} />}>
-          <Show when={power.canManage()} fallback={<span data-vesta="page-header-note">{t('servers.power.off')}</span>}>
-            {/* While turning off is still undoable, this takes it back. */}
-            <Button tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={power.toggle}>
-              {t(power.busy() ? power.actionLabel() : 'servers.power.turn-on')}
-            </Button>
-          </Show>
+        <Show when={power.off()} fallback={<LifecyclePrimary snapshot={props.snapshot} lifecycle={lifecycle} held={turningOn()} hold={props.hold ?? null} />}>
+          {/* Same slot and shape as Start, disabled: Turn on lives in the notice below. */}
+          <Button variant="outline" disabled data-server-turned-off icon={<Icon name="icons/actions/power" />}>{t('servers.state.off')}</Button>
         </Show>
       }
       notices={
@@ -160,12 +182,16 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
             <div data-vesta="instance-notice" data-tone="neutral" data-power-change={power.target() ? '' : undefined} role="status">
               <Icon name="icons/actions/power" size={14} />
               <p>
-                <strong>{power.off()
-                  ? t('servers.power.off-banner', { name: props.snapshot.connection.name })
-                  : t('servers.power.turned-on', { name: props.snapshot.connection.name })}</strong>
-                <Show when={power.busy()}>{(writing) => <span>{t(writing() === 'on' ? 'servers.power.turning-on' : 'servers.power.turning-off')}</span>}</Show>
+                <strong>{power.off() ? t('servers.power.off-notice') : t('servers.power.turned-on', { name: props.snapshot.connection.name })}</strong>
+                <Show when={power.busy()} fallback={<Show when={power.off()}><span>{t(power.canManage() ? 'servers.power.off-notice-text' : 'servers.power.off-notice-viewer')}</span></Show>}>
+                  {(writing) => <span>{t(writing() === 'on' ? 'servers.power.turning-on' : 'servers.power.turning-off')}</span>}
+                </Show>
               </p>
-              <Show when={power.target()?.undoable}>
+              <Show when={power.target()?.undoable} fallback={
+                <Show when={power.off() && power.canManage()}>
+                  <Button size="sm" tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={power.toggle}>{t('servers.power.turn-on')}</Button>
+                </Show>
+              }>
                 <Button size="sm" variant="outline" onClick={power.undo}>{t('common.undo')}</Button>
               </Show>
             </div>
@@ -223,7 +249,7 @@ const disconnectedLabel = (phase: ServerSnapshot['state']['phase']) =>
  * The one primary lifecycle control: Start, Stop, Sleep, Wake, Starting (arming Kill) or Kill.
  * `held` keeps it visible but disabled while a Turn on is still on its way to the Host.
  */
-function LifecyclePrimary(props: { snapshot: ServerSnapshot; lifecycle: Lifecycle; held: boolean }) {
+function LifecyclePrimary(props: { snapshot: ServerSnapshot; lifecycle: Lifecycle; held: boolean; hold: ServerHold }) {
   const [killOpen, setKillOpen] = createSignal(false, { name: 'server-lifecycle:kill-open' });
   const controls = () => lifecycleControls(props.snapshot);
   const { busy, pending, submit } = props.lifecycle;
@@ -258,7 +284,8 @@ function LifecyclePrimary(props: { snapshot: ServerSnapshot; lifecycle: Lifecycl
               <Button
                 tone={action() === 'start' || action() === 'wake' ? 'accent' : 'neutral'}
                 icon={<Icon name={actionIcons[action()]} />}
-                disabled={props.held || !!busy() || pending(action())}
+                // An install or software change holds Start and Wake until it finishes.
+                disabled={props.held || !!busy() || pending(action()) || (!!props.hold && (action() === 'start' || action() === 'wake'))}
                 onClick={() => void submit(action() as SubmittableAction)}
               >
                 {busy() === action() ? t('servers.lifecycle.sending') : t(actionLabels[action()])}

@@ -676,3 +676,38 @@ export function installDecision(decision: string, translate: (id: MessageId, arg
   if (kind === 'preserved_or_skipped') return translate('server-pack.install-skipped-file', { path });
   return decision;
 }
+
+/** How an install treated one file, for the grouped "what changed" list. */
+export type InstallChangeKind = 'added' | 'updated' | 'removed' | 'kept' | 'skipped' | 'other';
+export interface InstallChange { path: string; name: string; folder: string }
+export interface InstallChangeGroup { kind: InstallChangeKind; items: InstallChange[] }
+
+const CHANGE_ORDER: readonly InstallChangeKind[] = ['added', 'updated', 'removed', 'kept', 'skipped', 'other'];
+const CHANGE_KIND: Record<string, InstallChangeKind> = {
+  add: 'added', added: 'added', replace: 'updated', update: 'updated', updated: 'updated',
+  remove: 'removed', removed: 'removed', keep: 'kept', preserved_or_skipped: 'skipped', skipped: 'skipped',
+};
+
+/**
+ * The install's decisions (`kind:path`, as Vesta Server records them) grouped for display:
+ * changes first, then what was kept or left out, each sorted by file name. Today Vesta Server
+ * reports `replace`, `keep` and `preserved_or_skipped`; added and removed groups appear once
+ * it reports those too.
+ */
+export function groupInstallDecisions(decisions: readonly string[]): InstallChangeGroup[] {
+  const groups = new Map<InstallChangeKind, InstallChange[]>();
+  for (const decision of decisions) {
+    const separator = decision.indexOf(':');
+    const kind = separator > 0 ? CHANGE_KIND[decision.slice(0, separator)] ?? 'other' : 'other';
+    const path = kind === 'other' ? decision : decision.slice(separator + 1);
+    const slash = path.lastIndexOf('/');
+    const item = { path, name: slash >= 0 ? path.slice(slash + 1) : path, folder: slash >= 0 ? path.slice(0, slash) : '' };
+    const list = groups.get(kind) ?? [];
+    if (!list.some((entry) => entry.path === path)) list.push(item);
+    groups.set(kind, list);
+  }
+  return CHANGE_ORDER.filter((kind) => groups.has(kind)).map((kind) => ({
+    kind,
+    items: groups.get(kind)!.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })),
+  }));
+}
