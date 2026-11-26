@@ -6,7 +6,7 @@
  *        [data-vesta=page-header-primary] (the primary action slot), [data-vesta=page-header-note]
  *        [data-vesta=instance-notice]
  * States: notice: data-tone (danger | warning); status: data-tone
- * Knobs: --header-height, --header-icon-size, --header-art-opacity, --header-primary-width
+ * Knobs: --header-height, --header-icon-size, --header-art-opacity
  *
  * One height whatever the window size, so resizing never moves the actions. Only the
  * compact band (settings) changes it, and that change animates. All inline spacing comes
@@ -115,21 +115,12 @@
     gap: var(--vesta-space-2);
   }
 
-  /* The primary action keeps one width floor, so Play, Stop, Start, Wake or Turn on swap in
-     place and the gear and menu beside it never move. Its control fills the slot. */
+  /* The primary action (Play, Stop, Start, Wake, Turn on) at its natural width, like any button. */
   :where([data-vesta="page-header-primary"]) {
-    --header-primary-width: 8.5rem;
-
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--vesta-space-1);
-    min-inline-size: var(--header-primary-width);
-  }
-
-  :where([data-vesta="page-header-primary"]) > :where(*) {
-    flex: 1 1 auto;
-    justify-content: center;
   }
 
   /* A split chevron (Continue playing) keeps its own size. */

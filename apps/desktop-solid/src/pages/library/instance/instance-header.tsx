@@ -183,7 +183,7 @@ export function InstanceHeader(props: {
           >
             {action().label}
           </Button>
-          {/* Joined to Play inside its slot, so showing it never moves the gear or menu. */}
+          {/* Joined to Play inside its slot. */}
           <Show when={props.entry.state.kind === 'idle' && destinations().supported && (worldsFor(instance().id).length || destinations().servers.some(server => server.target))}>
             <Menu trigger={(triggerProps) => <IconButton {...triggerProps} data-split label={t('overview.continue-playing')} icon={<Icon name="icons/controls/chevron-down" />} disabled={instancePending(instance().id)} />}>
               <For each={worldsFor(instance().id)}>{world => <MenuItem icon={<Icon name="icons/content/globe" />} disabled={world.running} onSelect={() => void launchNativeTarget(instance().id, { kind: 'world', folder: world.id })}>{world.name}</MenuItem>}</For>
