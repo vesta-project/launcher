@@ -578,7 +578,7 @@ function NewServerFields(props: {
       <div data-vesta="add-version-row">
         <div data-vesta="add-field">
           <label>{t('management.minecraft')}</label>
-          <Combobox disabled={!props.versions} aria-label={t('management.minecraft')} options={versionChoices()} value={props.version ?? undefined}
+          <Combobox disabled={!props.versions} aria-label={t('management.minecraft')} options={versionChoices()} value={props.version ?? undefined} pageSize={40}
               onChange={props.onVersion} />
         </div>
         <Toggle label={t('versions.show-snapshots')} checked={props.snapshots} onChange={props.onSnapshots} />

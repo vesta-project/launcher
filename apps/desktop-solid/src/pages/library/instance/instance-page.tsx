@@ -5,6 +5,7 @@ import {
   For,
   Show,
   createSignal,
+  onSettled,
   untrack,
   type Component,
 } from "solid-js";
@@ -24,6 +25,7 @@ import {
   instancesLoaded,
 } from "../../../features/instances/native-service";
 import { useNativeDetails } from "../../../features/instances/native-details";
+import { loadMetadata } from "../../../features/instances/metadata";
 import { ConsoleTab } from "./console-tab";
 import { CrashTab } from "./crash-tab";
 import { InstanceHeader } from "./instance-header";
@@ -116,6 +118,8 @@ export function InstancePage(props: { id: string }) {
 /** Wide windows get a section sidebar; narrow ones a section switcher bar (see section-nav). */
 function InstanceContent(props: { id: string }) {
   useNativeDetails(untrack(() => props.id));
+  // Warm the version manifest before Versions opens, so the Minecraft combobox is ready.
+  onSettled(() => { void loadMetadata(); });
   const sideNav = useSectionSidebar();
   const entry = () => findInstance(props.id)!;
   useNativePack(untrack(() => props.id));

@@ -31,9 +31,8 @@ import {
   toggleGroup,
   type,
 } from '../../features/browse/browse-store';
-import { loadMetadata, metadata } from '../../features/instances/metadata';
-import { nativeInstances } from '../../features/instances/native-service';
-import { experimentalVersion, minecraftVersions } from '../../features/instances/versions';
+import { loadMetadata } from '../../features/instances/metadata';
+import { isUnstableMinecraft, listedMinecraftVersions } from '../../features/instances/versions';
 import { t } from '../../localization';
 import { CategoryIcon } from './category-icon';
 import { TargetSelect } from './target-select';
@@ -121,12 +120,7 @@ function CategoryGroupView(props: { group: CategoryGroup; selected: () => Readon
 
 /** Minecraft versions: releases, optionally with snapshots, always including the current pick. */
 function versionOptions(snapshots: boolean, current: string | null) {
-  const ids = nativeInstances
-    ? (metadata()?.game_versions ?? [])
-        .filter((version) => snapshots || version.version_type === 'release')
-        .map((version) => version.id)
-    : minecraftVersions().filter((id) => snapshots || !experimentalVersion(id));
-  const list = current && !ids.includes(current) ? [current, ...ids] : ids;
+  const list = listedMinecraftVersions(snapshots, current ?? undefined);
   return [{ value: '', label: t('browse.any-version') }, ...list.map((id) => ({ value: id, label: id }))];
 }
 
@@ -148,7 +142,7 @@ function PanelSection(props: { id: Section; title: string; children: JSX.Element
  */
 export function FilterPanel(props: { section: () => Section | undefined }) {
   let root: HTMLDivElement | undefined;
-  const [snapshots, setSnapshots] = createSignal(!!gameVersion() && experimentalVersion(gameVersion() as string), {
+  const [snapshots, setSnapshots] = createSignal(!!gameVersion() && isUnstableMinecraft(gameVersion() as string), {
     name: 'browseShowSnapshots',
   });
   const selected = createMemo(() => new Set(categories()), { name: 'browseSelectedCategories' });
@@ -191,6 +185,7 @@ export function FilterPanel(props: { section: () => Section | undefined }) {
             options={versions()}
             value={gameVersion() ?? ''}
             onChange={(value) => setGameVersion(value || null)}
+            pageSize={40}
           />
         </PanelSection>
 

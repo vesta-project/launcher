@@ -76,8 +76,16 @@ export function Combobox(props: ComboboxProps) {
   // once per dependency change so Kobalte can synchronize selection by identity.
   const options = createMemo(() => props.options, { name: 'comboboxOptions' });
   const value = createMemo(() => props.value, { name: 'comboboxValue' });
-  const find = (key: string | undefined) => options().find((option) => option.value === key);
-  const selected = createMemo(() => find(value()), { name: 'comboboxSelected' });
+  // Index once: long Minecraft lists made every open pay a linear scan for the selection.
+  const byValue = createMemo(() => {
+    const map = new Map<string, ComboboxOption>();
+    for (const option of options()) map.set(option.value, option);
+    return map;
+  }, { name: 'comboboxByValue' });
+  const selected = createMemo(() => {
+    const key = value();
+    return key === undefined ? undefined : byValue().get(key);
+  }, { name: 'comboboxSelected' });
   const batchSize = () => {
     const size = props.pageSize ?? props.maxOptions ?? (options().length > LONG_LIST ? PAGE_SIZE : undefined);
     return size === undefined ? undefined : Math.max(1, Math.floor(size));
@@ -107,7 +115,7 @@ export function Combobox(props: ComboboxProps) {
       optionDisabled="disabled"
       {...(value() !== undefined ? { value: selected() ?? null } : {})}
       {...(value() === undefined && props.defaultValue !== undefined
-        ? { defaultValue: find(props.defaultValue) }
+        ? { defaultValue: byValue().get(props.defaultValue) }
         : {})}
       onChange={(option) => {
         if (option && option.value !== untrack(value)) props.onChange?.(option.value);

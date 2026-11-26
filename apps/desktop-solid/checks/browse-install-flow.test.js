@@ -13,7 +13,9 @@ async function harness(entry, run) {
   const directory = await mkdtemp(join(tmpdir(), 'vesta-browse-install-'));
   const key = `vestaInstall${crypto.randomUUID().replaceAll('-', '')}`;
   const control = { notices: [], installs: [], handoffs: [], events: new Map(), versions: [release],
-    versionReads: 0, invoke: async () => {}, worlds: [], install: async () => ({ kind: 'started' }) };
+    versionReads: 0, invoke: async () => {}, worlds: [], install: async () => ({ kind: 'started' }),
+    navigations: [], offers: [], cleared: [], destination: undefined, serverTarget: undefined, serverTargetId: undefined,
+    serversLoaded: true, snapshots: {}, softwareSections: true };
   globalThis[key] = control;
   const prefix = `const c = globalThis[${JSON.stringify(key)}];`;
   const fixtures = {
@@ -32,11 +34,17 @@ async function harness(entry, run) {
     './browse-projects': 'export const loadVersions = async () => { c.versionReads++; return c.versions; };',
     '../../features/browse/browse-projects': 'export const loadVersions = async () => { c.versionReads++; return c.versions; };',
     './browse-store': 'export const setNotice = (value) => c.notices.push(value), installInto = (...args) => c.install(...args);',
-    '../../features/browse/browse-store': `export const gameVersion = () => null, loader = () => null, serverTarget = () => undefined, serverTargetId = () => undefined, serverDestinationHint = () => undefined, setNotice = (value) => c.notices.push(value), installInto = (...args) => c.install(...args);`,
+    '../../features/browse/browse-store': `export const gameVersion = () => null, loader = () => null, serverTarget = () => c.serverTarget, serverTargetId = () => c.serverTargetId, serverDestinationHint = () => c.destination, setNotice = (value) => c.notices.push(value), installInto = (...args) => c.install(...args);`,
     '../../features/browse/browse-api': 'export const installResource = async (request) => { c.installs.push(request); return "task"; };',
     '../../pages/create/install-navigation': 'export const openResourceInstall = (pending) => c.handoffs.push(pending);',
     '../create/install-navigation': 'export const openInstallSource = (source) => c.handoffs.push(source);',
     '../../features/browse/new-instance-install': 'export const installIntoNewInstance = async (...args) => c.handoffs.push(args);',
+    '../../features/servers/modpack-handoff': `export const offerModpack = (value) => c.offers.push(value); export const clearModpackPick = (id) => c.cleared.push(id);`,
+    '../../features/servers/modpack-area-model': `export const modpackPath = (id, tab) => tab === 'overview' ? '/servers/' + id + '/pack/client' : '/servers/' + id + '/pack/' + tab; export const serverModpackPath = (id) => '/servers/' + id + '/settings/software';`,
+    '../../features/servers/shell-model': `export const visibleSections = () => c.softwareSections ? [{ id: 'software' }] : [{ id: 'connection' }];`,
+    '../../features/servers/store': `export const serversLoaded = () => c.serversLoaded; export const serverSnapshot = (id) => c.snapshots[id];`,
+    '../../app/router': `export const navigate = (path) => c.navigations.push(path);`,
+    '../../features/browse/install-targets': `export const canTargetInstance = () => true;`,
   };
   try {
     const built = await Bun.build({ entrypoints: [fileURLToPath(new URL(`../src/${entry}`, import.meta.url))],
@@ -228,4 +236,37 @@ test('Create continuation installs the pinned version and refuses an edited inco
     for (let i = 0; i < 20; i++) await Promise.resolve();
     expect(c.installs).toEqual([]);
     expect(c.notices.at(-1).text).toContain('browse.no-version');
+  }));
+
+test('modpack install for a server lands on Software and keeps the pick only when the server exists', () =>
+  harness('pages/browse/install-actions.ts', async (api, c) => {
+    const pack = { ...project, resource_type: 'modpack' };
+    c.serverTargetId = 'conn-1';
+    c.serverTarget = { id: 'conn-1', name: 'Box', canInstallModpack: true, canEditPack: true };
+    c.destination = 'server';
+    c.snapshots = { 'conn-1': { connection: { id: 'conn-1', role: 'owner' }, capabilities: { granted: ['content.install', 'pack.edit'], refused: [], roles: ['owner'], source: 'paired' } } };
+    await api.runInstall(pack, 'modpack', undefined);
+    expect(c.navigations).toEqual(['/servers/conn-1/settings/software']);
+    expect(c.offers).toEqual([expect.objectContaining({ serverId: 'conn-1', destination: 'server', projectId: 'project' })]);
+
+    c.navigations = []; c.offers = []; c.cleared = []; c.notices = [];
+    c.snapshots = {};
+    await api.runInstall(pack, 'modpack', undefined);
+    expect(c.navigations).toEqual([]);
+    expect(c.offers).toEqual([]);
+    expect(c.cleared).toEqual(['conn-1']);
+    expect(c.notices[0].text).toContain('servers.not-found');
+
+    c.cleared = []; c.notices = []; c.snapshots = { 'conn-1': c.serverTarget };
+    c.softwareSections = false;
+    await api.runInstall(pack, 'modpack', undefined);
+    expect(c.offers).toEqual([]);
+    expect(c.cleared).toEqual(['conn-1']);
+    expect(c.notices[0].text).toContain('servers.error.unsupported');
+
+    c.destination = 'modpack'; c.softwareSections = true; c.navigations = []; c.offers = [];
+    c.snapshots = { 'conn-1': { connection: { id: 'conn-1' } } };
+    await api.runInstall(pack, 'modpack', undefined);
+    expect(c.navigations).toEqual(['/servers/conn-1/pack/client']);
+    expect(c.offers[0].destination).toBe('modpack');
   }));

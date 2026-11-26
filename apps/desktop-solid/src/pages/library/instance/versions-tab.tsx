@@ -14,8 +14,8 @@ import { For, Show, createEffect, createMemo, createSignal, untrack, onSettled }
 import { SettingRow, SettingsSection } from "../../../components/setting-row";
 import {
   compatibleLoaderVersions,
-  experimentalVersion,
-  minecraftVersions,
+  isUnstableMinecraft,
+  listedMinecraftVersions,
   versionStore,
   useNativePack,
   applyEngineVersion,
@@ -58,7 +58,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
     untrack(() => store.state().engine.loaderVersion),
   );
   const [experimental, setExperimental] = createSignal(
-    untrack(() => experimentalVersion(minecraft())),
+    untrack(() => isUnstableMinecraft(minecraft())),
   );
   const [releaseFilter, setReleaseFilter] = createSignal("stable");
   const [releaseQuery, setReleaseQuery] = createSignal("");
@@ -107,21 +107,20 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
     loaders().includes(loaderVersion());
   const dirty = () =>
     JSON.stringify(engine()) !== JSON.stringify(store.state().engine);
-  const mcOptions = createMemo(() =>
-    [...new Set([store.state().engine.minecraft, ...minecraftVersions()])]
-      .filter(
-        (value) =>
-          experimental() ||
-          !experimentalVersion(value) ||
-          value === store.state().engine.minecraft,
-      )
-      .map((value) => ({
-        value,
-        label: value,
-        description: experimentalVersion(value)
-          ? t("versions.experimental")
-          : t("versions.release"),
-      })), { name: "versionsMinecraftOptions" });
+  // Stable releases only until Show snapshots is on. Descriptions are skipped for the
+  // release-only list so opening the menu does not build hundreds of unused strings.
+  const mcOptions = createMemo(() => {
+    const installed = store.state().engine.minecraft;
+    const ids = listedMinecraftVersions(experimental(), installed);
+    if (!experimental()) return ids.map((value) => ({ value, label: value }));
+    return ids.map((value) => ({
+      value,
+      label: value,
+      description: isUnstableMinecraft(value)
+        ? t("versions.experimental")
+        : t("versions.release"),
+    }));
+  }, { name: "versionsMinecraftOptions" });
 
   const chooseMinecraft = (value: string) => {
     setMinecraft(value);
@@ -202,6 +201,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
                   options={mcOptions()}
                   value={minecraft()}
                   onChange={chooseMinecraft}
+                  pageSize={40}
                 />
               </div>
               <Show when={loader() !== "vanilla"}>
@@ -382,7 +382,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
           );
         }}
       </Show>
-      <Show when={busy()}>
+      <Show when={busy() && dirty()}>
         <p data-vesta="version-warning">
           {t("versions.stop-before-changing")}
         </p>

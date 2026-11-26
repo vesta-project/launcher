@@ -31,7 +31,7 @@ import {
   loadMetadata,
   gameVersionsForLoader,
 } from "../../features/instances/metadata";
-import { minecraftVersions, compatibleLoaderVersions } from "../../features/instances/versions";
+import { compatibleLoaderVersions, listedMinecraftVersions } from "../../features/instances/versions";
 import {
   defaultInstanceIcons,
   importInstanceIcon,
@@ -159,9 +159,8 @@ function InstanceInstallForm() {
     minecraft() || (nativeInstances ? metadata()?.latest.release : "1.21.4") || "";
   const availableVersions = createMemo(() => nativeInstances
     ? gameVersionsForLoader(loader(), experimental())
-    : minecraftVersions()
-      .filter(id => (experimental() || !/\d+w|-(pre|rc)/.test(id)) &&
-        (loader() === "vanilla" || compatibleLoaderVersions(id, loader()).length > 0))
+    : listedMinecraftVersions(experimental())
+      .filter(id => loader() === "vanilla" || compatibleLoaderVersions(id, loader()).length > 0)
       .map(id => ({ id })), { name: "installCompatibleMinecraft" });
   const versions = createMemo(() => availableVersions().map(version => ({ value: version.id, label: version.id })),
     { name: "installMinecraftOptions" });
@@ -370,8 +369,9 @@ function InstanceInstallForm() {
     if (value !== "vanilla" && !compatibleLoaderVersions(selectedMinecraft(), value).length) {
       const version = nativeInstances
         ? gameVersionsForLoader(value, experimental())[0]
-        : minecraftVersions().map(id => ({ id })).find(item =>
-          (experimental() || !/\d+w|-(pre|rc)/.test(item.id)) && compatibleLoaderVersions(item.id, value).length);
+        : listedMinecraftVersions(experimental())
+          .map(id => ({ id }))
+          .find(item => compatibleLoaderVersions(item.id, value).length);
       setMinecraft(version?.id || "");
     }
   };

@@ -358,7 +358,7 @@ export function ChangeFlow(props: {
             <Show when={!versions.loading() || versionList()} fallback={<Skeleton height={32} />}>
               <Combobox aria-label={t('server-hosting.version-label')} placeholder={t('server-hosting.version-placeholder')}
                 options={minecraftOptions()} value={minecraft() ?? undefined}
-                onChange={setWanted} disabled={locked() || !minecraftOptions().length} />
+                onChange={setWanted} disabled={locked() || !minecraftOptions().length} pageSize={40} />
             </Show>
           </Field>
           <Show when={latestLabel()}>
