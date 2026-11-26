@@ -1,0 +1,97 @@
+/*
+ * Pin badge: the status mark on a pinned sidebar tile. Same size and corner for every state,
+ * sitting on the tile's corner like a bead on its frame. The ring inherits the tile's own
+ * border colour, laid over the sidebar colour so art never shows through, so it follows hover, the
+ * current page and every theme instead of drawing a second, different outline.
+ *
+ * Hooks:  [data-vesta=pin-badge] [data-vesta=pin-badge-spinner]
+ * States: data-state (running | busy | sleeping | attention | problem | off)
+ * Knobs:  --pin-badge-size, --pin-badge-tone, --pin-badge-ink, --pin-badge-underlay
+ */
+@layer launcher {
+  :where([data-vesta="pin-badge"]) {
+    --pin-badge-size: 16px;
+    --pin-badge-tone: var(--vesta-color-text-subtle);
+    --pin-badge-ink: var(--vesta-color-canvas);
+    /* What the ring is laid over: the sidebar's own colour (themes paint it as a surface). */
+    --pin-badge-underlay: var(--vesta-color-surface);
+
+    position: absolute;
+    /* Over the art, which is clipped and so paints in its own layer. */
+    z-index: 1;
+    inset: auto -4px -4px auto;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: var(--pin-badge-size);
+    block-size: var(--pin-badge-size);
+    border: 2px solid;
+    /* Must sit inside the tile: it takes the tile's border colour, whatever the theme draws. */
+    border-color: inherit;
+    border-radius: var(--vesta-radius-full);
+    background:
+      linear-gradient(var(--pin-badge-tone) 0 0) padding-box,
+      linear-gradient(var(--pin-badge-underlay) 0 0) border-box;
+    color: var(--pin-badge-ink);
+    pointer-events: none;
+    transition: border-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="pin-badge"]) > :where(svg) {
+    inline-size: 10px;
+    block-size: 10px;
+    overflow: visible;
+  }
+
+  :where([data-vesta="pin-badge"][data-state="running"]) { --pin-badge-tone: var(--vesta-color-success); }
+  :where([data-vesta="pin-badge"][data-state="busy"]) {
+    --pin-badge-tone: var(--vesta-color-accent);
+    --pin-badge-ink: var(--vesta-color-on-accent);
+  }
+  :where([data-vesta="pin-badge"][data-state="sleeping"]) {
+    --pin-badge-tone: var(--vesta-color-media-shade);
+    --pin-badge-ink: var(--vesta-color-media-text);
+  }
+  :where([data-vesta="pin-badge"][data-state="attention"]) {
+    --pin-badge-tone: var(--vesta-color-warning);
+    --pin-badge-ink: var(--vesta-color-on-warning);
+  }
+  :where([data-vesta="pin-badge"][data-state="problem"]) {
+    --pin-badge-tone: var(--vesta-color-danger);
+    --pin-badge-ink: var(--vesta-color-on-danger);
+  }
+  :where([data-vesta="pin-badge"][data-state="off"]) {
+    --pin-badge-tone: var(--vesta-color-border-strong);
+    --pin-badge-ink: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="pin-badge-spinner"]) {
+    animation: pin-badge-spin 0.9s linear infinite;
+  }
+  @keyframes pin-badge-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta="pin-badge-spinner"]) { animation-duration: 2.4s; }
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta="pin-badge"]) {
+      border-color: Canvas;
+      background: CanvasText;
+      color: Canvas;
+      forced-color-adjust: none;
+    }
+  }
+}
+@layer launcher {
+  /* In a line of text, such as the server header's state: no frame, sized to the text. */
+  :where([data-vesta="pin-badge"][data-inline]) {
+    position: static;
+    flex: none;
+    --pin-badge-size: 14px;
+    border: 0;
+    background: var(--pin-badge-tone);
+  }
+  :where([data-vesta="pin-badge"][data-inline]) > :where(svg) {
+    inline-size: 9px;
+    block-size: 9px;
+  }
+}

@@ -8,14 +8,31 @@ import { initials, serverArt } from '../../features/servers/art';
 import { lifecycleControls, minecraftFact, quickAction, statusDot } from '../../features/servers/model';
 import { pinnedServers, serverIcon, updateServer } from '../../features/servers/store';
 import { KillDialog } from './kill';
-import { PowerContextItem } from './power-menu';
 import { hostListsOff } from '../../features/servers/power';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
 import { Icon } from '../../components/icon';
+import { PinBadge, type PinState } from '../../components/pin-badge';
+import { packInstallBusy } from '../../features/servers/pack-install-store';
+import type { ServerSnapshot } from '../../features/servers/native';
 import './servers.css';
 
-/** Status for the shared pin dot: green while ready, red when it needs attention, a crescent while asleep. */
-const pinStatus = (dot: ReturnType<typeof statusDot>) => (dot === 'online' ? 'running' : dot === 'problem' ? 'crashed' : dot === 'sleeping' ? 'sleeping' : undefined);
+/**
+ * The shared sidebar badge for a server (see components/pin-badge). A turned off server and a
+ * modpack install say so first; then what Minecraft is doing. Stopped and unreachable stay quiet:
+ * the tooltip and the page explain those.
+ */
+export function serverPinState(snapshot: ServerSnapshot, installing: boolean): PinState | undefined {
+  if (hostListsOff(snapshot)) return 'off';
+  if (installing) return 'busy';
+  const dot = statusDot(snapshot);
+  if (dot === 'online') return 'running';
+  if (dot === 'sleeping') return 'sleeping';
+  if (dot === 'starting') return 'busy';
+  if (dot !== 'problem') return undefined;
+  // Stopping reads as a warning on cards, but it is ordinary work in progress here.
+  if (minecraftFact(snapshot.status, snapshot.publicLifecycle).message === 'servers.minecraft.stopping') return 'busy';
+  return 'problem';
+}
 
 /** Pinned servers, rendered inside the rail's pinned list with the same tile as pinned instances. */
 export function RailServerPins() {
@@ -42,7 +59,6 @@ ${t(minecraftFact(snapshot().status).message)}`;
                         {...mergeElementProps<Record<string, unknown>>(triggerProps, contextProps)}
                         data-vesta="rail-pin"
                         data-preload-server={snapshot().connection.id}
-                        data-status={pinStatus(statusDot(snapshot()))}
                         href={`#${href()}`}
                         aria-label={label()}
                         aria-current={route().page === 'servers' && route().section === snapshot().connection.id ? 'page' : undefined}
@@ -54,6 +70,7 @@ ${t(minecraftFact(snapshot().status).message)}`;
                           alt=""
                           draggable="false"
                         />
+                        <PinBadge state={serverPinState(snapshot(), packInstallBusy(snapshot().connection.id))} />
                       </a>
                     )}
                   />
@@ -69,7 +86,6 @@ ${t(minecraftFact(snapshot().status).message)}`;
                 <Show when={lifecycleControls(snapshot()).primary === 'kill'}>
                   <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
                 </Show>
-                <PowerContextItem snapshot={snapshot()} />
                 <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={() => transitionTo(href())}>{t('servers.open')}</ContextMenuItem>
                 <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>
                 <ContextMenuSeparator />

@@ -7,6 +7,7 @@ import { nativeInstances, openNativeInstanceFolder } from '../features/instances
 import { beginLibraryArrange } from '../features/instances/library-layout';
 import { instances } from '../features/instances/catalog';
 import { Icon } from '../components/icon';
+import { PinBadge, type PinState } from '../components/pin-badge';
 import { AccountMenu } from '../features/accounts/account-menu';
 import { movePin, pinnedInstances, playInstance, retryInstance, togglePin } from '../features/instances/catalog';
 import { route } from './router';
@@ -83,7 +84,19 @@ function RailLink(props: { item: NavItem }) {
 function pinStatus(kind: string): string | undefined {
   if (kind === 'running') return t('instance.running');
   if (kind === 'crashed') return t('instance.crashed');
+  if (kind === 'warming') return t('common.starting');
+  if (kind === 'failed') return t('instance.installation-failed');
   return undefined;
+}
+
+/** The shared sidebar badge for an instance: quiet while idle, otherwise its state. */
+function instanceBadge(kind: string): PinState | undefined {
+  if (kind === 'running') return 'running';
+  if (kind === 'crashed' || kind === 'failed') return 'problem';
+  if (kind === 'interrupted') return 'attention';
+  if (kind === 'idle') return undefined;
+  // Warming, installing and the launch checks are all work in progress.
+  return 'busy';
 }
 
 /** Persistent navigation: account, destinations, pinned instances, settings. */
@@ -138,6 +151,7 @@ export function Rail() {
                           }}
                         >
                           <img data-vesta="rail-pin-image" src={entry().instance.image} alt="" draggable="false" />
+                          <PinBadge state={instanceBadge(entry().state.kind)} />
                         </a>
                       )}
                     />

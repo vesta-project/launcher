@@ -149,10 +149,12 @@
     flex-direction: column;
     align-items: center;
     gap: var(--rail-pin-gap);
-    inline-size: 100%;
+    /* Room for status badges that sit past the tile corner: the list scrolls, so it clips. */
+    inline-size: calc(100% + 20px);
+    margin-inline: -10px;
     min-block-size: 0;
     overflow-y: auto;
-    padding-block: 0;
+    padding-block: 0 4px;
     scrollbar-width: none;
   }
 
@@ -203,12 +205,6 @@
     border-color: var(--vesta-color-accent);
   }
 
-  :where([data-vesta="rail-pin"][data-status="running"]) {
-    --pin-status-color: var(--vesta-color-success);
-  }
-  :where([data-vesta="rail-pin"][data-status="crashed"]) {
-    --pin-status-color: var(--vesta-color-danger);
-  }
   /* The pinned list clips overflow, so the ring sits on the tile's edge instead of outside it. */
   :where([data-vesta="rail-pin"]:focus-visible) {
     outline-offset: 0;
@@ -228,21 +224,5 @@
   :where([data-vesta="rail-bottom"]) {
     flex: none;
     padding-block-start: 15px;
-  }
-}
-
-@layer launcher {
-  :where(
-    [data-vesta="rail-pin"][data-status="running"],
-    [data-vesta="rail-pin"][data-status="crashed"]
-  )::after {
-    content: "";
-    position: absolute;
-    inline-size: 7px;
-    block-size: 7px;
-    inset: auto 1px 1px auto;
-    border-radius: var(--vesta-radius-full);
-    background: var(--pin-status-color);
-    box-shadow: 0 0 0 2px var(--vesta-color-canvas);
   }
 }
