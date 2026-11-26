@@ -8,7 +8,7 @@ import { softwareLabel } from '../../../features/servers/host-add-model';
 import { serverPressure, useServerResource } from '../../../features/servers/resources';
 import { operationsResource, softwareResource } from '../../../features/servers/server-resources';
 import { agentReachable, extraWarnings, headerNotice } from '../../../features/servers/shell-model';
-import { OnlinePlayersPanel } from './players-tab';
+import { OnlinePlayersSummary } from './players-tab';
 import { ActivityRow, ActivityTab } from './activity-tab';
 import { serverOperations, useServerTopic, useServersClock } from '../../../features/servers/store';
 import type { ServerSnapshot } from '../../../features/servers/native';
@@ -16,7 +16,7 @@ import { OverviewGraphs } from './overview-graphs';
 import { Sensitive, ServerErrorNote } from '../parts';
 import { PlayOnServerCard, canGetModpack, useClientPackOffer } from '../pack/get-modpack';
 import { ServerStorageDetail } from '../server-storage';
-import { Icon } from '../../../components/icon';
+import '../../library/instance/overview-tab.css';
 
 /** The server's home; "Show all" on Recent tasks opens the full history in its place. */
 export function OverviewTab(props: { snapshot: ServerSnapshot }) {
@@ -56,90 +56,98 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
   /** Warnings beyond the one the header strip already shows. */
   const warnings = () => extraWarnings(props.snapshot, headerNotice(props.snapshot, now(), serverPressure(id())));
 
+  const goto = (section: string) => transitionTo(`/servers/${encodeURIComponent(props.snapshot.connection.id)}/${section}`);
+  const playersVisible = () => anyVisible(props.snapshot.capabilities, ['players.view']);
+
+  // Laid out like an instance's Overview: what changes (graphs, tasks) in the main column,
+  // the server at a glance (players, pack, storage, details) beside it; narrow panes stack them.
   return (
-    <div data-vesta="server-overview">
-      <ServerErrorNote error={operations.error()} onRetry={() => void operations.refresh()} />
-      <Show when={warnings().length > 0}>
-        <div data-vesta="server-callout" data-tone="warning" role="status">
-          <For each={warnings()}>{(message) => <p>{t(message)}</p>}</For>
-        </div>
-      </Show>
-
-      {/* Nothing until the pack answer is in, so the play card never replaces another card. */}
-      <Show when={offer.known()}>
-        <Show when={canGetModpack(props.snapshot) && offer.offers()}>
-          <PlayOnServerCard snapshot={props.snapshot} />
+    <div data-vesta="overview" data-server-overview>
+      <div data-vesta="overview-main">
+        <ServerErrorNote error={operations.error()} onRetry={() => void operations.refresh()} />
+        <Show when={warnings().length > 0}>
+          <div data-vesta="server-callout" data-tone="warning" role="status">
+            <For each={warnings()}>{(message) => <p>{t(message)}</p>}</For>
+          </div>
         </Show>
-      </Show>
 
-      <Show when={packCard() || storageVisible()}>
-        <section data-vesta="server-cards">
-          <Show when={packCard()}>
-            {(pack) => (
-              <article data-vesta="server-stat">
-                <h2>{t('servers.overview.pack')}</h2>
-                <Show when={pack().status === 'published'} fallback={<p data-vesta="server-muted">{t('servers.overview.pack-unpublished')}</p>}>
-                  <dl>
-                    <dt>{t('servers.overview.pack-revision')}</dt><dd>{pack().hostedRevision}</dd>
-                    <dt>{t('servers.overview.pack-minimum')}</dt><dd>{pack().minimumRevision}</dd>
-                  </dl>
-                </Show>
-                <PackActions snapshot={props.snapshot} />
-              </article>
-            )}
+        {/* Nothing until the pack answer is in, so the play card never replaces another card. */}
+        <Show when={offer.known()}>
+          <Show when={canGetModpack(props.snapshot) && offer.offers()}>
+            <PlayOnServerCard snapshot={props.snapshot} />
           </Show>
-          <Show when={storageVisible()}>
-            <article data-vesta="server-stat" data-card="storage">
-              <h2>{t('vesta-server.storage.title')}</h2>
-              <ServerStorageDetail connectionId={props.snapshot.connection.id} compact />
-              <Show when={gate(props.snapshot.capabilities, 'files.list') === 'allowed'}>
-                <div data-vesta="server-stat-actions">
-                  <Button size="sm" variant="outline" icon={<Icon name="icons/content/folder" />}
-                    onClick={() => transitionTo(`/servers/${encodeURIComponent(props.snapshot.connection.id)}/files`)}>
-                    {t('servers.overview.open-files')}
-                  </Button>
-                </div>
+        </Show>
+
+        <Show when={metricsAllowed()}>
+          <OverviewGraphs snapshot={props.snapshot} id={id()} now={now()} />
+        </Show>
+
+        <Show when={recent().length > 0}>
+          <section aria-labelledby="server-overview-recent">
+            <header data-vesta="overview-panel-header">
+              <h2 id="server-overview-recent">{t('servers.overview.recent')}</h2>
+              <Button size="sm" variant="ghost" onClick={() => props.onHistory()}>{t('servers.overview.show-all')}</Button>
+            </header>
+            <ul data-vesta="server-activity-list">
+              <For each={recent()} keyed={(operation) => operation.operationId}>
+                {(operation) => <ActivityRow operation={operation()} now={now()} compact />}
+              </For>
+            </ul>
+          </section>
+        </Show>
+      </div>
+
+      <aside data-vesta="overview-side">
+        <Show when={playersVisible()}>
+          <OnlinePlayersSummary snapshot={props.snapshot} />
+        </Show>
+
+        <Show when={packCard()}>
+          {(pack) => (
+            <section data-vesta="overview-panel" aria-labelledby="server-overview-pack">
+              <header data-vesta="overview-panel-header">
+                <h2 id="server-overview-pack">{t('servers.overview.pack')}</h2>
+                <PackAction snapshot={props.snapshot} onOpen={() => goto('pack')} />
+              </header>
+              <Show when={pack().status === 'published'} fallback={<p data-vesta="overview-quiet">{t('servers.overview.pack-unpublished')}</p>}>
+                <dl data-vesta="overview-facts">
+                  <div><dt>{t('servers.overview.pack-revision')}</dt><dd>{pack().hostedRevision}</dd></div>
+                  <div><dt>{t('servers.overview.pack-minimum')}</dt><dd>{pack().minimumRevision}</dd></div>
+                </dl>
               </Show>
-            </article>
-          </Show>
+            </section>
+          )}
+        </Show>
+
+        <Show when={storageVisible()}>
+          <section data-vesta="overview-panel" aria-labelledby="server-overview-storage">
+            <header data-vesta="overview-panel-header">
+              <h2 id="server-overview-storage">{t('vesta-server.storage.title')}</h2>
+              <Show when={gate(props.snapshot.capabilities, 'files.list') === 'allowed'}>
+                <Button size="sm" variant="ghost" onClick={() => goto('files')}>{t('servers.overview.open-files')}</Button>
+              </Show>
+            </header>
+            <ServerStorageDetail connectionId={props.snapshot.connection.id} compact />
+          </section>
+        </Show>
+
+        <section data-vesta="overview-panel" aria-labelledby="server-overview-details">
+          <header data-vesta="overview-panel-header"><h2 id="server-overview-details">{t('overview.details')}</h2></header>
+          <dl data-vesta="overview-facts">
+            <Show when={props.snapshot.info?.minecraftVersion}><div><dt>{t('servers.overview.minecraft')}</dt><dd>{props.snapshot.info?.minecraftVersion}</dd></div></Show>
+            <Show when={softwareText()}><div><dt>{t('server-hosting.software')}</dt><dd>{softwareText()}</dd></div></Show>
+            <Show when={props.snapshot.info?.agentVersion}><div><dt>{t('servers.overview.agent')}</dt><dd>{props.snapshot.info?.agentVersion}</dd></div></Show>
+            <div><dt>{t('servers.server-id')}</dt><dd><code><Sensitive label={t('servers.server-id')}>{props.snapshot.connection.serverId}</Sensitive></code></dd></div>
+          </dl>
         </section>
-      </Show>
-
-      <Show when={metricsAllowed()}>
-        <OverviewGraphs snapshot={props.snapshot} id={id()} now={now()} />
-      </Show>
-
-      <Show when={props.snapshot.status?.state === 'running' && anyVisible(props.snapshot.capabilities, ['players.view'])}>
-        <OnlinePlayersPanel snapshot={props.snapshot} />
-      </Show>
-
-      <Show when={recent().length > 0}>
-        <section data-vesta="server-recent">
-          <h2>
-            {t('servers.overview.recent')}
-            <Button size="sm" variant="ghost" onClick={() => props.onHistory()}>{t('servers.overview.show-all')}</Button>
-          </h2>
-          <ul data-vesta="server-activity-list">
-            <For each={recent()} keyed={(operation) => operation.operationId}>
-              {(operation) => <ActivityRow operation={operation()} now={now()} compact />}
-            </For>
-          </ul>
-        </section>
-      </Show>
-
-      <dl data-vesta="server-about">
-        <Show when={props.snapshot.info?.minecraftVersion}><dt>{t('servers.overview.minecraft')}</dt><dd>{props.snapshot.info?.minecraftVersion}</dd></Show>
-        <Show when={softwareText()}><dt>{t('server-hosting.software')}</dt><dd>{softwareText()}</dd></Show>
-        <Show when={props.snapshot.info?.agentVersion}><dt>{t('servers.overview.agent')}</dt><dd>{props.snapshot.info?.agentVersion}</dd></Show>
-        <dt>{t('servers.server-id')}</dt><dd><code><Sensitive label={t('servers.server-id')}>{props.snapshot.connection.serverId}</Sensitive></code></dd>
-      </dl>
+      </aside>
     </div>
   );
 }
 
 /** All publication changes go through the client-pack review workspace. */
-function PackActions(props: { snapshot: ServerSnapshot }) {
+function PackAction(props: { snapshot: ServerSnapshot; onOpen: () => void }) {
   return <Show when={gate(props.snapshot.capabilities, 'pack.edit') === 'allowed' || gate(props.snapshot.capabilities, 'pack.download') === 'allowed' || gate(props.snapshot.capabilities, 'pack.access') === 'allowed'}>
-    <div data-vesta="server-stat-actions"><Button size="sm" variant="outline" onClick={() => transitionTo(`/servers/${encodeURIComponent(props.snapshot.connection.id)}/pack`)}>{t('server-pack.title')}</Button></div>
+    <Button size="sm" variant="ghost" onClick={() => props.onOpen()}>{t('servers.overview.open-pack')}</Button>
   </Show>;
 }

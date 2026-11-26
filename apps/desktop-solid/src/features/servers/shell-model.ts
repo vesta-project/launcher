@@ -10,7 +10,7 @@ import type { ServerErrorCode, ServerSnapshot } from './native';
 export type MainTabId = 'overview' | 'console' | 'players' | 'resources' | 'pack' | 'backups' | 'files';
 export type SettingsSectionId =
   | 'general' | 'gameplay' | 'world' | 'software' | 'startup' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
-export type SettingsGroupId = 'server' | 'people' | 'device';
+export type SettingsGroupId = 'game' | 'upkeep' | 'people';
 
 export interface ShellTab<Id extends string = string> {
   id: Id;
@@ -46,24 +46,41 @@ export const mainTabs: readonly ShellTab<MainTabId>[] = [
 
 const ACCESS_NEEDS = ['principals.view', 'invitations.create', 'devices.revoke', 'access-sources.manage'];
 
+/** In nav order: the game itself, keeping it running, then who and what may connect. */
 export const settingsSections: readonly ShellSection[] = [
-  { id: 'general', group: 'server', label: 'servers.settings.general', icon: 'icons/rail/settings', needs: ['config.view'], live: true },
-  { id: 'gameplay', group: 'server', label: 'servers.settings.gameplay', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
-  { id: 'world', group: 'server', label: 'server-hosting.world', icon: 'icons/content/globe', needs: ['config.view'], live: true },
-  { id: 'software', group: 'server', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
-  { id: 'startup', group: 'server', label: 'servers.settings.startup', icon: 'icons/status/moon', needs: ['config.view'], live: true },
-  { id: 'schedules', group: 'server', label: 'servers.settings.schedules', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
-  { id: 'backups', group: 'server', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.configure'], live: true },
-  { id: 'advanced', group: 'server', label: 'servers.settings.advanced', icon: 'icons/content/code', needs: ['config.view'], live: true },
+  { id: 'general', group: 'game', label: 'servers.settings.general', icon: 'icons/rail/settings', needs: ['config.view'], live: true },
+  { id: 'gameplay', group: 'game', label: 'servers.settings.gameplay', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
+  { id: 'world', group: 'game', label: 'server-hosting.world', icon: 'icons/content/globe', needs: ['config.view'], live: true },
+  { id: 'software', group: 'game', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
+  { id: 'advanced', group: 'game', label: 'servers.settings.advanced', icon: 'icons/content/code', needs: ['config.view'], live: true },
+  { id: 'startup', group: 'upkeep', label: 'servers.settings.startup', icon: 'icons/status/moon', needs: ['config.view'], live: true },
+  { id: 'schedules', group: 'upkeep', label: 'servers.settings.schedules', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
+  { id: 'backups', group: 'upkeep', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.configure'], live: true },
   { id: 'access', group: 'people', label: 'servers.tab.access', icon: 'icons/security/shield', needs: ACCESS_NEEDS, live: true },
-  { id: 'connection', group: 'device', label: 'servers.tab.connection', icon: 'icons/security/network', needs: [], live: false },
+  { id: 'connection', group: 'people', label: 'servers.tab.connection', icon: 'icons/security/network', needs: [], live: false },
 ];
 
 export const settingsGroups: readonly { id: SettingsGroupId; label: MessageId }[] = [
-  { id: 'server', label: 'servers.settings.group-server' },
+  { id: 'game', label: 'servers.settings.group-game' },
+  { id: 'upkeep', label: 'servers.settings.group-upkeep' },
   { id: 'people', label: 'servers.settings.group-people' },
-  { id: 'device', label: 'servers.settings.group-device' },
 ];
+
+/**
+ * The settings nav, grouped. A group the role leaves with one section joins the group
+ * before it, so no heading sits over a single lonely item.
+ */
+export function settingsNavGroups(sections: readonly ShellSection[]): { id: SettingsGroupId; label: MessageId; items: ShellSection[] }[] {
+  const groups = settingsGroups
+    .map((group) => ({ ...group, items: sections.filter((section) => section.group === group.id) }))
+    .filter((group) => group.items.length > 0);
+  return groups.reduce<typeof groups>((merged, group) => {
+    const previous = merged.at(-1);
+    if (previous && group.items.length === 1) previous.items.push(...group.items);
+    else merged.push(group);
+    return merged;
+  }, []);
+}
 
 /**
  * Old top-level locations and where each now lives, as the path after `/servers/<id>/`

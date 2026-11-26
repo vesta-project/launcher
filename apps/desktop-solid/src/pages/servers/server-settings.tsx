@@ -6,7 +6,7 @@ import { Icon } from '../../components/icon';
 import { SectionTabs, useSectionSidebar } from '../../components/section-nav';
 import { t } from '../../localization';
 import { accessFact, connectionFact } from '../../features/servers/model';
-import { paneState, settingsGroups, visibleSections, type SettingsSectionId } from '../../features/servers/shell-model';
+import { paneState, settingsNavGroups, visibleSections, type SettingsSectionId } from '../../features/servers/shell-model';
 import { serverRefreshing, useServersClock } from '../../features/servers/store';
 import type { ServerSnapshot } from '../../features/servers/native';
 import { refreshServerWithFeedback } from './refresh-button';
@@ -47,9 +47,7 @@ export function ServerSettings(props: {
   onBack: () => void;
 }) {
   const sections = () => visibleSections(props.snapshot);
-  const groups = () => settingsGroups
-    .map((group) => ({ ...group, items: sections().filter((section) => section.group === group.id) }))
-    .filter((group) => group.items.length > 0);
+  const groups = () => settingsNavGroups(sections());
   const active = () => (sections().some((section) => section.id === props.section) ? props.section : sections()[0]?.id ?? 'connection');
   const current = () => sections().find((section) => section.id === active())!;
   const sideNav = useSectionSidebar();

@@ -3,7 +3,7 @@ import { canInstallServerModpack, capabilitiesForRole, roleKey } from '../src/fe
 import { machineServer } from '../src/features/servers/fixtures';
 import {
   activeNavEntry, agentReachable, backupsConfigured, extraWarnings, headerExplains, headerNotice, isQuietError, joinAddress,
-  knownPlayerCount, legacySections, legacyTabs, mainTabs, settingsSections, sftpHere, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
+  knownPlayerCount, legacySections, legacyTabs, mainTabs, settingsNavGroups, settingsSections, sftpHere, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
   visibleSections,
 } from '../src/features/servers/shell-model';
 import {
@@ -117,7 +117,7 @@ describe('[shell] routing', () => {
   });
 
   test('settings sections follow capabilities; connection is always there', () => {
-    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     expect(visibleSections(snapshot({}, 'viewer')).map((section) => section.id)).toEqual(['connection']);
     // Capability gates moved with their content.
     const needs = (id) => settingsSections.find((section) => section.id === id)?.needs;
@@ -127,17 +127,33 @@ describe('[shell] routing', () => {
     expect(visibleSections(snapshot({}, 'pack-user')).map((section) => section.id)).toEqual(['connection']);
   });
 
+  test('settings groups never leave one section alone under a heading', () => {
+    const shape = (sections) => settingsNavGroups(sections).map((group) => [group.id, group.items.map((item) => item.id)]);
+    expect(shape(visibleSections(snapshot()))).toEqual([
+      ['game', ['general', 'gameplay', 'world', 'software', 'advanced']],
+      ['upkeep', ['startup', 'schedules', 'backups']],
+      ['people', ['access', 'connection']],
+    ]);
+    // A role that only sees Connection gets one group, and a lone item joins the group above.
+    expect(shape(visibleSections(snapshot({}, 'viewer')))).toEqual([['people', ['connection']]]);
+    const without = (ids) => settingsSections.filter((section) => !ids.includes(section.id));
+    expect(shape(without(['access']))).toEqual([
+      ['game', ['general', 'gameplay', 'world', 'software', 'advanced']],
+      ['upkeep', ['startup', 'schedules', 'backups', 'connection']],
+    ]);
+  });
+
   test('the owner of a server on a Vesta Server sees every server setting', () => {
     // The machine names its first owner primary_owner and projects every owner permission;
     // SFTP lives in the machine's own settings; who has access to this server stays here.
     const owned = machineServer().snapshot;
     expect(owned.connection.signInMethod).toBe('host');
-    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     // SFTP lives in the machine's own settings, so Files does not offer it here.
     expect(sftpHere(owned)).toBe(false);
     expect(sftpHere(snapshot())).toBe(true);
     const promoted = { ...owned, connection: { ...owned.connection, role: 'owner' } };
-    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'startup', 'schedules', 'backups', 'advanced', 'access', 'connection']);
+    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     expect(roleKey('primary_owner')).toBe('owner');
     expect(canInstallServerModpack({ ...owned.capabilities, roles: undefined }, 'primary_owner')).toBe(true);
   });

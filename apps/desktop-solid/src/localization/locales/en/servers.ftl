@@ -204,6 +204,8 @@ servers-overview-minecraft = Minecraft
 servers-overview-custom-jar = Custom server jar
 servers-overview-show-all = Show all
 servers-overview-open-files = Open Files
+servers-overview-open-pack = Open
+servers-overview-more-players = { $count } more in Players
 
 # Console
 servers-console-notice = Console output can include sensitive information. Commands you send are kept by the server as task input.
@@ -343,9 +345,9 @@ servers-settings-gameplay = Gameplay
 servers-settings-startup = Startup and sleep
 servers-settings-schedules = Schedules
 servers-settings-advanced = Advanced
-servers-settings-group-server = Server
-servers-settings-group-people = People
-servers-settings-group-device = This device
+servers-settings-group-game = Game
+servers-settings-group-upkeep = Upkeep
+servers-settings-group-people = People and devices
 servers-join-address = Join address
 servers-copy-join-address = Copy join address
 servers-offline-title = Can't reach { $name } right now

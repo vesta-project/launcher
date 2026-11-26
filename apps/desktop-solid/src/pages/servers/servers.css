@@ -619,8 +619,12 @@
 
 @keyframes server-spin { to { transform: rotate(1turn); } }
 
-/* Sleep tone shared by the status dot, card tag and rail pin. */
-:root { --server-sleep-tone: var(--vesta-color-accent-text); }
+/* Sleep tone shared by the status dot and card tag; the moon mask also draws the rail pin badge. */
+:root {
+  --server-sleep-tone: var(--vesta-color-accent-text);
+  /* A filled crescent, the shape of icons/status/moon. */
+  --server-moon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='2 2 20 20'%3E%3Cpath d='M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'/%3E%3C/svg%3E");
+}
 
 @layer launcher {
   :where([data-server-card] [data-vesta='instance-card-tag'][data-status='sleeping']) {
@@ -637,16 +641,35 @@
     --play-tone: var(--vesta-color-accent);
     --play-fg: var(--vesta-color-on-accent);
   }
-  /* Rail pin: a small crescent where running pins have a dot. */
+  /* Rail pin asleep: a small badge on the art's corner, a crescent on the theme's artwork
+     contrast pair (the colours used for text over images), so it reads on any art and theme.
+     The crescent is a mask, so square-cornered themes keep its shape; the plate takes the
+     theme's small radius. */
+  :where([data-vesta="rail-pin"][data-status="sleeping"])::before,
   :where([data-vesta="rail-pin"][data-status="sleeping"])::after {
     content: "";
     position: absolute;
-    inline-size: 8px;
-    block-size: 8px;
-    inset: auto 0 0 auto;
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-canvas);
-    box-shadow: inset -2.5px -1.5px 0 0 var(--server-sleep-tone), 0 0 0 2px var(--vesta-color-canvas);
+    /* Over the art, which is clipped and so paints in its own layer. */
+    z-index: 1;
+    pointer-events: none;
+  }
+  :where([data-vesta="rail-pin"][data-status="sleeping"])::before {
+    inline-size: 14px;
+    block-size: 14px;
+    inset: auto 2px 2px auto;
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 82%, transparent);
+  }
+  :where([data-vesta="rail-pin"][data-status="sleeping"])::after {
+    inline-size: 10px;
+    block-size: 10px;
+    inset: auto 4px 4px auto;
+    background: var(--vesta-color-media-text);
+    -webkit-mask: var(--server-moon-mask) center / contain no-repeat;
+    mask: var(--server-moon-mask) center / contain no-repeat;
+  }
+  @media (forced-colors: active) {
+    :where([data-vesta="rail-pin"][data-status="sleeping"])::after { background: CanvasText; }
   }
 }
 @layer launcher {
@@ -762,9 +785,6 @@
     vector-effect: non-scaling-stroke;
   }
   :where([data-vesta="server-graph-canvas"]) { position: relative; block-size: 72px; }
-  :where([data-vesta="server-graph"][data-lead]) { grid-column: 1 / -1; }
-  :where([data-vesta="server-graph"][data-lead]) [data-vesta="server-graph-canvas"] { block-size: 160px; }
-  :where([data-vesta="server-graph"]:not([data-lead])) [data-vesta="server-graph-value"] strong { font-size: var(--vesta-text-xl); }
   :where([data-vesta="server-graph-tick"]) {
     align-self: flex-end;
     color: var(--vesta-color-text-subtle);
@@ -821,7 +841,6 @@
 
 @layer launcher {
   :where([data-vesta="server-overview"], [data-vesta="server-graphs"], [data-vesta="server-graph-canvas"]) { min-inline-size: 0; max-inline-size: 100%; }
-  :where([data-vesta="server-graphs-grid"]) { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, calc(50% - var(--vesta-space-3)))), 1fr)); }
   :where([data-vesta="server-graphs-head"]) { flex-wrap: wrap; }
 
   /* Onboarding: the start choices and the host guide's numbered instructions. */
@@ -847,4 +866,85 @@
   }
   :where([data-vesta="server-host-steps"]) > li > span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.5; }
   :where([data-vesta="server-host-steps"]) > li > div { grid-column: 2; padding-block-start: var(--vesta-space-1); }
+}
+
+@layer launcher {
+  /*
+   * Server Overview: the instance Overview's two columns (overview-tab.css). Graphs and recent
+   * tasks in the main column; players, pack, storage and details beside it. Below 860px of pane
+   * the side column follows the main one, as on an instance.
+   * Hooks: [data-server-overview], [data-vesta=server-online-count], [data-server-online]
+   */
+  :where([data-server-overview]) {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  }
+  :where([data-server-overview]) :where([data-vesta="overview-main"]) { gap: var(--vesta-space-4); }
+  :where([data-server-overview]) :where([data-vesta="overview-panel-header"]) { margin-block-end: var(--vesta-space-2); }
+  :where([data-server-overview]) :where([data-vesta="overview-main"]) > section > :where([data-vesta="overview-panel-header"]) { margin-block-end: var(--vesta-space-1); }
+  :where([data-server-overview]) :where([data-vesta="overview-facts"]) code { font-size: var(--vesta-text-xs); font-weight: var(--vesta-weight-regular); overflow-wrap: anywhere; }
+  :where([data-server-overview]) :where([data-vesta="overview-facts"]) dd { min-inline-size: 0; text-align: end; }
+
+  /* Online players: the count, then the same rows as Players, flat inside the panel. */
+  :where([data-vesta="server-online-count"]) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--vesta-space-1-5);
+    margin: 0 0 var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="server-online-count"]) > strong {
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-xl);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: 1.1;
+  }
+  [data-vesta="server-player-list"][data-compact] {
+    margin-inline: calc(var(--vesta-space-2) * -1);
+    border: 0;
+    background: none;
+  }
+  [data-vesta="server-player-list"][data-compact] > [data-vesta="server-player"] + [data-vesta="server-player"] { border-block-start: 0; }
+  [data-vesta="server-player-list"][data-compact] :where([data-vesta="server-player-row"]) {
+    min-block-size: 40px;
+    padding: var(--vesta-space-1) var(--vesta-space-2);
+    border-radius: var(--vesta-radius-md);
+  }
+  :where([data-server-online]) > :where([data-vesta="button"]) { margin-block-start: var(--vesta-space-1); }
+
+  /* Graphs: one size for all, so the four fit together. Two across by default, four on very
+     wide panes, one when narrow. The plot grows a little with the window's height. */
+  :where([data-vesta="server-graphs"]) { container: server-graphs / inline-size; }
+  :where([data-vesta="server-graphs-grid"]) { grid-template-columns: minmax(0, 1fr); gap: var(--vesta-space-3); }
+  @container server-graphs (min-width: 440px) {
+    :where([data-vesta="server-graphs-grid"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container server-graphs (min-width: 1040px) {
+    :where([data-vesta="server-graphs-grid"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  :where([data-vesta="server-graph"]) {
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-2);
+  }
+  /* Label and value share one line. */
+  :where([data-vesta="server-graph-head"]) {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+  }
+  :where([data-vesta="server-graph-value"]) { min-block-size: 0; }
+  :where([data-vesta="server-graph-value"]) strong { font-size: var(--vesta-text-xl); }
+  :where([data-vesta="server-graph-canvas"]) { block-size: clamp(64px, calc(14vh - 8px), 160px); }
+  /* The scale's top value sits over the plot's top line instead of on a row of its own. */
+  :where([data-vesta="server-graph-plot"]) { position: relative; }
+  :where([data-vesta="server-graph-tick"]) {
+    position: absolute;
+    inset: -2px 0 auto auto;
+    z-index: 1;
+    padding-inline-start: var(--vesta-space-1);
+    background: var(--vesta-color-surface-raised);
+    line-height: 1;
+  }
 }

@@ -30,73 +30,114 @@ type Request = { action: Action; player: string; choices?: Action[] };
 
 const running = (snapshot: ServerSnapshot) => snapshot.status?.state === 'running' && !!snapshot.status.generation;
 
+/** Most online players the Overview lists; the rest are one click away in Players. */
+const SUMMARY_LIMIT = 5;
+
+/** A player the Overview asked Players to open, read once when Players mounts. */
+let focusRequest: { id: string; key: string } | null = null;
+
 /**
- * Who is online right now, for the Overview, from the shared live roster. Join and leave
- * events keep it current; a roster from another run, or one the server can't observe,
- * reads as unknown.
+ * Who is online right now, for the Overview: the count and the first few players as the same
+ * rows the Players list uses (heads from the whitelist and operators when known). A row opens
+ * that player in Players. The roster comes from the shared live stream; one from another run,
+ * or one the server can't observe, reads as unknown.
  */
-export function OnlinePlayersPanel(props: { snapshot: ServerSnapshot }) {
+export function OnlinePlayersSummary(props: { snapshot: ServerSnapshot }) {
+  const shell = useServerShell();
   const id = stableConnectionId(() => props.snapshot);
-  const [dialog, setDialog] = createSignal<Request | null>(null, { name: 'server-online:dialog' });
   const reachable = () => agentReachable(props.snapshot);
   const live = () => reachable() && running(props.snapshot);
-  const moderate = () => gate(props.snapshot.capabilities, 'players.moderate') === 'allowed';
+  // Cached lists Players reads too, only for the UUIDs behind the heads.
+  const whitelist = useServerResource(id, whitelistResource, { enabled: live });
+  const ops = useServerResource(id, operatorsResource, { enabled: live });
+  const properties = useServerResource(id, propertiesResource, {
+    enabled: () => live() && gate(props.snapshot.capabilities, 'config.view') === 'allowed',
+  });
   /** The roster for the run on screen, or null when it can't be trusted. */
   const known = () => {
     const roster = serverPlayers(id());
     return live() && roster.known && roster.generation === props.snapshot.status?.generation ? roster : null;
   };
+  const online = createMemo(() => {
+    const roster = known();
+    return roster ? mergePlayers({ whitelist: whitelist.value(), ops: ops.value(), roster }).filter((player) => player.online) : [];
+  }, { name: 'server-online:players' });
+  const limit = () => {
+    const value = properties.value()?.values['max-players'];
+    return typeof value === 'number' && value > 0 ? value : null;
+  };
+  const dateText = (ms: number) => formatDate(ms, { dateStyle: 'medium' });
+  const openPlayers = (player?: KnownPlayer) => {
+    focusRequest = player ? { id: id(), key: player.key } : null;
+    shell?.openTab?.('players');
+  };
 
   return (
-    <section data-vesta="server-recent" data-server-online>
-      <h2>
-        {t('servers.overview.online-players')}
-        <Show when={known()}>{(roster) => <span data-vesta="instance-tab-count">{formatNumber(roster().playerCount)}</span>}</Show>
-      </h2>
+    <section data-vesta="overview-panel" data-server-online aria-labelledby="server-overview-online">
+      <header data-vesta="overview-panel-header">
+        <h2 id="server-overview-online">{t('servers.overview.online-players')}</h2>
+        <Show when={shell?.openTab}>
+          <Button size="sm" variant="ghost" onClick={() => openPlayers()}>{t('servers.overview.show-all')}</Button>
+        </Show>
+      </header>
       <Show
         when={known()}
         fallback={
-          <EmptyLine>
+          <p data-vesta="overview-quiet">
             {!reachable() ? t('servers.players.unknown-offline') : !running(props.snapshot) ? t('servers.players.not-running') : t('servers.loading')}
-          </EmptyLine>
+          </p>
         }
       >
         {(roster) => (
-          <Show
-            when={roster().names.length > 0}
-            fallback={
-              <EmptyLine>
-                {/* The agent withholds names it can't safely display; the count stays authoritative. */}
-                {roster().playerCount > 0 ? t('servers.players.names-withheld', { count: roster().playerCount }) : t('servers.players.nobody')}
-              </EmptyLine>
-            }
-          >
-            <ul data-vesta="server-activity-list" data-server-players>
-              <For each={roster().names.slice(0, PLAYER_PAGE_SIZE)}>
-                {(name) => (
-                  <li data-vesta="server-activity-row" data-compact>
-                    <PlayerHead name={name} size={28} />
-                    <p data-vesta="server-activity-line"><strong>{name}</strong></p>
-                    <Show when={moderate()}>
-                      <div data-vesta="server-row-actions">
-                        <Button size="sm" variant="ghost" onClick={() => setDialog({ action: 'kick', player: name })}>{t('servers.moderate.kick')}</Button>
-                        <Button size="sm" variant="ghost" tone="danger" onClick={() => setDialog({ action: 'ban', player: name })}>{t('servers.moderate.ban')}</Button>
-                      </div>
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
-            <Show when={roster().names.length > PLAYER_PAGE_SIZE}>
-              <p>{t('servers.people.preview-limit', { count: PLAYER_PAGE_SIZE })}</p>
+          <>
+            <p data-vesta="server-online-count">
+              <strong>{formatNumber(roster().playerCount)}</strong>
+              <Show when={limit()}>{(max) => <span>{t('servers.graphs.of-max', { max: formatNumber(max()) })}</span>}</Show>
+            </p>
+            <Show
+              when={online().length > 0}
+              fallback={
+                <p data-vesta="overview-quiet">
+                  {/* The agent withholds names it can't safely display; the count stays authoritative. */}
+                  {roster().playerCount > 0 ? t('servers.players.names-withheld', { count: roster().playerCount }) : t('servers.players.nobody')}
+                </p>
+              }
+            >
+              <ul data-vesta="server-player-list" data-compact>
+                <For each={online().slice(0, SUMMARY_LIMIT)} keyed={(player) => player.key}>
+                  {(player) => (
+                    <li data-vesta="server-player">
+                      <button type="button" data-vesta="server-player-row" onClick={() => openPlayers(player())}>
+                        <PlayerLine player={player()} chips={playerChips(player(), dateText).filter((chip) => chip.message !== 'servers.people.online' && chip.message !== 'servers.people.whitelisted')} />
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={online().length > SUMMARY_LIMIT && shell?.openTab}>
+                <Button size="sm" variant="ghost" onClick={() => openPlayers()}>{t('servers.overview.more-players', { count: online().length - SUMMARY_LIMIT })}</Button>
+              </Show>
             </Show>
-          </Show>
+          </>
         )}
       </Show>
-      <Show when={dialog()} keyed>
-        {(request) => <ModerationDialog snapshot={props.snapshot} request={request} onClose={() => setDialog(null)} onDone={() => invalidateServerResources(id(), PLAYER_LIST_RESOURCES)} />}
-      </Show>
     </section>
+  );
+}
+
+/** Head, name and status chips: one player's row, the same in Players and on the Overview. */
+function PlayerLine(props: { player: KnownPlayer; chips: ReturnType<typeof playerChips> }) {
+  return (
+    <>
+      <PlayerHead uuid={props.player.uuid} name={props.player.name} size={28} online={props.player.online} />
+      <span data-vesta="server-player-name">
+        <strong>{props.player.name}</strong>
+      </span>
+      <span data-vesta="server-player-chips">
+        <For each={props.chips}>{(chip) => <Badge size="sm" variant="soft" tone={chip.tone}>{t(chip.message, chip.args)}</Badge>}</For>
+      </span>
+      <Icon name="icons/controls/chevron-right" size={14} />
+    </>
   );
 }
 
@@ -115,7 +156,10 @@ export function PlayerManager(props: { snapshot: ServerSnapshot }) {
   const [filter, setFilter] = createSignal<PlayerFilter>('all', { name: 'server-players:filter' });
   const [page, setPage] = createSignal(0, { name: 'server-players:page' });
   const [query, setQuery] = createSignal('', { name: 'server-players:query' });
-  const [expanded, setExpanded] = createSignal<string | null>(null, { name: 'server-players:expanded' });
+  // Opened from a player on the Overview: that player starts open.
+  const focused = focusRequest && focusRequest.id === untrack(id) ? focusRequest.key : null;
+  focusRequest = null;
+  const [expanded, setExpanded] = createSignal<string | null>(focused, { name: 'server-players:expanded' });
   const [dialog, setDialog] = createSignal<Request | null>(null, { name: 'server-players:dialog' });
   const whitelist = useServerResource(id, whitelistResource);
   const ops = useServerResource(id, operatorsResource);
@@ -241,14 +285,7 @@ function PlayerRow(props: {
   return (
     <li data-vesta="server-player" data-open={props.open ? '' : undefined}>
       <button type="button" data-vesta="server-player-row" aria-expanded={props.open ? 'true' : 'false'} onClick={() => props.onToggle()}>
-        <PlayerHead uuid={props.player.uuid} name={props.player.name} size={28} online={props.player.online} />
-        <span data-vesta="server-player-name">
-          <strong>{props.player.name}</strong>
-        </span>
-        <span data-vesta="server-player-chips">
-          <For each={props.chips}>{(chip) => <Badge size="sm" variant="soft" tone={chip.tone}>{t(chip.message, chip.args)}</Badge>}</For>
-        </span>
-        <Icon name="icons/controls/chevron-right" size={14} />
+        <PlayerLine player={props.player} chips={props.chips} />
       </button>
       <Show when={props.open}>
         <div data-vesta="server-player-detail">

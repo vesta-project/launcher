@@ -14,6 +14,7 @@ import { serverCommand, useServersClock } from '../../features/servers/store';
 import './host-removed.css';
 
 const ORDER: Array<keyof StorageParts> = ['worlds', 'backups', 'content', 'software', 'logs', 'trash', 'other'];
+const COMPACT_PARTS = 3;
 
 /** `children` follow the breakdown, e.g. the host page's way to remove that server. */
 export function ServerStorageDetail(props: { connectionId: ConnectionId; compact?: boolean; children?: JSX.Element }) {
@@ -32,6 +33,14 @@ export function ServerStorageDetail(props: { connectionId: ConnectionId; compact
     if (!value) return [];
     return ORDER.map((part) => ({ part, bytes: value.parts[part] })).filter((item) => item.bytes > 0);
   };
+  /** Compact (the Overview): the three biggest parts, and everything else as one. */
+  const shownParts = () => {
+    const all = parts();
+    if (!props.compact || all.length <= COMPACT_PARTS + 1) return all;
+    const top = all.filter((item) => item.part !== 'other').sort((left, right) => right.bytes - left.bytes).slice(0, COMPACT_PARTS);
+    const rest = all.filter((item) => !top.includes(item)).reduce((total, item) => total + item.bytes, 0);
+    return [...top, { part: 'other' as const, bytes: rest }];
+  };
   const measured = () => {
     const at = Date.parse(view()?.measuredAt ?? '');
     if (!Number.isFinite(at)) return t('vesta-server.storage.never');
@@ -48,19 +57,19 @@ export function ServerStorageDetail(props: { connectionId: ConnectionId; compact
           <>
             <div data-vesta="server-storage-head">
               <strong>{formatStorage(value().bytes)}</strong>
-              <span data-vesta="server-muted">{measured()}</span>
+              <Show when={!props.compact}><span data-vesta="server-muted">{measured()}</span></Show>
               <Show when={value().volume}>
                 {(volume) => <span data-vesta="server-muted">{t('vesta-server.storage.on-volume', { name: volume().label, free: formatStorage(volume().freeBytes) })}</span>}
               </Show>
             </div>
             <Show when={value().bytes > 0}>
-              <div data-vesta="server-storage-bar" role="img" aria-label={parts().map((item) => `${t(partLabels[item.part])} ${formatStorage(item.bytes)}`).join(', ')}>
-                <For each={parts()}>
+              <div data-vesta="server-storage-bar" role="img" aria-label={shownParts().map((item) => `${t(partLabels[item.part])} ${formatStorage(item.bytes)}`).join(', ')}>
+                <For each={shownParts()}>
                   {(item) => <span data-part={item.part} style={{ 'flex-grow': String(item.bytes) }} />}
                 </For>
               </div>
               <ul data-vesta="server-storage-legend">
-                <For each={parts()}>
+                <For each={shownParts()}>
                   {(item) => (
                     <li><span data-part={item.part} aria-hidden="true" />{t(partLabels[item.part])}<span data-vesta="server-storage-size">{formatStorage(item.bytes)}</span></li>
                   )}

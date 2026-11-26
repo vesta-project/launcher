@@ -314,3 +314,20 @@
     }
   }
 }
+
+@layer launcher {
+  /* Compact (the server's Overview): the total, one quiet bar and a short list, one row each. */
+  :where([data-vesta='server-storage'][data-compact]) :where([data-vesta='server-storage-head']) > strong {
+    font-size: var(--vesta-text-xl);
+  }
+
+  :where([data-vesta='server-storage'][data-compact]) :where([data-vesta='server-storage-bar']) {
+    block-size: 6px;
+    gap: 1px;
+  }
+
+  :where([data-vesta='server-storage'][data-compact]) :where([data-vesta='server-storage-legend']) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--vesta-space-1);
+  }
+}
