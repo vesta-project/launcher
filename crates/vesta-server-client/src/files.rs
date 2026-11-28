@@ -335,6 +335,32 @@ impl Client {
             next_cursor: page.next_cursor,
         })
     }
+    /// Read a supported image into memory for the Files preview.
+    pub async fn file_image_preview(&self, path: &str) -> Result<String> {
+        validate_path(path, false)?;
+        let response = self.file_request(request(
+            Method::GET, route("files/image-preview", &[("path", path)]), None, false,
+        )?).await?;
+        binary_version(&response)?;
+        let mime = response.header("content-type")?.to_owned();
+        if !matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp") {
+            return Err(unsupported());
+        }
+        let bytes = response.bytes(8 * CHUNK_BYTES).await?;
+        let matches_type = match mime.as_str() {
+            "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+            "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+            "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+            _ => false,
+        };
+        if !matches_type {
+            return Err(unsupported());
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        Ok(format!("data:{mime};base64,{encoded}"))
+    }
+
     pub async fn file_read_text(&self, path: &str) -> Result<TextFile> {
         validate_path(path, false)?;
         let input = request(

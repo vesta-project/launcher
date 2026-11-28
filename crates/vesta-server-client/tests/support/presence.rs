@@ -143,6 +143,7 @@ async fn branding_and_icon_binary_routes_use_native_conditions_and_allowlisted_d
             BrandingPatch {
                 name: None,
                 description: Some("New".into()),
+                icon_source: None,
             },
             "0",
             "branding",

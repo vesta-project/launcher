@@ -14,6 +14,7 @@ pub(super) struct Normalized {
     pub(super) index: Index,
     pub(super) stage: tempfile::TempDir,
     pub(super) files: BTreeMap<String, String>,
+    pub(super) left_out: Vec<LeftOut>,
 }
 
 /// Verified staged files, keyed by their pack path, with the same alias and size
@@ -169,24 +170,7 @@ pub(super) async fn normalize(
     {
         return Err(conflict("pack_unsafe_archive"));
     }
-    // Reject unsupported override paths before any provider files are downloaded.
-    for prefix in [format!("{override_folder}/"), "client-overrides/".into()] {
-        for n in 0..zip.len() {
-            let file = zip.by_index(n).map_err(io)?;
-            if file.is_dir() {
-                continue;
-            }
-            if let Some(path) = file.name().strip_prefix(&prefix) {
-                safe_path(path).map_err(|error| {
-                    log::warn!(
-                        "[server-pack] unsupported override path: {:?}",
-                        path.chars().take(512).collect::<String>()
-                    );
-                    error
-                })?;
-            }
-        }
-    }
+    let left_out = review_overrides(&mut zip, &override_folder)?;
     let mut unsupported = HashSet::new();
     if seen.contains("modrinth.index.json") {
         let index: Value =
@@ -363,7 +347,9 @@ pub(super) async fn normalize(
                 }
             }
             let path = name.strip_prefix(&prefix).unwrap().to_owned();
-            safe_path(&path)?;
+            if !supported_path(&path)? {
+                continue;
+            }
             let scratch = staged.scratch();
             let (size, sha256) = copy_member(&mut zip, &name, &scratch)?;
             staged.insert(path, &scratch, size, sha256, true)?;
@@ -389,8 +375,35 @@ pub(super) async fn normalize(
         index,
         stage: staged.stage,
         files,
+        left_out,
     })
 }
+/// Validate override destinations before downloading pinned provider files.
+fn review_overrides<R: Read + std::io::Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    override_folder: &str,
+) -> Result<Vec<LeftOut>> {
+    let mut left_out = std::collections::BTreeSet::new();
+    let shared = format!("{override_folder}/");
+    for n in 0..zip.len() {
+        let member = zip.by_index(n).map_err(io)?;
+        if member.is_dir() {
+            continue;
+        }
+        if let Some(path) = member.name().strip_prefix(&shared)
+            .or_else(|| member.name().strip_prefix("client-overrides/"))
+        {
+            if !supported_path(path)? {
+                left_out.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(left_out.into_iter().map(|path| LeftOut {
+        path,
+        reason: "unsupported_override_path".into(),
+    }).collect())
+}
+
 /// Stream one archive member to disk, enforcing the per-file bound and hashing it.
 fn copy_member<R: Read + std::io::Seek>(
     zip: &mut zip::ZipArchive<R>,
@@ -575,10 +588,29 @@ mod tests {
             "../escape.pdf",
             "licenses/../../escape.txt",
             "CON.pdf",
-            "danger.exe",
             "config/../escape",
         ] {
             assert!(safe_path(path).is_err(), "{path}");
+        }
+    }
+    #[test]
+    fn every_safe_override_is_kept_while_traversal_is_rejected() {
+        fn zip(names: &[&str]) -> zip::ZipArchive<Cursor<Vec<u8>>> {
+            let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for name in names {
+                out.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            }
+            zip::ZipArchive::new(out.finish().unwrap()).unwrap()
+        }
+        let left_out = review_overrides(&mut zip(&[
+            "overrides/questz/chapters/x.json",
+            "client-overrides/questz/chapters/x.json",
+            "overrides/config/example.json",
+            "overrides/danger.exe",
+        ]), "overrides").unwrap();
+        assert!(left_out.is_empty());
+        for name in ["overrides/questz/../x.json", "overrides//x.json", "overrides/C:/x.json"] {
+            assert_eq!(review_overrides(&mut zip(&[name]), "overrides").unwrap_err().reason.as_deref(), Some("pack_unsafe_path"));
         }
     }
     #[test]
@@ -624,11 +656,31 @@ pub(super) async fn details(
             .as_str()
             .ok_or_else(|| conflict("pack_invalid_source"))?;
         let resources = app.state::<ResourceManager>();
-        identity = resources.get_project(platform, project).await.ok();
-        let version = resources
-            .get_version(platform, project, version)
-            .await
-            .map_err(io)?;
+        let (project, version) = tokio::join!(
+            resources.get_project(platform, project),
+            resources.get_version(platform, project, version),
+        );
+        identity = project.ok();
+        let version = version.map_err(io)?;
+        if platform == crate::models::SourcePlatform::Modrinth
+            && url::Url::parse(&version.download_url).is_ok_and(|url| provider_url_allowed(&url))
+        {
+            let mut overrides = std::collections::BTreeSet::new();
+            // Provider metadata identifies the release. The manifest pins the exact
+            // loader and resource list, which Modrinth's version response can omit.
+            let metadata = piston_lib::game::modpack::remote::metadata_and_members_from_url(
+                &version.download_url,
+                |name| {
+                    if let Some(path) = override_path(name) {
+                        overrides.insert(path.to_owned());
+                    }
+                },
+            )
+            .await;
+            if let Ok(metadata) = metadata {
+                return Ok((with_identity(metadata, identity), overrides.into_iter().collect()));
+            }
+        }
         download_provider_to(&version.download_url, PROVIDER_ARCHIVE_LIMIT, &source)
             .await?
             .verify(&version.hash)?;
@@ -638,14 +690,10 @@ pub(super) async fn details(
         return Err(conflict("pack_format_unsupported"));
     }
     tokio::task::spawn_blocking(move || {
-        let mut metadata =
-            get_modpack_metadata(&source).map_err(|_| conflict("pack_invalid_index"))?;
-        if let Some(project) = identity {
-            metadata.name = project.name;
-            metadata.author = (!project.author.is_empty()).then_some(project.author);
-            metadata.description = (!project.summary.is_empty()).then_some(project.summary);
-            metadata.icon_url = project.icon_url.or(metadata.icon_url);
-        }
+        let metadata = with_identity(
+            get_modpack_metadata(&source).map_err(|_| conflict("pack_invalid_index"))?,
+            identity,
+        );
         let mut zip =
             zip::ZipArchive::new(std::fs::File::open(&source).map_err(io)?).map_err(io)?;
         let mut overrides = std::collections::BTreeSet::new();
@@ -655,17 +703,31 @@ pub(super) async fn details(
                 .name()
                 .strip_prefix(metadata.root_prefix.as_deref().unwrap_or(""))
                 .unwrap_or(file.name());
-            if let Some(path) = name
-                .strip_prefix("overrides/")
-                .or_else(|| name.strip_prefix("client-overrides/"))
-            {
-                if is_pack_resource(path) {
-                    overrides.insert(path.to_owned());
-                }
+            if let Some(path) = override_path(name) {
+                overrides.insert(path.to_owned());
             }
         }
         Ok((metadata, overrides.into_iter().collect()))
     })
     .await
     .map_err(io)?
+}
+
+fn override_path(name: &str) -> Option<&str> {
+    name.strip_prefix("overrides/")
+        .or_else(|| name.strip_prefix("client-overrides/"))
+        .filter(|path| is_pack_resource(path) && supported_path(path).unwrap_or(false))
+}
+
+fn with_identity(
+    mut metadata: piston_lib::game::modpack::types::ModpackMetadata,
+    identity: Option<crate::models::resource::ResourceProject>,
+) -> piston_lib::game::modpack::types::ModpackMetadata {
+    if let Some(project) = identity {
+        metadata.name = project.name;
+        metadata.author = (!project.author.is_empty()).then_some(project.author);
+        metadata.description = (!project.summary.is_empty()).then_some(project.summary);
+        metadata.icon_url = project.icon_url.or(metadata.icon_url);
+    }
+    metadata
 }

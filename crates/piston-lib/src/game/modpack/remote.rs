@@ -93,7 +93,7 @@ struct Entry {
 }
 
 /// The root manifest listed in the central directory, Modrinth's before CurseForge's.
-fn find_manifest(directory: &[u8]) -> Result<Option<(&'static str, Entry)>> {
+fn find_manifest(directory: &[u8], mut member: impl FnMut(&str)) -> Result<Option<(&'static str, Entry)>> {
     let mut found: Vec<(&'static str, Entry)> = Vec::new();
     let mut at = 0;
     while at + 46 <= directory.len() && directory[at..at + 4] == [0x50, 0x4b, 0x01, 0x02] {
@@ -107,6 +107,9 @@ fn find_manifest(directory: &[u8]) -> Result<Option<(&'static str, Entry)>> {
         let name = directory
             .get(at + 46..at + 46 + name_len)
             .ok_or_else(|| anyhow!("zip_truncated"))?;
+        if let Ok(name) = std::str::from_utf8(name) {
+            member(name);
+        }
         if let Some(manifest) = MANIFESTS
             .iter()
             .find(|candidate| candidate.as_bytes() == name)
@@ -214,6 +217,14 @@ fn range_url(url: &str) -> String {
 
 /// The pack's metadata from its root manifest, read with range requests only.
 pub async fn metadata_from_url(url: &str) -> Result<ModpackMetadata> {
+    metadata_and_members_from_url(url, |_| {}).await
+}
+
+/// Read the manifest and report central-directory names without fetching their contents.
+pub async fn metadata_and_members_from_url(
+    url: &str,
+    member: impl FnMut(&str),
+) -> Result<ModpackMetadata> {
     let url = &range_url(url);
     let (tail, total) = fetch(url, format!("bytes=-{TAIL}")).await?;
     let tail_start = total.saturating_sub(tail.len() as u64);
@@ -228,7 +239,7 @@ pub async fn metadata_from_url(url: &str) -> Result<ModpackMetadata> {
             .await?
             .0
     };
-    let (name, entry) = find_manifest(&directory)?.ok_or_else(|| anyhow!("manifest_missing"))?;
+    let (name, entry) = find_manifest(&directory, member)?.ok_or_else(|| anyhow!("manifest_missing"))?;
     let bytes = read_entry(url, &entry).await?;
     metadata_from_manifest(name, &bytes)
 }
@@ -265,7 +276,9 @@ mod tests {
         let (offset, size) =
             locate_central_directory(&bytes[tail_start..], tail_start as u64).unwrap();
         let directory = &bytes[offset as usize..(offset + size) as usize];
-        let (name, entry) = find_manifest(directory).unwrap().unwrap();
+        let mut names = Vec::new();
+        let (name, entry) = find_manifest(directory, |name| names.push(name.to_owned())).unwrap().unwrap();
+        assert!(names.iter().any(|name| name == "overrides/config/a.toml"));
         assert_eq!(name, "manifest.json");
         let data = entry_data(&bytes[entry.local_header as usize..], &entry).unwrap();
         let metadata = metadata_from_manifest(name, &data).unwrap();
@@ -292,7 +305,7 @@ mod tests {
     #[test]
     fn broken_archives_are_errors_not_panics() {
         assert!(locate_central_directory(&[0; 64], 0).is_err());
-        assert!(find_manifest(&[]).unwrap().is_none());
+        assert!(find_manifest(&[], |_| {}).unwrap().is_none());
         let entry = Entry {
             method: 8,
             compressed: 10,

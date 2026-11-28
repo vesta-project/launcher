@@ -55,6 +55,13 @@ pub struct Receipt {
     pub sha256: String,
     pub runtime: Runtime,
     pub files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub path: String,
+    pub reason: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +84,8 @@ pub struct Preview {
     pub name: String,
     pub runtime: Runtime,
     pub changes: Vec<Change>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<LeftOut>,
     pub executable_changes: Vec<String>,
     pub consent_required: bool,
 }
@@ -113,7 +122,6 @@ pub(crate) struct ProviderPackIdentity {
     pub platform: String,
     pub project: String,
     pub version: String,
-    pub icon_url: Option<String>,
 }
 pub(crate) struct Prepared {
     pub provider_pack: Option<ProviderPackIdentity>,
@@ -216,7 +224,7 @@ fn assert_runtime(instance: &Instance, receipt: &Receipt) -> Result<()> {
     }
     Ok(())
 }
-fn safe_path(path: &str) -> Result<()> {
+fn supported_path(path: &str) -> Result<bool> {
     let parts: Vec<_> = path.split('/').collect();
     if parts.is_empty()
         || path.len() > 512
@@ -259,33 +267,16 @@ fn safe_path(path: &str) -> Result<()> {
     {
         return Err(conflict("pack_unsafe_path"));
     }
-    if !(parts.len() > 1
-        && matches!(
-            parts[0],
-            "mods"
-                | "resourcepacks"
-                | "shaderpacks"
-                | "datapacks"
-                | "config"
-                | "defaultconfigs"
-                | "kubejs"
-                | "scripts"
-                | "resources"
-                | "licenses"
-        )
-        || parts.len() == 1
-            && (parts[0].to_ascii_lowercase().ends_with(".pdf")
-                || matches!(
-                    parts[0],
-                    "options.txt"
-                        | "optionsof.txt"
-                        | "optionsshaders.txt"
-                        | "servers.dat"
-                        | "icon.png"
-                        | "pack-icon.png"
-                        | "pack-icon.jpg"
-                )))
-    {
+    // Every safe override path is part of the pack (quest books, mod configs, anything a
+    // mod reads). Only names that escape the game folder or break on Windows are refused.
+    // Vesta's own state and the game files it installs stay out of reach: a pack writing
+    // there would break the instance, not configure it.
+    // TODO(security): revisit what a pack may write once the security pass happens.
+    let top = parts[0].to_ascii_lowercase();
+    Ok(!(top.starts_with(".vesta") || matches!(top.as_str(), "libraries" | "versions" | "natives")))
+}
+fn safe_path(path: &str) -> Result<()> {
+    if !supported_path(path)? {
         return Err(conflict("pack_unsafe_path"));
     }
     Ok(())
@@ -695,6 +686,7 @@ impl ServerManager {
             name,
             runtime,
             changes: Vec::new(),
+            left_out: Vec::new(),
             executable_changes: Vec::new(),
             consent_required: release.format != "catalogue",
         };
@@ -753,27 +745,19 @@ impl ServerManager {
             let platform = content["platform"]
                 .as_str()
                 .ok_or_else(|| conflict("pack_invalid_source"))?;
-            let source = match platform {
-                "modrinth" => crate::models::SourcePlatform::Modrinth,
-                "curseforge" => crate::models::SourcePlatform::CurseForge,
-                _ => return Err(conflict("pack_invalid_source")),
-            };
+            if !matches!(platform, "modrinth" | "curseforge") {
+                return Err(conflict("pack_invalid_source"));
+            }
             let project = content["projectId"]
                 .as_str()
                 .ok_or_else(|| conflict("pack_invalid_source"))?;
             let version = content["versionId"]
                 .as_str()
                 .ok_or_else(|| conflict("pack_invalid_source"))?;
-            let resource = app
-                .state::<ResourceManager>()
-                .get_project(source, project)
-                .await
-                .map_err(io)?;
             Some(ProviderPackIdentity {
                 platform: platform.into(),
                 project: project.into(),
                 version: version.into(),
-                icon_url: resource.icon_url,
             })
         } else {
             None
@@ -781,6 +765,7 @@ impl ServerManager {
         // Provider/legacy packs are normalized straight onto a disk stage; only a
         // server-hosted vestapack (bounded by MAX_ARCHIVE) is read from memory.
         let mut normalized = None;
+        let mut left_out = Vec::new();
         let mut vestapack = None;
         let index: Index = if release.format == "vestapack" {
             let mut zip = zip::ZipArchive::new(Cursor::new(archive.as_slice()))
@@ -805,6 +790,7 @@ impl ServerManager {
         } else {
             let staged = legacy::normalize(app, &release, archive, progress).await?;
             normalized = Some((staged.stage, staged.files));
+            left_out = staged.left_out;
             staged.index
         };
         if index.format_version != 1
@@ -882,6 +868,7 @@ impl ServerManager {
             name: index.name.unwrap_or_else(|| "Server pack".into()),
             runtime: target_runtime,
             changes,
+            left_out,
             consent_required: !executable_changes.is_empty() && provider_pack.is_none(),
             executable_changes,
         };
@@ -1405,6 +1392,7 @@ impl ServerManager {
         instance.minecraft_version = details.preview.runtime.minecraft_version.clone();
         instance.modloader = Some(details.preview.runtime.loader.clone());
         instance.modloader_version = details.preview.runtime.loader_version.clone();
+        instance.modpack_icon_url = None;
         instance.modpack_platform = Some("server".into());
         instance.modpack_id = Some(details.preview.server_id.clone());
         instance.modpack_version_id = Some(details.preview.revision.clone());
@@ -1599,7 +1587,6 @@ mod path_regressions {
             "config/./a",
             ".vesta/server-install.json",
             "libraries/a.jar",
-            "launcher.exe",
         ] {
             assert!(safe_path(path).is_err(), "{path}");
         }

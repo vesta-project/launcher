@@ -86,6 +86,7 @@ fn branding_patch_and_icon_input_are_bounded() {
     let patch = BrandingPatch {
         name: None,
         description: Some(String::new()),
+        icon_source: None,
     };
     assert_eq!(
         patch.wire("0").unwrap(),

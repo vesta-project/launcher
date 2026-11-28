@@ -78,7 +78,16 @@ impl ServerManager {
             i
         } else {
             let t = &plan.preview.runtime;
+            let icon_path = self
+                .management_read(app, &plan.preview.connection_id, |client| async move {
+                    client.display_icon().await
+                })
+                .await
+                .ok()
+                .flatten()
+                .map(|png| format!("data:image/png;base64,{png}"));
             let i = Instance {
+                icon_path,
                 name: request
                     .name
                     .filter(|n| !n.trim().is_empty())
@@ -149,6 +158,7 @@ mod tests {
         std::fs::write(stage.path().join("mods/new.jar"), b"new").unwrap();
         std::fs::write(stage.path().join("config/test.toml"), b"new config").unwrap();
         let old = Receipt {
+            left_out: Vec::new(),
             revision: "1".into(),
             sha256: "a".repeat(64),
             runtime: Runtime {
@@ -203,6 +213,7 @@ mod tests {
                 .collect(),
             consent_required: true,
             changes,
+            left_out: Vec::new(),
         };
         Prepared {
             provider_pack: None,
@@ -257,6 +268,7 @@ mod tests {
             sha256: plan.release.sha256.clone(),
             runtime: plan.preview.runtime.clone(),
             files: plan.files.clone(),
+            left_out: plan.preview.left_out.clone(),
         }
     }
     #[test]

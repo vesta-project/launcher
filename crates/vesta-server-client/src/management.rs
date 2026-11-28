@@ -153,15 +153,19 @@ dto!(InvitationRole {
 dto!(Invitation { id: Option<String>, role: InvitationRole, created_at_ms: Option<i64>,
     expires_at_ms: i64, created_by: Option<String> });
 dto!(IssuedInvitation { id: Option<String>, code: String, pairing_link: Option<String>, role: String, expires_at_ms: i64 });
-dto!(AccessSources {
-    anonymous: String,
-    new_user: String,
-    whitelist: String,
-    whitelist_enabled: bool,
-    sync_whitelist: Option<bool>,
-    password: String,
-    version: String
-});
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessSources {
+    pub anonymous: String,
+    pub new_user: String,
+    pub whitelist: String,
+    pub whitelist_enabled: bool,
+    pub sync_whitelist: Option<bool>,
+    #[serde(default)]
+    pub auto_whitelist_roles: Vec<String>,
+    pub password: String,
+    pub version: String,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerVisibility {
@@ -205,6 +209,8 @@ pub struct AccessPatch {
     pub whitelist_enabled: Option<bool>,
     pub sync_whitelist: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_whitelist_roles: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
 }
 impl AccessPatch {
@@ -222,6 +228,9 @@ impl AccessPatch {
         }
         if let Some(enabled) = self.sync_whitelist {
             value["sync_whitelist"] = json!(enabled);
+        }
+        if let Some(roles) = &self.auto_whitelist_roles {
+            value["auto_whitelist_roles"] = json!(roles);
         }
         if let Some(enabled) = self.whitelist_enabled {
             value["whitelist_enabled"] = json!(enabled);
@@ -1048,6 +1057,13 @@ impl Client {
 fn access(value: Value) -> Result<AccessSources> {
     let mut settings = value["settings"].clone();
     settings["version"] = value["version"].clone();
+    if settings.get("auto_whitelist_roles").is_none() {
+        settings["auto_whitelist_roles"] = if settings["sync_whitelist"].as_bool() == Some(true) {
+            json!(["*"])
+        } else {
+            json!([])
+        };
+    }
     decode(settings)
 }
 fn next_offset(value: &Value, current: u32) -> Result<Option<u32>> {
@@ -1085,6 +1101,22 @@ fn device(row: &Value, own: &str, user: Option<&ServerUser>) -> Result<ServerDev
 }
 fn snapshot_time(text: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
     chrono::DateTime::parse_from_rfc3339(text).ok()
+}
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_whitelist_toggle_projects_as_all_roles() {
+        let document = |settings| json!({"settings": settings, "version": "1"});
+        let mut settings = json!({
+            "anonymous":"public", "new_user":"public", "whitelist":"player",
+            "whitelist_enabled": true, "password":"player", "sync_whitelist": true
+        });
+        assert_eq!(access(document(settings.clone())).unwrap().auto_whitelist_roles, ["*"]);
+        settings["auto_whitelist_roles"] = json!(["viewer"]);
+        assert_eq!(access(document(settings)).unwrap().auto_whitelist_roles, ["viewer"]);
+    }
 }
 #[cfg(test)]
 mod backup_history_tests {

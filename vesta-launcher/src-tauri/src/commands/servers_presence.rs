@@ -202,7 +202,17 @@ pub async fn server_icon(
     connection_id: String,
 ) -> Result<Option<String>> {
     manager
-        .management_read(&app, &connection_id, |c| async move { c.icon().await })
+        .management_read(&app, &connection_id, |c| async move { c.display_icon().await })
+        .await
+}
+#[tauri::command]
+pub async fn server_game_icon(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+) -> Result<Option<String>> {
+    manager
+        .management_read(&app, &connection_id, |c| async move { c.game_icon().await })
         .await
 }
 #[tauri::command]

@@ -1,8 +1,16 @@
-//! Server branding uses management metadata, not pack metadata or game files.
+//! Server branding and the optional game icon.
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::header::{HeaderMap, CONTENT_TYPE, IF_MATCH, IF_NONE_MATCH};
 use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IconSource {
+    #[default]
+    Launcher,
+    Game,
+}
 
 pub const MAX_ICON_BYTES: usize = 256 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -11,6 +19,8 @@ pub struct ServerBranding {
     pub name: String,
     pub description: Option<String>,
     pub revision: String,
+    #[serde(default)]
+    pub icon_source: IconSource,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +33,7 @@ pub struct RenamedDevice {
 pub struct BrandingPatch {
     pub name: Option<String>,
     pub description: Option<String>,
+    pub icon_source: Option<IconSource>,
 }
 impl BrandingPatch {
     pub fn wire(&self, expected: &str) -> Result<Value> {
@@ -30,7 +41,7 @@ impl BrandingPatch {
             .parse::<i64>()
             .ok()
             .filter(|n| *n >= 0 && n.to_string() == expected);
-        if revision.is_none() || (self.name.is_none() && self.description.is_none()) {
+        if revision.is_none() || (self.name.is_none() && self.description.is_none() && self.icon_source.is_none()) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         let mut value = json!({"expected_revision":expected});
@@ -39,6 +50,9 @@ impl BrandingPatch {
         }
         if let Some(description) = &self.description {
             value["description"] = json!(description);
+        }
+        if let Some(source) = self.icon_source {
+            value["icon_source"] = json!(source);
         }
         Ok(value)
     }
@@ -84,11 +98,11 @@ impl Client {
             .await?,
         )
     }
-    async fn icon_read(&self) -> Result<Option<(String, String)>> {
+    async fn icon_read(&self, path: &str) -> Result<Option<(String, String)>> {
         let response = self
             .file_request(crate::file_transport::Request {
                 method: Method::GET,
-                path: "/api/v3/manage/server/icon".into(),
+                path: path.into(),
                 body: vec![],
                 headers: HeaderMap::new(),
                 key: None,
@@ -114,7 +128,17 @@ impl Client {
         Ok(Some((STANDARD.encode(bytes), etag)))
     }
     pub async fn icon(&self) -> Result<Option<String>> {
-        Ok(self.icon_read().await?.map(|(png, _)| png))
+        Ok(self.icon_read("/api/v3/manage/server/icon").await?.map(|(png, _)| png))
+    }
+    /// Prefer a user-supplied game icon, with compatibility for older servers.
+    pub async fn display_icon(&self) -> Result<Option<String>> {
+        if let Ok(Some(icon)) = self.game_icon().await {
+            return Ok(Some(icon));
+        }
+        self.icon().await
+    }
+    pub async fn game_icon(&self) -> Result<Option<String>> {
+        Ok(self.icon_read("/api/v3/manage/server/game-icon").await?.map(|(png, _)| png))
     }
     pub async fn icon_set(&self, png: &str, intent: &str) -> Result<()> {
         let bytes = decode_icon(png)?;
@@ -126,7 +150,7 @@ impl Client {
     async fn icon_mutate(&self, bytes: Option<Vec<u8>>, intent: &str) -> Result<()> {
         let key = self.intent_key(intent)?;
         // A fresh read captures the validator natively. A concurrent edit is a 412, never retried.
-        let current = self.icon_read().await?;
+        let current = self.icon_read("/api/v3/manage/server/icon").await?;
         if bytes.is_none() && current.is_none() {
             return Ok(());
         }

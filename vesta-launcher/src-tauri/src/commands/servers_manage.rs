@@ -691,6 +691,22 @@ pub async fn server_access_sources_update(
 }
 
 #[tauri::command]
+pub async fn server_auto_whitelist_roles_update(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    roles: Vec<String>,
+    expected_version: String,
+    intent_id: String,
+) -> Result<AccessSources> {
+    server_access_sources_update(
+        app, manager, connection_id,
+        AccessPatch { auto_whitelist_roles: Some(roles), ..AccessPatch::default() },
+        expected_version, intent_id,
+    ).await
+}
+
+#[tauri::command]
 pub async fn server_pack_publish(
     app: AppHandle,
     manager: Manager<'_>,

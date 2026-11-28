@@ -13,6 +13,7 @@ pub(crate) fn receipt(review: &Prepared) -> Receipt {
         sha256: review.release.sha256.clone(),
         runtime: review.preview.runtime.clone(),
         files: review.files.clone(),
+        left_out: review.preview.left_out.clone(),
     }
 }
 /// Legacy adapter receipts are admitted as an old manifest only after the signed

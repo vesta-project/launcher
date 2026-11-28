@@ -166,6 +166,7 @@ async fn live_presence_branding_and_icons() {
             BrandingPatch {
                 name: Some("Live branding".into()),
                 description: Some("A scratch server".into()),
+                icon_source: None,
             },
             &branding.revision,
             "live-branding",
@@ -179,7 +180,8 @@ async fn live_presence_branding_and_icons() {
             .branding_update(
                 BrandingPatch {
                     name: Some("Stale".into()),
-                    description: None
+                    description: None,
+                    icon_source: None,
                 },
                 &branding.revision,
                 "live-branding-stale"
