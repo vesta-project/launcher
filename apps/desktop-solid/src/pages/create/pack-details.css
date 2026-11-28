@@ -115,7 +115,7 @@
   }
   :where([data-vesta="install-pack-file"]) span {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -135,5 +135,7 @@
 }
 
 @layer launcher {
-  :where([data-vesta="install-pack-details"][data-resources-only]) { border: 0; background: transparent; overflow: visible; }
+  /* Server packs list their contents in the main column. Stretch to its full width (a column
+     flex item with align-self: start shrinks to one tile) so the grid gets the Browse layout. */
+  :where([data-vesta="install-pack-details"][data-resources-only]) { border: 0; background: transparent; overflow: visible; align-self: stretch; }
 }

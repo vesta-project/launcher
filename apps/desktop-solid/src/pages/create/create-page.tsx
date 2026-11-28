@@ -213,6 +213,9 @@ function InstanceInstallForm() {
         });
     return options;
   });
+  createEffect(serverImage, (image) => {
+    if (serverId && !iconEdited && image) setIcon(image);
+  }, { name: 'installServerIcon' });
   onSettled(() => {
     if (serverId) void (usingFixtures ? serverCommand(api => api.packSyncPreview(serverId, null)) : invoke<PackSyncDetails>('server_pack_sync_details', { connectionId: serverId })).then(review => {
       if (disposed) { if (review.reviewId) void serverCommand(api => api.packSyncDiscard(review.reviewId)).catch(() => {}); return; }
@@ -220,7 +223,6 @@ function InstanceInstallForm() {
       setServerReview(details); setName(serverName() ?? review.name); setMinecraft(review.runtime.minecraftVersion);
       setLoader(review.runtime.loader); setLoaderVersion(review.runtime.loaderVersion || '');
       setPack(serverPackMetadata(details));
-      if (serverImage() || details.iconUrl) setIcon(serverImage() || details.iconUrl!);
     }).catch(reason => {
       if (disposed) return;
       const failure = reason as ServerCommandError;
@@ -624,7 +626,6 @@ function InstanceInstallForm() {
                     </Show>
                   </Show>
                 </section></Show>
-                <Show when={serverLocked() && pack()}>{info => <InstallPackDetails info={info()} matching={false} serverDetails={serverReview()} resourcesOnly />}</Show>
                 <InstallMemoryCard
                   value={memory()}
                   onChange={(value) => {
@@ -638,6 +639,8 @@ function InstanceInstallForm() {
                   systemMemory={systemMemoryMb()}
                   disabled={locked()}
                 />
+                {/* Last in the main column, like Browse's pack page, so the long list doesn't push settings away. */}
+                <Show when={serverLocked() && pack()}>{info => <InstallPackDetails info={info()} matching={false} serverDetails={serverReview()} resourcesOnly />}</Show>
               </div>
               <Show when={pack()}>
                 {(info) => (
