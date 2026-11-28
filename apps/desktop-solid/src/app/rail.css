@@ -149,12 +149,13 @@
     flex-direction: column;
     align-items: center;
     gap: var(--rail-pin-gap);
-    /* Room for status badges that sit past the tile corner: the list scrolls, so it clips. */
+    /* Room for status badges that sit just past the tile corner (3px, pin-badge.css): the list
+     * scrolls, so it clips, and this padding keeps the last badge whole. */
     inline-size: calc(100% + 20px);
     margin-inline: -10px;
     min-block-size: 0;
     overflow-y: auto;
-    padding-block: 0 4px;
+    padding-block: 0 6px;
     scrollbar-width: none;
   }
 

@@ -32,15 +32,16 @@ export function PinBadge(props: { state: PinState | undefined; inline?: boolean 
                 </svg>
               </Match>
               <Match when={state() === 'sleeping'}>
-                <svg viewBox="2 2 20 20" fill="currentColor"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+                {/* Moved, not re-cropped: the outer edge reaches x 21, so the box must stay 2 to 22. */}
+                <svg viewBox="2 2 20 20" fill="currentColor"><path transform="translate(12 12) scale(0.72) translate(-12 -12) translate(0.39 -0.3)" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
               </Match>
               <Match when={state() === 'problem' || state() === 'attention'}>
-                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <svg viewBox="0 -0.35 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <path d="M6 2.75v3.75M6 9.25h0" />
                 </svg>
               </Match>
               <Match when={state() === 'off'}>
-                <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <svg viewBox="0 0.32 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <path d="M6 2.25V6M3.6 3.9a3.4 3.4 0 1 0 4.8 0" />
                 </svg>
               </Match>
