@@ -93,7 +93,7 @@ export function ServerSettings(props: {
                   <button type="button" data-vesta="instance-settings-link" data-server-settings-hit onClick={() => openHit(hit)}>
                     <span data-vesta="server-settings-hit-copy">
                       <span>{hit.labelText}</span>
-                      <Show when={hit.propertyKey}>{(key) => <small>{key()}</small>}</Show>
+                      <Show when={hit.propertyKey ?? hit.keywords}>{(key) => <small>{key()}</small>}</Show>
                     </span>
                   </button>
                 )}

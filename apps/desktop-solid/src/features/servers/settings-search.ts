@@ -14,9 +14,11 @@ export interface SettingsSearchEntry {
   help?: MessageId;
   /** server.properties key: the property sections handle the jump and show the key. */
   propertyKey?: string;
+  /** Extra words that find this row, such as the server.properties key a panel edits. */
+  keywords?: string;
 }
 
-type Row = [label: MessageId, help?: MessageId];
+type Row = [label: MessageId, help?: MessageId, keywords?: string];
 
 /** Rows and panel titles per section, in page order. */
 const rows: Partial<Record<SettingsSectionId, Row[]>> = {
@@ -26,6 +28,7 @@ const rows: Partial<Record<SettingsSectionId, Row[]>> = {
     ['servers.profile.icon', 'servers.profile.icon-description'],
     ['servers.profile.name'],
     ['servers.profile.description', 'servers.profile.description-help'],
+    ['servers.presence.status', 'servers.presence.status-help', 'motd'],
     ['servers.presence.version-label', 'servers.presence.version-help'],
     ['servers.presence.max-players', 'servers.presence.max-players-help'],
     ['servers.presence.login-message', 'servers.presence.login-message-help'],
@@ -126,7 +129,7 @@ export const accessViewOf: Partial<Record<MessageId, 'people' | 'roles' | 'invit
 
 /** Every searchable entry: each section's rows, then server.properties. */
 export const settingsSearchIndex: readonly SettingsSearchEntry[] = [
-  ...settingsSections.flatMap((section) => (rows[section.id] ?? []).map(([label, help]): SettingsSearchEntry => ({ id: `${section.id}:${label}`, section: section.id, label, help }))),
+  ...settingsSections.flatMap((section) => (rows[section.id] ?? []).map(([label, help, keywords]): SettingsSearchEntry => ({ id: `${section.id}:${label}`, section: section.id, label, help, keywords }))),
   ...propertyIndex.map((entry): SettingsSearchEntry => ({ id: entry.key, section: entry.section, label: entry.label, help: entry.help, propertyKey: entry.key })),
 ];
 
@@ -159,7 +162,7 @@ export function searchSettings(
     // One row per label in a section: a panel and its first row can share copy.
     const dedupe = `${entry.section}:${labelText.toLowerCase()}`;
     if (seen.has(dedupe)) continue;
-    const text = entry.propertyKey ? propertySearchText({ key: entry.propertyKey }, labelText, helpText) : `${labelText} ${helpText}`.toLowerCase();
+    const text = entry.propertyKey ? propertySearchText({ key: entry.propertyKey }, labelText, helpText) : `${labelText} ${helpText} ${entry.keywords ?? ''}`.toLowerCase();
     if (!matchesSearch(text, needle)) continue;
     seen.add(dedupe);
     const rank = matchesSearch(labelText, needle) ? 0 : 1;
