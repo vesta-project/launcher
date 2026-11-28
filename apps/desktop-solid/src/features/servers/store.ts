@@ -291,21 +291,38 @@ const icons = keyed<string | null | undefined>('serverIcon', () => undefined);
 const iconRequests = new Set<ConnectionId>();
 const ICON_RETRY_MS = 60_000;
 
-/** The server-owned icon, fetched once per connection; callers fall back to generated art. */
+async function loadServerIcon(id: ConnectionId) {
+  try {
+    setServerIcon(id, await serverCommand((client) => client.icon(id)));
+  } catch {
+    setServerIcon(id, null);
+    setTimeout(() => {
+      iconRequests.delete(id);
+      icons.update(id, () => undefined);
+    }, ICON_RETRY_MS);
+  }
+}
+
+/** The server's current icon, with artwork supplied by the caller when absent. */
 export function serverIcon(id: ConnectionId): string | null {
   const value = icons.get(id);
   if (value === undefined && !iconRequests.has(id)) {
     iconRequests.add(id);
-    serverCommand((client) => client.icon(id)).then(
-      (png) => setServerIcon(id, png),
-      () => { setServerIcon(id, null); setTimeout(() => iconRequests.delete(id), ICON_RETRY_MS); },
-    );
+    void loadServerIcon(id);
   }
   return value ?? null;
 }
 
+/** @deprecated Use serverIcon. */
+export const serverLauncherIcon = serverIcon;
+
 export function setServerIcon(id: ConnectionId, pngBase64: string | null) {
-  icons.update(id, () => (pngBase64 ? `data:image/png;base64,${pngBase64}` : null));
+  icons.update(id, () => pngBase64 ? `data:image/png;base64,${pngBase64}` : null);
+}
+
+/** @deprecated Icon selection is automatic. */
+export function setServerGameIcon(id: ConnectionId, pngBase64: string | null) {
+  if (pngBase64) setServerIcon(id, pngBase64);
 }
 
 export async function updateServer(id: ConnectionId, patch: { name?: string; pinned?: boolean }) {

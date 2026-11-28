@@ -159,7 +159,7 @@ function seed(): ManageState {
       { id: 'd-zed', name: 'zed steam deck', revoked: false, current: false, userId: 'p-zed', userName: 'zed_mines', lastSeenAtMs: now - 4 * day },
     ],
     invitations: [{ id: `inv-${hex(6)}`, role: roleById(roles, 'moderator'), createdAtMs: now - 600_000, expiresAtMs: now + 2_400_000, createdBy: 'PlayerOne' }],
-    access: { anonymous: 'public', newUser: 'public', whitelist: 'player', whitelistEnabled: true, password: 'player', version: version() },
+    access: { anonymous: 'public', newUser: 'public', whitelist: 'player', whitelistEnabled: true, password: 'player', autoWhitelistRoles: ['owner', 'administrator'], version: version() },
     defaultAccess: { defaultRoleId: null, visibility: 'private' },
   };
 }
@@ -616,7 +616,21 @@ export function createManageFixtures(host: ManageHost, defaultAccessScenario?: s
         if (value !== undefined && !['public', 'player', 'pack-user'].includes(value)) fail('forbidden');
         if (value === 'pack-user') fail('forbidden');
       }
-      current.access = { ...current.access, ...patch, version: version() };
+      const { syncWhitelist, ...settings } = patch;
+      if (syncWhitelist !== undefined) {
+        settings.autoWhitelistRoles = syncWhitelist ? ['*'] :
+          (current.access.autoWhitelistRoles ?? []).filter((role) => role !== '*' && role !== 'owner');
+      }
+      current.access = { ...current.access, ...settings, version: version() };
+      return clone(current.access);
+    },
+    async updateAutoWhitelistRoles(connectionId: ConnectionId, roles: string[], expectedVersion: string, _intentId: string) {
+      await host.wait();
+      host.requireCapability(host.server(connectionId), 'access-sources.manage');
+      const current = state(connectionId);
+      if (current.access.version !== expectedVersion) fail('stale_target');
+      for (const role of roles) if (role !== '*') roleById(current.roles, role);
+      current.access = { ...current.access, autoWhitelistRoles: roles.includes('*') ? ['*'] : [...new Set(roles)], version: version() };
       return clone(current.access);
     },
     async defaultAccess(connectionId: ConnectionId) {

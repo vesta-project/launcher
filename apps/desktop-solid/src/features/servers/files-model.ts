@@ -143,10 +143,15 @@ export function isLogPath(path: string): boolean {
 export const isArchivedLog = (path: string) => isLogPath(path) && path.toLowerCase().endsWith('.gz');
 
 /** How a file opens: text editor, read-only log viewer, or download only. */
-export function openMode(path: string, entry: Pick<FileEntry, 'kind' | 'size'>): 'directory' | 'editor' | 'log' | 'download' {
+/** Pictures Vesta Server can send for a preview, and its size limit for them. */
+const PREVIEW_IMAGES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
+export const IMAGE_PREVIEW_LIMIT = 8 * 1_048_576;
+
+export function openMode(path: string, entry: Pick<FileEntry, 'kind' | 'size'>): 'directory' | 'editor' | 'log' | 'image' | 'download' {
   if (entry.kind === 'directory') return 'directory';
   const kind = fileKind(path);
   if (kind === 'log' || kind === 'archived-log') return 'log';
+  if (kind === 'image' && PREVIEW_IMAGES.has(extension(baseName(path).toLowerCase())) && Number(entry.size) <= IMAGE_PREVIEW_LIMIT) return 'image';
   if ((kind === 'text' || kind === 'config') && Number(entry.size) <= TEXT_READ_LIMIT) return 'editor';
   return 'download';
 }

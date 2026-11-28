@@ -222,7 +222,8 @@
   }
 
   :where([data-vesta="server-file-name"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: var(--vesta-weight-medium);
@@ -237,7 +238,8 @@
   }
 
   :where([data-vesta="server-file-meta"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     font-variant-numeric: tabular-nums;
@@ -402,7 +404,8 @@
   }
 
   :where([data-vesta="server-motd-copy"]) > :where(span) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent);
     text-overflow: ellipsis;
     white-space: nowrap;

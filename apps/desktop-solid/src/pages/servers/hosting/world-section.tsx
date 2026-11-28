@@ -19,7 +19,7 @@ import {
 } from '../../../features/servers/world-model';
 import { setting } from '../../../features/settings/config';
 import { copyText, SettingsPage, SettingsPanel } from '../settings-parts';
-import { PropertiesSaveBar, PropertyGroups, usePropertiesDraft } from '../tabs/properties-tab';
+import { PropertiesSaveBar, PropertyGroups, PropertyKeysSwitch, usePropertiesDraft } from '../tabs/properties-tab';
 import { HostingError } from './parts';
 import { ServerHoldLock } from '../install-hold';
 import { useServerShell } from '../shell-context';
@@ -38,6 +38,7 @@ export function WorldSection(props: { snapshot: ServerSnapshot }) {
     // Worlds and their datapacks are files: held while an install or software change runs.
     <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null}>
     <SettingsPage saveBar={<PropertiesSaveBar draft={rules} />}>
+      <PropertyKeysSwitch />
       <HostingError error={world.error()} onRetry={() => void world.refresh()} />
       <Show when={world.value()} fallback={<Show when={!world.error()}><Skeleton height={168} radius={12} /><Skeleton height={120} radius={12} /></Show>}>
         {(current) => <WorldHero snapshot={props.snapshot} world={current()} />}

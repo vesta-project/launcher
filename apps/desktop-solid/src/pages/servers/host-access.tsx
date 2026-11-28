@@ -5,7 +5,6 @@ import { Badge, Button, Checkbox, Dialog, Select, Skeleton, toast } from '@vesta
 import { For, Show, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { Board } from '../../components/board';
 import { Icon } from '../../components/icon';
-import { SettingRow } from '../../components/setting-row';
 import { transitionTo } from '../../app/transition';
 import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
@@ -168,9 +167,11 @@ function PersonDialog(props: {
       </>}>
       <div data-vesta="host-access-dialog">
         <Show when={!owner()}>
-          <section data-vesta="server-role-abilities" aria-label={t('host-access.host-abilities')}>
-            <h4 data-vesta="backup-form-label">{t('host-access.host-abilities')}</h4>
-            <p data-vesta="server-muted">{t('host-access.host-abilities-help')}</p>
+          <section data-vesta="host-access-servers" aria-label={t('host-access.host-abilities')}>
+            <header>
+              <h4>{t('host-access.host-abilities')}</h4>
+              <p>{t('host-access.host-abilities-help')}</p>
+            </header>
             <Show when={canAbilities()} fallback={
               // Read only: just what they have, in words.
               <p>{props.catalog.filter((item) => props.person.capabilities.includes(item.id)).map((item) => item.label).join(', ') || t('host-access.host-count', { count: 0 })}</p>
@@ -179,7 +180,7 @@ function PersonDialog(props: {
               <For each={props.catalog} keyed={(item) => item.id}>
                 {(item) => (
                   <Checkbox size="sm" label={item().label}
-                    description={canAbilities() && block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(block(item())!)}</span></> : item().description}
+                    description={canAbilities() && block(item()) ? <><span>{item().description}</span><span data-vesta="server-role-block"><Icon name="icons/security/lock" size={12} />{t(block(item())!)}</span></> : item().description}
                     checked={selected().has(item().id)} disabled={!editable(item()) || busy()}
                     onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
                 )}
@@ -202,10 +203,13 @@ function Memberships(props: { hostId: string; person: HostPerson }) {
   const key = () => hostKey(props.hostId);
   const rows = useServerResource(key, hostMembershipsResource, { args: () => props.person.accountId });
   const owner = () => isOwner(props.person);
+  // An owner's note is the dialog's description already; here it would only say it again.
   return (
-    <section data-vesta="server-role-abilities" aria-label={t('host-access.servers')}>
-      <h4 data-vesta="backup-form-label">{t('host-access.servers')}</h4>
-      <p data-vesta="server-muted">{owner() ? t('host-access.owner-note') : t('host-access.servers-help')}</p>
+    <section data-vesta="host-access-servers" aria-label={t('host-access.servers')}>
+      <header>
+        <h4>{t('host-access.servers')}</h4>
+        <Show when={!owner()}><p>{t('host-access.servers-help')}</p></Show>
+      </header>
       <Show when={!rows.value()}><ServerErrorNote error={rows.error()} onRetry={() => void rows.refresh()} /></Show>
       <Show when={rows.value()} fallback={<Show when={!rows.error()}><Skeleton height={80} radius={0} /></Show>}>
         {(value) => (
@@ -283,14 +287,15 @@ function MembershipRow(props: { hostId: string; person: HostPerson; row: HostMem
   /** The list this row came from, as the cache holds it now. */
   const rows = () => peekServerResource(key(), hostMembershipsResource, props.person.accountId);
   return (
-    <div ref={(element) => { rowElement = element; }} onPointerEnter={warmRoleList}>
-      <SettingRow label={props.row.name}>
+    <div data-vesta="host-access-membership" ref={(element) => { rowElement = element; }} onPointerEnter={warmRoleList}>
+      <span data-vesta="host-access-membership-name">
+        <span>{props.row.name}</span>
         <Show when={off()}><Badge size="sm" variant="soft" tone="neutral">{t('host-access.server-off')}</Badge></Show>
-        <Show when={!props.row.inherited} fallback={<span data-vesta="server-setting-value">{t('host-access.owner')}</span>}>
-          <Select size="sm" aria-label={t('host-access.servers')} value={props.row.roleId ?? NO_ROLE} disabled={!snapshot() || !view.value()}
-            onChange={change} options={options()} />
-        </Show>
-      </SettingRow>
+      </span>
+      <Show when={!props.row.inherited} fallback={<span data-vesta="host-access-membership-role">{t('host-access.owner')}</span>}>
+        <Select size="sm" aria-label={t('host-access.role-on', { server: props.row.name })} value={props.row.roleId ?? NO_ROLE} disabled={!snapshot() || !view.value()}
+          onChange={change} options={options()} />
+      </Show>
     </div>
   );
 }

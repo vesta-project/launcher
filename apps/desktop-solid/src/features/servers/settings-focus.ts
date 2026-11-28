@@ -15,3 +15,16 @@ export const focusedSettingKey = pendingKey;
 export function clearSettingFocus() {
   setPendingKey(null);
 }
+
+/** A view inside a section (Access: People, Roles, Invitations, Join rules) the search asked for. */
+const [pendingView, setPendingView] = createSignal<string | null>(null, { name: 'server-settings:view' });
+
+export function requestSettingView(view: string | null) {
+  setPendingView(view);
+}
+
+export const requestedSettingView = pendingView;
+
+export function clearSettingView() {
+  setPendingView(null);
+}

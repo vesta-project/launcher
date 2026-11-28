@@ -1,9 +1,13 @@
 // The message in Minecraft's server list, edited in one place (Settings, General). While the
 // game runs the list shows server.properties' MOTD; in every other state (asleep, starting,
-// off...) Vesta Server answers with its own per state message. One picker chooses which.
+// off...) Vesta Server has its own per state message. The switch at the head of the editor picks
+// which. Only Sleeping and Waking reach Minecraft's server list (Vesta Server answers it then);
+// the other states show only inside Vesta. Maintenance can't be entered, so it isn't offered.
+// The running MOTD is plain text in server.properties: no values, nothing fills it in.
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
-import { Button, NumberField, Select, Skeleton, TextField } from '@vesta/ui';
-import { Show, createMemo, createSignal } from 'solid-js';
+import { Button, Menu, MenuCheckboxItem, MenuGroup, MenuSeparator, NumberField, Skeleton, TextField } from '@vesta/ui';
+import { Icon } from '../../../components/icon';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
@@ -11,7 +15,7 @@ import { refreshUnedited } from '../../../features/servers/edit-revision';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { newIntentId } from '../../../features/servers/model';
-import { motdProblems, type MotdProblem } from '../../../features/servers/motd-model';
+import { MOTD_PLACEHOLDERS, motdProblems, type MotdProblem } from '../../../features/servers/motd-model';
 import { MOTD_KEY, propertyDef } from '../../../features/servers/properties-model';
 import { seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { motdPolicyResource } from '../../../features/servers/server-resources';
@@ -23,7 +27,7 @@ import {
 import { MotdEditor } from '../motd-editor';
 import { ServerErrorNote } from '../parts';
 import { SettingsPanel } from '../settings-parts';
-import { usePropertiesDraft } from './properties-tab';
+import { showPropertyKeys, usePropertiesDraft } from './properties-tab';
 
 export const stateLabels: Record<PresenceState, MessageId> = {
   online: 'servers.presence.state-online', offline: 'servers.presence.state-offline', sleeping: 'servers.presence.state-sleeping',
@@ -40,7 +44,10 @@ const problemMessages: Record<MotdProblem, MessageId> = {
 
 /** `running` is the game's own MOTD; the rest are Vesta Server's per state messages. */
 type ListState = 'running' | PresenceState;
-const LIST_STATES: readonly ListState[] = ['running', ...PRESENCE_STATES];
+/** What Minecraft's own server list can show: the game's MOTD, or Vesta Server answering for it. */
+const MINECRAFT_LIST_STATES = ['running', 'sleeping', 'waking'] as const satisfies readonly ListState[];
+/** Shown only inside Vesta. Maintenance is left out: nothing can enter it yet. */
+const VESTA_ONLY_STATES = PRESENCE_STATES.filter((entry) => entry !== 'sleeping' && entry !== 'waking' && entry !== 'maintenance');
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -49,6 +56,7 @@ export type ServerListMessage = ReturnType<typeof useServerListMessage>;
 /** Both drafts behind the one editor, so General's save bar can count and save them. */
 export function useServerListMessage(snapshot: () => ServerSnapshot) {
   const id = stableConnectionId(snapshot);
+  const motdDef = propertyDef(MOTD_KEY)!;
   const canEdit = () => gate(snapshot().capabilities, 'config.edit') === 'allowed';
   const live = usePropertiesDraft(snapshot);
   const motd = useServerResource(id, motdPolicyResource);
@@ -65,6 +73,8 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
   const presenceState = () => { const current = state(); return current === 'running' ? null : current; };
   const presentation = () => { const current = presenceState(); return current ? document()?.states[current] : undefined; };
   const problems = createMemo(() => motdProblems(presentation()?.template ?? ''), { name: 'server-motd:problems' });
+  /** Real values are worth asking for only when the message has some. */
+  const usesValues = () => /{[a-z_]+}/.test(presentation()?.template ?? '');
   const dirtyCount = () => Number(motdDirty()) + live.changeCount();
   const blocked = () => motdRevision.conflict() || live.editRevision.conflict() || live.invalid() || (motdDirty() && problems().length > 0);
 
@@ -107,6 +117,7 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
   const check = async () => {
     const current = document();
     const which = presenceState();
+    // The preview call renders presence states only. The running template is filled at start.
     if (!current || !which) return;
     setMotdError(null);
     try { setChecked(await serverCommand((client) => client.motdPreview(id(), which, current))); }
@@ -116,28 +127,57 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
   const samples = () => ({
     server_name: snapshot().connection.name, state: presenceState() ? t(stateLabels[presenceState()!]) : '', online_players: '0',
     max_players: String(presentation()?.maximumPlayers ?? 20), minecraft_version: snapshot().info?.minecraftVersion ?? '1.21',
-    pack_version: snapshot().info?.packVersion ?? '', maintenance_reason: t('servers.presence.sample-reason'),
+    loader_version: '0.16.10', pack_name: t('servers.presence.sample-pack'),
+    pack_version: snapshot().info?.packVersion || '1.0', maintenance_reason: t('servers.presence.sample-reason'),
   });
-  const motdDef = propertyDef(MOTD_KEY)!;
   const maxPlayers = propertyDef('max-players')!;
   const onlinePlayers = () => (snapshot().status?.playerCountKnown ? snapshot().status!.playerCount ?? 0 : 0);
   const stateLabel = (entry: ListState) => (entry === 'running' ? t('servers.presence.state-running') : t(stateLabels[entry]));
 
+  const realValues = () => (
+    <Show when={usesValues() && presenceState()}>
+      <Show when={!checked()} fallback={<span data-vesta="server-motd-real">{t('servers.presence.checked')}</span>}>
+        <Button size="sm" variant="ghost" disabled={problems().length > 0} onClick={() => void check()}>{t('servers.presence.check')}</Button>
+      </Show>
+    </Show>
+  );
+  const valuesNote = () => (!checked() && presenceState() && usesValues() ? t('servers.presence.live-motd-note') : undefined);
+
+  const pick = (next: ListState) => { setState(next); setChecked(null); };
+  const stateItem = (entry: ListState) => (
+    <MenuCheckboxItem checked={state() === entry} closeOnSelect onChange={() => pick(entry)}>
+      {t('servers.presence.when-state', { name: stateLabel(entry) })}
+    </MenuCheckboxItem>
+  );
+  /**
+   * Which message is open, as the first thing in the editor's own strip: it changes everything
+   * under it. Grouped by where players see it: Minecraft's server list, or only Vesta.
+   */
+  const stateSwitch = () => (
+    <Menu trigger={(menu) => (
+      <Button {...menu} size="sm" variant="ghost" data-motd-state iconEnd={<Icon name="icons/controls/chevron-down" size={14} />}>
+        {t('servers.presence.when-state', { name: stateLabel(state()) })}
+      </Button>
+    )}>
+      <MenuGroup label={t('servers.presence.group-minecraft')}><For each={MINECRAFT_LIST_STATES}>{stateItem}</For></MenuGroup>
+      <MenuSeparator />
+      <MenuGroup label={t('servers.presence.group-vesta')}><For each={VESTA_ONLY_STATES}>{stateItem}</For></MenuGroup>
+    </Menu>
+  );
+  /** When one message can't load, the switch still shows, so the others stay reachable. */
+  const switchOnly = () => (
+    <div data-vesta="server-motd"><div data-vesta="server-motd-frame"><div data-vesta="server-motd-head">{stateSwitch()}</div></div></div>
+  );
+  const stateHelp = () => t(state() === 'running' ? 'servers.presence.running-help'
+    : (MINECRAFT_LIST_STATES as readonly ListState[]).includes(state()) ? 'servers.presence.state-help' : 'servers.presence.vesta-only-help');
+
   const Panel = () => (
-    <SettingsPanel
-      title={t('servers.presence.status')}
-      name="status"
-      description={t(state() === 'running' ? 'servers.presence.running-help' : 'servers.presence.state-help')}
-      action={
-        <Select size="sm" aria-label={t('servers.presence.when')} value={state()} onChange={(value) => { setState(value as ListState); setChecked(null); }}
-          options={LIST_STATES.map((entry) => ({ value: entry, label: t('servers.presence.when-state', { name: stateLabel(entry) }) }))} />
-      }
-    >
+    <SettingsPanel title={t('servers.presence.status')} name="status" description={t('servers.presence.status-help')}>
       <Show when={state() === 'running'} fallback={
         <>
           <EditConflictNotice id={id()} resource="motd-policy" show={motdRevision.conflict()} current={motd.value()} onReview={motdRevision.review} />
           <ServerErrorNote error={motdError() ?? motd.error()} onRetry={() => void motd.refresh()} />
-          <Show when={presentation()} fallback={<Show when={!motd.error()}><Skeleton height={220} radius={0} /></Show>}>
+          <Show when={presentation()} fallback={<Show when={!motd.error()} fallback={switchOnly()}><Skeleton height={220} radius={0} /></Show>}>
             {(current) => (
               <>
                 <MotdEditor
@@ -147,10 +187,13 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
                   value={current().template}
                   onChange={(template) => patchState({ template })}
                   formatting
-                  placeholders
+                  placeholders={MOTD_PLACEHOLDERS}
                   readOnly={!canEdit()}
                   error={problems().length ? problems().map((problem) => t(problemMessages[problem])).join(' ') : undefined}
-                  note={checked() ? t('servers.presence.checked') : t('servers.presence.live-motd-note')}
+                  note={valuesNote()}
+                  help={stateHelp()}
+                  leading={stateSwitch()}
+                  aside={realValues()}
                   players={`0/${current().maximumPlayers ?? 20}`}
                   version={current().versionName}
                   iconPng={current().iconPng ?? document()?.normalIconPng}
@@ -173,18 +216,13 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
                     </SettingRow>
                   </Show>
                 </div>
-                <div data-vesta="server-panel-foot">
-                  <span data-vesta="server-panel-actions">
-                    <Button size="sm" variant="outline" disabled={problems().length > 0} onClick={() => void check()}>{t('servers.presence.check')}</Button>
-                  </span>
-                </div>
               </>
             )}
           </Show>
         </>
       }>
         <live.Notices />
-        <Show when={live.base()} fallback={<Show when={!live.file.error()}><Skeleton height={160} radius={0} /></Show>}>
+        <Show when={live.base()} fallback={<Show when={!live.file.error()} fallback={switchOnly()}><Skeleton height={160} radius={0} /></Show>}>
           <MotdEditor
             id={id()}
             name={snapshot().connection.name}
@@ -194,6 +232,9 @@ export function useServerListMessage(snapshot: () => ServerSnapshot) {
             formatting
             readOnly={!canEdit()}
             error={live.problemText(motdDef)}
+            help={stateHelp()}
+            leading={stateSwitch()}
+            aside={showPropertyKeys() ? <code data-vesta="server-setting-key">{MOTD_KEY}</code> : undefined}
             players={`${onlinePlayers()}/${live.value(maxPlayers)}`}
           />
         </Show>

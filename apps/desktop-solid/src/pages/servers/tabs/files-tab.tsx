@@ -1,5 +1,5 @@
 import {
-  BreadcrumbItem, Breadcrumbs, Button, Checkbox, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, Menu, MenuCheckboxItem, MenuItem,
+  BreadcrumbItem, Breadcrumbs, Button, Checkbox, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, IconButton, ImageViewer, Menu, MenuCheckboxItem, MenuItem,
   MenuSeparator, Progress, SegmentedControl, Skeleton, TextField, toast,
 } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
@@ -264,8 +264,25 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
     const mode = openMode(path, entry);
     if (mode === 'directory') go(path);
     else if (mode === 'download') void download(path);
+    else if (mode === 'image') void previewImage(path, entry.size);
     else setOpened({ path, mode });
   };
+
+  // Pictures open in the shared image viewer over the list, fitted to the window.
+  const [preview, setPreview] = createSignal<{ path: string; size: string; src: string } | null>(null, { name: 'server-files:preview' });
+  let previewRequest = 0;
+  const previewImage = async (path: string, size: string) => {
+    const request = ++previewRequest;
+    try {
+      const src = await serverCommand((client) => client.fileImagePreview(id(), path));
+      if (request === previewRequest) setPreview({ path, size, src });
+    } catch (reason) {
+      if (request !== previewRequest) return;
+      const code = (reason as { code?: string } | undefined)?.code;
+      toast.show({ title: t(code === 'unsupported' ? 'server-files.preview-failed' : errorMessage(reason)), tone: code === 'unsupported' ? 'neutral' : 'danger' });
+    }
+  };
+  onCleanup(() => { previewRequest++; });
 
   const download = async (path: string) => {
     try {
@@ -358,8 +375,8 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
           </Item>
         </Show>
         <Show when={access(entry) !== 'redirect' && (allowed().open || entry.kind === 'directory')}>
-          <Item icon={<Icon name={entry.kind === 'directory' ? 'icons/content/folder' : 'icons/actions/edit'} />} onSelect={() => open(entry)}>
-            {t(entry.kind === 'directory' ? 'server-files.open-folder' : openMode(path(), entry) === 'log' ? 'server-files.view-log' : allowed().edit ? 'server-files.edit' : 'server-files.view')}
+          <Item icon={<Icon name={entry.kind === 'directory' ? 'icons/content/folder' : openMode(path(), entry) === 'image' ? 'icons/content/card-banner' : 'icons/actions/edit'} />} onSelect={() => open(entry)}>
+            {t(entry.kind === 'directory' ? 'server-files.open-folder' : openMode(path(), entry) === 'log' ? 'server-files.view-log' : openMode(path(), entry) === 'image' ? 'server-files.preview' : allowed().edit ? 'server-files.edit' : 'server-files.view')}
           </Item>
         </Show>
         <Show when={allowed().download}>
@@ -560,6 +577,13 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
 
       <Show when={sftpOpen()}>
         <SftpDialog snapshot={props.snapshot} path={directory()} onClose={() => setSftpOpen(false)} onSettings={() => { setSftpOpen(false); setView('sftp'); }} />
+      </Show>
+      <Show when={preview()}>
+        {(image) => (
+          <ImageViewer open src={image().src} title={baseName(image().path)} date={formatBytes(image().size)}
+            onOpenChange={(open) => { if (!open) setPreview(null); }}
+            onDownload={() => void download(image().path)} />
+        )}
       </Show>
       <Show when={naming()} keyed>
         {(request) => (

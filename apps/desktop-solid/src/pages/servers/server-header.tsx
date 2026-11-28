@@ -63,7 +63,9 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
   const lifecycle = useLifecycle(() => props.snapshot);
   const power = usePower(() => props.snapshot);
   const id = () => props.snapshot.connection.id;
-  const art = () => serverArt(props.snapshot.connection.serverId || id());
+  // The banner is the server's icon, like an instance's. serverIcon is reactive, so a new icon
+  // repaints the banner as soon as it is saved. Without one, the seeded art (no initials).
+  const art = () => serverIcon(id()) ?? serverArt(props.snapshot.connection.serverId || id());
   /** Turning on, before the Host has it: the page already looks on, but Minecraft can't start yet. */
   const turningOn = () => power.target()?.enabled === true;
   const sleeping = () => !power.off() && props.snapshot.state.phase === 'online' && props.snapshot.status?.lifecycle === 'sleeping';

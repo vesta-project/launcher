@@ -28,7 +28,7 @@ server-roles-clear-group = Clear { $name }
 server-roles-select-all = Select all
 server-roles-clear-all = Clear
 server-roles-group-count = { $count } of { $total }
-server-roles-not-delegable = Only an owner on the server machine can give this.
+server-roles-not-delegable = This permission cannot be granted through role editing.
 server-roles-not-yours = You can't give this because you don't have it.
 server-roles-used-by = { $count ->
     [0] Nobody has this role yet.

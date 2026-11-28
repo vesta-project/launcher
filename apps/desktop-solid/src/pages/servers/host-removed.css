@@ -38,7 +38,8 @@
   }
 
   :where([data-vesta='host-removed-name'], [data-vesta='host-storage-name']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text);
     font-weight: var(--vesta-weight-medium);
     text-overflow: ellipsis;
@@ -284,7 +285,7 @@
 
   :where([data-vesta='server-storage-path']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

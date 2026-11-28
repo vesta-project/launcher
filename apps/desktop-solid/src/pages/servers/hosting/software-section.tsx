@@ -105,14 +105,11 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
     // is followed right here, so it is never held by its own job.
     <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software">
     <SettingsPage>
-      <HostingError error={software.error()} onRetry={() => void software.refresh()} />
-      <Show when={software.value()} fallback={<Show when={!software.error()}><Skeleton height={132} radius={12} /></Show>}>
-        {(state) => (
-          <>
-            {/* Linked to a modpack, the pack decides the software: its link replaces the pickers.
-                Java sits beside it; a custom JAR only while no modpack decides the software. */}
-            <SoftwareModpack snapshot={props.snapshot}
-              notice={<>
+      {/* Pack management also works on Hosts that cannot return the software details. */}
+      <SoftwareModpack snapshot={props.snapshot}
+        notice={<>
+          <HostingError error={software.error()} onRetry={() => void software.refresh()} />
+          <Show when={software.value()}>{(state) => <>
             <Show when={!state().available}>
               <p data-vesta="server-callout" data-tone="warning">
                 {t(reasonMessage(state().unavailableReason) ?? 'server-hosting.software-unavailable')}
@@ -124,13 +121,19 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                 <RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />
               </div>
             </Show>
-              </>}
-              aside={<Show when={stopped()}><JavaPanel snapshot={props.snapshot} inventory={java.value()} error={java.error()} loading={java.loading()} requiredMajor={state().current?.javaMajor ?? null}
+          </>}</Show>
+        </>}
+        aside={<Show when={stopped() && software.value()}>{(state) => (
+              <JavaPanel snapshot={props.snapshot} inventory={java.value()} error={java.error()} loading={java.loading()} requiredMajor={state().current?.javaMajor ?? null}
                 minecraft={state().current?.version ?? null} job={isJavaJob(outcome()) ? outcome() : undefined} jobRunning={busy()} actions={javaActions}
-                onRefresh={() => void java.refresh()} /></Show>}
-              unlinkedAside={<Show when={!props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner'}>
+                onRefresh={() => void java.refresh()} />
+        )}</Show>}
+        unlinkedAside={<Show when={(!props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner') && software.value()}>{(state) => (
                 <CustomJarPanel snapshot={props.snapshot} state={state()} java={java.value()} jobRunning={busy()} onAccepted={accepted} />
-              </Show>}>
+        )}</Show>}>
+      <Show when={software.value()} fallback={<Show when={!software.error()}><Skeleton height={132} radius={12} /></Show>}>
+        {(state) => (
+          <>
             {/* A custom JAR has no managed family to preselect; it shows as itself until restored. */}
             <Show when={stopped() && launchKind(state()).kind !== 'custom'} fallback={
               <SettingsPanel title={t('server-hosting.software-label')} name="software" action={<RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />}>
@@ -161,10 +164,10 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
             </SettingsPanel>
             </Show>
             <SoftwareOutcome state={state()} job={isJavaJob(outcome()) ? undefined : outcome()} />
-            </SoftwareModpack>
           </>
         )}
       </Show>
+      </SoftwareModpack>
 
       <Show when={restoring() ? software.value() : undefined}>
         {(state) => <RestoreDialog snapshot={props.snapshot} state={state()} onClose={() => setRestoring(false)} onAccepted={(job) => { setRestoring(false); accepted(job); }} />}

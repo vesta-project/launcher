@@ -38,7 +38,8 @@
   :where([data-vesta="vesta-machine"][data-state="ready"]) > [data-vesta="icon"]:first-child { color: var(--vesta-color-accent-text); }
   :where([data-vesta="vesta-machine-text"]) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-inline-size: 0; }
   :where([data-vesta="vesta-machine-text"]) > span {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     text-overflow: ellipsis;
@@ -308,8 +309,8 @@
   :where([data-vesta="vesta-folder"]) > [data-vesta="icon"]:first-child { flex: none; color: var(--vesta-color-text-muted); }
   :where([data-vesta="vesta-folder"][data-locked]) > [data-vesta="icon"]:first-child { color: var(--vesta-color-warning-text); }
   :where([data-vesta="vesta-folder"]) > [data-vesta="icon"]:last-child { flex: none; color: var(--vesta-color-text-subtle); }
-  :where([data-vesta="vesta-folder-name"]) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  :where([data-vesta="vesta-folder-path"]) { overflow: hidden; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="vesta-folder-name"]) { flex: 1; min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="vesta-folder-path"]) { min-inline-size: 0; overflow: clip visible; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); text-overflow: ellipsis; white-space: nowrap; }
   :where([data-vesta="vesta-browser-locked"]) { padding: var(--vesta-space-2) var(--vesta-space-3); border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
   :where([data-vesta="vesta-use"]) {
     display: flex;

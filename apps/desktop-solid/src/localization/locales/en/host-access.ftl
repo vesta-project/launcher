@@ -62,3 +62,4 @@ host-presets-saved = Preset saved
 host-presets-actions = More for { $name }
 host-presets-save = Save preset
 host-access-manage = Open
+host-access-role-on = Role on { $server }

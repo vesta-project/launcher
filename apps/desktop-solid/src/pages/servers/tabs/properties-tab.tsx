@@ -31,8 +31,18 @@ const optionLabel = (value: string) => (optionLabels[value] ? t(optionLabels[val
 /** Keys whose raw values can carry addresses; blurred in privacy mode. */
 const ADDRESS_KEYS = new Set(['server-ip', 'query.address', 'rcon.address']);
 
-/** File keys stay hidden unless asked for; the choice lasts for the session. */
+/** File keys stay hidden unless asked for; one choice for every settings tab, for the session. */
 const [showKeys, setShowKeys] = createSignal(false, { name: 'server-properties:show-keys' });
+export const showPropertyKeys = showKeys;
+
+/** "Show property names", at the top of every settings tab with server.properties values. */
+export function PropertyKeysSwitch() {
+  return (
+    <div data-vesta="server-settings-bar">
+      <Switch size="sm" checked={showKeys()} onChange={setShowKeys} label={t('server-settings.show-keys')} />
+    </div>
+  );
+}
 
 interface PendingConfirmation {
   intentId: string;
@@ -287,11 +297,7 @@ export function PropertyGroups(props: { draft: PropertiesDraft; scope: PropertyS
 
   return (
     <>
-      <Show when={props.keys}>
-        <div data-vesta="server-settings-bar">
-          <Switch size="sm" checked={showKeys()} onChange={setShowKeys} label={t('server-settings.show-keys')} />
-        </div>
-      </Show>
+      <Show when={props.keys}><PropertyKeysSwitch /></Show>
       <draft.Notices />
       {props.children}
       <Show when={draft.base()} fallback={<Show when={!draft.file.error()}><Skeleton height={148} radius={10} /></Show>}>

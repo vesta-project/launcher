@@ -212,7 +212,16 @@
   :where([data-vesta="server-role-item-copy"]) { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
   :where([data-vesta="server-role-item-label"]) { font-size: var(--vesta-text-sm); }
   :where([data-vesta="server-role-item-help"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
-  :where([data-vesta="server-role-block"]) { color: var(--vesta-color-warning-text); }
+  /* Why a row is locked: its own quiet line under the description, never warning colour. */
+  :where([data-vesta="server-role-block"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin-block-start: 2px;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="server-role-block"]) > [data-vesta="icon"] { flex: none; }
 
   :where([data-vesta="server-exceptions"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
   :where([data-vesta="server-exception-group"]) { display: flex; flex-direction: column; }

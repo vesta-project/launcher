@@ -10,6 +10,7 @@ import { rawProtectedFile } from './native-files';
 import type { ServersApi } from './service';
 import { TEXT_READ_LIMIT, UPLOAD_CHUNK, WRITE_LIMIT, baseName, isArchivedLog, isProtectedPath, parentPath, splitPath } from './files-model';
 import { MAX_CHANGES, REDACTED, parseSourceValue, propertyDef, serializeValue, valueProblem, weakeningKeys } from './properties-model';
+import { fixtureGameIcon, fixtureLandscape, fixturePng } from './fixture-png';
 
 export interface FileFixtureContext<T extends { snapshot: ServerSnapshot }> {
   wait: (ms?: number) => Promise<unknown>;
@@ -21,7 +22,7 @@ export interface FileFixtureContext<T extends { snapshot: ServerSnapshot }> {
 }
 
 type FileCommands = Pick<ServersApi,
-  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'fileDeleteBatch' | 'fileSha256' | 'trashList' | 'trashRestore'
+  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileImagePreview' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'fileDeleteBatch' | 'fileSha256' | 'trashList' | 'trashRestore'
   | 'uploadPick' | 'uploadDropped' | 'uploadBegin' | 'uploadChunk' | 'uploadFinish' | 'uploadAbort' | 'fileDownload' | 'logTail' | 'logLines'
   | 'propertiesGet' | 'propertiesUpdate'>;
 
@@ -38,7 +39,12 @@ interface FileNode {
   modifiedAtMs: number;
   /** Decompressed text of a rotated `.log.gz`. */
   gzText?: string;
+  /** A picture's bytes as base64 PNG. */
+  image?: () => string;
 }
+
+/** The agent's image preview limit: larger pictures are `unsupported`. */
+const IMAGE_PREVIEW_LIMIT = 8 * 1024 * 1024;
 
 interface Root {
   nodes: Map<string, FileNode>;
@@ -179,6 +185,17 @@ function seedRoot(): Root {
   for (const region of ['r.0.0', 'r.0.-1', 'r.-1.0', 'r.-1.-1']) binary(`world/region/${region}.mca`, 4_198_400 + region.length * 8192, 300_000);
   binary('world/playerdata/853c80ef-3c37-49fd-aa49-938b674adae6.dat', 2_041, 600_000);
   binary('libraries/placeholder.bin', 1_024, 21 * DAY);
+  // Pictures: a hand-made server icon, the world's own icon, a wide render and one too big to preview.
+  const picture = (path: string, draw: () => string, ageMs = 5 * DAY) => {
+    let cached: string | undefined;
+    const image = () => (cached ??= draw());
+    nodes.set(path, { kind: 'file', content: path, binary: true, size: Math.round((image().length * 3) / 4), modifiedAtMs: now - ageMs, image });
+  };
+  picture('server-icon.png', fixtureGameIcon, 12 * DAY);
+  picture('world/icon.png', () => fixturePng(64, 64, (x, y) => [40 + x * 2, 90 + y, 160]), 600_000);
+  dir('screenshots', 4);
+  picture('screenshots/spawn-sunset.png', () => fixtureLandscape(), 4 * DAY);
+  binary('screenshots/full-map-render.png', 14_680_064, 4 * DAY);
   return { nodes, trash: [], uploads: new Map(), intents: new Map(), confirmations: new Map() };
 }
 
@@ -326,6 +343,15 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       if (node.binary) return { text: '', sha256: await nodeHash(path, node), size: String(node.size), binary: true, truncated: false };
       if (node.size > TEXT_READ_LIMIT) return { text: node.content.slice(0, 64 * 1024), sha256: null, size: String(node.size), binary: false, truncated: true };
       return { text: node.content, sha256: await nodeHash(path, node), size: String(node.size), binary: false, truncated: false };
+    },
+    async fileImagePreview(connectionId, path) {
+      await ctx.wait();
+      const { target, root } = open(connectionId);
+      ctx.requireCapability(target, 'files.read');
+      checkPath(path);
+      const node = file(root, path);
+      if (!node.image || node.size > IMAGE_PREVIEW_LIMIT) return fail('unsupported');
+      return `data:image/png;base64,${node.image()}`;
     },
 
     async fileWriteText(connectionId, path, text, expectedSha256, intentId) {

@@ -12,6 +12,7 @@ export interface PackSyncPreview {
   reviewId: string; connectionId: ConnectionId; instanceId: number | null;
   serverId: string; fingerprint: string; revision: string; minimumRevision: string;
   artifactSha256: string; name: string; runtime: PackSyncRuntime; changes: PackSyncChange[];
+  leftOut?: { path: string; reason: string }[];
   executableChanges: string[]; consentRequired: boolean;
 }
 export interface PackSyncApply {

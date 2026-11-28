@@ -1,7 +1,6 @@
 import { EditConflictNotice, useEditRevision } from '../edit-conflict';
-import { Button, IconPicker, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
+import { IconPicker, Switch, Skeleton, TextArea, TextField, toast } from '@vesta/ui';
 import { Show, createMemo, createSignal } from 'solid-js';
-import { SettingRow } from '../../../components/setting-row';
 import { t } from '../../../localization';
 import { serverArt, initials } from '../../../features/servers/art';
 import { gate } from '../../../features/servers/capabilities';
@@ -10,19 +9,23 @@ import { normalizeServerIcon } from '../../../features/servers/icon-image';
 import { defaultInstanceIcons } from '../../../features/instances/icon-catalog';
 import { IntentMemo } from '../../../features/servers/model';
 import { seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { brandingResource, eulaResource, motdPolicyResource } from '../../../features/servers/server-resources';
-import { syncGameIcon } from '../../../features/servers/game-icon';
+import { brandingResource, eulaResource } from '../../../features/servers/server-resources';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { serverCommand, serverIcon, setServerIcon } from '../../../features/servers/store';
 import { ServerErrorNote } from '../parts';
 import { SaveBar, SettingsPage, SettingsPanel } from '../settings-parts';
 import { HostRemoveRow } from '../host-remove-dialog';
 import { useServerListMessage } from './server-list-message';
+import { PropertyKeysSwitch } from './properties-tab';
 
 const NAME_LIMIT = 128;
 const DESCRIPTION_LIMIT = 1024;
 
-/** General: the server-owned name, description and icon that every connected player sees. */
+/**
+ * General: the server's one icon, name and description, the message in Minecraft's server list,
+ * then the EULA. Each fact shows once: the list preview is the only other place the icon and
+ * name appear, because that is what players will see.
+ */
 export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const eula = useServerResource(id, eulaResource);
@@ -63,8 +66,6 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     try {
       seedServerResource(id(), brandingResource, await serverCommand((client) => client.updateBranding(id(), changes, current.revision, intentId)));
       textIntents.settle();
-      // Art made from the name follows a rename, in the launcher and in Minecraft's list.
-      if (changes.name !== undefined && !iconPng()) void followInGame(shownIcon(null, changes.name), { previous: shownIcon(null, current.name) });
       discard();
       toast.show({ title: t('servers.profile.saved'), tone: 'success' });
     } catch (reason) {
@@ -81,32 +82,17 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
   const reconcileIcon = async () => {
     try { setServerIcon(id(), await serverCommand((client) => client.icon(id()))); } catch { /* keep the cached icon */ }
   };
-  /** What the launcher shows for this server: its own icon, or the art made from `name`. */
-  const shownIcon = (png: string | null, name?: string) =>
-    png ? `data:image/png;base64,${png}` : serverArt(props.snapshot.connection.serverId || id(), initials(name ?? branding.value()?.name ?? props.snapshot.connection.name));
-  const iconPng = () => serverIcon(id())?.replace(/^data:image\/png;base64,/, '') ?? null;
-  // Minecraft's own server list (while Vesta Server answers for it) follows the launcher's icon.
-  const motd = useServerResource(id, motdPolicyResource, { enabled: canEdit });
-  const [gameIconBusy, setGameIconBusy] = createSignal(false, { name: 'server-profile:game-icon-busy' });
-  const followInGame = async (next: string, options: { previous?: string | null; force?: boolean }) => {
-    setGameIconBusy(true);
-    try {
-      const result = await syncGameIcon(id(), next, options);
-      if (result === 'too-big') toast.show({ title: t('servers.profile.game-icon-too-big'), tone: 'warning' });
-      else if (options.force && result === 'set') toast.show({ title: t('servers.profile.game-icon-set'), tone: 'success' });
-    } catch {
-      toast.show({ title: t('servers.profile.game-icon-failed'), tone: 'warning' });
-    } finally { setGameIconBusy(false); }
-  };
+  /** Art made from the name, shown while the server has no icon of its own. */
+  const fallbackArt = () => serverArt(props.snapshot.connection.serverId || id(), initials(branding.value()?.name ?? props.snapshot.connection.name));
+  // One icon: Vesta Server writes it to the game's server-icon.png too, so the server list
+  // (awake or asleep) and Vesta always show the same picture.
   const writeIcon = async (run: (intentId: string) => Promise<void>, key: unknown, next: string | null) => {
     const intentId = iconIntents.idFor(key);
-    const before = shownIcon(iconPng());
     setBusy(true); setError(null);
     try {
       await run(intentId);
       iconIntents.settle();
       setServerIcon(id(), next);
-      void followInGame(shownIcon(next), { previous: before });
     } catch (reason) {
       const failure = reason as ServerCommandError;
       iconIntents.settle(failure);
@@ -125,16 +111,18 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
     await writeIcon((intentId) => serverCommand((client) => client.setIcon(id(), png, intentId)), { set: png }, png);
   };
   const clear = () => writeIcon((intentId) => serverCommand((client) => client.clearIcon(id(), intentId)), { clear: true }, null);
-  const fallbackArt = () => shownIcon(null);
+
+  const shownPicture = () => serverIcon(id()) ?? fallbackArt();
   /** A built-in icon is redrawn into the PNG the server stores, like an upload. "generated" clears it. */
   const chooseIcon = async (value: string) => {
-    if (value === 'current' || busy()) return;
+    if (busy() || value === 'current') return;
     if (value === 'generated') { await clear(); return; }
     const src = defaultInstanceIcons.find((option) => option.value === value)?.src;
     if (!src) return;
     try { await pick(new File([await (await fetch(src)).blob()], 'icon')); }
     catch { toast.show({ title: t('servers.profile.icon-unreadable'), tone: 'danger' }); }
   };
+  // The current icon is listed once, whatever it came from (an upload or the game's own file).
   const iconOptions = createMemo(() => {
     const current = serverIcon(id());
     return [
@@ -169,20 +157,17 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
       <SaveBar show={total() > 0} label={t('server-settings.unsaved', { count: total() })} busy={busy() || list.busy()}
         disabled={editRevision.conflict() || !canEdit() || !!nameProblem() || !!descriptionProblem() || list.blocked()} onDiscard={discardAll} onSave={() => void saveAll()} />
     }>
+      {/* The running message is server.properties' motd, so General offers the same switch. */}
+      <PropertyKeysSwitch />
       <SettingsPanel title={t('servers.profile.title')} name="profile">
-        <SettingRow label={t('servers.eula.title')} description={t('servers.eula.setting-description')}>
-          <Switch checked={eula.value()?.accepted ?? false} disabled={busy() || !canEdit() || !eula.value()} onChange={value => void setEula(value)} aria-label={t('servers.eula.title')} />
-        </SettingRow>
-        <ServerErrorNote error={eula.error()} onRetry={() => void eula.refresh()} />
-
         <EditConflictNotice id={id()} resource="branding" show={editRevision.conflict()} current={branding.value()} onReview={editRevision.review} />
         <ServerErrorNote error={error() ?? branding.error()} onRetry={() => void branding.refresh()} />
         <Show when={branding.value()} fallback={<Show when={!branding.error()}><Skeleton height={180} radius={0} /></Show>}>
           <div data-vesta="settings-panel-body" data-server-profile>
             {/* Same icon and name pattern as an instance's General settings. */}
             <div data-vesta="server-identity">
-              <Show when={canEdit()} fallback={<img data-vesta="server-profile-icon" src={serverIcon(id()) ?? fallbackArt()} alt={t('servers.profile.icon')} draggable="false" />}>
-                <IconPicker value={serverIcon(id()) ? 'current' : 'generated'} preview={serverIcon(id()) ?? fallbackArt()} options={iconOptions()}
+              <Show when={canEdit()} fallback={<img data-vesta="server-profile-icon" src={shownPicture()} alt={t('servers.profile.icon')} draggable="false" />}>
+                <IconPicker value={serverIcon(id()) ? 'current' : 'generated'} preview={shownPicture()} options={iconOptions()}
                   onSelect={(value) => void chooseIcon(value)} onUpload={(file) => { if (!busy()) void pick(file); }} />
               </Show>
               <div>
@@ -190,14 +175,6 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
               </div>
             </div>
             <p data-vesta="server-identity-help">{t('servers.profile.icon-description')}</p>
-            {/* Servers set up before the in-game icon followed this one still show Vesta Server's plain icon. */}
-            <Show when={canEdit() && motd.value() && !motd.value()!.document.normalIconPng}>
-              <SettingRow label={t('servers.profile.game-icon')} description={t('servers.profile.game-icon-help')}>
-                <Button size="sm" variant="outline" disabled={gameIconBusy()} onClick={() => void followInGame(shownIcon(iconPng()), { force: true })}>
-                  {t('servers.profile.game-icon-use')}
-                </Button>
-              </SettingRow>
-            </Show>
             <div data-vesta="server-setting-block">
               <div data-vesta="setting-row-copy">
                 <span data-vesta="setting-row-label">{t('servers.profile.description')}</span>
@@ -210,6 +187,11 @@ export function ServerProfilePanel(props: { snapshot: ServerSnapshot }) {
         </Show>
       </SettingsPanel>
       <list.Panel />
+      {/* One fact, so the card header carries it: no row repeating the title below. */}
+      <SettingsPanel title={t('servers.eula.title')} name="eula" description={t('servers.eula.setting-description')}
+        action={<Switch checked={eula.value()?.accepted ?? false} disabled={busy() || !canEdit() || !eula.value()} onChange={value => void setEula(value)} aria-label={t('servers.eula.title')} />}>
+        <ServerErrorNote error={eula.error()} onRetry={() => void eula.refresh()} />
+      </SettingsPanel>
       <HostRemoveRow snapshot={props.snapshot} />
     </SettingsPage>
   );

@@ -234,7 +234,8 @@
   }
 
   :where([data-vesta="modpack-start-text"] span) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;
@@ -481,7 +482,7 @@
 
   :where([data-vesta="modpack-owned-name"]) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -946,7 +947,8 @@
   }
 
   :where([data-vesta="modpack-link-name"] strong) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-lg);
     font-weight: var(--vesta-weight-heavy);
     text-overflow: ellipsis;
@@ -1198,7 +1200,7 @@
 
   :where([data-vesta="pack-review-name"]) > span:not([data-vesta]) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1209,7 +1211,8 @@
 
   /* Muted relative to the title, so it reads on any title bar a theme draws. */
   :where([data-vesta="pack-review-summary"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: color-mix(in oklab, currentColor 72%, transparent);
     font-size: var(--vesta-text-sm);
     font-weight: var(--vesta-weight-regular, 400);
@@ -1408,7 +1411,7 @@
     flex: 1;
     align-self: center;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     text-overflow: ellipsis;
@@ -1508,7 +1511,8 @@
 
   :where([data-vesta="pack-job-heading"] h3) {
     margin: 0;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;
@@ -1924,7 +1928,8 @@
     font-size: var(--vesta-text-sm);
   }
   :where([data-vesta="pack-changes-name"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

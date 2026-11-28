@@ -449,7 +449,7 @@
   :where([data-vesta="server-backup-actions"]) { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--vesta-space-2); padding: var(--vesta-space-3) var(--vesta-space-4); }
   :where([data-vesta="server-backup-actions"]) > :where([data-vesta="server-muted"]) { margin-inline-end: auto; font-size: var(--vesta-text-xs); }
   :where([data-vesta="server-callout"]) :where([data-vesta="server-backup-actions"]) { padding: var(--vesta-space-2) 0 0; }
-  :where([data-vesta="server-backup-location"]) { max-inline-size: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-backup-location"]) { max-inline-size: 360px; min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vesta-text-xs); }
   :where([data-vesta="server-backup-profile"][data-open]) { background: var(--vesta-color-fill-subtle, transparent); }
 
   /* Invitations */
@@ -508,7 +508,7 @@
   :where([data-vesta="server-motd-entry-title"]) { display: flex; justify-content: space-between; gap: var(--vesta-space-3); color: var(--vesta-color-media-text); }
   :where([data-vesta="server-motd-entry-players"]) { display: inline-flex; gap: 8px; color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent); white-space: nowrap; }
   :where([data-vesta="server-motd-entry-version"]) { color: var(--vesta-color-danger-text); }
-  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; min-inline-size: 0; overflow: clip visible; white-space: pre; text-overflow: ellipsis; }
 
   /* Presentation editor */
   :where([data-vesta="server-motd-editor"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-3); }

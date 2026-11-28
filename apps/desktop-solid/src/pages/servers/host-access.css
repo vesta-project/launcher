@@ -38,6 +38,22 @@
   :where([data-vesta="host-presets"] [data-vesta-note]) { font-size: var(--vesta-text-sm); }
   :where([data-vesta="host-presets"] > li[data-inapplicable]) :where([data-vesta="setting-row-label"]) { color: var(--vesta-color-text-muted); }
   :where([data-vesta="host-access-dialog"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5, var(--vesta-space-4)); }
-  :where([data-vesta="host-access-memberships"]) { display: flex; flex-direction: column; }
-  :where([data-vesta="host-access-memberships"]) > div > :where([data-vesta="setting-row"]) { padding-inline: 0; }
+  /* Per server roles: a short heading, then one hairline row per server, name left, role right. */
+  :where([data-vesta="host-access-servers"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="host-access-servers"]) > header > h4 { margin: 0; color: var(--vesta-color-text); font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="host-access-servers"]) > header > p { margin: 2px 0 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: var(--vesta-leading-normal); }
+  :where([data-vesta="host-access-memberships"]) { display: flex; flex-direction: column; border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="host-access-membership"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+    min-block-size: calc(var(--vesta-size-control-sm) + var(--vesta-space-3));
+    padding-block: var(--vesta-space-1);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="host-access-membership-name"]) { display: inline-flex; align-items: center; gap: var(--vesta-space-2); min-inline-size: 0; font-size: var(--vesta-text-md); }
+  :where([data-vesta="host-access-membership-name"]) > span:first-child { min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="host-access-membership-role"]) { flex: none; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="host-access-membership"]) > :where([data-vesta="field"]) { flex: none; inline-size: auto; min-inline-size: 140px; }
 }

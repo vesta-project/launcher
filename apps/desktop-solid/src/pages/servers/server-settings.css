@@ -174,13 +174,31 @@
     min-inline-size: 0;
   }
   :where([data-vesta="server-settings-hit-copy"]) > small {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;
   }
 
   /* ---- Property rows: unsaved mark and the file key ---- */
+  /* Join rules: Default access rows lead the panel, so the next rows keep the row divider. */
+  :where([data-server-panel="default-access"] ~ [data-vesta="settings-panel-body"]) > :where([data-vesta="setting-row"]:first-child) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  /* The settings search lands on a row or panel: the same brief highlight as a property row. */
+  :where([data-search-flash]) {
+    border-radius: var(--vesta-radius-sm);
+    outline: 2px solid color-mix(in oklab, var(--vesta-color-accent) 70%, transparent);
+    outline-offset: 2px;
+    background: color-mix(in oklab, var(--vesta-color-accent) 10%, transparent);
+    transition: outline-color var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="prefs-card"][data-search-flash]) {
+    border-radius: var(--vesta-radius-container);
+    background: none;
+  }
   :where([data-vesta="setting-row"][data-flash]) {
     border-radius: var(--vesta-radius-sm);
     outline: 2px solid color-mix(in oklab, var(--vesta-color-accent) 70%, transparent);
@@ -253,10 +271,10 @@
   }
   :where([data-vesta="server-motd-entry-body"]) { display: flex; flex-direction: column; min-inline-size: 0; }
   :where([data-vesta="server-motd-entry-title"]) { display: flex; align-items: center; gap: var(--vesta-space-3); color: var(--vesta-color-media-text); }
-  :where([data-vesta="server-motd-entry-title"]) > span:first-child { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="server-motd-entry-title"]) > span:first-child { flex: 1; min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
   :where([data-vesta="server-motd-entry-players"]) { display: inline-flex; align-items: center; gap: 8px; color: var(--mc-gray); white-space: nowrap; }
   :where([data-vesta="server-motd-entry-version"]) { color: var(--vesta-color-danger-text); }
-  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; min-inline-size: 0; overflow: clip visible; white-space: pre; text-overflow: ellipsis; }
   /* Signal bars, like the list's ping indicator. */
   :where([data-vesta="server-motd-ping"]) { display: inline-flex; align-items: flex-end; gap: 1px; block-size: 10px; }
   :where([data-vesta="server-motd-ping"]) > i { inline-size: 2px; background: var(--vesta-color-success-text); box-shadow: var(--vesta-shadow-md); }
@@ -267,10 +285,6 @@
   :where([data-vesta="server-motd-ping"]) > i:nth-child(5) { block-size: 10px; }
 
   /* ---- MOTD editor: toolbar over a coloured input ---- */
-  :where([data-vesta="server-motd-toolbar"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-1); }
-  :where([data-vesta="server-motd-toolbar"]) > :where([data-vesta="separator"], hr) { block-size: 18px; margin-inline: var(--vesta-space-1); }
-  :where([data-vesta="server-motd-toolbar"]) :where(.server-motd-format) { min-inline-size: 28px; padding-inline: 6px; font-family: var(--vesta-font-mono); }
-  :where([data-vesta="server-motd-toolbar"]) > :where([data-vesta="server-motd-hint"]) { margin-inline-start: auto; color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
   :where([data-vesta="server-motd-current"]) {
     inline-size: 12px;
     block-size: 12px;
@@ -303,6 +317,60 @@
   }
   :where([data-vesta="server-motd-field"]:focus-within) { border-color: var(--vesta-color-focus); box-shadow: 0 0 0 1px var(--vesta-color-focus); }
   :where([data-vesta="server-motd-field"][data-invalid]) { border-color: var(--vesta-color-danger); }
+
+  /*
+   * The editor is one instrument in one frame: a strip (which message, then the tools), the text
+   * you type, and the entry players see, drawn live from it. The parts drop their own borders and
+   * radii and are split by hairlines only; focus and problems mark the whole frame.
+   */
+  :where([data-vesta="server-motd-frame"]) {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-media-shade);
+  }
+  :where([data-vesta="server-motd-frame"]:focus-within) { border-color: var(--vesta-color-focus); box-shadow: 0 0 0 1px var(--vesta-color-focus); }
+  :where([data-vesta="server-motd-frame"][data-invalid]) { border-color: var(--vesta-color-danger); }
+  :where([data-vesta="server-motd-frame"]) > :where(* + *) { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+
+  :where([data-vesta="server-motd-head"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-1);
+    background: var(--vesta-color-surface-raised);
+  }
+  /* The switch leads and is set apart by a rule, so it reads as "what", the tools as "how". */
+  :where([data-vesta="server-motd-switch"]) {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--vesta-space-1);
+    border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-motd-switch"]:last-child) { border-inline-end: 0; }
+  :where([data-vesta="server-motd-switch"]) :where([data-motd-state]) { font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-motd-tools"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  :where([data-vesta="server-motd-tools"]) :where(.server-motd-format) { inline-size: var(--vesta-size-control-sm); min-inline-size: var(--vesta-size-control-sm); padding-inline: 0; justify-content: center; font-family: var(--vesta-font-mono); }
+
+  /* The text you type sits a shade lighter than the entry it draws, so source and result never look like two copies. */
+  :where([data-vesta="server-motd-frame"]) > :where([data-vesta="server-motd-field"]) {
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 90%, var(--vesta-color-media-text));
+  }
+  :where([data-vesta="server-motd-frame"]) > :where([data-vesta="server-motd-entry"]) {
+    max-inline-size: none;
+    padding: var(--vesta-space-3);
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: 0;
+  }
+
   :where([data-vesta="server-motd-field"]) > :where(textarea, [data-vesta="server-motd-mirror"]) {
     box-sizing: border-box;
     inline-size: 100%;
@@ -337,8 +405,22 @@
   :where([data-vesta="server-motd-field"]) > textarea::placeholder { color: color-mix(in oklab, var(--vesta-color-media-text) 35%, transparent); }
   :where([data-vesta="server-motd-mirror"]) [data-code] { color: color-mix(in oklab, var(--vesta-color-media-text) 28%, transparent); text-shadow: none; font-weight: var(--vesta-weight-regular); font-style: normal; text-decoration: none; }
   :where([data-vesta="server-motd-mirror"]) [data-placeholder] { border-radius: var(--vesta-radius-sm); background: color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent); }
-  :where([data-vesta="server-motd-meta"]) { display: flex; justify-content: space-between; gap: var(--vesta-space-3); margin-block-start: calc(-1 * var(--vesta-space-2)); color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
-  :where([data-vesta="server-motd-meta"][data-tone="danger"]) { color: var(--vesta-color-danger-text); }
+  /* Under the input: the hint, note or problem on the left, an optional action on the right, one centre line. */
+  :where([data-vesta="server-motd-meta"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    min-block-size: var(--vesta-size-control-sm);
+    margin-block-start: calc(-1 * var(--vesta-space-2));
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    line-height: var(--vesta-leading-normal);
+  }
+  :where([data-vesta="server-motd-meta"]) > p { flex: 1; min-inline-size: 0; margin: 0; }
+  :where([data-vesta="server-motd-meta"]) > :not(p) { flex: none; }
+  :where([data-vesta="server-motd-meta"][data-tone="danger"]) > p { color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-motd-real"]) { color: var(--vesta-color-text-muted); }
+
   :where([data-vesta="server-motd-fields"]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--vesta-space-3); }
 
   /* ---- Player manager ---- */
@@ -375,7 +457,7 @@
   :where([data-vesta="server-player"][data-open]) > :where([data-vesta="server-player-row"]) { background: var(--vesta-color-fill); }
   :where([data-vesta="server-player"][data-open]) > :where([data-vesta="server-player-row"]) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
   :where([data-vesta="server-player-name"]) { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
-  :where([data-vesta="server-player-name"]) > strong { overflow: hidden; font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="server-player-name"]) > strong { min-inline-size: 0; overflow: clip visible; font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
   :where([data-vesta="server-player-chips"]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--vesta-space-1); }
   :where([data-vesta="server-activity-avatar"][data-online]) { box-shadow: 0 0 0 2px var(--vesta-color-surface-raised), 0 0 0 3.5px var(--vesta-color-success); }
 

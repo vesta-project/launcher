@@ -1,5 +1,6 @@
 import { Badge, Button, Dialog, IconButton, Menu, MenuItem, SegmentedControl, Select, Switch as Toggle, TextField, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { transitionTo } from '../../../app/transition';
 import { canManageHost, hostIdOf } from '../../../features/servers/host-model';
 import { hostInfo, loadHostInfo, vestaHost } from '../../../features/servers/hosts-store';
@@ -25,7 +26,9 @@ import { defaultAccessResource, warmRoles } from '../../../features/servers/acce
 import { ExceptionsEditor, RolesView, assignableRoles, myRank, useRoleData } from './access-roles';
 import { roleFailure, sameOverrides } from '../../../features/servers/roles-model';
 import type { RoleOverride } from '../../../features/servers/native-manage';
-import { DefaultAccessPanel } from './default-access-panel';
+import { DefaultAccessRows } from './default-access-panel';
+import { clearSettingView, requestedSettingView } from '../../../features/servers/settings-focus';
+import { AutoWhitelistRoles } from './auto-whitelist-roles';
 
 type View = 'people' | 'roles' | 'invitations' | 'rules';
 
@@ -63,7 +66,10 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
     setView(next);
     if (next === 'roles') warmRoles(props.snapshot, prefetchServerResource);
   };
-  const [view, setView] = createSignal<View>(untrack(() => views()[0]?.value ?? 'people'), { name: 'server-access:view' });
+  // The settings search can ask for a view (a Join rules row opens Join rules).
+  const requested = () => { const wanted = requestedSettingView(); return views().some((entry) => entry.value === wanted) ? wanted as View : null; };
+  const [view, setView] = createSignal<View>(untrack(() => requested() ?? views()[0]?.value ?? 'people'), { name: 'server-access:view' });
+  createEffect(requested, (wanted) => { if (wanted) { openView(wanted); clearSettingView(); } }, { name: 'server-access:requested-view' });
   return (
     <SettingsPage>
       <Show when={views().length > 1}>
@@ -72,22 +78,26 @@ export function AccessTab(props: { snapshot: ServerSnapshot }) {
             options={views().map((entry) => ({ value: entry.value, label: t(entry.label) }))} />
         </div>
       </Show>
-      <Show when={can('access-sources.manage') && hostId()}>
-        {(host) => (
-          <>
-            <Show when={!hostInfo(host()) && hostError()}>
-              <ServerErrorNote error={hostError()} onRetry={() => void readHost(host())} />
-            </Show>
-            <Show when={hostInfo(host())?.capabilities.includes('public-access')}>
-              <DefaultAccessPanel connectionId={props.snapshot.connection.id} hostId={host()} />
-            </Show>
-          </>
-        )}
-      </Show>
       <Show when={view() === 'people'}><PeopleView snapshot={props.snapshot} roleData={roleData} /></Show>
       <Show when={view() === 'roles'}><RolesView snapshot={props.snapshot} data={roleData} /></Show>
       <Show when={view() === 'invitations'}><InvitationsView snapshot={props.snapshot} roleData={roleData} /></Show>
-      <Show when={view() === 'rules'}><RulesView snapshot={props.snapshot} /></Show>
+      <Show when={view() === 'rules'}>
+        {/* Who gets in by default is a join rule, so it leads the Join rules panel. */}
+        <RulesView snapshot={props.snapshot} defaultAccess={
+          <Show when={hostId()}>
+            {(host) => (
+              <>
+                <Show when={!hostInfo(host()) && hostError()}>
+                  <ServerErrorNote error={hostError()} onRetry={() => void readHost(host())} />
+                </Show>
+                <Show when={hostInfo(host())?.capabilities.includes('public-access')}>
+                  <DefaultAccessRows connectionId={props.snapshot.connection.id} hostId={host()} />
+                </Show>
+              </>
+            )}
+          </Show>
+        } />
+      </Show>
     </SettingsPage>
   );
 }
@@ -525,10 +535,12 @@ const sourceRows: { key: 'anonymous' | 'newUser' | 'whitelist' | 'password'; lab
   { key: 'password', label: 'servers.access.rule-password', help: 'servers.access.rule-password-help' },
 ];
 
-function RulesView(props: { snapshot: ServerSnapshot }) {
+function RulesView(props: { snapshot: ServerSnapshot; defaultAccess?: JSX.Element }) {
   const id = stableConnectionId(() => props.snapshot);
   const hosted = () => !!hostIdOf(props.snapshot);
   const whitelistLabel = () => t(hosted() ? 'servers.access.sync-whitelist-owners' : 'servers.access.sync-whitelist');
+  /** Newer Vesta Servers whitelist chosen roles, which replaces the owners-only switch. */
+  const byRole = () => sources.value()?.autoWhitelistRoles !== undefined;
   const sources = useServerResource(id, accessSourcesResource);
   const [busy, setBusy] = createSignal(false, { name: 'server-access:sources-busy' });
   const update = async (patch: Partial<Omit<AccessSources, 'version'>>) => {
@@ -548,18 +560,26 @@ function RulesView(props: { snapshot: ServerSnapshot }) {
   };
   return (
     <SettingsPanel title={t('servers.access.rules')} name="access-rules">
+      {props.defaultAccess}
       <ServerErrorNote error={sources.error()} onRetry={() => void sources.refresh()} />
       <Show when={sources.value()}>
         {(current) => (
           <div data-vesta="settings-panel-body">
+            <Show when={byRole()}>
+              <AutoWhitelistRoles snapshot={props.snapshot} sources={current()} />
+            </Show>
             <Show when={!hosted()}>
               <SettingRow label={t('servers.access.rule-whitelist-sync')} description={t('servers.access.rule-whitelist-sync-help')}>
                 <Toggle size="sm" aria-label={t('servers.access.rule-whitelist-sync')} disabled={busy()} checked={current().whitelistEnabled} onChange={(value: boolean) => void update({ whitelistEnabled: value })} />
               </SettingRow>
             </Show>
-            <SettingRow label={whitelistLabel()} description={t(hosted() ? 'servers.access.sync-whitelist-owners-help' : 'servers.access.sync-whitelist-help')}>
-              <Toggle size="sm" aria-label={whitelistLabel()} disabled={busy()} checked={current().syncWhitelist ?? false} onChange={(value: boolean) => void update({ syncWhitelist: value })} />
-            </SettingRow>
+            {/* "Add Vesta players to the whitelist" is part of Auto whitelist by role on Vesta Servers
+                that have it: the role picker is the one control. Older ones keep the plain switch. */}
+            <Show when={!byRole()}>
+              <SettingRow label={whitelistLabel()} description={t(hosted() ? 'servers.access.sync-whitelist-owners-help' : 'servers.access.sync-whitelist-help')}>
+                <Toggle size="sm" aria-label={whitelistLabel()} disabled={busy()} checked={current().syncWhitelist ?? false} onChange={(value: boolean) => void update({ syncWhitelist: value })} />
+              </SettingRow>
+            </Show>
             <Show when={!hosted()}>
               <For each={sourceRows}>
                 {(row) => (

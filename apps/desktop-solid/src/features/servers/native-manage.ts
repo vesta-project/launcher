@@ -140,7 +140,10 @@ export interface AccessSources {
   newUser: string;
   whitelist: string;
   whitelistEnabled: boolean;
+  /** @deprecated Use autoWhitelistRoles. */
   syncWhitelist?: boolean;
+  /** Role IDs whose members are whitelisted automatically. A single '*' selects all roles. */
+  autoWhitelistRoles?: string[];
   password: string;
   version: string;
 }
@@ -224,6 +227,9 @@ export const serversManageNative = {
   /** PATCH access-sources; only the fields given change. */
   updateAccessSources: (connectionId: ConnectionId, patch: Partial<Omit<AccessSources, 'version'>>, expectedVersion: string, intentId: string) =>
     call<AccessSources>('server_access_sources_update', { connectionId, patch, expectedVersion, intentId }),
+  /** Replaces the roles whose members are whitelisted automatically. */
+  updateAutoWhitelistRoles: (connectionId: ConnectionId, roles: string[], expectedVersion: string, intentId: string) =>
+    call<AccessSources>('server_auto_whitelist_roles_update', { connectionId, roles, expectedVersion, intentId }),
   defaultAccess: (connectionId: ConnectionId, signal?: AbortSignal) =>
     invokeServerRead<DefaultAccess>('server_default_access', { connectionId }, signal),
   setDefaultAccess: (connectionId: ConnectionId, settings: DefaultAccessSettings, expectedVersion: string, intentId: string) =>

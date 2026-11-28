@@ -2,14 +2,15 @@
 // input that draws the message in its real colours as you type. The toolbar applies
 // colours and styles to the selection, so nobody has to learn `§` codes; the codes stay
 // visible but faint, so the raw text is never hidden from people who know them.
-import { Button, Menu, MenuItem, Popover, Separator, Tooltip } from '@vesta/ui';
+import { Button, Menu, MenuItem, Popover, Tooltip } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Icon } from '../../components/icon';
 import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
 import { initials, serverArt } from '../../features/servers/art';
 import {
-  MOTD_COLORS, MOTD_PLACEHOLDERS, activeCodesAt, applyMotdFormat, fillPlaceholders, motdTokens, parseMotd, type MotdSegment, type MotdStyle,
+  MOTD_COLORS, activeCodesAt, applyMotdFormat, fillPlaceholders, motdTokens, parseMotd, type MotdSegment, type MotdStyle,
 } from '../../features/servers/motd-model';
 import type { ConnectionId } from '../../features/servers/native';
 import { serverIcon } from '../../features/servers/store';
@@ -88,13 +89,19 @@ export function MotdEditor(props: {
   onChange: (value: string) => void;
   /** Colours, styles and a second line. Off for plain-text sources. */
   formatting: boolean;
-  /** Template placeholders are supported by Vesta status messages only. */
-  placeholders?: boolean;
+  /** The values Insert value offers. Empty or absent: no menu, and braces are plain text. */
+  placeholders?: readonly string[];
   readOnly?: boolean;
   /** Localized problem with the current text. */
   error?: string;
-  /** Under the input when there is no error. */
+  /** Under the input when there is no error. Defaults to the formatting hint. */
   note?: string;
+  /** Trailing action on the line under the input, such as showing real values. */
+  aside?: JSX.Element;
+  /** Leads the editor's strip: the switch for which message this is. */
+  leading?: JSX.Element;
+  /** What this message is for, under the editor when there is no problem or note. */
+  help?: string;
   placeholder?: string;
   players: string;
   version?: string | null;
@@ -113,6 +120,9 @@ export function MotdEditor(props: {
     return code ? MOTD_COLORS[code] : '#AAAAAA';
   };
 
+  const hasValues = () => !!props.placeholders?.length;
+  const meta = () => props.error ?? props.note ?? props.help;
+  const tools = () => props.formatting && !props.readOnly;
   const remember = () => setCaret(input?.selectionStart ?? 0);
   const replace = (next: { template: string; start: number; end: number }) => {
     props.onChange(next.template);
@@ -139,83 +149,102 @@ export function MotdEditor(props: {
 
   return (
     <div data-vesta="server-motd">
-      <MotdPreview id={props.id} name={props.name} template={props.value} players={props.players} version={props.version}
-        iconPng={props.iconPng} segments={props.segments} samples={props.placeholders ? props.samples : undefined} />
+      {/*
+        One instrument, top to bottom: which message and the tools, the text you type, then the
+        entry players will see, drawn live from it. No gaps, one frame, one width.
+      */}
+      <div data-vesta="server-motd-frame" data-invalid={props.error ? '' : undefined}>
+        <Show when={props.leading || tools()}>
+          <div data-vesta="server-motd-head" role="toolbar" aria-label={t('servers.presence.colors')}>
+            <Show when={props.leading}>
+              <span data-vesta="server-motd-switch">{props.leading}</span>
+            </Show>
+            <Show when={tools()}>
+              <span data-vesta="server-motd-tools">
+                <Popover
+                  open={colorsOpen()}
+                  onOpenChange={setColorsOpen}
+                  placement="bottom-start"
+                  trigger={(trigger) => (
+                    <Tooltip content={t('servers.motd.colour')} trigger={(tooltip) => (
+                      <Button {...trigger} {...tooltip} size="sm" variant="ghost" class="server-motd-format" aria-label={t('servers.motd.colour')}
+                        icon={<span data-vesta="server-motd-current" style={{ '--swatch': currentColor() }} />} />
+                    )} />
+                  )}
+                >
+                  <div data-vesta="server-motd-swatches">
+                    <For each={Object.entries(MOTD_COLORS)}>
+                      {([code, color]) => (
+                        <Tooltip content={t(colorNames[code]!)} trigger={(tooltip) => (
+                          <button {...tooltip} type="button" data-vesta="server-motd-swatch" style={{ '--swatch': color }} aria-label={t(colorNames[code]!)}
+                            onClick={() => { setColorsOpen(false); format(code); }} />
+                        )} />
+                      )}
+                    </For>
+                  </div>
+                </Popover>
+                <For each={styles}>
+                  {(style) => (
+                    <Tooltip content={t(style.label)} trigger={(tooltip) => (
+                      <Button {...tooltip} size="sm" variant="ghost" class="server-motd-format" aria-label={t(style.label)}
+                        onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => format(style.code)}>
+                        {style.glyph() as never}
+                      </Button>
+                    )} />
+                  )}
+                </For>
+                <Tooltip content={t('servers.motd.clear')} trigger={(tooltip) => (
+                  <Button {...tooltip} size="sm" variant="ghost" class="server-motd-format" aria-label={t('servers.motd.clear')}
+                    icon={<Icon name="icons/actions/clear-format" />}
+                    onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => format('r')} />
+                )} />
+                <Show when={hasValues()}>
+                  <Menu trigger={(menu) => <Button {...menu} size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />}>{t('servers.presence.placeholder')}</Button>}>
+                    <For each={props.placeholders}>{(name) => <MenuItem onSelect={() => insert(`{${name}}`)}>{`{${name}}`}</MenuItem>}</For>
+                  </Menu>
+                </Show>
+              </span>
+            </Show>
+          </div>
+        </Show>
 
-      <Show when={props.formatting && !props.readOnly}>
-        <div data-vesta="server-motd-toolbar" role="toolbar" aria-label={t('servers.presence.colors')}>
-          <Popover
-            open={colorsOpen()}
-            onOpenChange={setColorsOpen}
-            placement="bottom-start"
-            trigger={(trigger) => (
-              <Button {...trigger} size="sm" variant="ghost" icon={<span data-vesta="server-motd-current" style={{ '--swatch': currentColor() }} />}>
-                {t('servers.motd.colour')}
-              </Button>
-            )}
-          >
-            <div data-vesta="server-motd-swatches">
-              <For each={Object.entries(MOTD_COLORS)}>
-                {([code, color]) => (
-                  <Tooltip content={t(colorNames[code]!)} trigger={(tooltip) => (
-                    <button {...tooltip} type="button" data-vesta="server-motd-swatch" style={{ '--swatch': color }} aria-label={t(colorNames[code]!)}
-                      onClick={() => { setColorsOpen(false); format(code); }} />
-                  )} />
-                )}
-              </For>
-            </div>
-          </Popover>
-          <For each={styles}>
-            {(style) => (
-              <Tooltip content={t(style.label)} trigger={(tooltip) => (
-                <Button {...tooltip} size="sm" variant="ghost" class="server-motd-format" aria-label={t(style.label)}
-                  onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => format(style.code)}>
-                  {style.glyph() as never}
-                </Button>
-              )} />
-            )}
-          </For>
-          <Button size="sm" variant="ghost" onPointerDown={(event: PointerEvent) => event.preventDefault()} onClick={() => format('r')}>{t('servers.motd.clear')}</Button>
-          <Show when={props.placeholders}>
-            <Separator orientation="vertical" />
-            <Menu trigger={(menu) => <Button {...menu} size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />}>{t('servers.presence.placeholder')}</Button>}>
-              <For each={MOTD_PLACEHOLDERS}>{(name) => <MenuItem onSelect={() => insert(`{${name}}`)}>{`{${name}}`}</MenuItem>}</For>
-            </Menu>
-          </Show>
-          <span data-vesta="server-motd-hint">{t('servers.motd.hint')}</span>
+        <div data-vesta="server-motd-field" data-invalid={props.error ? '' : undefined}>
+          <div data-vesta="server-motd-mirror" aria-hidden="true" ref={(element: HTMLDivElement) => { mirror = element; }}>
+            <For each={tokens()}>
+              {(token) => {
+                if (token.kind === 'code') return <span data-code>{token.text}</span>;
+                if (token.kind === 'newline') return token.text === '\n' ? '\n' : <span data-code>{token.text}</span>;
+                return <span data-placeholder={hasValues() && token.kind === 'placeholder' ? '' : undefined} style={textStyle(token.style)}>{token.text}</span>;
+              }}
+            </For>
+            {'\n'}
+          </div>
+          <textarea
+            ref={(element: HTMLTextAreaElement) => { input = element; }}
+            aria-label={props.label}
+            aria-invalid={props.error ? 'true' : undefined}
+            rows={props.formatting ? 2 : 1}
+            wrap="soft"
+            spellcheck="false"
+            readonly={props.readOnly}
+            placeholder={props.placeholder}
+            value={props.value}
+            onInput={(event) => { props.onChange(event.currentTarget.value); remember(); }}
+            onKeyDown={(event) => { if (!props.formatting && event.key === 'Enter') event.preventDefault(); }}
+            onKeyUp={remember}
+            onPointerUp={remember}
+            onScroll={sync}
+          />
         </div>
-      </Show>
 
-      <div data-vesta="server-motd-field" data-invalid={props.error ? '' : undefined}>
-        <div data-vesta="server-motd-mirror" aria-hidden="true" ref={(element: HTMLDivElement) => { mirror = element; }}>
-          <For each={tokens()}>
-            {(token) => {
-              if (token.kind === 'code') return <span data-code>{token.text}</span>;
-              if (token.kind === 'newline') return token.text === '\n' ? '\n' : <span data-code>{token.text}</span>;
-              return <span data-placeholder={props.placeholders && token.kind === 'placeholder' ? '' : undefined} style={textStyle(token.style)}>{token.text}</span>;
-            }}
-          </For>
-          {'\n'}
-        </div>
-        <textarea
-          ref={(element: HTMLTextAreaElement) => { input = element; }}
-          aria-label={props.label}
-          aria-invalid={props.error ? 'true' : undefined}
-          rows={props.formatting ? 2 : 1}
-          wrap="soft"
-          spellcheck="false"
-          readonly={props.readOnly}
-          placeholder={props.placeholder}
-          value={props.value}
-          onInput={(event) => { props.onChange(event.currentTarget.value); remember(); }}
-          onKeyDown={(event) => { if (!props.formatting && event.key === 'Enter') event.preventDefault(); }}
-          onKeyUp={remember}
-          onPointerUp={remember}
-          onScroll={sync}
-        />
+        <MotdPreview id={props.id} name={props.name} template={props.value} players={props.players} version={props.version}
+          iconPng={props.iconPng} segments={props.segments} samples={hasValues() ? props.samples : undefined} />
       </div>
-      <Show when={props.error || props.note}>
-        <p data-vesta="server-motd-meta" data-tone={props.error ? 'danger' : undefined} role={props.error ? 'alert' : undefined}>{props.error ?? props.note}</p>
+      <Show when={meta() || props.aside}>
+        <div data-vesta="server-motd-meta" data-tone={props.error ? 'danger' : undefined}>
+          <p role={props.error ? 'alert' : undefined}>{meta()}</p>
+          <Show when={props.aside}>{props.aside}</Show>
+        </div>
       </Show>
     </div>
   );

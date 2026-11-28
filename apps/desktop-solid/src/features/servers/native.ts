@@ -585,6 +585,9 @@ function serversFilesNative() {
     /** GET /files/content (≤1 MiB, `X-Vesta-Sha256`); larger files read a ranged prefix and set `truncated`. `files.read`. */
     fileReadText: (connectionId: ConnectionId, path: string) =>
       call<TextFile>('server_file_read_text', { connectionId, path }),
+    /** GET /files/image-preview: a PNG, JPEG, GIF or WebP up to 8 MiB as a data URL; `unsupported` otherwise. `files.read`. */
+    fileImagePreview: (connectionId: ConnectionId, path: string) =>
+      call<string>('server_file_image_preview', { connectionId, path }),
     /** PUT /files/content, `If-None-Match: *` when `expectedSha256` is null else `If-Match`; ≤16 MiB. `files.create`/`files.overwrite`. */
     fileWriteText: (connectionId: ConnectionId, path: string, text: string, expectedSha256: string | null, intentId: string) =>
       call<FileChange>('server_file_write_text', { connectionId, path, text, expectedSha256, intentId }),

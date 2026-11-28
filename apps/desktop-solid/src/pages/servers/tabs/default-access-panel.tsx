@@ -16,9 +16,12 @@ import { accessSourcesResource, ROLE_RESOURCES } from '../../../features/servers
 import { serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { ServerErrorNote } from '../parts';
-import { SettingsPanel } from '../settings-parts';
 
-export function DefaultAccessPanel(props: { connectionId: ConnectionId; hostId: string }) {
+/**
+ * Default access, as the first rows of the Join rules panel: the role everyone linked to the Host
+ * gets here, and whether the server is public. Changes save at once with an Undo toast.
+ */
+export function DefaultAccessRows(props: { connectionId: ConnectionId; hostId: string }) {
   const id = () => props.connectionId;
   const access = useServerResource(id, defaultAccessResource);
   const [pending, setPending] = createSignal(0, { name: 'default-access:pending' });
@@ -67,7 +70,7 @@ export function DefaultAccessPanel(props: { connectionId: ConnectionId; hostId: 
   };
 
   return (
-    <SettingsPanel title={t('servers.access.default-title')} name="default-access">
+    <div data-server-panel="default-access">
       <ServerErrorNote error={access.error()} onRetry={() => void access.refresh()} />
       <Show when={!access.error() && access.loading()}>
         <p role="status" data-vesta="server-muted" class="server-panel-note">{t('servers.loading')}</p>
@@ -101,6 +104,6 @@ export function DefaultAccessPanel(props: { connectionId: ConnectionId; hostId: 
           </div>
         )}
       </Show>
-    </SettingsPanel>
+    </div>
   );
 }

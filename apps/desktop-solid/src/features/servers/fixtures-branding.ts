@@ -1,6 +1,7 @@
 import type { ConnectionId, ServerCommandError } from './native';
 import type { ServerDevice } from './native-manage';
 import { MAX_SERVER_ICON_BYTES, type BrandingPatch, type ServerBranding } from './native-branding';
+import { fixtureGameIcon } from './fixture-png';
 
 interface BrandingHost {
   server(id: ConnectionId): { snapshot: { connection: { name: string } } };
@@ -20,9 +21,14 @@ export function createBrandingFixtures(host: BrandingHost) {
   const current = (id: ConnectionId) => {
     const target = host.server(id);
     let value = branding.get(id);
-    if (!value) { value = { name: target.snapshot.connection.name, description: null, revision: '0' }; branding.set(id, value); }
+    if (!value) { value = { name: target.snapshot.connection.name, description: null, revision: '0', iconSource: 'launcher' }; branding.set(id, value); }
     return value;
   };
+  // Someone put a server-icon.png in the folder of every fixture server except Creative, so
+  // both the offered and the plain picker show in fixture mode.
+  const replacedGameIcons = new Set<ConnectionId>();
+  let gameIconPng: string | undefined;
+  const gameIcons = (id: ConnectionId) => (id.endsWith('creative') || replacedGameIcons.has(id) ? null : (gameIconPng ??= fixtureGameIcon()));
   return {
     async storage(id: ConnectionId) {
       await host.wait(); host.requireCapability(host.server(id), 'storage.view');
@@ -46,14 +52,19 @@ export function createBrandingFixtures(host: BrandingHost) {
       const value = current(id);
       if (!/^(0|[1-9][0-9]*)$/.test(expectedRevision)) fail('invalid_input');
       if (value.revision !== expectedRevision) throw { code: 'conflict', current: { ...clone(value) } } satisfies ServerCommandError;
-      if (!Object.keys(patch).length || Object.keys(patch).some((k) => k !== 'name' && k !== 'description')) fail('invalid_input');
+      if (!Object.keys(patch).length || Object.keys(patch).some((k) => k !== 'name' && k !== 'description' && k !== 'iconSource')) fail('invalid_input');
+      if (patch.iconSource !== undefined && patch.iconSource !== 'game' && patch.iconSource !== 'launcher') fail('invalid_input');
+      if (patch.iconSource === 'game' && !gameIcons(id)) fail('not_found');
       if (patch.name !== undefined && (typeof patch.name !== 'string' || !patch.name.trim() || [...patch.name].length > 128 || bytes(patch.name) > 512 || controls.test(patch.name))) fail('invalid_input');
       if (patch.description !== undefined && (typeof patch.description !== 'string' || [...patch.description].length > 1024 || bytes(patch.description) > 4096 || controls.test(patch.description.replaceAll('\n', '')))) fail('invalid_input');
       const saved = { ...value, ...patch, revision: String(BigInt(value.revision) + 1n) };
       branding.set(id, saved); return clone(saved);
     },
     async icon(id: ConnectionId) {
-      await host.wait(); host.requireCapability(host.server(id), 'config.view'); return icons.get(id) ?? null;
+      await host.wait(); host.requireCapability(host.server(id), 'status.view'); return gameIcons(id) ?? icons.get(id) ?? null;
+    },
+    async gameIcon(id: ConnectionId) {
+      await host.wait(); host.requireCapability(host.server(id), 'status.view'); return gameIcons(id);
     },
     async setIcon(id: ConnectionId, pngBase64: string, _intentId: string) {
       await host.wait(); host.requireCapability(host.server(id), 'config.edit');
@@ -61,6 +72,7 @@ export function createBrandingFixtures(host: BrandingHost) {
       let png: string;
       try { png = atob(pngBase64); } catch { return fail('invalid_input'); }
       if (png.length > MAX_SERVER_ICON_BYTES || !png.startsWith('\x89PNG\r\n\x1a\n')) fail('invalid_input');
+      replacedGameIcons.add(id);
       icons.set(id, pngBase64);
     },
     async clearIcon(id: ConnectionId, _intentId: string) {

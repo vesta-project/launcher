@@ -1,13 +1,14 @@
 import { Button, IconButton } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, type Component } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
 import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
 import { SectionTabs, useSectionSidebar } from '../../components/section-nav';
 import { t } from '../../localization';
 import { accessFact, connectionFact } from '../../features/servers/model';
-import { matchesSearch, propertySearchText, settingsSearchIndex } from '../../features/servers/properties-model';
-import { requestSettingFocus } from '../../features/servers/settings-focus';
+import { accessViewOf, searchSettings, type SettingsSearchHit } from '../../features/servers/settings-search';
+import { requestSettingFocus, requestSettingView } from '../../features/servers/settings-focus';
+import { jumpToSetting } from './settings-jump';
 import { paneState, settingsNavGroups, settingsSections, visibleSections, type SettingsSectionId } from '../../features/servers/shell-model';
 import { serverRefreshing, useServersClock } from '../../features/servers/store';
 import type { ServerSnapshot } from '../../features/servers/native';
@@ -63,38 +64,46 @@ export function ServerSettings(props: {
   const current = () => sections().find((section) => section.id === active())!;
   const sideNav = useSectionSidebar();
   const shell = useServerShell();
-  const visibleIds = () => new Set(sections().map((section) => section.id));
 
-  const results = createMemo(() => {
-    const needle = query().trim();
-    if (!needle) return [];
-    const allowed = visibleIds();
-    const hits = settingsSearchIndex
-      .filter((entry) => allowed.has(entry.section))
-      .map((entry) => {
-        const label = t(entry.label);
-        const help = t(entry.help);
-        return { ...entry, label, help, text: propertySearchText(entry, label, help) };
-      })
-      .filter((entry) => matchesSearch(entry.text, needle));
-    const order = sections().map((section) => section.id);
-    const bySection = new Map<SettingsSectionId, typeof hits>();
-    for (const hit of hits) {
-      const list = bySection.get(hit.section) ?? [];
-      list.push(hit);
-      bySection.set(hit.section, list);
-    }
-    return order.flatMap((section) => {
-      const items = bySection.get(section);
-      return items?.length ? [{ section, items }] : [];
-    });
-  }, { name: 'server-settings:results' });
+  // Every section this person can open: row labels and descriptions, and server.properties
+  // keys. Section names are left out: the sidebar already shows them.
+  const results = createMemo(() => searchSettings(query(), sections().map((section) => section.id), t), { name: 'server-settings:results' });
 
-  const openHit = (section: SettingsSectionId, key: string) => {
+  let content: HTMLDivElement | undefined;
+  let cancelJump: (() => void) | undefined;
+  onCleanup(() => cancelJump?.());
+  const openHit = (hit: SettingsSearchHit) => {
     setQuery('');
-    requestSettingFocus(key);
-    props.onSection(section);
+    cancelJump?.();
+    cancelJump = undefined;
+    if (hit.propertyKey) requestSettingFocus(hit.propertyKey);
+    requestSettingView(hit.section === 'access' ? accessViewOf[hit.label] ?? null : null);
+    props.onSection(hit.section);
+    if (!hit.propertyKey) cancelJump = jumpToSetting(() => content, hit.labelText);
   };
+  const hitList = (narrow: boolean) => (
+    <div data-vesta="server-settings-results" data-narrow={narrow ? '' : undefined} role="listbox" aria-label={t('server-settings.search')}>
+      <Show when={results().length} fallback={<p data-vesta="server-muted">{t('server-settings.no-results')}</p>}>
+        <For each={results()}>
+          {(group) => (
+            <div data-vesta="prefs-nav-group" role="group" aria-label={t(sectionLabel(group.section)!)}>
+              <span data-vesta="prefs-nav-heading">{t(sectionLabel(group.section)!)}</span>
+              <For each={group.items}>
+                {(hit) => (
+                  <button type="button" data-vesta="instance-settings-link" data-server-settings-hit onClick={() => openHit(hit)}>
+                    <span data-vesta="server-settings-hit-copy">
+                      <span>{hit.labelText}</span>
+                      <Show when={hit.propertyKey}>{(key) => <small>{key()}</small>}</Show>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
+      </Show>
+    </div>
+  );
 
   const searchField = () => (
     <SettingsSearch value={query()} onChange={setQuery} placeholder={t('server-settings.search')} size="sm" />
@@ -134,31 +143,11 @@ export function ServerSettings(props: {
             </For>
           }
         >
-          <div data-vesta="server-settings-results" role="listbox" aria-label={t('server-settings.search')}>
-            <Show when={results().length} fallback={<p data-vesta="server-muted">{t('server-settings.no-results')}</p>}>
-              <For each={results()}>
-                {(group) => (
-                  <div data-vesta="prefs-nav-group" role="group" aria-label={t(sectionLabel(group.section)!)}>
-                    <span data-vesta="prefs-nav-heading">{t(sectionLabel(group.section)!)}</span>
-                    <For each={group.items}>
-                      {(hit) => (
-                        <button type="button" data-vesta="instance-settings-link" data-server-settings-hit onClick={() => openHit(hit.section, hit.key)}>
-                          <span data-vesta="server-settings-hit-copy">
-                            <span>{hit.label}</span>
-                            <small>{hit.key}</small>
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                )}
-              </For>
-            </Show>
-          </div>
+          {hitList(false)}
         </Show>
       </nav>
 
-      <div data-vesta="settings-content">
+      <div data-vesta="settings-content" ref={content}>
         {/* Narrow: the same switcher bar as the server's main sections, with Back first. */}
         <Show when={!sideNav()}>
           <div data-vesta="server-settings-narrow-search">{searchField()}</div>
@@ -170,27 +159,7 @@ export function ServerSettings(props: {
             leading={<IconButton size="sm" variant="ghost" label={t('instance-settings.back')} icon={<Icon name="icons/navigation/arrow-back" />} onClick={props.onBack} />}
           />
           <Show when={query().trim()}>
-            <div data-vesta="server-settings-results" data-narrow role="listbox" aria-label={t('server-settings.search')}>
-              <Show when={results().length} fallback={<p data-vesta="server-muted">{t('server-settings.no-results')}</p>}>
-                <For each={results()}>
-                  {(group) => (
-                    <div data-vesta="prefs-nav-group" role="group" aria-label={t(sectionLabel(group.section)!)}>
-                      <span data-vesta="prefs-nav-heading">{t(sectionLabel(group.section)!)}</span>
-                      <For each={group.items}>
-                        {(hit) => (
-                          <button type="button" data-vesta="instance-settings-link" data-server-settings-hit onClick={() => openHit(hit.section, hit.key)}>
-                            <span data-vesta="server-settings-hit-copy">
-                              <span>{hit.label}</span>
-                              <small>{hit.key}</small>
-                            </span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  )}
-                </For>
-              </Show>
-            </div>
+            {hitList(true)}
           </Show>
         </Show>
         <Show when={!query().trim() || sideNav()}>

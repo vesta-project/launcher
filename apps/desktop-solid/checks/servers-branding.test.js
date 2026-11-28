@@ -7,7 +7,7 @@ describe('server branding fixtures', () => {
     const api = createFixtureServers({ latencyMs: 0 });
     const initial = await api.branding('fixture-survival');
     const saved = await api.updateBranding('fixture-survival', { description: 'A friendly server' }, initial.revision, 'b1');
-    expect(saved).toEqual({ name: initial.name, description: 'A friendly server', revision: '1' });
+    expect(saved).toEqual({ name: initial.name, description: 'A friendly server', revision: '1', iconSource: 'launcher' });
     await expect(api.updateBranding('fixture-survival', { name: 'New' }, '0', 'b2')).rejects.toMatchObject({ code: 'conflict', current: saved });
     expect(await api.branding('fixture-survival')).toEqual(saved);
     await expect(api.updateBranding('fixture-survival', { name: '' }, '1', 'b3')).rejects.toMatchObject({ code: 'invalid_input' });
@@ -19,7 +19,7 @@ describe('server branding fixtures', () => {
   test('icon create, replacement, clear and bounded base64 validation', async () => {
     const api = createFixtureServers({ latencyMs: 0 });
     const png = btoa('\x89PNG\r\n\x1a\nfixture');
-    expect(await api.icon('fixture-survival')).toBeNull();
+    expect(await api.icon('fixture-survival')).toBe(await api.gameIcon('fixture-survival'));
     await api.setIcon('fixture-survival', png, 'i1');
     expect(await api.icon('fixture-survival')).toBe(png);
     const replacement = btoa('\x89PNG\r\n\x1a\nreplacement');

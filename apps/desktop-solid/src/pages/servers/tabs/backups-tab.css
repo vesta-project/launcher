@@ -165,7 +165,8 @@
   }
 
   :where([data-vesta="backup-location"] code) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     max-inline-size: 360px;
     text-overflow: ellipsis;
     white-space: nowrap;

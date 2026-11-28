@@ -45,6 +45,8 @@ export const PLAYER_LIST_RESOURCES = ['whitelist', 'operators', 'bans'] as const
 // Settings sections. Each is read once per connection and reused while fresh; saves seed
 // the cache with the server's reply so the next visit shows it without a read.
 export const brandingResource = serverResource('branding', (id) => serverCommand((client) => client.branding(id)));
+/** The server-icon.png in the server folder, offered as an icon choice; null when there is none. */
+export const gameIconResource = serverResource('game-icon', (id) => serverCommand((client) => client.gameIcon(id)));
 export const propertiesResource = serverResource('properties', (id) => serverCommand((client) => client.propertiesGet(id)));
 export const sleepPolicyResource = serverResource('sleep-policy', (id) => serverCommand((client) => client.sleepPolicy(id)));
 /** Startup action, wait and the last startup report (newer Vesta Servers). */

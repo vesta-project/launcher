@@ -650,7 +650,10 @@ function RoleDetail(props: {
                     <For each={group().items} keyed={(item) => item.id}>
                       {(item) => (
                         <Checkbox native size="sm" label={item().label}
-                          description={block(item()) ? <><span>{item().description}</span> <span data-vesta="server-role-block">{t(blockText[block(item())!])}</span></> : item().description}
+                          description={block(item())
+                            // Only on rows this person can't change (the box is disabled too): a quiet line of its own, not a warning.
+                            ? <><span>{item().description}</span><span data-vesta="server-role-block"><Icon name="icons/security/lock" size={12} />{t(blockText[block(item())!])}</span></>
+                            : item().description}
                           checked={selected().has(item().id)} disabled={!editable(item().id)}
                           onChange={(on) => { const next = new Set(selected()); if (on) next.add(item().id); else next.delete(item().id); setSelected(next); }} />
                       )}
