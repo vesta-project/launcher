@@ -182,14 +182,16 @@
   }
 
   :where([data-vesta='prefs-instance-name'] > span:not([data-vesta])) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-weight: var(--vesta-weight-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   :where([data-vesta='prefs-instance-name'] > small) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;

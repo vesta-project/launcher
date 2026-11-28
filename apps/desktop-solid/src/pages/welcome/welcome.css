@@ -98,7 +98,8 @@
   }
 
   :where([data-vesta='welcome-progress-label']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -636,7 +637,8 @@
   }
 
   :where([data-vesta='welcome-choice-detail']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     text-overflow: ellipsis;
@@ -733,7 +735,8 @@
   }
 
   :where([data-vesta='welcome-pack-name']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-sm);
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;
@@ -741,7 +744,8 @@
   }
 
   :where([data-vesta='welcome-pack-meta']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
     font-variant-numeric: tabular-nums;

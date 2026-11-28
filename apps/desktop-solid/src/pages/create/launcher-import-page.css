@@ -181,7 +181,8 @@
     color: var(--vesta-color-text-muted);
   }
   :where([data-vesta="launcher-import-stats"]) dt span:not([data-vesta]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
   :where([data-vesta="launcher-import-stats"]) dd {
@@ -238,7 +239,8 @@
   }
   :where(.launcher-import-game-path) {
     display: block;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--vesta-font-mono);
@@ -247,7 +249,7 @@
   :where([data-vesta="import-footer-selection"]) {
     flex: 1;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     align-self: center;
@@ -364,7 +366,8 @@
     flex: 1;
   }
   :where([data-vesta="import-instance-row-copy"]) strong {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--vesta-text-md);
@@ -373,7 +376,8 @@
   :where([data-vesta="import-instance-row-copy"]) > span:not([data-vesta]) {
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

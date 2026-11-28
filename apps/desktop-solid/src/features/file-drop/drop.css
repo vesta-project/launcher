@@ -69,7 +69,8 @@
     z-index: 4;
     box-sizing: border-box;
     max-inline-size: calc(100% - var(--vesta-space-4));
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     padding: 5px 10px;
     border: var(--vesta-border-width) solid var(--drop-ring-color);
     border-radius: var(--vesta-radius-full);

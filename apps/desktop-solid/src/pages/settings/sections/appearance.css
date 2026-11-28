@@ -133,7 +133,8 @@
     padding-inline: 2px;
   }
   :where([data-vesta="prefs-theme-name"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;
     white-space: nowrap;

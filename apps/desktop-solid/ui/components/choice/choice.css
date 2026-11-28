@@ -18,6 +18,9 @@
     --choice-font-size: var(--vesta-text-md);
     --choice-gap: var(--vesta-space-2);
 
+    /* The hidden native input is position: absolute. Without a positioned root it escapes any
+       scroll container around the control and stretches the page behind it instead. */
+    position: relative;
     display: inline-grid;
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: var(--choice-gap);

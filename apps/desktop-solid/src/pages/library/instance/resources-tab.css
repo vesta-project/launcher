@@ -202,7 +202,8 @@
   }
 
   :where([data-vesta="resource-title"], [data-vesta="resource-file"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -259,7 +260,8 @@
   }
 
   :where([data-vesta="resource-version"] > span:not([data-vesta])) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 

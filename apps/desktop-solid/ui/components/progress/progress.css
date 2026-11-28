@@ -35,7 +35,7 @@
 
   :where([data-vesta='progress-label']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     color: var(--vesta-color-text);
     text-overflow: ellipsis;
     white-space: nowrap;

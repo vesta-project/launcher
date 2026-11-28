@@ -195,7 +195,8 @@
   }
 
   :where([data-vesta="overview-world-name"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     padding-inline: var(--vesta-space-1);
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;

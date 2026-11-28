@@ -103,7 +103,8 @@
   }
 
   :where([data-vesta='menu-item-label'], [data-vesta='select-item-label']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

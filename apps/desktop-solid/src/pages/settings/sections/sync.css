@@ -73,7 +73,8 @@
   }
 
   :where([data-vesta='prefs-sync-summary'] > span:not([data-vesta])) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;
@@ -304,7 +305,7 @@
   :where([data-vesta='prefs-sync-label']) {
     flex: 1;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     font-size: var(--vesta-text-sm);
     text-overflow: ellipsis;
     white-space: nowrap;

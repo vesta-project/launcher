@@ -167,7 +167,8 @@
   }
 
   :where([data-vesta='empty-state-suggestion-label']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-medium);
     text-overflow: ellipsis;

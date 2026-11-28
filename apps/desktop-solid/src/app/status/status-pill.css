@@ -258,7 +258,8 @@
     max-inline-size: clamp(48px, 100cqi - 84px, 150px);
     /* The pill sets line-height 1; a clipped box that short cuts off descenders (g, y, p). */
     line-height: 1.4;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 

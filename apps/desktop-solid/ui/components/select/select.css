@@ -88,7 +88,8 @@
   }
 
   :where([data-vesta='select-value-text']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

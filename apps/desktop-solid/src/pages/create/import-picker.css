@@ -171,7 +171,8 @@
   }
 
   :where([data-vesta='import-picker-name']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text);
     font-size: var(--vesta-text-sm);
     font-weight: var(--vesta-weight-medium);
@@ -180,7 +181,8 @@
   }
 
   :where([data-vesta='import-picker-meta']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;

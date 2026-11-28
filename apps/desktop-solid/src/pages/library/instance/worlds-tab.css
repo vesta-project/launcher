@@ -58,7 +58,8 @@
     gap: var(--vesta-space-1);
   }
   :where([data-vesta="world-copy"] strong) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: var(--vesta-weight-semibold);
@@ -112,7 +113,8 @@
   }
   :where([data-vesta="world-detail-copy"] h2) {
     margin: 0;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;
@@ -198,7 +200,8 @@
     color: var(--vesta-color-text-muted);
   }
   :where([data-vesta="world-address"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;

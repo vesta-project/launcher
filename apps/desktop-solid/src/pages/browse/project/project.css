@@ -215,7 +215,8 @@
   }
 
   :where([data-vesta='project-header-parent']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: color-mix(in oklab, var(--vesta-color-media-text) 85%, transparent);
     text-decoration: none;
     text-overflow: ellipsis;
@@ -242,7 +243,7 @@
 
   :where([data-vesta='project-header-name']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -347,7 +348,8 @@
 
   :where([data-vesta='project-header-summary']) {
     margin: 0;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: color-mix(in oklab, var(--vesta-color-media-text) 85%, transparent);
     font-size: var(--vesta-text-sm);
     text-overflow: ellipsis;
@@ -369,7 +371,8 @@
 
   :where([data-vesta='project-header-author']) {
     max-inline-size: 100%;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     padding: 0;
     border: 0;
     background: transparent;
@@ -743,7 +746,8 @@
 
   :where([data-vesta='project-details'] > dt) {
     max-inline-size: 7rem;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -834,7 +838,7 @@
   :where([data-vesta='project-link-label']) {
     flex: 1;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -883,7 +887,8 @@
     [data-vesta='project-dependency-text'],
     [data-vesta='project-file-text']
   ) > :where(strong, small) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -932,7 +937,7 @@
 
   :where([data-vesta='project-fit-version'] > strong) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -963,7 +968,7 @@
 
   :where([data-vesta='project-loader-name']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1173,7 +1178,7 @@
 
   :where([data-vesta='project-version-link']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     color: inherit;
     font-weight: var(--vesta-weight-semibold);
     font-variant-numeric: tabular-nums;
@@ -1194,7 +1199,8 @@
   :where([data-vesta='project-version-game']),
   :where([data-vesta='project-version-date']),
   :where([data-vesta='project-version-downloads']) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
@@ -1390,7 +1396,7 @@
 
   :where([data-vesta='project-loader-chip-label']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 
@@ -1478,7 +1484,8 @@
   }
 
   :where([data-vesta='project-server-address'] > code) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-media-text);
     font-family: var(--vesta-font-mono);
     font-size: var(--vesta-text-xs);
@@ -1644,7 +1651,8 @@
   }
 
   :where([data-vesta='pack-contents-text']) > * {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

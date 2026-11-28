@@ -156,7 +156,8 @@
 
   :where([data-vesta="log-level"], [data-vesta="log-thread"]) {
     display: none;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -241,7 +242,8 @@
   }
 
   :where([data-vesta="log-gap-detail"]) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-subtle);
     text-overflow: ellipsis;
   }

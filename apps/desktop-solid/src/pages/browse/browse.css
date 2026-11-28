@@ -220,7 +220,7 @@
 
   :where([data-vesta='browse-toggle-label']) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 
@@ -581,7 +581,8 @@
 
   :where([data-vesta='browse-card-name']) {
     max-inline-size: 100%;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text);
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-semibold);
@@ -624,7 +625,8 @@
     position: relative;
     z-index: 1;
     max-inline-size: 100%;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     padding: 0;
     border: 0;
     background: transparent;
@@ -861,7 +863,8 @@
   }
 
   :where([data-vesta='browse-picker-text'] > strong) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-medium);
     text-overflow: ellipsis;

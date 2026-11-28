@@ -31,7 +31,8 @@
   }
 
   :where([data-vesta='prefs-feeds'] li > div:not([data-vesta]) > span:not([data-vesta])) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-xs);
     text-overflow: ellipsis;

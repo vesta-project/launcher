@@ -194,7 +194,7 @@
   :where([data-vesta='prefs-result-title']) {
     flex: 0 1 auto;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;

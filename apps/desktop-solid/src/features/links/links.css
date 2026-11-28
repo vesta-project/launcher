@@ -43,7 +43,8 @@
     box-sizing: border-box;
     max-inline-size: min(40rem, calc(100vw - var(--vesta-space-4)));
     padding: var(--vesta-space-0-5) var(--vesta-space-2);
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-sm);
     background: var(--vesta-color-surface-raised);

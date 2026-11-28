@@ -461,7 +461,8 @@
   }
 
   :where([data-vesta='scene-console']) li > span {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 
@@ -787,7 +788,8 @@
 
   :where([data-vesta='scene-result']) small {
     display: block;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

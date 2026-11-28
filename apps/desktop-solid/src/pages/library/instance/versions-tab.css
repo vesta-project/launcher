@@ -165,7 +165,8 @@
   }
 
   :where([data-vesta='pack-name'] > strong) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-size: var(--vesta-text-md);
     font-weight: var(--vesta-weight-semibold);
     text-overflow: ellipsis;
@@ -342,7 +343,8 @@
   }
 
   :where([data-vesta='release-name'] > strong) {
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     font-weight: var(--vesta-weight-semibold);
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;

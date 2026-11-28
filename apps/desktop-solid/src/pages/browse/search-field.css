@@ -184,6 +184,7 @@
 
   :where([data-vesta='browse-chip-body']) {
     max-inline-size: 18ch;
+    min-inline-size: 0;
     overflow: clip visible;
     padding: 0 var(--vesta-space-0-5) 0 var(--vesta-space-1-5);
     border: 0;
@@ -273,7 +274,7 @@
 
   :where([data-vesta='browse-url-hint'] > span:not([data-vesta])) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -320,7 +321,8 @@
 
   :where(.browse-scope-select) :where([data-vesta='select-value-text']) {
     max-inline-size: 16ch;
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -474,7 +476,7 @@
   :where([data-vesta='browse-creator']) {
     flex: 1;
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

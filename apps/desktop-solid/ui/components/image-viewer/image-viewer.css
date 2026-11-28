@@ -349,7 +349,8 @@
   :where([data-vesta='image-viewer-error-path']) {
     max-inline-size: 400px;
     padding: var(--vesta-space-1) var(--vesta-space-2);
-    overflow: hidden;
+    min-inline-size: 0;
+    overflow: clip visible;
     border-radius: var(--vesta-radius-sm);
     background: var(--image-viewer-control-bg);
     font-family: var(--vesta-font-mono);

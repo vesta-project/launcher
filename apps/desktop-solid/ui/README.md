@@ -59,6 +59,7 @@ Follow `button` (reference implementation) and `field` (shared form anatomy):
 4. Each component exposes `--<component>-*` knobs. Variant/size/state rules only reassign knobs; one base rule turns knobs into properties.
 5. Selectors are `:where(...)` attribute selectors inside `@layer ui.components`, preceded by the `@layer ui.tokens, ui.base, ui.components;` order statement.
 6. Heights use `--vesta-size-control-*` so mixed rows align; text never wraps inside controls; desktop cursor (`default`).
+   Truncate single lines with `overflow: clip visible; min-inline-size: 0; text-overflow: ellipsis; white-space: nowrap`. Never `overflow: hidden`: our line heights are tighter than Segoe UI's glyph box, so it cuts descenders (g, p, y). `checks/text-clipping.test.js` enforces this for `ui` and `src`.
 7. Focus uses the shared ring from `base.css`. Hover/active never move the element.
 8. Apply prop defaults with `??` where they are used (`data-size={props.size ?? 'md'}`), not with `merge()`: wrappers forward optional props as explicit `undefined`, which `merge()` treats as set.
 9. Never forward an optional `id` as `id={props.id}` when it may be unset — Kobalte stringifies `undefined` into the literal id `"undefined"`, colliding every instance. Spread only when present: `{...(props.id != null ? { id: props.id } : {})}`.
