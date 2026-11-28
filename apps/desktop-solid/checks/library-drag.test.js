@@ -27,18 +27,20 @@ async function harness(group = true) {
   const element = (entry, left = 0) => ({
     ...events(), dataset: { libraryItem: entry }, style: { setProperty() {} }, captures: new Set(),
     setPointerCapture(id) { this.captures.add(id); }, hasPointerCapture(id) { return this.captures.has(id); },
-    releasePointerCapture(id) { this.captures.delete(id); this.emit('lostpointercapture', { pointerId: id }); },
+    releasePointerCapture(id) { this.captures.delete(id); this.emit('lostpointercapture', { target: this, pointerId: id }); },
     getBoundingClientRect: () => ({ left, right: left + 100, top: 100, bottom: 200, width: 100, height: 100 }),
     cloneNode: () => element(entry, left), removeAttribute() {}, setAttribute() {}, querySelectorAll: () => [], append() {}, remove() {},
   });
   const a = element('a');
+  a.firstElementChild = element('');
   const nodes = [a, element(group ? 'group:g' : 'b', 120), element('c', 240)];
   const surface = {
+    ...element(''),
     dataset: { librarySurface: 'main' }, scrollTop: 0, scrollLeft: 0,
     getBoundingClientRect: () => ({ left: 0, right: 500, top: 0, bottom: 500 }),
     querySelectorAll: () => nodes, closest() { return this; },
   };
-  for (const node of nodes) node.parentElement = { closest: () => surface };
+  for (const node of nodes) node.parentElement = surface;
   const win = events();
   replace('window', win);
   replace('document', {
@@ -60,21 +62,22 @@ async function harness(group = true) {
   controller = createLibraryDrag({ store, instanceIds: () => ['a', 'b', 'c'], openGroup: () => null, setOpenGroup() {}, announce() {},
     messages: { groupCreated: () => 'grouped', moved: () => 'moved', movedOut: () => 'out', cancelled: () => 'cancelled', newGroupName: () => 'New' } });
   const event = (x, y = 150) => ({ pointerId: 1, clientX: x, clientY: y });
-  return { controller, store, writes, initial, a, win, frames, timers, frame, advance,
+  return { controller, store, writes, initial, surface, win, frames, timers, frame, advance,
     down: () => controller.pointerDown({ ...event(50), currentTarget: a, button: 0, preventDefault() {} }, 'a'),
-    move: (x, y) => a.emit('pointermove', event(x, y)), up: (x, y) => a.emit('pointerup', event(x, y)) };
+    move: (x, y) => win.emit('pointermove', event(x, y)), up: (x, y) => win.emit('pointerup', event(x, y)) };
 }
 for (const reason of ['Escape', 'blur', 'pointercancel', 'lostpointercapture', 'dispose', 'cancel']) {
   test(`${reason} clears capture/listeners and cannot restart on held-pointer movement`, async () => {
     const h = await harness(); h.down(); h.move(170); h.frame();
     expect(h.controller.dragging()).toBe('a');
+    expect(h.surface.captures.has(1)).toBe(true);
     if (reason === 'Escape') h.win.emit('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
     else if (reason === 'blur') h.win.emit('blur');
-    else if (reason === 'pointercancel') h.a.emit('pointercancel', { pointerId: 1 });
-    else if (reason === 'lostpointercapture') h.a.releasePointerCapture(1);
+    else if (reason === 'pointercancel') h.win.emit('pointercancel', { pointerId: 1 });
+    else if (reason === 'lostpointercapture') h.surface.releasePointerCapture(1);
     else h.controller[reason]();
-    expect(h.controller.dragging()).toBeNull(); expect(h.a.captures.size).toBe(0);
-    expect(h.a.count()).toBe(0); expect(h.win.count()).toBe(0);
+    expect(h.controller.dragging()).toBeNull(); expect(h.surface.captures.size).toBe(0);
+    expect(h.surface.count()).toBe(0); expect(h.win.count()).toBe(0);
     expect(h.frames.size).toBe(0); expect(h.timers.size).toBe(0);
     h.move(300); h.up(300); h.frame(); expect(h.controller.dragging()).toBeNull();
     expect(h.store.layout()).toEqual(h.initial); await h.store.flush(); expect(h.writes).toEqual([]);
@@ -82,8 +85,10 @@ for (const reason of ['Escape', 'blur', 'pointercancel', 'lostpointercapture', '
   });
 }
 test('cancelling before the threshold cleans the press', async () => {
-  const h = await harness(); h.down(); h.controller.cancel();
-  expect(h.a.captures.size).toBe(0); expect(h.a.count()).toBe(0); h.move(170); expect(h.controller.dragging()).toBeNull();
+  const h = await harness(); h.down();
+  expect(h.surface.captures.size).toBe(0);
+  h.controller.cancel();
+  expect(h.win.count()).toBe(0); h.move(170); expect(h.controller.dragging()).toBeNull();
 });
 test('release outside a folder clears stale target and processes final reorder before rAF', async () => {
   const h = await harness(); h.down(); h.move(170); h.frame(); expect(h.controller.folderTarget()).toBe('group:g');

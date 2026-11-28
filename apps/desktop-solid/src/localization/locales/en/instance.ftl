@@ -37,8 +37,11 @@ versions-unlink-warning = Installed files remain, but future updates are managed
 versions-confirm-unlink = Confirm unlink
 
 instance-actions-details = Open Details
+instance-actions-open = Open
+instance-actions-settings = Settings
+instance-actions-more = More
 instance-actions-new-window = Open in New Window
-instance-actions-content = Add Content
+instance-actions-content = Add content
 instance-actions-pin = Pin to sidebar
 instance-actions-unpin = Unpin from sidebar
 instance-actions-copy-link = Copy page link

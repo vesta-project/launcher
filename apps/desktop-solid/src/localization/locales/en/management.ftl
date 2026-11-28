@@ -47,6 +47,7 @@ library-sort-playtime = Playtime
 library-sort-custom = Custom order
 library-arrange-done = Done
 library-arrange-hint = Drag to reorder. Hold a card over another to group them.
+library-group-arrange-hint = Drag to reorder.
 library-arranging = Arranging the library. Drag cards to move them, or hold one over the middle of another to group them. Focus a card and press Enter to move it with the arrow keys.
 library-arrange-saved = Arrangement saved.
 library-move-earlier = Move earlier

@@ -90,7 +90,7 @@ export function createLibraryDrag(options: LibraryDragOptions) {
   const [folderTarget, setFolderTarget] = createSignal<string | null>(null, { name: 'libraryFolderTarget' });
   const dwell = createDwell<LibraryEntry>(GROUP_DWELL_MS, (entry) => setGroupTarget(entry));
 
-  let press: { entry: LibraryEntry; node: HTMLElement; pointerId: number; origin: Point } | undefined;
+  let press: { entry: LibraryEntry; node: HTMLElement; pointerId: number; origin: Point; capture?: HTMLElement } | undefined;
   let drag: {
     entry: LibraryEntry;
     node: HTMLElement;
@@ -291,7 +291,12 @@ export function createLibraryDrag(options: LibraryDragOptions) {
 
   const begin = () => {
     if (!press) return;
-    const { entry, node, origin } = press;
+    const { entry, node, origin, pointerId } = press;
+    // Capture only once the pointer is dragging, and keep capture on the stationary grid.
+    const capture = node.parentElement!;
+    capture.setPointerCapture(pointerId);
+    capture.addEventListener('lostpointercapture', onLostCapture);
+    press.capture = capture;
     const rect = node.getBoundingClientRect();
     const ghost = document.createElement('div');
     ghost.dataset.vesta = 'library-ghost';
@@ -302,11 +307,9 @@ export function createLibraryDrag(options: LibraryDragOptions) {
     const body = document.createElement('div');
     body.dataset.vesta = 'library-ghost-body';
     body.style.setProperty('--library-ghost-origin', `${origin.x - rect.left}px ${origin.y - rect.top}px`);
-    const clone = node.cloneNode(true) as HTMLElement;
-    clone.removeAttribute('data-library-item');
-    clone.removeAttribute('data-dragging');
+    const clone = node.firstElementChild!.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('id');
     for (const element of clone.querySelectorAll('[id]')) element.removeAttribute('id');
-    for (const element of clone.querySelectorAll('[data-library-control]')) element.remove();
     body.append(clone);
     ghost.append(body);
     document.body.append(ghost);
@@ -327,7 +330,6 @@ export function createLibraryDrag(options: LibraryDragOptions) {
     measure();
     setDragging(entry);
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('blur', cancel);
     moved = true;
     schedule();
   };
@@ -337,12 +339,13 @@ export function createLibraryDrag(options: LibraryDragOptions) {
     const held = press;
     press = undefined;
     if (!held) return;
-    const { node, pointerId } = held;
-    node.removeEventListener('pointermove', onMove);
-    node.removeEventListener('pointerup', release);
-    node.removeEventListener('pointercancel', release);
-    node.removeEventListener('lostpointercapture', cancel);
-    if (node.hasPointerCapture(pointerId)) node.releasePointerCapture(pointerId);
+    const { capture, pointerId } = held;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', release);
+    window.removeEventListener('pointercancel', release);
+    window.removeEventListener('blur', cancel);
+    capture?.removeEventListener('lostpointercapture', onLostCapture);
+    if (capture?.hasPointerCapture(pointerId)) capture.releasePointerCapture(pointerId);
   };
 
   const finish = () => {
@@ -429,6 +432,10 @@ export function createLibraryDrag(options: LibraryDragOptions) {
     options.announce(options.messages.cancelled());
   };
 
+  function onLostCapture(event: PointerEvent) {
+    if (event.target === press?.capture && event.pointerId === press?.pointerId) cancel();
+  }
+
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !drag) return;
     // Captured first so an open group's dialog does not also close.
@@ -469,14 +476,12 @@ export function createLibraryDrag(options: LibraryDragOptions) {
     pointerDown(event: PointerEvent, entry: LibraryEntry) {
       if (event.button !== 0 || press || drag) return;
       const node = event.currentTarget as HTMLElement;
-      event.preventDefault();
       press = { entry, node, pointerId: event.pointerId, origin: { x: event.clientX, y: event.clientY } };
       point = { ...press.origin };
-      node.setPointerCapture(event.pointerId);
-      node.addEventListener('pointermove', onMove);
-      node.addEventListener('pointerup', release);
-      node.addEventListener('pointercancel', release);
-      node.addEventListener('lostpointercapture', cancel);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', release);
+      window.addEventListener('pointercancel', release);
+      window.addEventListener('blur', cancel);
     },
     cancel,
     dispose() {

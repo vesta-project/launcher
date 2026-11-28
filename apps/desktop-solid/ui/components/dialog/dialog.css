@@ -141,8 +141,9 @@
 
 @layer ui.components {
   /* Without a footer the body ends the dialog: no closing divider, and the dialog's own padding
-     spaces the last row from the edge. */
-  :where([data-vesta='dialog-body']:last-child) {
+     spaces the last row from the edge. Menus opened in the dialog mount after the body, so this
+     looks for a footer instead of :last-child. */
+  :where([data-vesta='dialog-body']:not(:has(~ [data-vesta='dialog-footer']))) {
     margin-block-end: 0;
     padding-block-end: 0;
     background:

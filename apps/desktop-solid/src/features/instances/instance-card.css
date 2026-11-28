@@ -33,7 +33,7 @@
     --instance-card-text-shadow: var(--vesta-shadow-text);
     --instance-card-tag-bg: color-mix(in oklab, var(--vesta-color-media-shade) 42%, transparent);
     --instance-card-tag-border: color-mix(in oklab, var(--vesta-color-media-text) 14%, transparent);
-    --instance-card-edge: color-mix(in oklab, var(--vesta-color-media-text) 8%, transparent);
+    --instance-card-edge: var(--instance-card-neutral-edge, color-mix(in oklab, var(--vesta-color-media-text) 8%, transparent));
     --instance-card-play-bg: color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent);
     --instance-card-play-hover: color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
     --instance-card-play-active: color-mix(in oklab, var(--vesta-color-media-text) 14%, transparent);

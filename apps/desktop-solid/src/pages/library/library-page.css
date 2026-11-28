@@ -3,9 +3,9 @@
  * Hooks: [data-vesta=library-grid] (data-arranging), [data-library-item] (data-dragging,
  *        data-moving), [data-vesta=library-card-slot], [data-vesta=library-handle],
  *        [data-vesta=library-folder] (data-arranging, data-drop-state=pending|ready),
- *        [data-vesta=library-folder-preview|mini|caption], [data-vesta=library-folder-popup],
+ *        [data-vesta=library-folder-preview|mini|extra|caption|label], [data-vesta=library-folder-popup],
  *        [data-vesta=library-folder-settings|name|colors|color], [data-vesta=library-ghost],
- *        [data-vesta=library-ghost-body], [data-vesta=library-arrange-bar|hint],
+ *        [data-vesta=library-ghost-body], [data-vesta=library-arrange-float|bar|hint],
  *        [data-vesta=library-save-error], [data-vesta=library-announcer]
  * Knobs: --library-grid-min, --library-grid-gap, --library-grid-padding, --library-folder-hue,
  *        --library-ghost-scale, --library-ghost-tilt (written while carrying)
@@ -34,6 +34,10 @@
     inline-size: 100%;
     display: flex;
     justify-content: center;
+  }
+
+  :where([data-library-surface='main']) {
+    padding-block-end: max(var(--library-grid-padding), calc(var(--vesta-space-12) + var(--vesta-space-4)));
   }
 
   @container app (max-width: 980px) {
@@ -68,6 +72,12 @@
   }
 
   :where([data-vesta='library-card-slot']) {
+    --drop-ring-color: var(--vesta-color-media-text, #fff);
+    --drop-tint: color-mix(in oklab, var(--vesta-color-media-shade, #181818) 26%, transparent);
+    --drop-pill-tone: var(--vesta-color-media-shade, #181818);
+    --drop-pill-bg: linear-gradient(var(--drop-pill-tone), var(--drop-pill-tone)), #181818;
+    --drop-pill-text: var(--vesta-color-media-text, #fff);
+
     inline-size: 100%;
     max-inline-size: 200px;
     border-radius: var(--vesta-radius-container);
@@ -127,9 +137,11 @@
     animation: none;
   }
 
-  /* ---- Group tile ---- */
+  /* ---- Group tile: a 3x3 grid of member art, labelled like an instance card ---- */
   :where([data-vesta='library-folder']) {
     --library-folder-hue: 205;
+    --library-folder-scrim-bottom: color-mix(in oklab, var(--vesta-color-media-shade) 58%, transparent);
+    --library-folder-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-media-shade) 24%, transparent);
 
     position: relative;
     display: block;
@@ -139,22 +151,24 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    container: library-folder / inline-size;
     border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 8%, transparent);
     border-radius: var(--vesta-radius-container);
-    background: hsl(var(--library-folder-hue) 45% 55% / 14%);
+    background: color-mix(in oklab, var(--vesta-color-surface-raised), hsl(var(--library-folder-hue) 45% 50%) 12%);
     box-shadow: var(--vesta-shadow-md);
     color: var(--vesta-color-media-text);
     font: inherit;
     text-align: start;
+    user-select: none;
     cursor: default;
     transition:
       box-shadow var(--vesta-duration-normal) var(--vesta-ease-standard),
       transform var(--vesta-duration-normal) var(--vesta-ease-standard);
   }
 
+  /* Like an instance card, hover moves the art and leaves the tile and its label still. */
   @media (hover: hover) {
-    :where([data-vesta='library-folder']:not([data-arranging]):hover) {
-      box-shadow: var(--vesta-shadow-md);
+    :where([data-vesta='library-folder']:not([data-arranging]):hover) :where([data-vesta='library-folder-preview']) {
       transform: scale(1.03);
     }
   }
@@ -180,53 +194,113 @@
     transform: scale(1.05);
   }
 
+  /* The grid is the tile's background and fills from the top left. */
   :where([data-vesta='library-folder-preview']) {
     position: absolute;
-    inset: 12px;
+    inset: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-2);
+    transition: transform var(--vesta-duration-slow) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='library-folder-mini'], [data-vesta='library-folder-extra']) {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+    border-radius: var(--vesta-radius-md);
   }
 
   :where([data-vesta='library-folder-mini']) {
-    min-inline-size: 0;
-    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 8%, transparent);
-    border-radius: var(--vesta-radius-md);
-    background-image:
-      linear-gradient(160deg, color-mix(in oklab, var(--vesta-color-media-text) 6%, transparent), transparent 40%),
-      radial-gradient(109% 80% at 48% 0%, color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent), color-mix(in oklab, var(--vesta-color-media-shade) 30%, transparent) 45%, color-mix(in oklab, var(--vesta-color-media-shade) 65%, transparent)),
-      var(--library-folder-mini-image);
-    background-position: center;
-    background-size: cover;
-    box-shadow: var(--vesta-shadow-md);
+    object-fit: cover;
+    background: var(--vesta-color-surface-sunken);
   }
 
+  :where([data-vesta='library-folder-extra']) {
+    display: grid;
+    place-items: center;
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 55%, transparent);
+    color: var(--vesta-color-media-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  /* Same band as instance-card-bottom: padding, scrim and name type. */
   :where([data-vesta='library-folder-caption']) {
     position: absolute;
-    inset: auto 0 0;
-    overflow: hidden;
-    padding: 48px var(--vesta-space-4) var(--vesta-space-4);
+    inset-inline: 0;
+    inset-block-end: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--vesta-space-6) var(--vesta-space-4) var(--vesta-space-4);
     background: linear-gradient(
-      180deg,
-      transparent 0%,
-      hsl(var(--library-folder-hue) 25% 5% / 22%) 25%,
-      hsl(var(--library-folder-hue) 25% 5% / 74%) 58%,
-      hsl(var(--library-folder-hue) 25% 5% / 92%) 100%
+      to top,
+      var(--library-folder-scrim-bottom) 0%,
+      var(--library-folder-scrim-bottom-soft) 52%,
+      transparent 100%
     );
-    font-size: var(--vesta-text-md);
-    font-weight: var(--vesta-weight-bold);
-    line-height: 1.3;
-    text-overflow: ellipsis;
+    color: var(--vesta-color-media-text);
     text-shadow: var(--vesta-shadow-text);
-    white-space: nowrap;
+  }
+
+  :where([data-vesta='library-folder-label']) {
+    display: -webkit-box;
+    inline-size: 100%;
+    overflow: hidden;
+    font-size: var(--vesta-text-md);
+    font-weight: var(--vesta-weight-heavy);
+    line-height: 1.3;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  :where([data-vesta-scheme='light'] [data-vesta='library-folder']) {
+    --library-folder-scrim-bottom: color-mix(in oklab, var(--vesta-color-media-shade) 74%, transparent);
+    --library-folder-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-media-shade) 66%, transparent);
+    border-color: var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta-scheme='light'] [data-vesta='library-folder-caption']) {
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--library-folder-scrim-bottom-soft) var(--vesta-space-6),
+      var(--library-folder-scrim-bottom)
+    );
+  }
+
+  /* Small tiles follow the instance card's steps. */
+  @container library-folder (max-width: 130px) {
+    :where([data-vesta='library-folder-label']) {
+      font-size: var(--vesta-text-sm);
+    }
+  }
+
+  @container library-folder (max-width: 96px) {
+    :where([data-vesta='library-folder-label']) {
+      -webkit-line-clamp: 1;
+      font-size: var(--vesta-text-xs);
+    }
   }
 
   /* ---- Open group ---- */
   .library-folder-popup {
     --library-folder-tint: hsl(var(--library-folder-hue, 205) 45% 50%);
-    background: color-mix(in oklab, var(--library-folder-tint) 18%, var(--overlay-bg));
-    border-color: color-mix(in oklab, var(--library-folder-tint) 55%, var(--overlay-border-color));
+    /* Same base and mix as the group tile. The overlay token already carries the theme
+       accent, which drowned out the group's own colour. */
+    --overlay-bg: color-mix(in oklab, var(--vesta-color-surface-raised), var(--library-folder-tint) 12%);
+    --instance-card-neutral-edge: transparent;
+  }
+
+  .library-folder-popup :where([data-vesta='dialog-footer']) {
+    justify-content: center;
   }
 
   :where([data-vesta='library-folder-popup']) {
@@ -242,6 +316,8 @@
     max-block-size: min(60vh, 560px);
     overflow-y: auto;
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--vesta-color-border-strong) transparent;
   }
 
   :where([data-vesta='library-folder-settings']) {
@@ -303,6 +379,8 @@
   }
 
   :where([data-vesta='library-ghost-body']) {
+    display: grid;
+    justify-items: center;
     filter: drop-shadow(0 12px 20px color-mix(in oklab, var(--vesta-color-media-shade) 30%, transparent));
     transform: scale(var(--library-ghost-scale, 0.9)) rotate(var(--library-ghost-tilt, 1.2deg));
     transform-origin: var(--library-ghost-origin, 50% 50%);
@@ -318,15 +396,22 @@
   }
 
   /* ---- Arrange bar, save error, announcements ---- */
-  :where([data-vesta='library-arrange-bar']) {
-    position: sticky;
-    inset-block-end: var(--vesta-space-5);
+  :where([data-vesta='library-arrange-float']) {
+    position: absolute;
+    inset-inline: var(--board-inset);
+    inset-block-end: calc(var(--board-inset) + var(--vesta-space-4));
     z-index: 4;
+    display: grid;
+    justify-items: center;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='library-arrange-bar']) {
     display: flex;
     align-items: center;
     gap: var(--vesta-space-4);
     inline-size: fit-content;
-    margin: 0 auto var(--vesta-space-5);
+    pointer-events: auto;
     padding: var(--vesta-space-2) var(--vesta-space-2) var(--vesta-space-2) var(--vesta-space-5);
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-full);
@@ -383,7 +468,7 @@
       transform: scale(var(--library-ghost-scale, 0.9));
     }
 
-    :where([data-vesta='library-folder']) {
+    :where([data-vesta='library-folder'], [data-vesta='library-folder-preview']) {
       transition: none;
       transform: none;
     }
@@ -398,7 +483,7 @@
     transform: scale(var(--library-ghost-scale, 0.9));
   }
 
-  html[data-vesta-reduced-motion] :where([data-vesta='library-folder']) {
+  html[data-vesta-reduced-motion] :where([data-vesta='library-folder'], [data-vesta='library-folder-preview']) {
     transition: none;
     transform: none;
   }

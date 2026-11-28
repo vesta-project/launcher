@@ -1,6 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import { For, Show } from 'solid-js';
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, mergeElementProps } from '@vesta/ui';
+import { Icon } from '../../components/icon';
 import type { InstanceArrangeActions } from './action-menu';
 import { t } from '../../localization';
 import { GROUP_NAME_MAX, groupColors, type LibraryGroup } from './library-layout';
@@ -14,9 +15,25 @@ const colorNames = {
   330: 'library.color-pink',
 } as const;
 
+const PREVIEW_CELLS = 9;
+
+type PreviewCell = { kind: 'member'; image: string } | { kind: 'extra'; count: number };
+
 /**
- * A library group as a tile: up to four member previews and the group's name. Opening it
- * shows the members in a popup. `data-folder-tile` lets a file held over it open the group.
+ * The tile's 3x3 grid, filled from the top left like the old launcher's folders. More than
+ * nine members show eight and a "+N" cell. Unused cells are left bare.
+ */
+export function previewCells(members: readonly Pick<InstanceCardData, 'image'>[]): PreviewCell[] {
+  const overflow = members.length > PREVIEW_CELLS;
+  const shown = members.slice(0, overflow ? PREVIEW_CELLS - 1 : PREVIEW_CELLS);
+  const cells: PreviewCell[] = shown.map((member) => ({ kind: 'member', image: member.image }));
+  if (overflow) cells.push({ kind: 'extra', count: members.length - shown.length });
+  return cells;
+}
+
+/**
+ * A library group as a tile: a 3x3 grid of member art behind the group's name, labelled the
+ * way an instance card is. Opening it shows the members in a popup. `data-folder-tile` lets a file held over it open the group.
  */
 export function LibraryFolderTile(props: {
   group: LibraryGroup;
@@ -49,16 +66,15 @@ export function LibraryFolderTile(props: {
         onClick={() => props.onOpen()}
       >
         <span data-vesta="library-folder-preview" aria-hidden="true">
-          <For each={props.members.slice(0, 4)}>
-            {(member) => (
-              <span
-                data-vesta="library-folder-mini"
-                style={{ '--library-folder-mini-image': `url('${member.image}')` } as JSX.CSSProperties}
-              />
-            )}
+          <For each={previewCells(props.members)}>
+            {(cell) => cell.kind === 'member'
+              ? <img data-vesta="library-folder-mini" src={cell.image} alt="" draggable="false" />
+              : <span data-vesta="library-folder-extra">+{cell.count}</span>}
           </For>
         </span>
-        <span data-vesta="library-folder-caption">{props.group.name}</span>
+        <span data-vesta="library-folder-caption">
+          <span data-vesta="library-folder-label">{props.group.name}</span>
+        </span>
       </button>
     )}>
       <ContextMenuItem onSelect={props.onOpen}>{t('library.open-group')}</ContextMenuItem>
@@ -67,7 +83,7 @@ export function LibraryFolderTile(props: {
       <ContextMenuItem disabled={!props.actions.canMoveEarlier()} onSelect={props.actions.moveEarlier}>{t('library.move-earlier')}</ContextMenuItem>
       <ContextMenuItem disabled={!props.actions.canMoveLater()} onSelect={props.actions.moveLater}>{t('library.move-later')}</ContextMenuItem>
       <ContextMenuItem onSelect={props.actions.moveWithKeyboard}>{t('library.move-keyboard')}</ContextMenuItem>
-      <ContextMenuItem onSelect={props.actions.arrangeLibrary}>{t('library.arrange')}</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="icons/actions/move" />} onSelect={props.actions.arrangeLibrary}>{t('library.arrange')}</ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={props.onUngroup}>{t('library.ungroup')}</ContextMenuItem>
     </ContextMenu>
@@ -81,21 +97,22 @@ export function LibraryFolderTile(props: {
  */
 export function LibraryFolderPopup(props: {
   group: LibraryGroup;
-  count: number;
   arranging: boolean;
   onClose: () => void;
   onRename: (name: string) => void;
   onRecolor: (hue: number) => void;
+  footer?: JSX.Element;
   children: JSX.Element;
 }) {
   return (
     <Dialog
       open
+      localOverlays
       size="lg"
       title={props.group.name}
-      description={t('library.group-count', { count: props.count })}
       closeLabel={t('nav.close')}
       class="library-folder-popup"
+      footer={props.footer}
       style={{ '--library-folder-hue': String(props.group.color) } as JSX.CSSProperties}
       onOpenChange={(open) => {
         if (!open) props.onClose();
@@ -141,7 +158,7 @@ export function LibraryFolderPopup(props: {
             </div>
           </div>
         </Show>
-        <div data-vesta="library-folder-scroll">{props.children}</div>
+        {props.children}
       </div>
     </Dialog>
   );

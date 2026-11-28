@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { Button, ContextMenu, ContextMenuGroup, ContextMenuItem, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, toast } from '@vesta/ui';
 import { Icon } from '../../components/icon';
 import { t } from '../../localization';
@@ -78,6 +79,7 @@ function LibraryInstanceItem(props: { id: string; context: LibraryContext }) {
       <div
         ref={(element) => { card = element; }}
         data-vesta="library-card-slot"
+        data-drop-zone
         inert={libraryArranging() || undefined}
         data-drop-target={grouping() === 'active' ? 'active' : undefined}
         data-drop-hint={grouping() === 'active' ? t('library.release-to-group') : undefined}
@@ -103,7 +105,6 @@ function LibraryInstanceItem(props: { id: string; context: LibraryContext }) {
         <button
           type="button"
           data-vesta="library-handle"
-          data-library-control
           aria-label={t('library.move-handle', { name: entry()?.instance.name ?? '' })}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' && event.key !== ' ' && !keyboardMoveKeys.has(event.key)) return;
@@ -163,6 +164,52 @@ function LibraryItem(props: { id: string; context: LibraryContext }) {
     <Show when={isGroupEntry(props.id)} fallback={<LibraryInstanceItem id={props.id} context={props.context} />}>
       <LibraryFolderItem id={props.id} context={props.context} />
     </Show>
+  );
+}
+
+function LibraryArrangeBar(props: { onDone: () => void; inGroup?: boolean }) {
+  return (
+    <div data-vesta="library-arrange-bar">
+      <span data-vesta="library-arrange-hint">{t(props.inGroup ? 'library.group-arrange-hint' : 'library.arrange-hint')}</span>
+      <Button size="sm" tone="accent" onClick={props.onDone}>{t('library.arrange-done')}</Button>
+    </div>
+  );
+}
+
+function LibraryBackground(props: {
+  label: string;
+  enabled?: boolean;
+  onArrange: () => void;
+  onDone: () => void;
+  onSort?: (sort: LibrarySort) => void;
+  children: JSX.Element;
+}) {
+  return (
+    <ContextMenu trigger={(triggerProps) => {
+      const background = (event: Event) => props.enabled !== false &&
+        !(event.target instanceof Element && event.target.closest('[data-library-item]'));
+      const contextMenu = triggerProps.onContextMenu as (event: MouseEvent) => void;
+      const pointerDown = triggerProps.onPointerDown as (event: PointerEvent) => void;
+      return (
+        <div {...triggerProps} data-vesta="library-background" tabindex={0} aria-label={props.label}
+          onContextMenu={(event) => { if (background(event)) contextMenu(event); }}
+          onPointerDown={(event) => { if (background(event)) pointerDown(event); }}>
+          {props.children}
+        </div>
+      );
+    }}>
+      <Show when={props.onSort && !libraryArranging()}>
+        <ContextMenuGroup label={t('library.sort-by')}>
+          <ContextMenuRadioGroup value={store.layout().sort} onChange={(value) => props.onSort?.(value as LibrarySort)}>
+            <For each={librarySorts}>{(sort) => <ContextMenuRadioItem value={sort}>{t(`library.sort-${sort}`)}</ContextMenuRadioItem>}</For>
+          </ContextMenuRadioGroup>
+        </ContextMenuGroup>
+        <ContextMenuSeparator />
+      </Show>
+      <ContextMenuItem icon={<Icon name="icons/actions/move" />} onSelect={() => libraryArranging() ? props.onDone() : props.onArrange()}>
+        {t(libraryArranging() ? 'library.arrange-done' : 'library.arrange')}
+      </ContextMenuItem>
+    </ContextMenu>
   );
 }
 
@@ -232,7 +279,8 @@ function LibraryGrid() {
 
   const focusEntry = (entry: LibraryEntry) => requestAnimationFrame(() => {
     const item = document.querySelector(`[data-library-item="${CSS.escape(entry)}"]`);
-    item?.querySelector<HTMLElement>('[data-vesta="library-handle"], [data-vesta="instance-card"], [data-vesta="library-folder"]')?.focus();
+    const handle = item?.querySelector<HTMLElement>('[data-vesta="library-handle"]');
+    (handle ?? item?.querySelector<HTMLElement>('[data-vesta="instance-card"], [data-vesta="library-folder"]'))?.focus();
   });
 
   const keyboard = createKeyboardMove({
@@ -352,35 +400,26 @@ function LibraryGrid() {
   };
 
   const openGroupData = () => { const id = openGroup(); return id === null ? undefined : groups().get(id); };
+  const sortLibrary = (sort: LibrarySort) => {
+    const order = sort === 'custom' ? customOrder(store.layout(), ids()) : undefined;
+    store.update((layout) => ({ ...layout, sort, order: order ?? layout.order }));
+  };
+  const beginArrange = () => beginLibraryArrange(ids());
+  const finishArrange = () => {
+    keyboard.commit();
+    stopKeyboard();
+    drag.cancel();
+    endLibraryArrange();
+  };
 
   return (
     <>
-      <ContextMenu trigger={(triggerProps) => {
-        const background = (event: Event) => !libraryArranging() && openGroup() === null &&
-          !(event.target instanceof Element && event.target.closest('[data-library-item]'));
-        const contextMenu = triggerProps.onContextMenu as (event: MouseEvent) => void;
-        const pointerDown = triggerProps.onPointerDown as (event: PointerEvent) => void;
-        return (
-          <div {...triggerProps} data-vesta="library-background" tabindex={0} aria-label={t('nav.library')}
-            onContextMenu={(event) => { if (background(event)) contextMenu(event); }}
-            onPointerDown={(event) => { if (background(event)) pointerDown(event); }}>
-            <ul data-vesta="library-grid" data-library-surface="main" data-arranging={libraryArranging() ? '' : undefined}>
-              <For each={entries()}>{(entry) => <LibraryItem id={entry} context={context} />}</For>
-            </ul>
-          </div>
-        );
-      }}>
-        <ContextMenuGroup label={t('library.sort-by')}>
-          <ContextMenuRadioGroup value={store.layout().sort} onChange={(value) => {
-            const sort = value as LibrarySort;
-            store.update((layout) => ({ ...layout, sort, order: sort === 'custom' ? customOrder(layout, ids()) : layout.order }));
-          }}>
-            <For each={librarySorts}>{(sort) => <ContextMenuRadioItem value={sort}>{t(`library.sort-${sort}`)}</ContextMenuRadioItem>}</For>
-          </ContextMenuRadioGroup>
-        </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => beginLibraryArrange(ids())}>{t('library.arrange')}</ContextMenuItem>
-      </ContextMenu>
+      <LibraryBackground label={t('nav.library')} enabled={openGroup() === null} onArrange={beginArrange} onDone={finishArrange}
+        onSort={sortLibrary}>
+        <ul data-vesta="library-grid" data-library-surface="main" data-arranging={libraryArranging() ? '' : undefined}>
+          <For each={entries()}>{(entry) => <LibraryItem id={entry} context={context} />}</For>
+        </ul>
+      </LibraryBackground>
       <Show when={openGroupData() ? openGroup() : undefined} keyed>
         {(id) => {
           const group = () => groups().get(id);
@@ -391,28 +430,27 @@ function LibraryGrid() {
               {(current) => (
                 <LibraryFolderPopup
                   group={current()}
-                  count={members().length}
                   arranging={libraryArranging()}
+                  footer={<Show when={libraryArranging()}><LibraryArrangeBar inGroup onDone={finishArrange} /></Show>}
                   onClose={() => setOpenGroup(null)}
                   onRename={(name) => store.update((layout) => renameGroup(layout, id, name))}
                   onRecolor={(hue) => store.update((layout) => recolorGroup(layout, id, hue))}
                 >
-                  <ul data-vesta="library-grid" data-library-surface={id} data-arranging={libraryArranging() ? '' : undefined}>
-                    <For each={members()}>
-                      {(entry) => <LibraryInstanceItem id={entry} context={context} />}
-                    </For>
-                  </ul>
+                  <LibraryBackground label={current().name} onArrange={beginArrange} onDone={finishArrange}>
+                    <ul data-vesta="library-grid" data-library-surface={id} data-arranging={libraryArranging() ? '' : undefined}>
+                      <For each={members()}>
+                        {(entry) => <LibraryInstanceItem id={entry} context={context} />}
+                      </For>
+                    </ul>
+                  </LibraryBackground>
                 </LibraryFolderPopup>
               )}
             </Show>
           );
         }}
       </Show>
-      <Show when={libraryArranging()}>
-        <div data-vesta="library-arrange-bar">
-          <span data-vesta="library-arrange-hint">{t('library.arrange-hint')}</span>
-          <Button size="sm" tone="accent" onClick={() => endLibraryArrange()}>{t('library.arrange-done')}</Button>
-        </div>
+      <Show when={libraryArranging() && openGroup() === null}>
+        <div data-vesta="library-arrange-float"><LibraryArrangeBar onDone={finishArrange} /></div>
       </Show>
       <Show when={store.saveError()}>
         <p data-vesta="library-save-error" role="alert">{t('library.save-error')}</p>

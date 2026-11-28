@@ -1,9 +1,9 @@
 import { Dialog as KobalteDialog } from '@kobalte/core/dialog';
 import type { JSX } from '@solidjs/web';
-import { children, Show } from 'solid-js';
+import { children, createSignal, Show } from 'solid-js';
 import { CloseGlyph } from '../../internal/icons';
 import { IconButton } from '../button/button';
-import { useOverlayMount } from '../overlay/mount';
+import { OverlayMount, useOverlayMount } from '../overlay/mount';
 import type { TriggerRender } from '../overlay/types';
 import '../overlay/overlay.css';
 import './dialog.css';
@@ -26,6 +26,8 @@ export interface DialogProps {
   class?: string;
   /** Theme inputs for the portalled panel and its header/body. */
   style?: JSX.CSSProperties;
+  /** Keep menus and other portalled controls in this dialog's modal focus scope. */
+  localOverlays?: boolean;
   /** Show the header close button. Escape and the backdrop still close. Defaults to true. */
   closeButton?: boolean;
   /** Accessible name for the close button. Pass a localized string; defaults to "Close". */
@@ -43,6 +45,12 @@ export function Dialog(props: DialogProps) {
   const mount = useOverlayMount();
   const description = children(() => props.description);
   const footer = children(() => props.footer);
+  const [content, setContent] = createSignal<HTMLElement | undefined>(undefined, { name: 'dialogOverlayMount' });
+  const Body = () => (
+    <Show when={props.children}>
+      <div data-vesta="dialog-body">{props.children}</div>
+    </Show>
+  );
 
   return (
     <KobalteDialog open={props.open} defaultOpen={props.defaultOpen} onOpenChange={props.onOpenChange}>
@@ -51,6 +59,7 @@ export function Dialog(props: DialogProps) {
         <KobalteDialog.Overlay data-vesta="dialog-backdrop" />
         <div data-vesta="dialog-positioner">
           <KobalteDialog.Content
+            ref={setContent}
             onCloseAutoFocus={props.onCloseAutoFocus}
             onEscapeKeyDown={(event: KeyboardEvent) => { if (props.dismissible === false) event.preventDefault(); }}
             onInteractOutside={(event: Event) => { if (props.dismissible === false) event.preventDefault(); }}
@@ -76,8 +85,10 @@ export function Dialog(props: DialogProps) {
             <Show when={description()}>
               <KobalteDialog.Description data-vesta="dialog-description">{description()}</KobalteDialog.Description>
             </Show>
-            <Show when={props.children}>
-              <div data-vesta="dialog-body">{props.children}</div>
+            <Show when={props.localOverlays} fallback={<Body />}>
+              <Show when={content()} keyed>
+                {(element) => <OverlayMount mount={element}><Body /></OverlayMount>}
+              </Show>
             </Show>
             <Show when={footer()}>
               <footer data-vesta="dialog-footer">{footer()}</footer>
