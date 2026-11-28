@@ -48,15 +48,12 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
   const id = () => props.entry.instance.id;
   useNativePack(untrack(id));
   const store = versionStore(untrack(id));
-  const [minecraft, setMinecraft] = createSignal(
-    untrack(() => store.state().engine.minecraft),
-  );
-  const [loader, setLoader] = createSignal(
-    untrack(() => store.state().engine.loader),
-  );
-  const [loaderVersion, setLoaderVersion] = createSignal(
-    untrack(() => store.state().engine.loaderVersion),
-  );
+  const installedMinecraft = createMemo(() => store.state().engine.minecraft, { name: "versionsInstalledMinecraft" });
+  const installedLoader = createMemo(() => store.state().engine.loader, { name: "versionsInstalledLoader" });
+  const installedLoaderVersion = createMemo(() => store.state().engine.loaderVersion, { name: "versionsInstalledLoaderVersion" });
+  const [minecraft, setMinecraft] = createSignal(installedMinecraft, { name: "versionsMinecraft" });
+  const [loader, setLoader] = createSignal(installedLoader, { name: "versionsLoader" });
+  const [loaderVersion, setLoaderVersion] = createSignal(installedLoaderVersion, { name: "versionsLoaderVersion" });
   const [experimental, setExperimental] = createSignal(
     untrack(() => isUnstableMinecraft(minecraft())),
   );
@@ -106,12 +103,12 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
     loader() === "vanilla" ||
     loaders().includes(loaderVersion());
   const dirty = () =>
-    JSON.stringify(engine()) !== JSON.stringify(store.state().engine);
+    minecraft() !== installedMinecraft() || loader() !== installedLoader() ||
+    (loader() !== "vanilla" && loaderVersion() !== installedLoaderVersion());
   // Stable releases only until Show snapshots is on. Descriptions are skipped for the
   // release-only list so opening the menu does not build hundreds of unused strings.
   const mcOptions = createMemo(() => {
-    const installed = store.state().engine.minecraft;
-    const ids = listedMinecraftVersions(experimental(), installed);
+    const ids = listedMinecraftVersions(experimental(), minecraft());
     if (!experimental()) return ids.map((value) => ({ value, label: value }));
     return ids.map((value) => ({
       value,
@@ -201,7 +198,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
                   options={mcOptions()}
                   value={minecraft()}
                   onChange={chooseMinecraft}
-                  pageSize={40}
+                  pageSize={16}
                 />
               </div>
               <Show when={loader() !== "vanilla"}>
@@ -382,7 +379,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
           );
         }}
       </Show>
-      <Show when={busy() && dirty()}>
+      <Show when={!pack() && busy() && dirty()}>
         <p data-vesta="version-warning">
           {t("versions.stop-before-changing")}
         </p>

@@ -23,6 +23,8 @@ export async function loadMetadata() {
 }
 const emptyVersions: string[] = [];
 const emptyGames: import('./metadata-index').GameVersion[] = [];
-export const minecraftVersionIds = () => snapshot()?.ids ?? emptyVersions;
+export const minecraftVersionIds = (snapshots = true, keep?: string) =>
+  snapshot()?.ids(snapshots, keep) ?? (keep ? [keep] : emptyVersions);
+export const minecraftVersionStable = (id: string) => snapshot()?.stable(id);
 export const loaderVersions = (minecraft: string, loader: string) => snapshot()?.loaderVersions(minecraft, loader) ?? emptyVersions;
 export const gameVersionsForLoader = (loader: string, experimental: boolean) => snapshot()?.gameVersions(loader, experimental) ?? emptyGames;

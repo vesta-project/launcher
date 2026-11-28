@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { createSignal, onSettled } from "solid-js";
 import { nativeInstances, nativeRecord, displayImage, performNative, reportInstanceError, changeNativeEngine } from "./native-service";
 import type { NativeVersion, NativeResource } from './native-details-model';
-import { minecraftVersionIds, loaderVersions, metadata } from "./metadata";
+import { minecraftVersionIds, minecraftVersionStable, loaderVersions } from "./metadata";
 import { unlinkBundledResources } from "./details";
 import { editInstance, findInstance, retryInstance } from "./catalog";
 import { changelogPlainText } from './changelog-text';
@@ -49,7 +49,6 @@ const previewMinecraftVersions = [
   "24w44a",
   "1.21.4-rc1",
 ];
-export const minecraftVersions = () => nativeInstances ? minecraftVersionIds() : previewMinecraftVersions;
 /** Regex fallback when the manifest is not loaded yet (browser fixtures, first paint). */
 export const experimentalVersion = (version: string) =>
   /\d+w\d+|-(pre|rc)/i.test(version);
@@ -59,12 +58,8 @@ export const experimentalVersion = (version: string) =>
  * flag: week/pre/rc regexes miss old_alpha, old_beta and experimental snapshot ids.
  */
 export function isUnstableMinecraft(version: string): boolean {
-  const games = metadata()?.game_versions;
-  if (games) {
-    const found = games.find((game) => game.id === version);
-    if (found) return !found.stable;
-  }
-  return experimentalVersion(version);
+  const stable = minecraftVersionStable(version);
+  return stable === undefined ? experimentalVersion(version) : !stable;
 }
 
 /**
@@ -72,10 +67,8 @@ export function isUnstableMinecraft(version: string): boolean {
  * (plus `keep`, so a selected snapshot is never dropped from the field).
  */
 export function listedMinecraftVersions(snapshots: boolean, keep?: string): string[] {
-  const games = metadata()?.game_versions;
-  const ids = games
-    ? games.filter((game) => snapshots || game.stable || game.id === keep).map((game) => game.id)
-    : minecraftVersions().filter((id) => snapshots || !isUnstableMinecraft(id) || id === keep);
+  if (nativeInstances) return minecraftVersionIds(snapshots, keep);
+  const ids = previewMinecraftVersions.filter((id) => snapshots || !experimentalVersion(id) || id === keep);
   return keep && !ids.includes(keep) ? [keep, ...ids] : ids;
 }
 

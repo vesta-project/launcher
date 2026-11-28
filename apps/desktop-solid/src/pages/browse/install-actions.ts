@@ -98,8 +98,7 @@ export function openLocalPackInstall(
  * the server's modpack (a provider pointer, nothing hosted) and/or install it on the server
  * through the reviewed `packInstallPlan`/`packInstallApply` flow.
  *
- * Server installs land on Settings → Software; client-pack installs on the Modpack tab. The pick
- * is only kept once the server is known, so a missing route does not leave a stale install draft.
+ * Server installs open Software. Client-pack installs open the Modpack tab.
  */
 export function installModpackOnServer(
   project: ResourceProject,
@@ -127,6 +126,7 @@ export function installModpackOnServer(
     setNotice({ tone: 'warning', text: t('servers.error.unsupported') });
     return;
   }
+  if (!navigate(path)) return;
   offerModpack({
     destination: forClient ? 'modpack' : 'server',
     serverId: server.id,
@@ -136,7 +136,6 @@ export function installModpackOnServer(
     name: project.name,
     iconUrl: project.icon_url,
   });
-  navigate(path);
 }
 
 export function reportOutcome(project: ResourceProject, instanceName: string, outcome: InstallOutcome) {

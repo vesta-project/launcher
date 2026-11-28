@@ -6,6 +6,7 @@ import { loadProject, peekProject } from '../../../features/browse/browse-projec
 import type { ResourceProject } from '../../../features/browse/browse-model';
 import { initials, serverArt } from '../../../features/servers/art';
 import { IntentMemo } from '../../../features/servers/model';
+import { discardUnavailableModpackPick } from '../../../features/servers/modpack-handoff';
 import {
   clientModeRequest, clientPackMode, linkProvider, modpackGates, modpackPath, packSourceKind, serverLinkView, serverModpackPath,
   type ClientPackMode, type ModpackGates, type ModpackSubTab, type PackSourceKind, type ServerLinkView,
@@ -118,7 +119,11 @@ export function createModpackArea(snapshot: Accessor<ServerSnapshot>): ModpackAr
         : await serverCommand((api) => api.packDraft(serverId));
       if (!disposed && request === sequence) accept(value);
     } catch (reason) {
-      if (!disposed && request === sequence) setError(reason as ServerCommandError);
+      if (!disposed && request === sequence) {
+        const error = reason as ServerCommandError;
+        discardUnavailableModpackPick(serverId, error.code);
+        setError(error);
+      }
     } finally {
       if (!disposed && request === sequence) setLoading(false);
     }

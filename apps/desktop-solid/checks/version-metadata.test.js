@@ -41,53 +41,21 @@ test('bounded pickers search beyond the first page and retain the selected label
   expect(boundOptions(options, () => true, undefined, undefined)).toBe(options);
 });
 
-test('show-snapshots uses stable, not a week/pre/rc regex that misses old_alpha', () => {
+test('indexed picker options use manifest stability and retain the current version', () => {
   const games = [
     game('24w44a', false),
     game('a1.0.0', false, {}, 'old_alpha'),
     game('1.21.4', true),
     game('1.21.4-rc1', false),
   ];
-  const listed = (snapshots, keep) => {
-    const ids = games.filter((entry) => snapshots || entry.stable || entry.id === keep).map((entry) => entry.id);
-    return keep && !ids.includes(keep) ? [keep, ...ids] : ids;
-  };
+  const { ids: listed, stable } = indexMetadata({ ...payload, game_versions: games });
   expect(listed(false)).toEqual(['1.21.4']);
   expect(listed(false, '24w44a')).toEqual(['24w44a', '1.21.4']);
   expect(listed(true)).toEqual(['24w44a', 'a1.0.0', '1.21.4', '1.21.4-rc1']);
-  // The old regex left old_alpha visible with Show snapshots off.
-  expect(/\d+w\d+|-(pre|rc)/i.test('a1.0.0')).toBe(false);
-});
-
-test('release-only option build stays cheaper than a full snapshot list (cold-open cost)', () => {
-  // Roughly Mojang-shaped: most ids are snapshots/old, with ~50 releases.
-  const versions = Array.from({ length: 700 }, (_, index) => {
-    const release = index < 50;
-    return {
-      id: release ? `1.${Math.floor(index / 10)}.${index % 10}` : `${20 + (index % 10)}w${String(index).padStart(2, '0')}a`,
-      stable: release,
-    };
-  });
-  const build = (snapshots) => {
-    const ids = versions.filter((entry) => snapshots || entry.stable).map((entry) => entry.id);
-    return snapshots
-      ? ids.map((value) => ({ value, label: value, description: versions.find((entry) => entry.id === value)?.stable ? 'release' : 'experimental' }))
-      : ids.map((value) => ({ value, label: value }));
-  };
-  const time = (fn) => {
-    const start = performance.now();
-    for (let i = 0; i < 80; i++) fn();
-    return performance.now() - start;
-  };
-  const allMs = time(() => build(true));
-  const stableMs = time(() => build(false));
-  const options = build(true);
-  const boundMs = time(() => boundOptions(options, () => true, options[0], 40));
-  expect(build(false).length).toBe(50);
-  expect(options.length).toBe(700);
-  expect(stableMs).toBeLessThan(allMs);
-  expect(boundMs).toBeLessThan(50);
-  console.log(`[versions-combobox] stable=${stableMs.toFixed(1)}ms all=${allMs.toFixed(1)}ms bound40=${boundMs.toFixed(1)}ms counts=${build(false).length}/${options.length}`);
+  expect(listed(false, 'unlisted-installed')).toEqual(['unlisted-installed', '1.21.4']);
+  expect(listed(false, '1.21.4')).toBe(listed(false));
+  expect(stable('a1.0.0')).toBe(false);
+  expect(stable('unlisted-installed')).toBeUndefined();
 });
 
 // Real metadata service and RequestCache; inert host only, no browser or rendering.

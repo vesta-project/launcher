@@ -13,6 +13,7 @@ const read = () => {
 };
 
 const [path, setPath] = createSignal(read(), { name: 'route' });
+export const currentPath = path;
 
 // Each in-app navigation stamps its history entry with a depth, so back can tell an
 // entry we pushed from the window's first page (where back would leave the app).
@@ -98,8 +99,9 @@ export function navigate(to: string, options?: { replace?: boolean }) {
   const canonical = normalizeServerPath(to);
   const replace = options?.replace || canonical !== to;
   to = canonical;
-  if (!hasWindow || read() === to) return;
-  if (!mayLeave(to)) return;
+  if (!hasWindow) return false;
+  if (read() === to) return true;
+  if (!mayLeave(to)) return false;
   // The History API writes the entry and its depth in one step. Assigning location.hash and
   // then stamping it races WebKit's own entry bookkeeping, which left back with a dead step.
   if (replace) history.replaceState({ ...history.state, vesta: depth() }, '', `#${to}`);
@@ -109,4 +111,5 @@ export function navigate(to: string, options?: { replace?: boolean }) {
     setHistoryDepth(next);
   }
   setPath(read());
+  return true;
 }

@@ -4,6 +4,7 @@ import { modpackPick } from '../../../features/servers/modpack-handoff';
 import type { ServerSnapshot } from '../../../features/servers/native';
 import { packJobPhase } from '../../../features/servers/pack-install-store';
 import { SettingsColumns } from '../settings-parts';
+import { ServerErrorNote } from '../parts';
 import { ModpackAreaContext, createModpackArea, useModpackArea } from './area';
 import { FirstRun } from './first-run';
 import { InstallJobPanel, showsJobPanel } from './install-job';
@@ -44,6 +45,7 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
   return (
     <SettingsColumns aside={<>{props.aside}<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show></>}>
       {props.notice}
+      <ServerErrorNote error={area.error()} onRetry={() => void area.reload()} />
       <Show when={view() !== 'unlinked'} fallback={<>
         <Show when={!!area.workspace()}><FirstRun section="server" /></Show>
         {props.children}

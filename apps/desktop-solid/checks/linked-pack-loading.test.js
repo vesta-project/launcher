@@ -25,7 +25,7 @@ async function harness(run) {
       export const createSignal = initial => { let value = initial; return [() => value, next => value = typeof next === 'function' ? next(value) : next]; };`,
     './native-service': `export const nativeInstances = true, nativeRecord = () => c.record,
       displayImage = () => '', performNative = () => {}, reportInstanceError = () => {}, changeNativeEngine = () => {};`,
-    './metadata': 'export const metadata = () => undefined, minecraftVersionIds = () => [], loaderVersions = () => [];',
+    './metadata': 'export const minecraftVersionIds = () => [], minecraftVersionStable = () => undefined, loaderVersions = () => [];',
     './details': 'export const unlinkBundledResources = () => {};',
     './catalog': `export const findInstance = () => ({instance: c.record}), editInstance = () => {}, retryInstance = () => {};`,
   };

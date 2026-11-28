@@ -15,7 +15,7 @@ async function harness(entry, run) {
   const control = { notices: [], installs: [], handoffs: [], events: new Map(), versions: [release],
     versionReads: 0, invoke: async () => {}, worlds: [], install: async () => ({ kind: 'started' }),
     navigations: [], offers: [], cleared: [], destination: undefined, serverTarget: undefined, serverTargetId: undefined,
-    serversLoaded: true, snapshots: {}, softwareSections: true };
+    serversLoaded: true, snapshots: {}, softwareSections: true, navigationAllowed: true };
   globalThis[key] = control;
   const prefix = `const c = globalThis[${JSON.stringify(key)}];`;
   const fixtures = {
@@ -43,7 +43,7 @@ async function harness(entry, run) {
     '../../features/servers/modpack-area-model': `export const modpackPath = (id, tab) => tab === 'overview' ? '/servers/' + id + '/pack/client' : '/servers/' + id + '/pack/' + tab; export const serverModpackPath = (id) => '/servers/' + id + '/settings/software';`,
     '../../features/servers/shell-model': `export const visibleSections = () => c.softwareSections ? [{ id: 'software' }] : [{ id: 'connection' }];`,
     '../../features/servers/store': `export const serversLoaded = () => c.serversLoaded; export const serverSnapshot = (id) => c.snapshots[id];`,
-    '../../app/router': `export const navigate = (path) => c.navigations.push(path);`,
+    '../../app/router': `export const navigate = (path) => { c.navigations.push(path); return c.navigationAllowed; };`,
     '../../features/browse/install-targets': `export const canTargetInstance = () => true;`,
   };
   try {
@@ -269,4 +269,8 @@ test('modpack install for a server lands on Software and keeps the pick only whe
     await api.runInstall(pack, 'modpack', undefined);
     expect(c.navigations).toEqual(['/servers/conn-1/pack/client']);
     expect(c.offers[0].destination).toBe('modpack');
+
+    c.navigationAllowed = false; c.offers = [];
+    await api.runInstall(pack, 'modpack', undefined);
+    expect(c.offers).toEqual([]);
   }));
