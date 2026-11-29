@@ -36,3 +36,4 @@ export * from "./components/carousel";
 export * from "./components/table";
 export * from "./components/image-viewer";
 export * from "./components/icon-picker";
+export * from "./components/colour-picker";

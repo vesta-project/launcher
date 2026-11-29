@@ -1,0 +1,224 @@
+/*
+ * Colour picker. A round colour well that opens a shade square, hue strip,
+ * preset swatches and a hex field.
+ *
+ * Hooks:   [data-vesta=colour-picker-trigger] [data-vesta=colour-picker-well]
+ *          [data-vesta=colour-picker-label] [data-vesta=colour-picker-shade]
+ *          [data-vesta=colour-picker-shade-handle] [data-vesta=colour-picker-hue]
+ *          [data-vesta=colour-picker-hue-handle] [data-vesta=colour-picker-presets]
+ *          [data-vesta=colour-picker-preset] [data-vesta=colour-picker-row]
+ *          [data-vesta=colour-picker-hex] [data-vesta=colour-picker-helper]
+ * States:  trigger: data-expanded, data-disabled. well: data-empty (unset or invalid value).
+ *          preset: aria-pressed. shade: data-dragging
+ * Knobs:   --colour-picker-well-size, --colour-picker-well-radius, --colour-picker-well-edge,
+ *          --colour-picker-shade-height, --colour-picker-strip-height,
+ *          --colour-picker-swatch-size, --colour-picker-handle-size,
+ *          --colour-picker-handle-radius, --colour-picker-handle-ring,
+ *          --colour-picker-handle-outline, --colour-picker-surface-radius
+ *
+ * Colours inside the square, strip, well and swatches are the user's data, so they are
+ * kept under forced colours. Everything around them comes from roles, so W2K and Mono
+ * restyle it through --vesta-radius-full, --vesta-edge-sunken and the line roles.
+ */
+@layer ui.tokens, ui.base, ui.components;
+
+@layer ui.components {
+  :where([data-vesta='colour-picker-trigger']) {
+    --colour-picker-well-size: 36px;
+    --colour-picker-well-radius: var(--vesta-radius-full);
+    --colour-picker-well-edge: var(--vesta-edge-sunken), 0 0 0 var(--vesta-border-width) var(--vesta-color-border-strong);
+
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    min-inline-size: 0;
+    max-inline-size: 96px;
+    padding: var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-control);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    cursor: default;
+    font: inherit;
+  }
+
+  :where([data-vesta='colour-picker-trigger']):hover {
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='colour-picker-trigger'][data-disabled]) {
+    opacity: var(--vesta-opacity-disabled);
+  }
+
+  /* The ring moves from the whole button to the well, where the eye already is. */
+  :where([data-vesta='colour-picker-trigger']):focus-visible {
+    outline: none;
+  }
+
+  :where([data-vesta='colour-picker-trigger']):focus-visible :where([data-vesta='colour-picker-well']) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-offset) + 2px);
+  }
+
+  :where([data-vesta='colour-picker-well']) {
+    display: block;
+    flex: none;
+    inline-size: var(--colour-picker-well-size);
+    block-size: var(--colour-picker-well-size);
+    border-radius: var(--colour-picker-well-radius);
+    background: var(--colour-picker-value, transparent);
+    box-shadow: var(--colour-picker-well-edge);
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='colour-picker-trigger'][data-expanded]) :where([data-vesta='colour-picker-well']) {
+    box-shadow:
+      var(--vesta-edge-sunken),
+      0 0 0 2px var(--vesta-color-surface),
+      0 0 0 4px var(--vesta-color-accent);
+  }
+
+  :where([data-vesta='colour-picker-label']) {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow: clip visible;
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-tight);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Popover */
+  :where(.ui-colour-picker-popover) {
+    --overlay-padding: var(--vesta-space-3);
+    --popover-width: 248px;
+    --popover-gap: calc(var(--vesta-space-unit) * 2.5);
+    --colour-picker-shade-height: 112px;
+    --colour-picker-strip-height: 10px;
+    --colour-picker-swatch-size: 22px;
+    --colour-picker-handle-size: 14px;
+    --colour-picker-handle-radius: var(--vesta-radius-full);
+    --colour-picker-handle-ring: #fff;
+    --colour-picker-handle-outline: rgb(0 0 0 / 40%);
+    --colour-picker-surface-radius: var(--vesta-radius-sm);
+  }
+
+  /* The label names the dialog for screen readers; the well already shows it. */
+  :where(.ui-colour-picker-popover) > :where([data-vesta='popover-title']) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta='colour-picker-shade'], [data-vesta='colour-picker-hue']) {
+    position: relative;
+    cursor: default;
+    touch-action: none;
+    user-select: none;
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='colour-picker-shade']) {
+    block-size: var(--colour-picker-shade-height);
+    border-radius: var(--colour-picker-surface-radius);
+    background:
+      linear-gradient(to top, #000, transparent),
+      linear-gradient(to right, #fff, var(--colour-picker-hue, #f00));
+    box-shadow: var(--vesta-edge-sunken), inset 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
+  }
+
+  :where([data-vesta='colour-picker-hue']) {
+    block-size: var(--colour-picker-strip-height);
+    margin-block: calc((var(--colour-picker-handle-size) - var(--colour-picker-strip-height)) / 2);
+    border-radius: var(--vesta-radius-full);
+    background: linear-gradient(to right, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00);
+    box-shadow: var(--vesta-edge-sunken);
+  }
+
+  :where([data-vesta='colour-picker-shade-handle'], [data-vesta='colour-picker-hue-handle']) {
+    position: absolute;
+    box-sizing: border-box;
+    inline-size: var(--colour-picker-handle-size);
+    block-size: var(--colour-picker-handle-size);
+    border: 2px solid var(--colour-picker-handle-ring);
+    border-radius: var(--colour-picker-handle-radius);
+    box-shadow: 0 0 0 1px var(--colour-picker-handle-outline), inset 0 0 0 1px var(--colour-picker-handle-outline);
+    pointer-events: none;
+    translate: -50% -50%;
+  }
+
+  :where([data-vesta='colour-picker-shade-handle']) {
+    --colour-picker-handle-size: 12px;
+    background: var(--colour-picker-value);
+  }
+
+  :where([data-vesta='colour-picker-hue-handle']) {
+    top: 50%;
+    background: var(--colour-picker-hue);
+  }
+
+  :where([data-vesta='colour-picker-presets']) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-1-5);
+  }
+
+  :where([data-vesta='colour-picker-preset']) {
+    flex: none;
+    inline-size: var(--colour-picker-swatch-size);
+    block-size: var(--colour-picker-swatch-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--vesta-radius-full);
+    background: var(--colour-picker-value);
+    box-shadow: var(--vesta-edge-sunken), inset 0 0 0 var(--vesta-border-width) color-mix(in oklab, var(--vesta-color-text) 18%, transparent);
+    cursor: default;
+    forced-color-adjust: none;
+  }
+
+  /* Chosen preset: a ring, not only a colour, and aria-pressed for assistive tech. */
+  :where([data-vesta='colour-picker-preset'][aria-pressed='true']) {
+    box-shadow:
+      inset 0 0 0 var(--vesta-border-width) color-mix(in oklab, var(--vesta-color-text) 18%, transparent),
+      0 0 0 2px var(--vesta-color-overlay),
+      0 0 0 3px var(--vesta-color-text);
+  }
+
+  :where([data-vesta='colour-picker-preset']:disabled) {
+    opacity: var(--vesta-opacity-disabled);
+  }
+
+  :where([data-vesta='colour-picker-row']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta='colour-picker-hex']) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='colour-picker-hex']) :where([data-vesta='field-input']) {
+    font-family: var(--vesta-font-mono);
+    text-transform: uppercase;
+  }
+
+  :where([data-vesta='colour-picker-helper']) {
+    margin: 0;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta='colour-picker-preset'][aria-pressed='true']) {
+      outline: 2px solid CanvasText;
+      outline-offset: 2px;
+    }
+  }
+}
