@@ -2,8 +2,8 @@
 // Shows current version, 1-click live update with impact preview, staging progress,
 // preparing/draining blockers with cancel, calm cutover reconnect state, automatic
 // rollback notice, pending supervisor updates, and Host-level update automation policy.
-import { Badge, Button, Progress, Select, Switch } from '@vesta/ui';
-import { For, Show, createEffect, createSignal, onSettled } from 'solid-js';
+import { Button, Progress, Select, Switch } from '@vesta/ui';
+import { For, Match, Show, Switch as PhaseSwitch, createEffect, createSignal, onSettled } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { SettingRow } from '../../components/setting-row';
 import { t } from '../../localization';
@@ -18,6 +18,7 @@ import type {
 } from '../../features/servers/native-hosts';
 import { Card as Panel } from '../settings/parts';
 import { ServerErrorNote } from './parts';
+import './host-updates.css';
 
 const ACTIVE_POLL_MS = 1000;
 
@@ -141,7 +142,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
           </Show>
         }
       >
-        <Show when={error()}>
+        <Show when={!status() && error()}>
           {(err) => <ServerErrorNote error={err()} />}
         </Show>
 
@@ -149,119 +150,114 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
           {(current) => {
             const phase = () => current().phase;
             const available = () => current().available;
-            const outcome = () => current().lastOutcome;
-            const rolledBack = () => outcome()?.state === 'rolled_back';
+            const outcome = () => {
+              const result = current().lastOutcome;
+              return result?.activeVersion === current().currentVersion ? result : undefined;
+            };
+            const rollback = () => {
+              const result = outcome();
+              return result?.state === 'rolled_back' && result.failedVersion !== current().currentVersion
+                ? result.failedVersion : undefined;
+            };
+            const staging = () => {
+              const step = phase();
+              return step.phase === 'staging' ? step : undefined;
+            };
+            const preparing = () => {
+              const step = phase();
+              return step.phase === 'preparing' ? step : undefined;
+            };
+            const cutover = () => {
+              const step = phase();
+              return step.phase === 'cutover' ? step : undefined;
+            };
+            const canCancel = () => props.canManage && (staging() || preparing());
 
             return (
               <div data-vesta="host-updates">
-                <Show when={rolledBack() && outcome()?.failedVersion}>
-                  <p data-vesta="server-muted" class="server-panel-note">
-                    {t('vesta-server.updates.rolled-back', {
-                      failed: outcome()!.failedVersion!,
-                      active: outcome()!.activeVersion,
-                    })}
-                    {outcome()?.reason ? ` (${outcome()!.reason})` : ''}
-                  </p>
-                </Show>
-
-                <Show when={phase().phase === 'staging' ? (phase() as Extract<HostUpdateStatus['phase'], { phase: 'staging' }>) : undefined}>
-                  {(st) => {
-                    const pct = () => {
-                      const total = st().totalBytes;
-                      return total && total > 0 ? Math.min(100, (st().progressBytes / total) * 100) : 0;
-                    };
-                    return (
-                      <div>
-                        <Progress
-                          size="sm"
-                          value={pct()}
-                          label={t('vesta-server.updates.staging', { version: st().targetVersion })}
-                        />
-                        <Show when={props.canManage}>
-                          <Button size="sm" variant="ghost" disabled={busy() !== null} onClick={() => void cancelUpdate()}>
-                            {t('vesta-server.updates.cancel')}
-                          </Button>
-                        </Show>
-                      </div>
-                    );
-                  }}
-                </Show>
-
-                <Show when={phase().phase === 'preparing' ? (phase() as Extract<HostUpdateStatus['phase'], { phase: 'preparing' }>) : undefined}>
-                  {(prep) => (
-                    <div>
-                      <p data-vesta="server-muted" class="server-panel-note">
-                        {t('vesta-server.updates.preparing', { version: prep().targetVersion })}
+                <div class="host-update-status">
+                  <div class="host-update-copy" role="status">
+                    <Show when={error()}>
+                      {(err) => <ServerErrorNote error={err()} />}
+                    </Show>
+                    <PhaseSwitch>
+                      <Match when={staging()}>
+                        {(step) => {
+                          const percent = () => {
+                            const total = step().totalBytes;
+                            return total ? Math.min(100, step().progressBytes / total * 100) : undefined;
+                          };
+                          return (
+                            <Progress
+                              size="sm"
+                              value={percent()}
+                              label={t('vesta-server.updates.staging', { version: step().targetVersion })}
+                            />
+                          );
+                        }}
+                      </Match>
+                      <Match when={preparing()}>
+                        {(step) => (
+                          <>
+                            <p>{t('vesta-server.updates.preparing', { version: step().targetVersion })}</p>
+                            <Show when={step().blockers.length}>
+                              <ul>
+                                <For each={step().blockers}>{(blocker) => <li>{blocker.label}</li>}</For>
+                              </ul>
+                            </Show>
+                          </>
+                        )}
+                      </Match>
+                      <Match when={cutover()}>
+                        {(step) => <p>{t('vesta-server.updates.cutover', { version: step().targetVersion })}</p>}
+                      </Match>
+                      <Match when={busy() === 'check'}>
+                        <p>{t('vesta-server.updates.checking')}</p>
+                      </Match>
+                      <Match when={available()}>
+                        {(update) => (
+                          <>
+                            <p>{t('vesta-server.updates.available', { version: update().version })}</p>
+                            <p data-vesta="server-muted">
+                              {update().staged ? `${t('vesta-server.updates.staged')} ` : ''}
+                              {t(update().impact.zeroDowntime ? 'vesta-server.updates.zero-downtime' : 'vesta-server.updates.requires-restart')}
+                            </p>
+                          </>
+                        )}
+                      </Match>
+                      <Match when={rollback()}>
+                        {(failed) => (
+                          <p title={outcome()?.reason ?? undefined}>
+                            {t('vesta-server.updates.rolled-back', { failed: failed(), active: current().currentVersion })}
+                          </p>
+                        )}
+                      </Match>
+                      <Match when={outcome()?.state === 'completed'}>
+                        <p>{t('vesta-server.updates.completed', { version: current().currentVersion })}</p>
+                      </Match>
+                      <Match when={current().lastCheckedAtMs && !current().lastError && !error()}>
+                        <p>{t('vesta-server.updates.up-to-date')}</p>
+                      </Match>
+                    </PhaseSwitch>
+                    <Show when={phase().phase === 'idle' && current().pendingSupervisors.length > 0}>
+                      <p data-vesta="server-muted">
+                        {t('vesta-server.updates.pending-supervisors', { count: current().pendingSupervisors.length })}
                       </p>
-                      <Show when={prep().blockers.length > 0}>
-                        <ul>
-                          <For each={prep().blockers}>
-                            {(blocker) => <li>{blocker.label}</li>}
-                          </For>
-                        </ul>
-                      </Show>
-                      <Show when={props.canManage}>
-                        <Button size="sm" variant="ghost" disabled={busy() !== null} onClick={() => void cancelUpdate()}>
-                          {t('vesta-server.updates.cancel')}
-                        </Button>
-                      </Show>
-                    </div>
-                  )}
-                </Show>
-
-                <Show when={phase().phase === 'cutover' ? (phase() as Extract<HostUpdateStatus['phase'], { phase: 'cutover' }>) : undefined}>
-                  {(cut) => (
-                    <p data-vesta="server-muted" class="server-panel-note">
-                      {t('vesta-server.updates.cutover', { version: cut().targetVersion })}
-                    </p>
-                  )}
-                </Show>
-
-                <Show when={phase().phase === 'idle'}>
-                  <Show
-                    when={available()}
-                    fallback={
-                      <Show when={!rolledBack()}>
-                        <p data-vesta="server-muted" class="server-panel-note">
-                          {t('vesta-server.updates.up-to-date')}
-                        </p>
-                      </Show>
-                    }
-                  >
-                    {(avail) => (
-                      <SettingRow
-                        label={t('vesta-server.updates.available', { version: avail().version })}
-                        description={
-                          avail().impact.zeroDowntime
-                            ? (avail().staged
-                                ? `${t('vesta-server.updates.staged')} ${t('vesta-server.updates.zero-downtime')}`
-                                : t('vesta-server.updates.zero-downtime'))
-                            : t('vesta-server.updates.requires-restart')
-                        }
-                      >
-                        <Show when={props.canManage}>
-                          <Button
-                            size="sm"
-                            disabled={busy() !== null}
-                            onClick={() => void applyNow()}
-                          >
-                            {t('vesta-server.updates.apply')}
-                          </Button>
-                        </Show>
-                      </SettingRow>
-                    )}
-                  </Show>
-                </Show>
-
-                <Show when={current().pendingSupervisors.length > 0}>
-                  <p data-vesta="server-muted" class="server-panel-note">
-                    <Badge variant="soft">
-                      {t('vesta-server.updates.pending-supervisors', {
-                        count: current().pendingSupervisors.length,
-                      })}
-                    </Badge>
-                  </p>
-                </Show>
+                    </Show>
+                  </div>
+                  <div class="host-update-action">
+                    <Show when={canCancel()}>
+                      <Button size="sm" variant="ghost" disabled={busy() !== null} onClick={() => void cancelUpdate()}>
+                        {t('vesta-server.updates.cancel')}
+                      </Button>
+                    </Show>
+                    <Show when={props.canManage && phase().phase === 'idle' && available()}>
+                      <Button size="sm" disabled={busy() !== null} onClick={() => void applyNow()}>
+                        {t('vesta-server.updates.apply')}
+                      </Button>
+                    </Show>
+                  </div>
+                </div>
 
                 <Show when={props.canManage}>
                   <SettingRow

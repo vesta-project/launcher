@@ -341,23 +341,27 @@ vesta-server-updates-check = Check for updates
 vesta-server-updates-checking = Checking...
 vesta-server-updates-up-to-date = Vesta Server is up to date.
 vesta-server-updates-available = Update available: v{ $version }
-vesta-server-updates-staged = Ready to install. Already downloaded and verified.
-vesta-server-updates-zero-downtime = Zero downtime. Running Minecraft servers stay online.
+vesta-server-updates-staged = Ready to install.
+vesta-server-updates-zero-downtime = You can keep playing while the Launcher reconnects.
 vesta-server-updates-requires-restart = Requires restarting running Minecraft servers.
 vesta-server-updates-apply = Update now
 vesta-server-updates-cancel = Cancel update
 vesta-server-updates-staging = Downloading and verifying v{ $version }...
-vesta-server-updates-preparing = Preparing update to v{ $version }. Waiting for active jobs to finish; new jobs are paused until complete.
-vesta-server-updates-cutover = Updating Host to v{ $version }... Your Minecraft servers remain online while the Host reconnects.
+vesta-server-updates-preparing = Preparing v{ $version }. Waiting for active jobs to finish.
+vesta-server-updates-cutover = Updating Vesta to v{ $version } and reconnecting…
 vesta-server-updates-completed = Updated to v{ $version }.
 vesta-server-updates-rolled-back = Update to v{ $failed } failed. Vesta returned to v{ $active }.
-vesta-server-updates-pending-supervisors = { $count } server(s) will upgrade their supervisor automatically on next restart.
+vesta-server-updates-pending-supervisors =
+    { $count ->
+        [one] One server’s supervisor will update at its next restart.
+       *[other] { $count } servers will update their supervisors at their next restart.
+    }
 vesta-server-updates-channel = Release channel
 vesta-server-updates-channel-help = Stable releases are recommended for production Hosts.
 vesta-server-updates-channel-stable = Stable
 vesta-server-updates-channel-nightly = Nightly
 vesta-server-updates-mode = Automatic updates
-vesta-server-updates-mode-help = Install safe updates when the Host is idle without stopping running games.
+vesta-server-updates-mode-help = Choose whether to install updates automatically, download and notify, or update manually.
 vesta-server-updates-mode-automatic = Install safe updates automatically
 vesta-server-updates-mode-stage-and-notify = Download and notify
 vesta-server-updates-mode-manual = Manual
