@@ -139,6 +139,7 @@ pub(crate) fn response_overload(
                     | "minecraft_rate_limited"
                     | "software_runtime_unavailable"
                     | "pack_storage_low"
+                    | "host_updating"
             )
         });
     if typed_refusal {

@@ -160,6 +160,11 @@ pub enum HostAction {
     ServerPurge,
     Storage,
     StorageMeasure,
+    UpdateStatus,
+    UpdateCheck,
+    UpdateApply,
+    UpdateCancel,
+    UpdatePolicy,
 }
 /// A Minecraft version id for a catalogue query: short, and only characters a version uses.
 fn version_query(body: Option<&Value>) -> Result<String> {
@@ -423,6 +428,11 @@ async fn dispatch(
         ServerPurge => ("DELETE", format!("/servers/removed/{}", id()?)),
         Storage => ("GET", "/storage".into()),
         StorageMeasure => ("POST", "/storage/measure".into()),
+        UpdateStatus => ("GET", "/update".into()),
+        UpdateCheck => ("POST", "/update/check".into()),
+        UpdateApply => ("POST", "/update/apply".into()),
+        UpdateCancel => ("POST", "/update/cancel".into()),
+        UpdatePolicy => ("PATCH", "/update/policy".into()),
         _ => unreachable!(),
     };
     // Reads carry no body: a catalogue query travels in the path.
@@ -435,12 +445,12 @@ async fn dispatch(
         Some(purge_body(body.as_ref())?)
     } else if matches!(action, ServerRestore) {
         Some(restore_body(body.as_ref())?)
-    } else if matches!(action, StorageMeasure) {
+    } else if matches!(action, StorageMeasure | UpdateCheck | UpdateApply | UpdateCancel) {
         Some(json!({}))
     } else {
         body
     };
-    session
+    let result = session
         .call(
             method,
             &format!("/v1/host{suffix}"),
@@ -448,5 +458,13 @@ async fn dispatch(
             revision.as_deref(),
             Some(&idempotency_key),
         )
-        .await
+        .await;
+    if result.is_ok() {
+        match action {
+            UpdateApply => session.mark_restarting(std::time::Duration::from_secs(20)),
+            UpdateCancel => session.clear_restarting(),
+            _ => {}
+        }
+    }
+    result
 }

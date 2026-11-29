@@ -37,7 +37,79 @@ export interface ImportJob { jobId: string; state: ImportState; phase: string; e
 export interface ImportReview { planId: string; confirmation: string | null; expiresAt: string; blockers: string[]; warnings: string[]; source: { displayPath: string; snapshot: string; files: number; bytes: number }; detected: unknown; runtime: unknown; destination: { serverId: string; displayPath: string; freeBytes: number }; resources: { gamePort: number; memoryMiB: number }; processes: unknown[]; ports: unknown[]; inspection: unknown }
 export type HostAction = 'info' | 'update' | 'owners' | 'devices' | 'link_code' | 'link_status' | 'link_approve' | 'device_revoke' | 'owner_promote' | 'owner_demote' | 'ownership_transfer' | 'folder_roots' | 'folder_resolve' | 'folder_list' | 'folder_check' | 'import_candidates' | 'import_inspect' | 'import_resources' | 'import_plan' | 'import_apply' | 'import_job' | 'import_cancel' | 'import_resume' | 'import_start' | 'import_readiness'
   | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'server_remove'
-  | 'servers_removed' | 'server_restore' | 'server_purge' | 'storage' | 'storage_measure';
+  | 'servers_removed' | 'server_restore' | 'server_purge' | 'storage' | 'storage_measure'
+  | 'update_status' | 'update_check' | 'update_apply' | 'update_cancel' | 'update_policy';
+
+export type HostUpdateChannel = 'stable' | 'nightly';
+export type HostUpdateMode = 'automatic' | 'stage_and_notify' | 'manual';
+export interface HostUpdateWindow { startHour: number; endHour: number; timezone: string }
+export interface SupervisorRestartPolicy { whenEmptyMinutes: number | null }
+export interface HostUpdatePolicy {
+  channel: HostUpdateChannel;
+  mode: HostUpdateMode;
+  autoStage: boolean;
+  window?: HostUpdateWindow | null;
+  supervisorRestartPolicy?: SupervisorRestartPolicy | null;
+}
+export interface HostUpdatePolicyPatch {
+  channel?: HostUpdateChannel;
+  mode?: HostUpdateMode;
+  autoStage?: boolean;
+  window?: HostUpdateWindow | null;
+  supervisorRestartPolicy?: SupervisorRestartPolicy | null;
+}
+export interface ActiveWorkSummary {
+  id: number;
+  kind: string;
+  serverId?: string;
+  label: string;
+  startedAtMs: number;
+}
+export type HostUpdatePhase =
+  | { phase: 'idle' }
+  | { phase: 'staging'; targetVersion: string; progressBytes: number; totalBytes?: number | null }
+  | { phase: 'preparing'; targetVersion: string; startedAtMs: number; blockers: ActiveWorkSummary[] }
+  | { phase: 'cutover'; targetVersion: string };
+export interface PendingSupervisorUpdate {
+  serverId: string;
+  runningVersion: string | null;
+  targetVersion: string;
+  ipcCompatible: boolean;
+}
+export interface HostUpdateImpact {
+  zeroDowntime: boolean;
+  requiresGameRestart: boolean;
+  pendingSupervisors: PendingSupervisorUpdate[];
+  liveServerCount: number;
+}
+export interface AvailableUpdateView {
+  version: string;
+  channel: HostUpdateChannel;
+  sequence: number;
+  manifestSha256: string;
+  staged: boolean;
+  releaseNotes?: string | null;
+  impact: HostUpdateImpact;
+}
+export interface HostUpdateStatusOutcome {
+  state: 'idle' | 'completed' | 'rolled_back' | string;
+  activeVersion: string;
+  previousVersion?: string | null;
+  failedVersion?: string | null;
+  reason?: string | null;
+  updatedAtMs: number;
+}
+export interface HostUpdateStatus {
+  currentVersion: string;
+  configured: boolean;
+  policy: HostUpdatePolicy;
+  phase: HostUpdatePhase;
+  available?: AvailableUpdateView | null;
+  pendingSupervisors: PendingSupervisorUpdate[];
+  lastCheckedAtMs?: number | null;
+  lastError?: string | null;
+  lastOutcome?: HostUpdateStatusOutcome | null;
+}
 // Creating a server on the machine (create.md): new, from a modpack, or restored from a backup.
 export interface CatalogueVersion { id: string; stable: boolean; experimental: boolean; recommended: boolean }
 export interface MinecraftCatalogue { versions: CatalogueVersion[]; latestStable: string | null }
@@ -217,4 +289,10 @@ export const hostsNative = {
     invoke<{ version: string; role: RoleSummary }>('host_role_preset_apply', { hostId, presetId, serverId, expectedVersion, intentId }),
   /** Asks for a fresh measurement; poll `storage` while `measuring` is true. */
   measureStorage: (hostId: string) => request<{ measuring: boolean }>(hostId, 'storage_measure', { body: {} }),
+  /** Host updates (`host-updates` capability): read status, check, apply, cancel, and configure policy. */
+  updateStatus: (hostId: string) => request<HostUpdateStatus>(hostId, 'update_status'),
+  updateCheck: (hostId: string) => request<HostUpdateStatus>(hostId, 'update_check', { body: {} }),
+  updateApply: (hostId: string) => request<HostUpdateStatus>(hostId, 'update_apply', { body: {} }),
+  updateCancel: (hostId: string) => request<HostUpdateStatus>(hostId, 'update_cancel', { body: {} }),
+  updatePolicy: (hostId: string, body: HostUpdatePolicyPatch) => request<HostUpdatePolicy>(hostId, 'update_policy', { body }),
 };

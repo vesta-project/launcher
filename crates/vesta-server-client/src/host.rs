@@ -303,6 +303,8 @@ pub struct HostSession {
     session: Mutex<Option<Session>>,
     pub endpoint: Endpoint,
     endpoints: std::sync::RwLock<Vec<String>>,
+    /// Set during a planned Host update cutover so brief disconnects retry silently.
+    restarting_until: StdMutex<Option<std::time::Instant>>,
 }
 impl HostSession {
     pub fn new(host: VestaHost, signer: Arc<dyn DeviceSigner>, endpoint: Endpoint) -> Arc<Self> {
@@ -312,7 +314,25 @@ impl HostSession {
             signer,
             session: Mutex::new(None),
             endpoint,
+            restarting_until: StdMutex::new(None),
         })
+    }
+    pub fn mark_restarting(&self, duration: Duration) {
+        if let Ok(mut slot) = self.restarting_until.lock() {
+            *slot = Some(std::time::Instant::now() + duration);
+        }
+    }
+    pub fn clear_restarting(&self) {
+        if let Ok(mut slot) = self.restarting_until.lock() {
+            *slot = None;
+        }
+    }
+    pub fn is_restarting(&self) -> bool {
+        self.restarting_until
+            .lock()
+            .ok()
+            .and_then(|slot| *slot)
+            .is_some_and(|until| until > std::time::Instant::now())
     }
     pub fn endpoints(&self) -> Vec<String> {
         self.endpoints.read().map(|e| e.clone()).unwrap_or_default()
@@ -438,34 +458,75 @@ impl HostSession {
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let key = Some(key.as_str());
-        let token = self.token(None).await?;
-        let call = |token: Zeroizing<String>, body| async move {
-            let scheduler = self.scheduler()?;
-            let admission = scheduler.admit_authenticated_request(true).await?;
-            let mut connection = self.connect().await?;
-            let sent_at = tokio::time::Instant::now();
-            let result = connection
-                .call(
-                    method,
-                    path,
-                    Some(&format!("Bearer {}", token.as_str())),
-                    body,
-                    revision,
-                    key,
-                )
-                .await;
-            if method == "GET" && result.is_ok() {
-                admission.read_completed(sent_at.elapsed());
+        let attempt = || async {
+            let token = self.token(None).await?;
+            let call = |token: Zeroizing<String>, body| async move {
+                let scheduler = self.scheduler()?;
+                let admission = scheduler.admit_authenticated_request(true).await?;
+                let mut connection = self.connect().await?;
+                let sent_at = tokio::time::Instant::now();
+                let result = connection
+                    .call(
+                        method,
+                        path,
+                        Some(&format!("Bearer {}", token.as_str())),
+                        body,
+                        revision,
+                        key,
+                    )
+                    .await;
+                if method == "GET" && result.is_ok() {
+                    admission.read_completed(sent_at.elapsed());
+                }
+                result
+            };
+            let result = retry_overload(repeatable, || call(token.clone(), body.clone())).await;
+            if result
+                .as_ref()
+                .is_err_and(|error| error.code == ErrorCode::CredentialsRejected)
+            {
+                let refreshed = self.token(Some(&token)).await?;
+                return retry_overload(repeatable, || call(refreshed.clone(), body.clone())).await;
             }
             result
         };
-        let result = retry_overload(repeatable, || call(token.clone(), body.clone())).await;
-        if result.as_ref().is_err_and(|error| error.code == ErrorCode::CredentialsRejected) {
-            let refreshed = self.token(Some(&token)).await?;
-            return retry_overload(repeatable, || call(refreshed.clone(), body.clone())).await;
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(18);
+        let mut backoff_ms = 250u64;
+        loop {
+            match attempt().await {
+                Ok(value) => {
+                    if path != "/v1/host/update/apply" {
+                        self.clear_restarting();
+                    }
+                    return Ok(value);
+                }
+                Err(error) if is_host_updating_error(&error) => {
+                    self.mark_restarting(Duration::from_secs(20));
+                    if !repeatable || tokio::time::Instant::now() >= deadline {
+                        return Err(error);
+                    }
+                    let wait = error.retry_after_ms.unwrap_or(backoff_ms).min(1500);
+                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                    backoff_ms = (backoff_ms * 2).min(1000);
+                }
+                Err(error)
+                    if repeatable
+                        && self.is_restarting()
+                        && matches!(error.code, ErrorCode::Unreachable | ErrorCode::Timeout)
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
+                    backoff_ms = (backoff_ms * 2).min(1000);
+                }
+                Err(error) => return Err(error),
+            }
         }
-        result
     }
+}
+
+fn is_host_updating_error(error: &Error) -> bool {
+    error.reason.as_deref() == Some("host_updating")
 }
 pub struct Bootstrap {
     pub connection: Connection,
@@ -589,6 +650,14 @@ mod tests {
         assert!(HostStore::load(root.path()).unwrap().servers.is_empty());
         std::fs::write(root.path().join("hosts-v1.json"), b"broken").unwrap();
         assert!(HostStore::load(root.path()).is_err());
+    }
+    #[test]
+    fn host_updating_error_is_detected_for_transparent_reconnect() {
+        let err = Error::wire(503, "host_updating", Some(2000));
+        assert!(is_host_updating_error(&err));
+        assert_eq!(err.retry_after_ms, Some(2000));
+        let other = Error::wire(503, "host_unavailable", Some(2000));
+        assert!(!is_host_updating_error(&other));
     }
     #[test]
     fn target_routes_retain_server_scope_and_queries() {

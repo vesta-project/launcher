@@ -23,6 +23,7 @@ import { Card as Panel } from '../settings/parts';
 import { ServerErrorNote } from './parts';
 import { RemovedServersPanel } from './host-removed';
 import { StoragePanel } from './host-storage';
+import { HostUpdatesPanel } from './host-updates';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
 import { hostHas } from '../../features/servers/host-removed';
 import { SettingsColumns } from './settings-parts';
@@ -65,6 +66,8 @@ function HostSettingsContent(props: { host: VestaHost }) {
   /** Machines with Host access, for owners and anyone given part of it. */
   const canOpenAccess = () => !!info()?.capabilities.includes('host-access')
     && (owner() || ['host.access.manage', 'host.memberships.manage', 'host.presets.manage'].some((ability) => info()?.hostCapabilities?.includes(ability)));
+  /** Owners or collaborators explicitly delegated `host.updates.manage`. */
+  const canManageUpdates = () => owner() || !!info()?.hostCapabilities?.includes('host.updates.manage');
   /** Bumped when a restore or delete changes what the machine stores, so Storage reads again. */
   const [changes, setChanges] = createSignal(0, { name: 'host-settings:changes' });
 
@@ -272,6 +275,8 @@ function HostSettingsContent(props: { host: VestaHost }) {
               </Show>
             </Panel>
           </Show>
+
+          <HostUpdatesPanel hostId={id()} canManage={canManageUpdates()} />
 
           <Show when={owner()}>
             <RemovedServersPanel hostId={id()} onChanged={() => { setChanges((count) => count + 1); void refreshServers(); }} />

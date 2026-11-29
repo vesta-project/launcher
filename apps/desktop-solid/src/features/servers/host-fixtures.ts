@@ -550,5 +550,71 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       measuring = clock.now() + 5000;
       return { measuring: true };
     },
+    updateStatus: async (hostId) => {
+      await need(hostId);
+      return {
+        currentVersion: '0.1.0',
+        configured: true,
+        policy: { channel: 'stable', mode: 'stage_and_notify', autoStage: true },
+        phase: { phase: 'idle' },
+        available: null,
+        pendingSupervisors: [],
+        lastCheckedAtMs: clock.now(),
+        lastError: null,
+        lastOutcome: null,
+      };
+    },
+    updateCheck: async (hostId) => {
+      await need(hostId);
+      return {
+        currentVersion: '0.1.0',
+        configured: true,
+        policy: { channel: 'stable', mode: 'stage_and_notify', autoStage: true },
+        phase: { phase: 'idle' },
+        available: null,
+        pendingSupervisors: [],
+        lastCheckedAtMs: clock.now(),
+        lastError: null,
+        lastOutcome: null,
+      };
+    },
+    updateApply: async (hostId) => {
+      await need(hostId);
+      return {
+        currentVersion: '0.1.0',
+        configured: true,
+        policy: { channel: 'stable', mode: 'stage_and_notify', autoStage: true },
+        phase: { phase: 'idle' },
+        available: null,
+        pendingSupervisors: [],
+        lastCheckedAtMs: clock.now(),
+        lastError: null,
+        lastOutcome: null,
+      };
+    },
+    updateCancel: async (hostId) => {
+      await need(hostId);
+      return {
+        currentVersion: '0.1.0',
+        configured: true,
+        policy: { channel: 'stable', mode: 'stage_and_notify', autoStage: true },
+        phase: { phase: 'idle' },
+        available: null,
+        pendingSupervisors: [],
+        lastCheckedAtMs: clock.now(),
+        lastError: null,
+        lastOutcome: null,
+      };
+    },
+    updatePolicy: async (hostId, body) => {
+      await need(hostId);
+      return {
+        channel: body.channel ?? 'stable',
+        mode: body.mode ?? 'stage_and_notify',
+        autoStage: body.autoStage ?? true,
+        window: body.window ?? null,
+        supervisorRestartPolicy: body.supervisorRestartPolicy ?? null,
+      };
+    },
   };
 }
