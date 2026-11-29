@@ -248,6 +248,15 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                         <p>{t('vesta-server.updates.up-to-date')}</p>
                       </Match>
                     </PhaseSwitch>
+                    <Show when={phase().phase === 'idle' && !rollback() && current().lastError}>
+                      {(reason) => (
+                        <p data-vesta="server-muted">
+                          {reason() === 'update_rollback_refused'
+                            ? t('vesta-server.updates.release-already-used')
+                            : t('vesta-server.updates.failed', { reason: reason() })}
+                        </p>
+                      )}
+                    </Show>
                     <Show when={phase().phase === 'idle' && current().pendingSupervisors.length > 0}>
                       <p data-vesta="server-muted">
                         {t('vesta-server.updates.pending-supervisors', { count: current().pendingSupervisors.length })}
@@ -261,7 +270,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                       </Button>
                     </Show>
                     <Show when={props.canManage && phase().phase === 'idle' && available()}>
-                      <Button size="sm" disabled={busy() !== null} onClick={() => void applyNow()}>
+                      <Button size="sm" disabled={busy() !== null || current().lastError === 'update_rollback_refused'} onClick={() => void applyNow()}>
                         {t('vesta-server.updates.apply')}
                       </Button>
                     </Show>

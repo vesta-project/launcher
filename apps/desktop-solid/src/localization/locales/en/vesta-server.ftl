@@ -350,6 +350,8 @@ vesta-server-updates-staging = Downloading and verifying v{ $version }...
 vesta-server-updates-preparing = Preparing v{ $version }. Waiting for active jobs to finish.
 vesta-server-updates-cutover = Updating Vesta to v{ $version } and reconnecting…
 vesta-server-updates-completed = Updated to v{ $version }.
+vesta-server-updates-failed = The update couldn’t finish. ({ $reason })
+vesta-server-updates-release-already-used = This release has already been installed on this Host. Check for a newer release.
 vesta-server-updates-rolled-back = Update to v{ $failed } failed. Vesta returned to v{ $active }.
 vesta-server-updates-pending-supervisors =
     { $count ->

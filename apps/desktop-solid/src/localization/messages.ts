@@ -4257,6 +4257,8 @@ export const messageIds = [
   "vesta-server.updates.preparing",
   "vesta-server.updates.cutover",
   "vesta-server.updates.completed",
+  "vesta-server.updates.failed",
+  "vesta-server.updates.release-already-used",
   "vesta-server.updates.rolled-back",
   "vesta-server.updates.pending-supervisors",
   "vesta-server.updates.channel",
