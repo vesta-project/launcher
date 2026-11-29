@@ -72,11 +72,11 @@
   }
 
   :where([data-vesta='library-card-slot']) {
-    --drop-ring-color: var(--vesta-color-media-text, #fff);
-    --drop-tint: color-mix(in oklab, var(--vesta-color-media-shade, #181818) 26%, transparent);
-    --drop-pill-tone: var(--vesta-color-media-shade, #181818);
-    --drop-pill-bg: linear-gradient(var(--drop-pill-tone), var(--drop-pill-tone)), #181818;
-    --drop-pill-text: var(--vesta-color-media-text, #fff);
+    --drop-ring-color: var(--vesta-color-media-text);
+    --drop-tint: color-mix(in oklab, var(--vesta-color-media-shade) 26%, transparent);
+    --drop-pill-tone: var(--vesta-color-media-shade);
+    --drop-pill-bg: linear-gradient(var(--drop-pill-tone), var(--drop-pill-tone)), var(--vesta-color-media-shade);
+    --drop-pill-text: var(--vesta-color-media-text);
 
     inline-size: 100%;
     max-inline-size: 200px;

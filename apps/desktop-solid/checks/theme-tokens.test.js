@@ -8,7 +8,7 @@ const root = resolve(import.meta.dir, '..');
 const exceptions = {
   'src/pages/library/library-page.css': {
     reason: 'User-selected folder hue and colour-picker swatches; not theme chrome.',
-    values: ['hsl(var(--library-folder-hue) 45% 55% / 14%)', 'hsl(var(--library-folder-hue) 25% 5% / 22%)', 'hsl(var(--library-folder-hue) 25% 5% / 74%)', 'hsl(var(--library-folder-hue) 25% 5% / 92%)', 'hsl(var(--library-folder-hue, 205) 45% 50%)', 'hsl(var(--library-folder-swatch) 65% 75% / 65%)', 'hsl(var(--library-folder-swatch) 55% 55% / 75%)'],
+    values: ['hsl(var(--library-folder-hue, 205) 45% 50%)', 'hsl(var(--library-folder-swatch) 65% 75% / 65%)', 'hsl(var(--library-folder-swatch) 55% 55% / 75%)', 'hsl(var(--library-folder-hue) 45% 50%)'],
   },
   'src/pages/browse/browse.css': {
     reason: 'Artwork placeholder uses the project-provided hue.',
@@ -29,6 +29,10 @@ const exceptions = {
   'src/pages/settings/sections/storage.css': {
     reason: 'Data series lightness/chroma are public theme tokens; hue identifies content.',
     values: ['oklch(var(--vesta-data-lightness) var(--vesta-data-chroma) var(--part-hue, 200))'],
+  },
+  'ui/components/colour-picker/colour-picker.css': {
+    reason: 'The shade square and hue strip must show the true colour spectrum.',
+    values: ['#000', '#fff', '#f00', '#ff0', '#0f0', '#0ff', '#00f', '#f0f'],
   },
   'src/pages/settings/sections/appearance.css': {
     reason: 'Hue slider must display the editable colour spectrum.',

@@ -99,8 +99,8 @@
     --colour-picker-swatch-size: 22px;
     --colour-picker-handle-size: 14px;
     --colour-picker-handle-radius: var(--vesta-radius-full);
-    --colour-picker-handle-ring: #fff;
-    --colour-picker-handle-outline: rgb(0 0 0 / 40%);
+    --colour-picker-handle-ring: var(--vesta-color-media-text);
+    --colour-picker-handle-outline: color-mix(in oklab, var(--vesta-color-media-shade) 40%, transparent);
     --colour-picker-surface-radius: var(--vesta-radius-sm);
   }
 
