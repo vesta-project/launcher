@@ -150,9 +150,14 @@ impl Client {
     async fn icon_mutate(&self, bytes: Option<Vec<u8>>, intent: &str) -> Result<()> {
         let key = self.intent_key(intent)?;
         // A fresh read captures the validator natively. A concurrent edit is a 412, never retried.
-        let current = self.icon_read("/api/v3/manage/server/icon").await?;
+        let mut current = self.icon_read("/api/v3/manage/server/icon").await?;
         if bytes.is_none() && current.is_none() {
-            return Ok(());
+            current = match self.icon_read("/api/v3/manage/server/game-icon").await {
+                Ok(Some(icon)) => Some(icon),
+                Ok(None) => return Ok(()),
+                Err(e) if e.reason.as_deref() == Some("not_implemented") => return Ok(()),
+                Err(e) => return Err(e),
+            };
         }
         let mut headers = HeaderMap::new();
         match current {

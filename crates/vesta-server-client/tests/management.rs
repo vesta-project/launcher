@@ -582,6 +582,7 @@ struct State {
     once: HashMap<(String, String), (u16, Value)>,
     calls: Vec<Call>,
     icon: Option<Vec<u8>>,
+    game_icon: Option<Vec<u8>>,
     icon_conflict: bool,
 }
 struct Agent {
@@ -699,6 +700,15 @@ async fn route(
             .body(Body::from("abc"))
             .unwrap());
     }
+    if let ("/api/v3/manage/server/game-icon", Some(icon)) = (path.as_str(), &state.game_icon) {
+        assert_eq!(method, "GET");
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        return Ok(Response::builder()
+            .header("content-type", "image/png")
+            .header("etag", format!("\"{}\"", leaf_fingerprint(icon)))
+            .body(Body::from(icon.clone()))
+            .unwrap());
+    }
     if path == "/api/v3/manage/server/icon" {
         assert_eq!(req.headers()["authorization"], "Bearer session");
         let etag = state
@@ -731,6 +741,13 @@ async fn route(
                 ))
                 .unwrap());
         }
+        let etag = if method == "DELETE" {
+            etag.or_else(|| {
+                state.game_icon.as_ref().map(|icon| format!("\"{}\"", leaf_fingerprint(icon)))
+            })
+        } else {
+            etag
+        };
         match &etag {
             Some(tag) => assert_eq!(req.headers()["if-match"], tag.as_str()),
             None => assert_eq!(req.headers()["if-none-match"], "*"),
@@ -742,6 +759,7 @@ async fn route(
         } else {
             assert_eq!(method, "DELETE");
             state.icon = None;
+            state.game_icon = None;
         }
         return Ok(Response::new(Body::from(
             json!({"api_version":"3","data":{"ok":true}}).to_string(),

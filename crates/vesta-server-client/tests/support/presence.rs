@@ -202,6 +202,23 @@ async fn branding_and_icon_binary_routes_use_native_conditions_and_allowlisted_d
     );
 }
 #[tokio::test]
+async fn clearing_a_manual_icon_uses_the_game_icon_validator() {
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let png = b"\x89PNG\r\n\x1a\nmanual";
+    a.state.lock().unwrap().game_icon = Some(png.to_vec());
+    assert_eq!(a.client.display_icon().await.unwrap(), Some(STANDARD.encode(png)));
+    a.client.icon_clear("clear-manual-icon").await.unwrap();
+    assert!(a.client.display_icon().await.unwrap().is_none());
+    assert_eq!(
+        a.calls("/api/v3/manage/server/icon")
+            .iter()
+            .filter(|call| call.method == "DELETE")
+            .count(),
+        1
+    );
+}
+#[tokio::test]
 async fn pagination_has_a_four_page_budget_and_snapshot_detail_matches_agent() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;

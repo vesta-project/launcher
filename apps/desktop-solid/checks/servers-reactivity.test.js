@@ -134,6 +134,39 @@ test('manual server refresh coalesces across views and never resurrects a remove
   check.expectNoDiagnostics(artifact);
 });
 
+test('a pending icon read cannot overwrite a saved upload or clear', async () => {
+  const check = await harness();
+  for (const [id, png] of [['icon-upload', 'uploaded'], ['icon-clear', null]]) {
+    expect(check.untrack(() => check.serverIcon(id))).toBeNull();
+    await waitForReactive(check, () => check.iconReplies.length === 1, 'icon read');
+    check.setServerIcon(id, png);
+    check.iconReplies.shift()('older-icon');
+    await settleReactive(check);
+    expect(check.untrack(() => check.serverIcon(id))).toBe(png && `data:image/png;base64,${png}`);
+    await check.removeServer(id);
+  }
+});
+
+test('refresh shows an external icon replacement and then removal', async () => {
+  const check = await harness();
+  const id = 'icon-file-changes';
+  const snapshot = { connection: { id }, state: { phase: 'unreachable' } };
+  check.putSnapshot(snapshot);
+  check.setServerIcon(id, 'previous');
+  check.flush();
+  for (const png of ['replacement', null]) {
+    const refreshing = check.refreshServer(id);
+    await waitForReactive(check, () => check.replies.length === 1, 'status read');
+    check.replies.shift().resolve({ ...snapshot });
+    await waitForReactive(check, () => check.iconReplies.length === 1, 'icon read');
+    check.iconReplies.shift()(png);
+    await refreshing;
+    check.flush();
+    expect(check.untrack(() => check.serverIcon(id))).toBe(png && `data:image/png;base64,${png}`);
+  }
+  await check.removeServer(id);
+});
+
 async function buildHarness() {
   const connectionIdPath = fileURLToPath(new URL('../src/features/servers/connection-id.ts', import.meta.url));
   const readStatePath = fileURLToPath(new URL('../src/features/servers/read-state.ts', import.meta.url));
@@ -152,7 +185,8 @@ async function buildHarness() {
         export const replies = [];
         export const refreshCalls = [];
         export const listReplies = [];
-        const api = { list: async () => listReplies.shift()?.() ?? [], onChanged: () => () => {}, subscribe: async () => { counts.opened++; return () => counts.closed++; }, snapshot: (id, refresh, background) => { refreshCalls.push({ id, refresh, ...(background ? { background } : {}) }); return new Promise((resolve, reject) => replies.push({ resolve, reject })); }, remove: async () => {} };
+        export const iconReplies = [];
+        const api = { list: async () => listReplies.shift()?.() ?? [], onChanged: () => () => {}, subscribe: async () => { counts.opened++; return () => counts.closed++; }, snapshot: (id, refresh, background) => { refreshCalls.push({ id, refresh, ...(background ? { background } : {}) }); return new Promise((resolve, reject) => replies.push({ resolve, reject })); }, icon: () => new Promise(resolve => iconReplies.push(resolve)), remove: async () => {} };
         export const serversApi = async () => api;
       ` }));
       build.onResolve({ filter: /^vesta-server-reactivity-check$/ }, () => ({ path: 'check', namespace: 'server-check' }));
@@ -166,10 +200,11 @@ async function buildHarness() {
         export { serverConsoleView, toLogEntries } from ${JSON.stringify(fileURLToPath(new URL('../src/features/servers/console-view.ts', import.meta.url)))};
         import { useServerTopic } from ${JSON.stringify(storePath)};
         export { refreshServer, refreshServers, serverRefreshing, putSnapshot, serverSnapshot, removeServer, putPlayers, serverPlayers, useServerRoster, putOperations, serverOperations, serverCommand, useServerSync, useServerStatusSync } from ${JSON.stringify(storePath)};
+        export { serverIcon, setServerIcon } from ${JSON.stringify(storePath)};
         export { setActiveAccount } from ${JSON.stringify(fileURLToPath(new URL('../src/features/accounts/accounts.ts', import.meta.url)))};
         export { serverResource, readServerResource, useServerResource, applyResourceChanges, resourceEditor } from ${JSON.stringify(fileURLToPath(new URL('../src/features/servers/resources.ts', import.meta.url)))};
         import { counts } from ${JSON.stringify(servicePath)};
-        export { counts, replies, refreshCalls, listReplies } from ${JSON.stringify(servicePath)};
+        export { counts, replies, refreshCalls, listReplies, iconReplies } from ${JSON.stringify(servicePath)};
         export { captureArtifact, expectNoDiagnostics };
         export function scenario(assert) {
           const owner = createRoot(dispose => {

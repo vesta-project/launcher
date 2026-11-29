@@ -38,4 +38,10 @@ describe('server branding fixtures', () => {
     await expect(api.renameDevice('fixture-survival', 'd-rae', 'Other', 'd2')).rejects.toMatchObject({ code: 'forbidden' });
     await expect(api.renameDevice('fixture-survival', 'd-self', 'x'.repeat(65), 'd3')).rejects.toMatchObject({ code: 'invalid_input' });
   });
+  test('clearing a manual icon hides it without an earlier upload', async () => {
+    const api = createFixtureServers({ latencyMs: 0 });
+    expect(await api.icon('fixture-survival')).not.toBeNull();
+    await api.clearIcon('fixture-survival', 'clear-manual');
+    expect(await api.icon('fixture-survival')).toBeNull();
+  });
 });

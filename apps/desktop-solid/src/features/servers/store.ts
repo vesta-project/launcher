@@ -84,9 +84,13 @@ export function refreshServer(id: ConnectionId, background = false): Promise<voi
   }
   const previous = untrack(() => snapshots.get(id));
   const request = serverCommand((client) => client.snapshot(id, true, background))
-    .then((snapshot) => {
+    .then(async (snapshot) => {
       const current = untrack(() => snapshots.get(id));
-      if (refreshes.get(id) === request && current && current === previous) putSnapshot(snapshot);
+      if (refreshes.get(id) !== request || !current) return;
+      if (current === previous) putSnapshot(snapshot);
+      if (!background && untrack(() => icons.get(id)) !== undefined) {
+        await loadServerIcon(id, false);
+      }
     })
     .finally(() => {
       if (refreshes.get(id) === request) {
@@ -288,15 +292,25 @@ export async function removeServer(id: ConnectionId) {
 
 /** Custom server icons as PNG data URLs: undefined until loaded, null when unset or unreadable. */
 const icons = keyed<string | null | undefined>('serverIcon', () => undefined);
-const iconRequests = new Set<ConnectionId>();
+const iconRequests = new Map<ConnectionId, symbol>();
 const ICON_RETRY_MS = 60_000;
 
-async function loadServerIcon(id: ConnectionId) {
+async function loadServerIcon(id: ConnectionId, retry = true) {
+  if (iconRequests.has(id)) return;
+  const request = Symbol();
+  iconRequests.set(id, request);
   try {
-    setServerIcon(id, await serverCommand((client) => client.icon(id)));
+    const png = await serverCommand((client) => client.icon(id));
+    if (iconRequests.get(id) === request) setServerIcon(id, png);
   } catch {
-    setServerIcon(id, null);
+    if (iconRequests.get(id) !== request) return;
+    if (!retry) {
+      iconRequests.delete(id);
+      return;
+    }
+    icons.update(id, () => null);
     setTimeout(() => {
+      if (iconRequests.get(id) !== request) return;
       iconRequests.delete(id);
       icons.update(id, () => undefined);
     }, ICON_RETRY_MS);
@@ -306,10 +320,7 @@ async function loadServerIcon(id: ConnectionId) {
 /** The server's current icon, with artwork supplied by the caller when absent. */
 export function serverIcon(id: ConnectionId): string | null {
   const value = icons.get(id);
-  if (value === undefined && !iconRequests.has(id)) {
-    iconRequests.add(id);
-    void loadServerIcon(id);
-  }
+  if (value === undefined) void loadServerIcon(id);
   return value ?? null;
 }
 
@@ -317,6 +328,7 @@ export function serverIcon(id: ConnectionId): string | null {
 export const serverLauncherIcon = serverIcon;
 
 export function setServerIcon(id: ConnectionId, pngBase64: string | null) {
+  iconRequests.delete(id);
   icons.update(id, () => pngBase64 ? `data:image/png;base64,${pngBase64}` : null);
 }
 

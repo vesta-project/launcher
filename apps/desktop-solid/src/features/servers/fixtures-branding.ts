@@ -76,7 +76,9 @@ export function createBrandingFixtures(host: BrandingHost) {
       icons.set(id, pngBase64);
     },
     async clearIcon(id: ConnectionId, _intentId: string) {
-      await host.wait(); host.requireCapability(host.server(id), 'config.edit'); icons.delete(id);
+      await host.wait(); host.requireCapability(host.server(id), 'config.edit');
+      replacedGameIcons.add(id);
+      icons.delete(id);
     },
     async devices(id: ConnectionId) {
       return (await host.devices(id)).map((d) => ({ ...d, name: names.get(id)?.get(d.id) ?? d.name }));
