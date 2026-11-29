@@ -150,10 +150,11 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
             const phase = () => current().phase;
             const available = () => current().available;
             const outcome = () => current().lastOutcome;
+            const rolledBack = () => outcome()?.state === 'rolled_back';
 
             return (
               <div data-vesta="host-updates">
-                <Show when={outcome()?.state === 'rolled_back' && outcome()?.failedVersion}>
+                <Show when={rolledBack() && outcome()?.failedVersion}>
                   <p data-vesta="server-muted" class="server-panel-note">
                     {t('vesta-server.updates.rolled-back', {
                       failed: outcome()!.failedVersion!,
@@ -220,9 +221,11 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                   <Show
                     when={available()}
                     fallback={
-                      <p data-vesta="server-muted" class="server-panel-note">
-                        {t('vesta-server.updates.up-to-date')}
-                      </p>
+                      <Show when={!rolledBack()}>
+                        <p data-vesta="server-muted" class="server-panel-note">
+                          {t('vesta-server.updates.up-to-date')}
+                        </p>
+                      </Show>
                     }
                   >
                     {(avail) => (
