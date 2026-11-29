@@ -21,6 +21,7 @@ import { ServerErrorNote } from './parts';
 import './host-updates.css';
 
 const ACTIVE_POLL_MS = 1000;
+const SUPERVISOR_POLL_MS = 5000;
 
 export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) {
   const [status, setStatus] = createSignal<HostUpdateStatus | null>(null, { name: 'host-updates:status' });
@@ -49,11 +50,19 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
 
   onSettled(() => void load());
 
-  createEffect(() => isActivePhase(), (active) => {
-    if (!active) return;
-    const timer = setInterval(() => void load(), ACTIVE_POLL_MS);
-    return () => clearInterval(timer);
-  });
+  createEffect(
+    () => {
+      if (isActivePhase()) return ACTIVE_POLL_MS;
+      return status()?.pendingSupervisors.length ? SUPERVISOR_POLL_MS : 0;
+    },
+    (interval) => {
+      if (!interval) return;
+      const timer = setInterval(() => {
+        if (isActivePhase() || !busy()) void load();
+      }, interval);
+      return () => clearInterval(timer);
+    },
+  );
 
   const checkNow = async () => {
     if (busy() || !props.canManage) return;
