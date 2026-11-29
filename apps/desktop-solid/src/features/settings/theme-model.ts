@@ -1,3 +1,5 @@
+import type { Scheme, ThemeModes } from './theme-roles';
+
 /** New rewrite contract. No legacy theme IDs, CSS selectors, or theme_data conversion. */
 export const themeFields = {
   theme_id: "id",
@@ -285,9 +287,13 @@ export function weightTokens(weight: string, spaceUnit: string): Record<string, 
 export const themePresets: {
   id: string;
   name: string;
+  modes: ThemeModes;
+  defaultMode: Scheme;
   definition: ThemeDefinition;
   values: ThemeValues;
 }[] = themeDefinitions.map((definition) => ({
+  modes: 'both',
+  defaultMode: 'dark',
   id: definition.id,
   name: definition.name,
   definition,

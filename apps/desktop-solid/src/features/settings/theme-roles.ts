@@ -1,0 +1,227 @@
+import { clampContrast, composite, fullHex, mix, onColor } from './theme-colors';
+
+export type Scheme = 'light' | 'dark';
+export type ThemeModes = Scheme | 'both';
+export type Finish = 'glass' | 'frosted' | 'flat';
+export type Pattern = 'none' | 'grain' | 'tiles';
+type Bevel = 'flat' | 'soft' | 'classic' | 'pixel' | 'none';
+type Rail = 'transparent' | 'solid' | 'content';
+
+export interface ThemeColors {
+  frame: string;
+  paper: string;
+  ink: string;
+  accent: string;
+}
+
+export interface ThemeShape {
+  corners?: 'square' | 'soft' | 'round';
+  bevel?: Bevel;
+  border?: number;
+  frameInset?: number;
+  boardEdgeWidth?: number;
+  rail?: Rail;
+  finish?: Finish;
+}
+
+export const colorRoles = [
+  'frame', 'frame-ink', 'board', 'sidebar', 'card', 'raised', 'raised-hover', 'well', 'track',
+  'thumb', 'selected', 'selected-ink', 'hover', 'placeholder', 'line', 'line-strong', 'ink',
+  'ink-muted', 'ink-faint', 'accent', 'accent-hover', 'accent-ink', 'on-accent', 'focus', 'overlay',
+  'tooltip', 'danger', 'warning', 'success', 'info', 'on-danger', 'on-warning', 'on-success',
+  'on-info', 'danger-ink', 'warning-ink', 'success-ink', 'info-ink', 'art-scrim', 'rail-ink',
+  'titlebar', 'rail', 'rail-edge', 'board-edge', 'selected-border',
+] as const;
+type ColorRole = (typeof colorRoles)[number];
+
+export type RoleOverrides = Partial<Record<ColorRole, string>> & {
+  'frame-pattern'?: Pattern;
+  'art-backdrop'?: 'on' | 'off';
+};
+
+export interface ThemeVariant {
+  colors?: Partial<ThemeColors>;
+  roles?: RoleOverrides;
+}
+
+export interface ThemeRecipe {
+  colors: ThemeColors;
+  shape?: Omit<ThemeShape, 'finish'>;
+  finish?: Finish;
+  modes?: ThemeModes;
+  defaultMode?: Scheme;
+  light?: ThemeVariant;
+  dark?: ThemeVariant;
+  roles?: RoleOverrides;
+  fonts?: { ui: 'system' | 'tahoma' };
+}
+
+/** Also used by theme lists to choose each theme's initial preview scheme. */
+export function themeModes(recipe: ThemeRecipe): { modes: ThemeModes; defaultMode: Scheme } {
+  const modes = recipe.modes ?? (recipe.light && !recipe.dark ? 'light' : recipe.dark && !recipe.light ? 'dark' : 'both');
+  return { modes, defaultMode: modes === 'both' ? recipe.defaultMode ?? 'dark' : modes };
+}
+
+export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(recipe).defaultMode) {
+  const { modes } = themeModes(recipe);
+  const variant = recipe[modes === 'both' ? scheme : modes];
+  const result = resolveRoles(
+    { ...recipe.colors, ...variant?.colors },
+    { ...recipe.shape, finish: recipe.finish },
+    { ...recipe.roles, ...variant?.roles },
+    modes === 'both' ? scheme : modes,
+  );
+  if (recipe.fonts?.ui === 'tahoma') {
+    result.tokens['--vesta-font-sans'] = 'Tahoma, "MS Sans Serif", Arial, sans-serif';
+  }
+  return result;
+}
+
+function bevelEdges(bevel: Bevel, raised: string, line: string, border: number): [string, string] {
+  const stroke = `inset 0 0 0 ${Math.min(border, 1)}px ${line}`;
+  switch (bevel) {
+    case 'none': return ['none', 'none'];
+    case 'flat': return [stroke, stroke];
+    case 'soft': return [`${stroke}, 0 1px 2px #0003`, `${stroke}, inset 0 1px 2px #0003`];
+    case 'classic': {
+      const highlight = mix(raised, '#fff', 0.7);
+      const shadow = mix(raised, '#000', 0.4);
+      const innerLight = mix(raised, '#fff', 0.25);
+      const innerDark = mix(raised, '#000', 0.24);
+      return [
+        `inset 1px 1px ${highlight}, inset -1px -1px ${shadow}, inset 2px 2px ${innerLight}, inset -2px -2px ${innerDark}`,
+        `inset 1px 1px ${innerDark}, inset -1px -1px ${highlight}, inset 2px 2px ${shadow}, inset -2px -2px ${innerLight}`,
+      ];
+    }
+    case 'pixel': return [
+      `inset 0 -3px #0005, inset 0 2px #fff3, 0 0 0 2px ${line}`,
+      `inset 0 3px #0005, inset 0 -2px #fff3, 0 0 0 2px ${line}`,
+    ];
+  }
+}
+
+/** Derive concrete roles and the CSS token aliases used by the current UI. */
+export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme) {
+  const color = (key: ColorRole, fallback: string) => overrides[key] ?? fallback;
+  const deep = scheme === 'dark' ? '#000000' : '#ffffff';
+  const finish = shape.finish ?? 'glass';
+  const frame = color('frame', base.frame);
+  const paper = base.paper;
+  const accent = color('accent', base.accent);
+  const sourceInk = color('ink', base.ink);
+  const board = color('board', paper);
+  const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
+  const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
+  const boardSurface = composite(board, frame, boardAlpha / 255);
+  const card = color('card', mix(paper, sourceInk, 0.04));
+  const raised = color('raised', mix(paper, sourceInk, 0.09));
+  const raisedHover = color('raised-hover', mix(paper, sourceInk, 0.14));
+  const well = color('well', mix(paper, deep, 0.28));
+  const sidebar = color('sidebar', mix(paper, frame, 0.55));
+  const overlay = color('overlay', mix(raised, accent, 0.08));
+  const tooltip = color('tooltip', mix(raised, accent, 0.14));
+  const textSurfaces = [paper, card, boardSurface, sidebar, raised, raisedHover, well];
+  const ink = color('ink', clampContrast(sourceInk, 4.5, ...textSurfaces));
+  const line = color('line', clampContrast(mix(paper, sourceInk, 0.12), 1.4, paper));
+  const lineStrong = color('line-strong', clampContrast(mix(paper, sourceInk, 0.24), 1.4, paper));
+  const selected = color('selected', mix(paper, accent, 0.22));
+  const accentInk = color('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface));
+  const onAccent = color('on-accent', onColor(accent));
+  const railStyle = shape.rail ?? 'transparent';
+  const titlebar = color('titlebar', railStyle === 'transparent' ? 'transparent' : frame);
+  const rail = color('rail', railStyle === 'content' ? boardPaint : titlebar);
+  const splitFrame = fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
+  const frameInk = color('frame-ink', clampContrast(ink, 4.5, titlebar === 'transparent' ? frame : titlebar));
+  const railSurface = rail === 'transparent' ? frame : rail === boardPaint ? boardSurface : rail;
+  const railInk = color('rail-ink', clampContrast(frameInk, 4.5, railSurface));
+  const pattern = overrides['frame-pattern'] ?? 'none';
+  const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
+  const border = shape.border ?? 1;
+  const [raisedEdge, sunkenEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border);
+  const radius = shape.corners === 'square' ? 0 : shape.corners === 'round' ? 1.5 : 1;
+  const danger = color('danger', '#c83935');
+  const warning = color('warning', '#e5a512');
+  const success = color('success', '#258858');
+  const info = color('info', accent);
+  const roles = {
+    danger, warning, success, info,
+    'danger-ink': color('danger-ink', clampContrast(danger, 4.5, paper)),
+    'warning-ink': color('warning-ink', clampContrast(warning, 4.5, paper)),
+    'success-ink': color('success-ink', clampContrast(success, 4.5, paper)),
+    'info-ink': color('info-ink', clampContrast(info, 4.5, paper)),
+    'on-danger': color('on-danger', onColor(danger)), 'on-warning': color('on-warning', onColor(warning)),
+    'on-success': color('on-success', onColor(success)), 'on-info': color('on-info', onColor(info)),
+    frame, 'frame-ink': frameInk, board: boardPaint, sidebar, card, raised, 'raised-hover': raisedHover, well,
+    track: color('track', clampContrast(mix(paper, sourceInk, 0.18), 1.4, paper, card)),
+    thumb: color('thumb', mix(paper, sourceInk, 0.92)),
+    selected, 'selected-ink': color('selected-ink', clampContrast(ink, 4.5, selected)),
+    hover: color('hover', mix(paper, sourceInk, 0.06)),
+    placeholder: color('placeholder', mix(paper, sourceInk, 0.1)),
+    line, 'line-strong': lineStrong, ink,
+    'ink-muted': color('ink-muted', clampContrast(mix(ink, paper, 0.32), 4.5, ...textSurfaces)),
+    'ink-faint': color('ink-faint', clampContrast(mix(ink, paper, 0.52), 3, ...textSurfaces)),
+    accent, 'accent-hover': color('accent-hover', clampContrast(mix(accent, onAccent, 0.08), 4.5, onAccent)),
+    'accent-ink': accentInk, 'on-accent': onAccent, focus: color('focus', accentInk),
+    overlay, tooltip, 'art-scrim': color('art-scrim', '#000000'),
+    'frame-pattern': pattern, 'art-backdrop': artBackdrop, 'edge-raised': raisedEdge, 'edge-sunken': sunkenEdge,
+    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', 'transparent'),
+    'board-edge': color('board-edge', line), 'selected-border': color('selected-border', line),
+  } satisfies Record<ColorRole | 'frame-pattern' | 'art-backdrop' | 'edge-raised' | 'edge-sunken', string>;
+  const tokens: Record<string, string> = {
+    ...Object.fromEntries(colorRoles.map((key) => [`--vesta-color-${key}`, roles[key]])),
+    '--vesta-color-canvas': frame,
+    '--vesta-color-canvas-fill': frame,
+    '--vesta-color-chrome': frame,
+    '--vesta-color-panel': boardPaint,
+    '--vesta-color-surface': paper,
+    '--vesta-color-surface-sunken': well,
+    '--vesta-color-surface-raised': raised,
+    '--vesta-color-fill': roles.hover,
+    '--vesta-color-fill-hover': mix(paper, sourceInk, 0.12),
+    '--vesta-color-fill-active': mix(paper, sourceInk, 0.16),
+    '--vesta-color-text': ink,
+    '--vesta-color-text-muted': roles['ink-muted'],
+    '--vesta-color-text-subtle': roles['ink-faint'],
+    '--vesta-color-selected-text': roles['selected-ink'],
+    '--vesta-color-accent-text': accentInk,
+    '--vesta-color-accent-active': clampContrast(mix(accent, onAccent, 0.14), 4.5, onAccent),
+    '--vesta-color-accent-border': accentInk,
+    '--vesta-color-overlay-text': clampContrast(ink, 4.5, overlay),
+    '--vesta-color-tooltip-text': clampContrast(ink, 4.5, tooltip),
+    '--vesta-color-border': line,
+    '--vesta-color-border-strong': lineStrong,
+    '--vesta-color-media-shade': roles['art-scrim'],
+    '--vesta-board-edge-width': `${shape.boardEdgeWidth ?? 1}px`,
+    '--vesta-frame-inset': `${shape.frameInset ?? 16}px`,
+    '--vesta-frame-gutter': 'transparent',
+    '--vesta-rail-fillet': splitFrame ? 'none' : '""',
+    '--vesta-board-gutter-corners': splitFrame ? '""' : 'none',
+    '--vesta-border-width': `${border}px`,
+    '--vesta-radius-factor': String(radius),
+    '--vesta-radius-sm': `${4 * radius}px`,
+    '--vesta-radius-md': `${6 * radius}px`,
+    '--vesta-radius-lg': `${8 * radius}px`,
+    '--vesta-radius-xl': `${12 * radius}px`,
+    '--vesta-radius-control': `${6 * radius}px`,
+    '--vesta-radius-container': `${8 * radius}px`,
+    '--vesta-radius-full': radius === 0 ? '0px' : '9999px',
+    '--vesta-edge-raised': raisedEdge,
+    '--vesta-edge-sunken': sunkenEdge,
+    '--vesta-edge-selected': sunkenEdge,
+    '--vesta-control-edge-raised': raisedEdge,
+    '--vesta-control-edge-sunken': sunkenEdge,
+    '--vesta-control-raised': raised,
+    '--vesta-switch-track': roles.track,
+    '--vesta-switch-thumb': roles.thumb,
+    '--vesta-art-backdrop-opacity': artBackdrop === 'off' ? '0' : '0.55',
+  };
+  for (const tone of ['danger', 'warning', 'success', 'info'] as const) {
+    const ink = roles[`${tone}-ink`];
+    const on = roles[`on-${tone}`];
+    tokens[`--vesta-color-${tone}-text`] = ink;
+    tokens[`--vesta-color-${tone}-border`] = ink;
+    tokens[`--vesta-color-${tone}-hover`] = clampContrast(mix(roles[tone], on, 0.08), 4.5, on);
+    tokens[`--vesta-color-${tone}-active`] = clampContrast(mix(roles[tone], on, 0.14), 4.5, on);
+  }
+  return { roles, tokens };
+}

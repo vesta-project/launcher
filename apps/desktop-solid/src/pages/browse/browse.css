@@ -382,7 +382,7 @@
     overflow: hidden;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-surface-raised);
+    background: var(--vesta-color-card, var(--vesta-color-surface-raised));
     container: browse-card / inline-size;
     content-visibility: auto;
     contain-intrinsic-size: auto 9.5rem;
@@ -402,7 +402,7 @@
     border-color: var(--vesta-color-border-strong);
     background: color-mix(
       in oklab,
-      var(--vesta-color-surface-raised),
+      var(--vesta-color-card, var(--vesta-color-surface-raised)),
       var(--vesta-color-state-mix) var(--vesta-state-hover)
     );
   }

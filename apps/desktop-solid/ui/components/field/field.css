@@ -69,6 +69,7 @@
     border: var(--vesta-border-width) solid var(--field-border-color);
     border-radius: var(--field-radius);
     background: var(--field-bg);
+    box-shadow: var(--vesta-control-edge-sunken, none);
     color: var(--field-fg);
     font-size: var(--field-font-size);
     transition: border-color var(--vesta-duration-fast) var(--vesta-ease-standard);

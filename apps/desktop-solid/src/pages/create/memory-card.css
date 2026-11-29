@@ -7,7 +7,7 @@
     padding: 12px;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-lg);
-    background: var(--vesta-color-surface);
+    background: var(--vesta-color-card, var(--vesta-color-surface));
   }
   :where([data-vesta="install-memory-card"]) > header {
     display: flex;

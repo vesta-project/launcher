@@ -33,6 +33,13 @@
     --titlebar-inset-start: 78px;
   }
 
+  :where([data-vesta-theme-contract='2'] [data-vesta='titlebar']) {
+    --vesta-color-text: var(--vesta-color-frame-ink);
+    --vesta-color-text-muted: var(--vesta-color-frame-ink);
+    --vesta-color-text-subtle: var(--vesta-color-frame-ink);
+    color: var(--vesta-color-frame-ink);
+  }
+
   :where([data-vesta='titlebar-start']),
   :where([data-vesta='titlebar-center']),
   :where([data-vesta='titlebar-end']),

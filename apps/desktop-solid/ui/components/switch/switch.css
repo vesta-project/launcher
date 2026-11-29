@@ -16,8 +16,8 @@
     --switch-height: 16px;
     --switch-width: 28px;
     --switch-padding: 2px;
-    --switch-track-bg: var(--vesta-color-border-strong);
-    --switch-thumb-bg: var(--vesta-color-on-accent);
+    --switch-track-bg: var(--vesta-switch-track, var(--vesta-color-border-strong));
+    --switch-thumb-bg: var(--vesta-switch-thumb, var(--vesta-color-on-accent));
     --switch-thumb-shadow: var(--vesta-shadow-sm);
     --choice-control-size: var(--switch-height);
   }

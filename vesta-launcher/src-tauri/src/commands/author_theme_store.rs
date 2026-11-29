@@ -1,6 +1,7 @@
 //! Single revision authority for built-in settings, library and confirmed selection.
 use super::{
     author_css,
+    author_theme_v2::AuthorFileV2,
     rewrite_theme::{self, Theme},
 };
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,15 @@ pub const MAX_INPUT: usize = 256 * 1024;
 const MAX_STORE: usize = 3 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AuthorFile {
+    V1(AuthorFileV1),
+    V2(AuthorFileV2),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct AuthorFile {
+pub struct AuthorFileV1 {
     #[serde(rename = "type")]
     kind: String,
     format_version: u32,
@@ -26,7 +34,7 @@ pub struct AuthorFile {
     #[serde(default)]
     pub base: Theme,
 }
-impl AuthorFile {
+impl AuthorFileV1 {
     fn validate(&self) -> Result<String, String> {
         if self.kind != "vesta-author-theme"
             || self.format_version != 1
@@ -34,14 +42,53 @@ impl AuthorFile {
         {
             return Err("Expected vesta-author-theme formatVersion 1, contractVersion 1; legacy files are unsupported".into());
         }
-        if self.name.trim().is_empty()
-            || self.name.chars().count() > 128
-            || self.name.chars().any(char::is_control)
-        {
-            return Err("Author name must contain 1–128 printable characters".into());
-        }
+        validate_name(&self.name)?;
         self.base.validate()?;
         author_css::canonicalize(&self.css)
+    }
+}
+
+pub(super) fn validate_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name.chars().count() > 128 || name.chars().any(char::is_control) {
+        return Err("Author name must contain 1–128 printable characters".into());
+    }
+    Ok(())
+}
+
+impl AuthorFile {
+    fn validate(&self) -> Result<String, String> {
+        match self {
+            Self::V1(file) => file.validate(),
+            Self::V2(file) => file.validate(),
+        }
+    }
+
+    fn imported(&self, id: &str) -> Result<ImportedTheme, String> {
+        let css = self.validate()?;
+        let (name, contract_version, base, recipe) = match self {
+            Self::V1(file) => (file.name.clone(), 1, Some(file.base.clone()), None),
+            Self::V2(file) => {
+                let mut recipe = file.clone();
+                recipe.css = None;
+                (file.name.clone(), 2, None, Some(recipe))
+            }
+        };
+        Ok(ImportedTheme {
+            id: id.to_owned(),
+            name,
+            contract_version,
+            base,
+            recipe,
+            css,
+        })
+    }
+
+    fn is_duplicate(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::V1(a), Self::V1(b)) => a.css == b.css && a.name == b.name,
+            (Self::V2(a), Self::V2(b)) => a == b,
+            _ => false,
+        }
     }
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -74,7 +121,10 @@ pub struct ImportedTheme {
     pub id: String,
     pub name: String,
     pub contract_version: u32,
-    pub base: Theme,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<AuthorFileV2>,
     pub css: String,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -103,6 +153,11 @@ pub fn parse_author_source(contents: &str) -> Result<AuthorFile, String> {
     } else {
         css_envelope(text)?
     };
+    if value["formatVersion"].as_u64() == Some(2) {
+        return serde_json::from_str(text)
+            .map(AuthorFile::V2)
+            .map_err(|e| format!("Invalid v2 theme file: {e}"));
+    }
     if let Some(base) = value.get_mut("base") {
         let partial = base
             .as_object()
@@ -114,7 +169,9 @@ pub fn parse_author_source(contents: &str) -> Result<AuthorFile, String> {
         }
         *base = full;
     }
-    serde_json::from_value(value).map_err(|e| format!("Invalid theme file: {e}"))
+    serde_json::from_value(value)
+        .map(AuthorFile::V1)
+        .map_err(|e| format!("Invalid theme file: {e}"))
 }
 
 fn css_envelope(text: &str) -> Result<serde_json::Value, String> {
@@ -239,14 +296,8 @@ impl Store {
         let imports: Vec<_> = self
             .imports
             .iter()
-            .filter_map(|e| match e.source.validate() {
-                Ok(css) => Some(ImportedTheme {
-                    id: e.id.clone(),
-                    name: e.source.name.clone(),
-                    contract_version: 1,
-                    base: e.source.base.clone(),
-                    css,
-                }),
+            .filter_map(|e| match e.source.imported(&e.id) {
+                Ok(imported) => Some(imported),
                 Err(_) => {
                     warning =
                         Some("Invalid imported theme ignored; original store preserved".into());
@@ -313,11 +364,7 @@ impl Store {
         }
         let source = parse_author_source(contents)?;
         source.validate()?;
-        if self
-            .imports
-            .iter()
-            .any(|e| e.source.css == source.css && e.source.name == source.name)
-        {
+        if self.imports.iter().any(|e| e.source.is_duplicate(&source)) {
             return Err("This author theme is already imported".into());
         }
         self.imports.push(Entry {
@@ -476,10 +523,16 @@ mod tests {
         assert!(saved.imports[0].css.starts_with("@layer theme.author {"));
         assert!(saved.imports[0].css.contains("[data-vesta"));
         assert!(!saved.imports[0].css.contains("data-vesta-theme-example"));
+        assert_eq!(saved.imports[0].contract_version, 2);
+        assert!(saved.imports[0].base.is_none());
         assert_eq!(
-            serde_json::to_value(&saved.imports[0].base).unwrap()["mode"],
+            serde_json::to_value(&saved.imports[0].recipe).unwrap()["modes"],
             "light"
         );
+        assert!(serde_json::to_value(&saved.imports[0].recipe)
+            .unwrap()
+            .get("css")
+            .is_none());
         assert_eq!(
             serde_json::to_value(&saved.built_in).unwrap()["mode"],
             "system"
@@ -488,6 +541,99 @@ mod tests {
             Store::read(root.path()).unwrap().snapshot().imports[0].css,
             saved.imports[0].css
         );
+    }
+    #[test]
+    fn v2_fixtures_round_trip_and_can_be_selected() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        for fixture in [
+            include_str!("../../../../apps/desktop-solid/examples/harbour.vestatheme"),
+            include_str!("../../../../apps/desktop-solid/examples/windows-2000.vestatheme"),
+        ] {
+            let input: serde_json::Value = serde_json::from_str(fixture).unwrap();
+            store.import(fixture).unwrap();
+            assert!(store.import(fixture).is_err());
+            let entry = store.imports.last().unwrap();
+            assert_eq!(serde_json::to_value(&entry.source).unwrap(), input);
+            let id = entry.id.clone();
+            store.select(Some(id.clone())).unwrap();
+            store.persist(root.path()).unwrap();
+            store = Store::read(root.path()).unwrap();
+            assert_eq!(store.selected.as_ref(), Some(&id));
+            assert_eq!(
+                serde_json::to_value(&store.imports.last().unwrap().source).unwrap(),
+                input
+            );
+        }
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.imports[0].css, "");
+        assert_eq!(snapshot.imports[0].name, "Harbour");
+        assert_eq!(snapshot.imports[1].contract_version, 2);
+    }
+    #[test]
+    fn v2_rejects_bad_schema_and_resource_values() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let valid: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+        ))
+        .unwrap();
+        for (key, bad) in [
+            ("type", serde_json::json!("vesta-author-theme")),
+            ("colors", serde_json::json!({"frame":"#123"})),
+            ("shape", serde_json::json!({"bevel":"emboss"})),
+            ("shape", serde_json::json!({"frameInset":33})),
+            ("shape", serde_json::json!({"rail":"gradient"})),
+            ("shape", serde_json::json!({"rail":null})),
+            ("light", serde_json::Value::Null),
+            ("roles", serde_json::json!({"unknown":"#123"})),
+            (
+                "roles",
+                serde_json::json!({"track":"#123; visibility:hidden"}),
+            ),
+            (
+                "roles",
+                serde_json::json!({"rail-edge":"url(data:image/png;base64,AA)"}),
+            ),
+            (
+                "roles",
+                serde_json::json!({"frame-pattern":"https://example.invalid/tile.png"}),
+            ),
+            (
+                "roles",
+                serde_json::json!({"edge-raised":"inset 0 0 2px #000"}),
+            ),
+            ("light", serde_json::json!({"colors":{"frame":"#1234"}})),
+            (
+                "fonts",
+                serde_json::json!({"ui":"https://example.invalid/font"}),
+            ),
+            (
+                "css",
+                serde_json::json!("@font-face { font-family: Foo; src: url(foo.woff) }"),
+            ),
+            (
+                "css",
+                serde_json::json!(":root { --vesta-asset: url(https://example.invalid/image) }"),
+            ),
+        ] {
+            let mut input = valid.clone();
+            input[key] = bad;
+            assert!(
+                store.import(&input.to_string()).is_err(),
+                "accepted {input}"
+            );
+        }
+        for (modes, value) in [("light", "dark"), ("dark", "light")] {
+            let mut input = valid.clone();
+            input["modes"] = serde_json::json!(modes);
+            input["defaultMode"] = serde_json::json!(value);
+            assert!(store.import(&input.to_string()).is_err());
+            input.as_object_mut().unwrap().remove("defaultMode");
+            input[value] = serde_json::json!({});
+            assert!(store.import(&input.to_string()).is_err());
+        }
+        assert!(store.imports.is_empty());
     }
     #[test]
     fn classic_stylesheet_form_imports_like_the_envelope() {
@@ -532,6 +678,9 @@ mod tests {
                 .replace("\"css\"", "\"base\":{\"mode\":\"dark\"},\"css\""),
         )
         .unwrap();
+        let AuthorFile::V1(partial) = partial else {
+            panic!("expected a v1 theme")
+        };
         assert_eq!(serde_json::to_value(&partial.base).unwrap()["mode"], "dark");
     }
     #[test]
@@ -642,7 +791,10 @@ mod tests {
         let mut s = Store::read(root.path()).unwrap();
         s.import(&file("Good", "a{color:red}")).unwrap();
         s.selected = Some(s.imports[0].id.clone());
-        s.imports[0].source.css = "a{background:url(bad)}".into();
+        let AuthorFile::V1(source) = &mut s.imports[0].source else {
+            panic!("expected a v1 theme")
+        };
+        source.css = "a{background:url(bad)}".into();
         s.persist(root.path()).unwrap();
         let snap = load_snapshot(root.path());
         assert!(snap.selected.is_none());

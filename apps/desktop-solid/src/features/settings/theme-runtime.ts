@@ -1,13 +1,15 @@
 import { createEffect, createMemo, onCleanup } from "solid-js";
-import { setThemeSchemeOverride, type SchemePreference } from '../../app/preferences';
+import { preferredScheme, setThemeSchemeOverride, type SchemePreference } from '../../app/preferences';
 import { appearanceSnapshot, authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, useAuthorThemeSync } from './author-themes';
 import { generatedThemeStyles, selectedAuthorTheme } from './author-theme-model';
 import { setting } from "./config";
 import {
+  defaultTheme,
   resolveThemeTokens,
   themeDefinition,
   type ThemeValues,
 } from "./theme-model";
+import { resolveThemeRecipe, themeModes, type Pattern } from './theme-roles';
 import "./theme-runtime.css";
 
 /**
@@ -27,6 +29,38 @@ function createGrainImage(size = 128): string | null {
   }
   context.putImageData(image, 0, 0);
   return canvas.toDataURL("image/png");
+}
+
+/** Small generated pixel tiles, seeded so the same pattern appears in every window. */
+function createTileImage(): string | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  let seed = 9137;
+  for (let y = 0; y < canvas.height; y += 16) {
+    for (let x = 0; x < canvas.width; x += 16) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      context.fillStyle = ['#0000', '#0001', '#0002', '#fff1'][seed >>> 30];
+      context.fillRect(x, y, 16, 16);
+    }
+  }
+  return canvas.toDataURL('image/png');
+}
+
+const framePatterns: Partial<Record<Exclude<Pattern, 'none'>, string | null>> = {};
+
+/** Patterns come from local canvases. The author controls only the preset name. */
+export function framePatternTokens(pattern: Pattern): Record<string, string> {
+  if (pattern === 'none' || typeof document === 'undefined') return {};
+  if (!(pattern in framePatterns)) {
+    framePatterns[pattern] = pattern === 'tiles' ? createTileImage() : createGrainImage();
+  }
+  const image = framePatterns[pattern];
+  return image ? {
+    '--vesta-frame-pattern-image': `url("${image}")`,
+    '--vesta-frame-pattern-opacity': pattern === 'tiles' ? '1' : '0.08',
+  } : {};
 }
 
 /** One application-level bridge; the independent UI library only consumes its public tokens. */
@@ -52,10 +86,14 @@ export function useThemeRuntime() {
   }, {
     name: 'activeAuthorTheme',
     // Snapshots are replaced on every refresh; only a different theme is a change.
-    equals: (a, b) => a?.id === b?.id && a?.css === b?.css && JSON.stringify(a?.base) === JSON.stringify(b?.base),
+    equals: (a, b) => a?.id === b?.id && a?.css === b?.css
+      && JSON.stringify(a?.recipe ?? a?.base) === JSON.stringify(b?.recipe ?? b?.base),
   });
-  const theme = createMemo<ThemeValues>(
-    () => activeAuthor()?.base ?? ({
+  const recipe = () => activeAuthor()?.recipe;
+  const theme = createMemo<ThemeValues>(() => {
+    const v2 = recipe();
+    if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
+    return activeAuthor()?.base ?? {
       id: setting("theme_id"),
       mode: setting("theme"),
       hue: setting("theme_primary_hue"),
@@ -68,12 +106,24 @@ export function useThemeRuntime() {
       gradientHarmony: setting("theme_gradient_harmony"),
       borderWidth: setting("theme_border_width"),
       weight: setting("theme_weight"),
-    }),
-    { name: "resolvedThemeSettings" },
-  );
+    };
+  }, { name: "resolvedThemeSettings" });
+  const resolvedRecipe = createMemo(() => {
+    const v2 = recipe();
+    return v2 && resolveThemeRecipe(v2, preferredScheme());
+  }, { name: 'resolvedAuthorRecipe' });
   let clearedInline = false;
   createEffect(
-    () => generatedThemeStyles({ ...resolveThemeTokens(theme()), '--vesta-accent-hue': String(theme().hue) }),
+    () => {
+      const tokens = { ...resolveThemeTokens(theme()), '--vesta-accent-hue': String(theme().hue) };
+      const v2 = resolvedRecipe();
+      return generatedThemeStyles(v2 ? {
+        ...tokens,
+        ...v2.tokens,
+        ...framePatternTokens(v2.roles['frame-pattern']),
+        '--vesta-theme-overlay-opacity': '100%',
+      } : tokens);
+    },
     (text) => {
       if (!clearedInline) {
         // Earlier builds (and HMR upgrades) set tokens inline on <html>; inline would win.
@@ -95,7 +145,14 @@ export function useThemeRuntime() {
       if (author.textContent !== css) author.textContent = css;
       if (entry) root.dataset.vestaAuthorTheme = entry.id;
       else delete root.dataset.vestaAuthorTheme;
-      setThemeSchemeOverride(entry?.base.mode as SchemePreference | undefined);
+      if (entry?.recipe) {
+        const { modes } = themeModes(entry.recipe);
+        setThemeSchemeOverride(modes === 'both' ? undefined : modes);
+        root.dataset.vestaThemeContract = '2';
+      } else {
+        setThemeSchemeOverride(entry?.base.mode as SchemePreference | undefined);
+        delete root.dataset.vestaThemeContract;
+      }
     },
     { name: 'applyAuthorTheme' },
   );
@@ -104,6 +161,7 @@ export function useThemeRuntime() {
     generated.remove();
     author.remove();
     delete document.documentElement.dataset.vestaAuthorTheme;
+    delete document.documentElement.dataset.vestaThemeContract;
     setThemeSchemeOverride(undefined);
   });
   // Structural hooks for CSS. The applied native window effect is published by window-effects.ts

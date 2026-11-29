@@ -13,7 +13,7 @@
     inset: 0;
     padding: var(--board-inset);
     /* The gutter: transparent shows the shell canvas behind it. */
-    background: var(--vesta-color-frame);
+    background: var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 
   :where([data-vesta='board']) {
@@ -67,23 +67,28 @@
    * fills the ring's four outer corners, so the rail meets the titlebar colour with a straight seam. Nothing overlaps the sheet; neighbours share only the 1px
    * anti-aliased arc (the corner fills reach under the ring there so no canvas seam shows).
    */
-  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame'])::before,
-  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame'])::after {
-    --board-gutter-radius: calc(var(--vesta-radius-container) + var(--board-inset));
+  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame']) {
+    --board-gutter-content: "";
+  }
 
-    content: '';
+  :where([data-vesta='board-frame'])::before,
+  :where([data-vesta='board-frame'])::after {
+    --board-gutter-radius: calc(var(--vesta-radius-container) + var(--board-inset));
+    --board-gutter-fill: var(--vesta-color-titlebar, var(--shell-titlebar-fill, transparent));
+
+    content: var(--vesta-board-gutter-corners, var(--board-gutter-content, none));
     position: absolute;
     inset: 0;
     pointer-events: none;
   }
 
-  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame'])::after {
-    border: var(--board-inset) solid var(--shell-titlebar-fill);
+  :where([data-vesta='board-frame'])::after {
+    border: var(--board-inset) solid var(--board-gutter-fill);
     border-radius: var(--board-gutter-radius);
   }
 
-  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame'])::before {
-    --board-gutter-corner: transparent calc(var(--board-gutter-radius) - 1.5px), var(--shell-titlebar-fill) calc(var(--board-gutter-radius) - 0.5px);
+  :where([data-vesta='board-frame'])::before {
+    --board-gutter-corner: transparent calc(var(--board-gutter-radius) - 1.5px), var(--board-gutter-fill) calc(var(--board-gutter-radius) - 0.5px);
 
     background:
       radial-gradient(circle at 0 100%, var(--board-gutter-corner)) right top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
@@ -92,7 +97,7 @@
       radial-gradient(circle at 100% 100%, var(--board-gutter-corner)) left top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat;
   }
 
-  :where([dir='rtl'] [data-vesta='shell'][data-frame='split'] [data-vesta='board-frame'])::before {
+  :where([dir='rtl'] [data-vesta='board-frame'])::before {
     background:
       radial-gradient(circle at 100% 100%, var(--board-gutter-corner)) left top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
       radial-gradient(circle at 100% 0, var(--board-gutter-corner)) left bottom / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,

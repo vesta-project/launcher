@@ -15,6 +15,7 @@ async function harness() {
       import {useThemeRuntime} from '${app}src/features/settings/theme-runtime';
       import {startDesktop} from '${app}src/platform/desktop';
       export {refreshAuthorThemes, authorThemesReady} from '${app}src/features/settings/author-themes';
+      export {setPreferredScheme} from '${app}src/app/preferences';
       export {defaultTheme} from '${app}src/features/settings/theme-model';
       export {probe} from 'probe';
       export {flush};
@@ -28,6 +29,7 @@ async function harness() {
       // Absolute entry imports and relative runtime imports must share the same
       // state module on Windows as well as Unix.
       build.onResolve({filter:/author-themes(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/features/settings/author-themes.ts', import.meta.url))}));
+      build.onResolve({filter:/preferences(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/app/preferences.ts', import.meta.url))}));
       build.onResolve({filter: /^probe$/}, () => ({path:'probe',namespace:'stub'}));
       build.onLoad({filter:/.*/,namespace:'stub'}, () => ({loader:'js',contents:`export const probe={reads:[],calls:[],scheme:undefined};`}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]core\.(js|ts)$/}, () => ({loader:'js',contents:`
@@ -37,7 +39,12 @@ async function harness() {
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]event\.(js|ts)$/}, () => ({loader:'js',contents:`export const listen=async()=>()=>{};`}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]window\.(js|ts)$/}, () => ({loader:'js',contents:`export const getCurrentWindow=()=>({label:'main'});`}));
       build.onLoad({filter:/features[\\/]activity[\\/]activity-sync\.ts$/}, () => ({loader:'js',contents:`export const startActivitySync=()=>()=>{};`}));
-      build.onLoad({filter:/app[\\/]preferences\.ts$/}, () => ({loader:'js',contents:`import {probe} from 'probe'; export const setThemeSchemeOverride=value=>{probe.scheme=value;};`}));
+      build.onLoad({filter:/app[\\/]preferences\.ts$/}, () => ({loader:'js',contents:`
+        import {createSignal} from '${app}node_modules/solid-js/dist/solid.dev.js';
+        import {probe} from 'probe';
+        export const [preferredScheme, setPreferredScheme] = createSignal('dark');
+        export const setThemeSchemeOverride = value => { probe.scheme = value; };
+      `}));
       build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];`}));
       build.onLoad({filter:/\.css$/}, () => ({loader:'js',contents:''}));
     }}] });
@@ -101,4 +108,40 @@ test('disposing during startup never presents the obsolete window owner', async 
     runtime.probe.reads[0].resolve(snapshot(runtime));await tick(runtime);
     expect(runtime.probe.calls).not.toContain('present_window_when_ready');
   } finally {mounted?.dispose();environment.restore();}
+});
+
+test('startup applies fixed v2 modes and both-mode recipes track the launcher preference', async () => {
+  const environment = dom(), runtime = await harness();
+  const generated = () => environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent;
+  const makeSnapshot = (modes, revision) => ({
+    ...snapshot(runtime, 'custom', revision),
+    imports: [{
+      id: 'custom', name: 'Custom', contractVersion: 2, css: '',
+      recipe: {
+        modes, colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
+        light: { colors: { frame: '#fed', paper: '#fff', ink: '#222' } },
+      },
+    }],
+  });
+  let mounted;
+  try {
+    mounted = runtime.mount();
+    await tick(runtime);
+    runtime.probe.reads[0].resolve(makeSnapshot('light', 1));
+    await mounted.ready;
+    await tick(runtime);
+    expect(document.documentElement.dataset.vestaThemeContract).toBe('2');
+    expect(runtime.probe.presented).toEqual({ author: 'custom', scheme: 'light' });
+    expect(generated()).toContain('--vesta-color-frame: #fed;');
+
+    const refresh = runtime.refreshAuthorThemes();
+    runtime.probe.reads.at(-1).resolve(makeSnapshot('both', 2));
+    await refresh;
+    await tick(runtime);
+    expect(runtime.probe.scheme).toBeUndefined();
+    expect(generated()).toContain('--vesta-color-frame: #123;');
+    runtime.setPreferredScheme('light');
+    await tick(runtime);
+    expect(generated()).toContain('--vesta-color-frame: #fed;');
+  } finally { mounted?.dispose(); environment.restore(); }
 });

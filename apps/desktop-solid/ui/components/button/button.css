@@ -67,6 +67,20 @@
     background: var(--button-bg-active);
   }
 
+  :where([data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'])) {
+    box-shadow: var(--vesta-control-edge-raised, none);
+  }
+
+  :where([data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'], [data-disabled]):active),
+  :where([data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'])[aria-expanded='true']) {
+    box-shadow: var(--vesta-control-edge-sunken, none);
+  }
+
+  :where([data-vesta='button'][data-tone='neutral']:not([data-variant='outline'], [data-variant='ghost'])) {
+    --button-bg: var(--vesta-control-raised, var(--tone-solid));
+    --button-bg-hover: var(--vesta-color-raised-hover, var(--tone-solid-hover));
+  }
+
   /* Variants */
   :where([data-vesta='button'][data-variant='outline']) {
     --button-bg: transparent;

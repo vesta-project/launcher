@@ -22,9 +22,11 @@ test('importable classic sample is exactly the trusted fixture at document scope
   expect(sample).toEqual(classicAuthorTheme(fixture));
   expect(sample.css).not.toContain('data-vesta-theme-example');
   expect(sample.css).toContain(':root');
-  expect(sample.base.mode).toBe('light');
+  expect(sample.modes).toBe('light');
+  expect(sample.shape.rail).toBe('content');
   expect(Buffer.byteLength(raw)).toBeLessThan(MAX_THEME_FILE_BYTES);
-  expect(sample.type).toBe('vesta-author-theme');
+  expect(sample.type).toBe('vesta-theme');
+  expect(sample.formatVersion).toBe(2);
 });
 
 test('the stylesheet form of the classic sample is derived from the same fixture', async () => {

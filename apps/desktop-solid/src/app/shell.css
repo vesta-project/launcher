@@ -40,8 +40,8 @@
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    opacity: var(--vesta-theme-grain-opacity, 0);
-    background-image: var(--vesta-theme-grain-image, none);
+    opacity: var(--vesta-frame-pattern-opacity, var(--vesta-theme-grain-opacity, 0));
+    background-image: var(--vesta-frame-pattern-image, var(--vesta-theme-grain-image, none));
     background-size: 128px 128px;
     mix-blend-mode: soft-light;
   }
@@ -60,11 +60,11 @@
 
   /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
   [data-vesta='titlebar'] {
-    background: var(--vesta-theme-frame-fill, var(--vesta-color-chrome));
+    background: var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
   }
 
   [data-vesta='rail'] {
-    --rail-bg: var(--vesta-theme-frame-fill, var(--vesta-color-chrome));
+    --rail-bg: var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
   }
 
   /*

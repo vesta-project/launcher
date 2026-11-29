@@ -1,8 +1,43 @@
-# Author themes (contract 1)
+# Vesta author themes
 
 Native desktop Appearance → **Imported themes** accepts a local UTF-8 theme file. Import adds an inactive entry. **Try theme…** paints a transient preview in that window, then asks through an OS-native Keep/Revert dialog. The host deadline is 30 seconds; a late Keep is ignored. Browser/workbench mode does not provide native import or persistence.
 
-The simplest form is a plain stylesheet whose first comment is a `@vesta-theme` header:
+## Start with four colours
+
+Copy [Harbour](harbour.vestatheme) and save it as a UTF-8 `.vestatheme` file. The [v2 JSON Schema](theme-v2.schema.json) can be associated with the file in your editor.
+
+```json
+{
+  "type": "vesta-theme",
+  "formatVersion": 2,
+  "name": "Harbour",
+  "colors": { "frame": "#0d171c", "paper": "#111d22", "ink": "#e6eef0", "accent": "#1aa3b8" }
+}
+```
+
+The palette paints the frame, content surfaces, text and actions. Use opaque `#RGB` or `#RRGGBB` colours. Change individual derived values through `roles`. For example, `"roles": { "well": "#fff", "track": "#2a3a40" }` changes inputs and tracks. The schema lists the supported roles. Derived ink, accent text, selection text and status text aim for 4.5:1 contrast on their corresponding surfaces. Faint ink aims for 3:1, and lines and tracks aim for 1.4:1. Role overrides are applied as written.
+
+| Field | Values and defaults |
+| --- | --- |
+| `modes` | `light`, `dark`, or `both`. A single `light` or `dark` variant implies that mode unless `modes` is explicit. With zero or two variants, the default is `both`. |
+| `defaultMode` | The scheme to use for a preview. For `both`, it defaults to `dark`. When the theme is active, `both` follows the launcher's mode preference, including Match system. |
+| `light`, `dark` | Each variant can provide partial `colors` and `roles`. Missing keys inherit the top-level values. If both modes share a palette, Vesta uses that palette in each mode. |
+| `finish` | `glass` (default), `frosted`, or `flat`. The default board has 76%, 88%, or 100% opacity, respectively. A `board` role override is opaque. |
+| `shape.corners` | `square`, `soft` (default), or `round`. These map to radius factors 0, 1, and 1.5. |
+| `shape.bevel` | `flat` adds a thin line. `soft` (default) adds a shallow shadow. `classic` uses a two-tone edge. `pixel` uses a hard shadow and outline. `none` removes the bevel. |
+| `shape.border` | Control border width in pixels, 0–3. Default 1. |
+| `shape.frameInset` | Content gutter in pixels, 0–32. Default 16. The launcher caps the inset at 8px in narrow layouts. |
+| `shape.boardEdgeWidth` | Board edge width in pixels, 0–3. Default 1. Set the `board-edge` role to one to four space-separated colours in CSS border order. |
+| `shape.rail` | `transparent` (default) lets the background show through the titlebar and rail. `solid` paints both in the frame colour. `content` gives the rail the board background and keeps the titlebar in the frame colour. |
+| `roles.rail`, `roles.titlebar`, `roles.rail-edge` | Override rail and titlebar paint or the 1px line on the rail's content side. Each accepts a hex colour or `transparent`. The edge defaults to transparent. `rail-ink` and `frame-ink` set rail and titlebar text respectively. |
+| `roles.frame-pattern` | `none` (default), `grain`, or `tiles`. The launcher draws the texture locally on the frame behind the chrome. |
+| `roles.art-backdrop` | `on` or `off`. Defaults to off with flat material and on with other finishes. |
+| `fonts.ui` | `system` (default) or the local `tahoma` stack. |
+| `css` | Optional styling through public parts and tokens. CSS is applied after the generated roles and checked by the same native validator as v1. |
+
+## Contract 1 files
+
+Existing v1 files continue to import. The stylesheet form starts with a `@vesta-theme` header:
 
 ```css
 /* @vesta-theme
@@ -38,11 +73,11 @@ An imported base supplies the effective colour mode without replacing the user's
 - CSS colours, gradients, geometry, system font stacks and supported resource-free value functions. Unsupported functions/syntax fail closed; this first version is deliberately narrower than the browser's CSS grammar.
 - No `!important`, imports, font definitions, resource URLs (including data/file URLs), image-set sources, author layer reordering, conditional rules, nesting or keyframes. No downloaded stylesheets, image/font bundles, archives or network assets. Escaped syntax and custom-property values are inspected too.
 
-Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 16 saved imports, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names are not an instruction to overwrite a saved theme. Legacy `vesta-theme` files are not translated.
+Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 16 saved imports, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names can belong to different themes. Legacy theme formats require conversion before import.
 
 Set aliases where they are consumed: changing an input in a descendant does not recompute an inherited alias. `--vesta-radius-full` is independent of the radius factor. Root author tokens override generated stylesheet declarations without `!important`; component inline measurements/overlay positioning remain owned by the application. The final `preferences` layer retains accessibility preference behavior.
 
-Generated classes and incidental DOM nesting are **not** compatibility APIs. Do not replace controls, change keyboard semantics or reorder workflows. Contract version 1 identifies the token/part contract; unsupported versions are rejected rather than guessed.
+Use the public hooks when targeting parts. Preserve control semantics, keyboard access and workflow order. The host rejects unsupported format versions.
 
 ## Recovery and trust
 
@@ -58,7 +93,7 @@ The argument also works when another instance is already running. It clears cust
 
 ## Classic acceptance sample
 
-`windows-2000.css` (and the equivalent `windows-2000.vestatheme`) demonstrates the required restyling depth; it is not a default or a built-in Classic preset. Regenerate it from the trusted workbench fixture with:
+The [Windows 2000 v2 example](windows-2000.vestatheme) uses a light palette, square corners, a classic bevel, and a rail that matches the board. Its CSS retains the exact classic bevel colours, gradient dialog titles, dotted focus rings, and other part styling. [Windows 2000 v1 CSS](windows-2000.css) demonstrates the stylesheet format. Regenerate both from the trusted workbench fixture with:
 
 ```sh
 bun scripts/classic-theme.mjs

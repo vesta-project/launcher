@@ -30,11 +30,13 @@ export const [railCollapsed, setRailCollapsed] = createSignal(initial.railCollap
 const media = hasWindow ? window.matchMedia('(prefers-color-scheme: light)') : undefined;
 const [systemLight, setSystemLight] = createSignal(media?.matches ?? false, { name: 'systemLight' });
 
-/** The colour scheme in effect: the preference, with 'system' resolved against the OS. */
-export const resolvedScheme = (): 'light' | 'dark' => {
-  const preference = themeSchemeOverride() ?? scheme();
+function resolveSchemePreference(preference: SchemePreference): 'light' | 'dark' {
   return preference === 'system' ? (systemLight() ? 'light' : 'dark') : preference === 'light' ? 'light' : 'dark';
-};
+}
+
+export const preferredScheme = () => resolveSchemePreference(scheme());
+/** The effective scheme includes any restriction from the active author theme. */
+export const resolvedScheme = () => resolveSchemePreference(themeSchemeOverride() ?? scheme());
 
 /**
  * Applies preferences to the document root. The scheme and accent live on <html>,

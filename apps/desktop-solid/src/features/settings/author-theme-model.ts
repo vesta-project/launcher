@@ -1,13 +1,17 @@
 import type { ThemeValues } from './theme-model';
+import type { ThemeRecipe } from './theme-roles';
 
 /** Only Rust-validated, canonical styles are returned by the native theme commands. */
-export interface AuthorTheme {
+interface AuthorThemeEntry {
   id: string;
   name: string;
-  contractVersion: number;
-  base: ThemeValues;
   css: string;
 }
+
+export type AuthorTheme = AuthorThemeEntry & (
+  | { contractVersion: 1; base: ThemeValues; recipe?: undefined }
+  | { contractVersion: 2; recipe: ThemeRecipe; base?: undefined }
+);
 
 export interface AppearanceSnapshot {
   revision: number;

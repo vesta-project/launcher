@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Vesta author theme v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "formatVersion", "name", "colors"],
+  "properties": {
+    "type": { "const": "vesta-theme" },
+    "formatVersion": { "const": 2 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$" },
+    "colors": { "allOf": [{ "$ref": "#/$defs/colors" }, { "required": ["frame", "paper", "ink", "accent"] }] },
+    "modes": { "enum": ["light", "dark", "both"] },
+    "defaultMode": { "enum": ["light", "dark"] },
+    "finish": { "enum": ["glass", "frosted", "flat"] },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "corners": { "enum": ["square", "soft", "round"] },
+        "bevel": { "enum": ["flat", "soft", "classic", "pixel", "none"] },
+        "border": { "$ref": "#/$defs/border" },
+        "frameInset": { "type": "number", "minimum": 0, "maximum": 32 },
+        "boardEdgeWidth": { "$ref": "#/$defs/border" },
+        "rail": { "enum": ["transparent", "solid", "content"] }
+      }
+    },
+    "roles": { "$ref": "#/$defs/roles" },
+    "light": { "$ref": "#/$defs/variant" },
+    "dark": { "$ref": "#/$defs/variant" },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ui"],
+      "properties": { "ui": { "enum": ["system", "tahoma"] } }
+    },
+    "css": { "type": "string", "minLength": 1, "maxLength": 131072 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["modes"], "properties": { "modes": { "const": "light" } } },
+          { "required": ["light"], "not": { "anyOf": [{ "required": ["dark"] }, { "required": ["modes"] }] } }
+        ]
+      },
+      "then": { "not": { "required": ["dark"] }, "properties": { "defaultMode": { "const": "light" } } }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["modes"], "properties": { "modes": { "const": "dark" } } },
+          { "required": ["dark"], "not": { "anyOf": [{ "required": ["light"] }, { "required": ["modes"] }] } }
+        ]
+      },
+      "then": { "not": { "required": ["light"] }, "properties": { "defaultMode": { "const": "dark" } } }
+    }
+  ],
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+    "paint": { "anyOf": [{ "$ref": "#/$defs/hex" }, { "const": "transparent" }] },
+    "border": { "type": "number", "minimum": 0, "maximum": 3 },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": { "$ref": "#/$defs/hex" },
+        "paper": { "$ref": "#/$defs/hex" },
+        "ink": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colors": { "$ref": "#/$defs/colors" },
+        "roles": { "$ref": "#/$defs/roles" }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": { "$ref": "#/$defs/hex" },
+        "frame-ink": { "$ref": "#/$defs/hex" },
+        "frame-pattern": { "enum": ["none", "grain", "tiles"] },
+        "board": { "$ref": "#/$defs/hex" },
+        "board-edge": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|transparent)(?: (?:#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|transparent)){0,3}$"
+        },
+        "sidebar": { "$ref": "#/$defs/hex" },
+        "card": { "$ref": "#/$defs/hex" },
+        "raised": { "$ref": "#/$defs/hex" },
+        "raised-hover": { "$ref": "#/$defs/hex" },
+        "well": { "$ref": "#/$defs/hex" },
+        "track": { "$ref": "#/$defs/hex" },
+        "thumb": { "$ref": "#/$defs/hex" },
+        "selected": { "$ref": "#/$defs/hex" },
+        "selected-ink": { "$ref": "#/$defs/hex" },
+        "selected-border": { "$ref": "#/$defs/paint" },
+        "hover": { "$ref": "#/$defs/hex" },
+        "placeholder": { "$ref": "#/$defs/hex" },
+        "line": { "$ref": "#/$defs/hex" },
+        "line-strong": { "$ref": "#/$defs/hex" },
+        "ink": { "$ref": "#/$defs/hex" },
+        "ink-muted": { "$ref": "#/$defs/hex" },
+        "ink-faint": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" },
+        "accent-hover": { "$ref": "#/$defs/hex" },
+        "accent-ink": { "$ref": "#/$defs/hex" },
+        "on-accent": { "$ref": "#/$defs/hex" },
+        "focus": { "$ref": "#/$defs/hex" },
+        "overlay": { "$ref": "#/$defs/hex" },
+        "tooltip": { "$ref": "#/$defs/hex" },
+        "danger": { "$ref": "#/$defs/hex" },
+        "warning": { "$ref": "#/$defs/hex" },
+        "success": { "$ref": "#/$defs/hex" },
+        "info": { "$ref": "#/$defs/hex" },
+        "on-danger": { "$ref": "#/$defs/hex" },
+        "on-warning": { "$ref": "#/$defs/hex" },
+        "on-success": { "$ref": "#/$defs/hex" },
+        "on-info": { "$ref": "#/$defs/hex" },
+        "danger-ink": { "$ref": "#/$defs/hex" },
+        "warning-ink": { "$ref": "#/$defs/hex" },
+        "success-ink": { "$ref": "#/$defs/hex" },
+        "info-ink": { "$ref": "#/$defs/hex" },
+        "art-scrim": { "$ref": "#/$defs/hex" },
+        "art-backdrop": { "enum": ["on", "off"] },
+        "titlebar": { "$ref": "#/$defs/paint" },
+        "rail": { "$ref": "#/$defs/paint" },
+        "rail-ink": { "$ref": "#/$defs/hex" },
+        "rail-edge": { "$ref": "#/$defs/paint" }
+      }
+    }
+  }
+}

@@ -45,6 +45,23 @@
     background: var(--rail-bg);
   }
 
+  :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
+    --vesta-color-text: var(--vesta-color-rail-ink);
+    --vesta-color-text-muted: var(--vesta-color-rail-ink);
+    --vesta-color-text-subtle: var(--vesta-color-rail-ink);
+    color: var(--vesta-color-rail-ink);
+  }
+
+  :where([data-vesta="rail"])::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 1px;
+    background: var(--vesta-color-rail-edge, transparent);
+    pointer-events: none;
+  }
+
   /*
    * Junction fillet: where the titlebar's bottom edge meets the rail, the rail flows out under the
    * titlebar's corner with an inverse radius. The radius is the sheet's radius plus its inset, so the
@@ -60,7 +77,7 @@
       var(--vesta-radius-container) + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4)
     );
 
-    content: "";
+    content: var(--vesta-rail-fillet, "");
     position: absolute;
     inset-block-start: var(--rail-junction-top, 0px);
     inset-inline-start: 100%;
@@ -78,7 +95,7 @@
   /* Two frame colours: a curve in the rail colour reads as a stray tab against the titlebar, so the
    * split frame meets the rail with a straight seam and the gutter fills that corner (board.css). */
   :where([data-vesta="shell"][data-frame="split"] [data-vesta="rail"])::after {
-    content: none;
+    content: var(--vesta-rail-fillet, none);
   }
 
   :where([dir="rtl"] [data-vesta="rail"])::after {
