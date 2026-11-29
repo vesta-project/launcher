@@ -22,7 +22,7 @@
     --field-radius: var(--vesta-radius-control);
     --field-font-size: var(--vesta-text-md);
     --field-icon-size: var(--vesta-size-icon-md);
-    --field-bg: var(--vesta-color-surface-sunken);
+    --field-bg: var(--vesta-color-well);
     --field-fg: var(--vesta-color-text);
     --field-border-color: var(--vesta-color-border);
     --field-border-color-hover: var(--vesta-color-border-strong);

@@ -38,7 +38,7 @@
   .project-board {
     --project-gutter: 24px;
     --rich-text-size: 1rem;
-    --project-bar-bg: color-mix(in oklab, var(--vesta-color-surface-sunken) 70%, var(--vesta-color-surface));
+    --project-bar-bg: var(--vesta-color-sidebar);
     /* The facts column is raised off the pane, like the instance Overview's panels. */
     --project-facts-bg: var(--vesta-color-surface-raised);
     --board-bg: var(--vesta-color-surface);
@@ -162,7 +162,7 @@
     flex: none;
     place-items: center;
     overflow: hidden;
-    background: var(--vesta-color-surface-sunken);
+    background: var(--vesta-color-placeholder);
   }
 
   :where([data-vesta='project-header-icon']) {
@@ -867,7 +867,7 @@
     block-size: 28px;
     overflow: hidden;
     border-radius: var(--vesta-radius-md);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
     font-weight: var(--vesta-weight-semibold);
@@ -1450,7 +1450,7 @@
     inline-size: 28px;
     block-size: 28px;
     border-radius: var(--vesta-radius-md);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
     color: var(--vesta-color-text-subtle);
   }
 

@@ -14,7 +14,7 @@
     overflow: hidden;
     border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
     border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-surface-sunken);
+    background: var(--vesta-color-well);
     color: var(--vesta-color-text);
     cursor: default;
     font: inherit;

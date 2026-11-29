@@ -415,7 +415,7 @@
 
   /* Same artwork and gradient bands; light mode changes the scrim and ink together. */
   :where([data-vesta-scheme='light'] [data-vesta='instance-card']) {
-    --instance-card-light-surface: color-mix(in oklab, var(--vesta-color-surface-sunken) 90%, var(--instance-card-tone));
+    --instance-card-light-surface: color-mix(in oklab, var(--vesta-color-placeholder) 90%, var(--instance-card-tone));
     --instance-card-scrim-top: transparent;
     --instance-card-scrim-bottom: color-mix(in oklab, var(--vesta-color-media-shade) 74%, transparent);
     --instance-card-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-media-shade) 66%, transparent);

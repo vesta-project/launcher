@@ -46,7 +46,7 @@
     block-size: 14px;
     overflow: hidden;
     border-radius: var(--vesta-radius-sm);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-track);
   }
 
   :where([data-vesta='prefs-bar'][data-slim]) {
@@ -61,7 +61,7 @@
   }
 
   :where([data-vesta='prefs-bar'] > span:not([data-vesta]), [data-vesta='prefs-legend'] i) {
-    background: oklch(var(--storage-segment-lightness, 0.7) var(--storage-segment-chroma, 0.13) var(--part-hue, 200));
+    background: oklch(var(--vesta-data-lightness) var(--vesta-data-chroma) var(--part-hue, 200));
   }
 
   :where([data-vesta='prefs-bar'][data-hovering] > span:not([data-active], [data-vesta])) {
@@ -104,7 +104,7 @@
     block-size: 6px;
     overflow: hidden;
     border-radius: var(--vesta-radius-sm);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-track);
   }
 
   :where([data-vesta='prefs-legend-bar'] > div) {
@@ -204,7 +204,7 @@
     block-size: 6px;
     overflow: hidden;
     border-radius: var(--vesta-radius-sm);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-track);
   }
 
   :where([data-vesta='prefs-instance-bar'] > div) {

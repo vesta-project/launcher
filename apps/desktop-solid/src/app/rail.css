@@ -49,13 +49,16 @@
    * Junction fillet: where the titlebar's bottom edge meets the rail, the rail flows out under the
    * titlebar's corner with an inverse radius. The radius is the sheet's radius plus its inset, so the
    * curve is concentric with the sheet's top-left corner and the gutter keeps one width around it.
+   * A square theme (radius factor 0) gets a square junction: the fillet shrinks to nothing.
    * It copies the rail's own computed background, so a theme that paints the rail by selector still
    * matches. It fills the gutter's outer corner, which the split-frame gutter (board.css) leaves
    * unpainted, so each pixel keeps one frame fill; it is transparent whenever the rail is.
    * The mask only reads alpha; CanvasText is a system colour that is always opaque.
    */
   :where([data-vesta="rail"])::after {
-    --rail-fillet: calc(var(--vesta-radius-container) + var(--shell-sheet-inset, 16px));
+    --rail-fillet: calc(
+      var(--vesta-radius-container) + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4)
+    );
 
     content: "";
     position: absolute;
@@ -134,13 +137,14 @@
   }
 
   :where([data-vesta="rail-button"][aria-current="page"]) {
-    border-color: color-mix(
+    border-color: var(--vesta-color-selected-border, color-mix(
       in oklab,
       var(--vesta-color-accent) 40%,
       transparent
-    );
-    background: var(--rail-button-active-bg);
-    color: var(--vesta-color-accent-text);
+    ));
+    background: var(--vesta-color-selected, var(--rail-button-active-bg));
+    box-shadow: var(--vesta-edge-selected, none);
+    color: var(--vesta-color-selected-text, var(--vesta-color-accent-text));
   }
 
   /* Pinned instances: art thumbnails. Hover and current page show a ring; nothing scales. */

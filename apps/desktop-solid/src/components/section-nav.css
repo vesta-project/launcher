@@ -27,7 +27,7 @@
     block-size: 40px;
     padding-inline: var(--instance-gutter, var(--vesta-space-3));
     border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
-    background: var(--instance-bar-bg, var(--vesta-color-surface-sunken));
+    background: var(--instance-bar-bg, var(--vesta-color-sidebar));
   }
 
   /* Leading and trailing controls (Back, an updates shortcut) sit centred in the bar. */

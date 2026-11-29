@@ -15,7 +15,7 @@
   :where([data-vesta='checkbox']) {
     --checkbox-size: var(--vesta-size-icon-md);
     --checkbox-radius: var(--vesta-radius-sm);
-    --checkbox-bg: var(--vesta-color-surface-sunken);
+    --checkbox-bg: var(--vesta-color-well);
     --checkbox-border-color: var(--vesta-color-border-strong);
     --checkbox-fg: var(--tone-on-solid);
     --choice-control-size: var(--checkbox-size);

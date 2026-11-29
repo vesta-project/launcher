@@ -62,7 +62,7 @@
       block-size var(--vesta-duration-normal) var(--vesta-ease-standard);
     border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
     border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-surface-sunken);
+    background: var(--vesta-color-placeholder);
     box-shadow: var(--vesta-shadow-md);
   }
 

@@ -53,7 +53,7 @@ export const sectionDescriptions: Record<SectionId, MessageId> = {
 
 export const sectionIcons: Record<SectionId, string> = {
   general: 'icons/content/sliders',
-  appearance: 'icons/content/layers',
+  appearance: 'icons/content/palette',
   notifications: 'icons/status/bell',
   shortcuts: 'icons/content/keyboard',
   defaults: 'icons/content/monitor',

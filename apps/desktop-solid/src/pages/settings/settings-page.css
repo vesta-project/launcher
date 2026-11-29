@@ -28,7 +28,7 @@
     min-block-size: 0;
     padding: var(--vesta-space-3) var(--vesta-space-2) 0;
     border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
-    background: color-mix(in oklab, var(--vesta-color-surface-sunken) 70%, var(--vesta-color-surface));
+    background: var(--vesta-color-sidebar);
   }
 
   :where([data-vesta='prefs-nav']) > :where([data-vesta='field']) {
@@ -82,8 +82,9 @@
   }
 
   :where([data-vesta='prefs-nav-item'][aria-current='page']) {
-    background: var(--vesta-color-fill);
-    color: var(--vesta-color-text);
+    background: var(--vesta-color-selected, var(--vesta-color-fill));
+    box-shadow: var(--vesta-edge-selected, none);
+    color: var(--vesta-color-selected-text, var(--vesta-color-text));
   }
 
   :where([data-vesta='prefs-nav-item'][aria-current='page'])::after {
@@ -97,14 +98,14 @@
   }
 
   :where([data-vesta='prefs-nav-item'][aria-current='page']) > :where([data-vesta='icon']) {
-    color: var(--vesta-color-accent-text);
+    color: var(--vesta-color-selected-text, var(--vesta-color-accent-text));
   }
 
   :where([data-vesta='prefs-narrow-nav']) {
     display: none;
     padding: var(--vesta-space-2) var(--vesta-space-3);
     border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
-    background: color-mix(in oklab, var(--vesta-color-surface-sunken) 70%, var(--vesta-color-surface));
+    background: var(--vesta-color-sidebar);
   }
 
   :where([data-vesta='prefs-scroll']) {

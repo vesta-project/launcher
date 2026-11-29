@@ -14,53 +14,69 @@
     --vesta-shadow-lg: none;
     --vesta-brand-modrinth: #145214;
     --vesta-brand-curseforge: #654500;
-    --vesta-color-success: #145214;
-    --vesta-color-warning: #654500;
     --vesta-font-mono: Consolas, 'Courier New', monospace;
     --vesta-font-sans: Tahoma, 'MS Sans Serif', Arial, sans-serif;
+    --vesta-theme-background: none;
+    --vesta-theme-grain-opacity: 0;
+    --vesta-theme-overlay-blur: none;
+
+    /* Base colours: desktop blue behind one grey face, white wells, black ink, navy accent. */
     --vesta-color-canvas: #3a6ea5;
     --vesta-color-canvas-fill: #3a6ea5;
     --vesta-color-chrome: #d4d0c8;
     --vesta-color-panel: #d4d0c8;
-    --vesta-theme-background: none;
-    --vesta-theme-grain-opacity: 0;
-    --vesta-theme-overlay-blur: none;
-    --memory-selected-bg: #c0c0c0;
-    --memory-selected-border: #808080;
-    --storage-segment-lightness: 0.5;
-    --storage-segment-chroma: 0.13;
-    --vesta-color-tooltip: #ffffe1;
-    --vesta-color-tooltip-text: #000;
     --vesta-color-surface: #d4d0c8;
     --vesta-color-surface-raised: #d4d0c8;
     --vesta-color-surface-sunken: #fff;
+    --vesta-color-fill: #d4d0c8;
+    --vesta-color-fill-hover: #dfdfdf;
+    --vesta-color-fill-active: #c0c0c0;
     --vesta-color-text: #000;
     --vesta-color-text-muted: #333;
     --vesta-color-text-subtle: #555;
     --vesta-color-border: #808080;
     --vesta-color-border-strong: #808080;
-    --vesta-color-fill: #d4d0c8;
-    --vesta-color-fill-hover: #dfdfdf;
-    --vesta-color-fill-active: #c0c0c0;
     --vesta-color-accent: #0a246a;
     --vesta-color-accent-hover: #153b8a;
     --vesta-color-accent-active: #08205c;
     --vesta-color-accent-text: #0a246a;
     --vesta-color-accent-border: #0a246a;
     --vesta-color-on-accent: #fff;
+    --vesta-color-focus: #000;
+    --vesta-color-scrim: rgb(0 0 0 / 20%);
+    --vesta-color-overlay: #d4d0c8;
+    --vesta-color-overlay-text: #000;
+    --vesta-color-tooltip: #ffffe1;
+    --vesta-color-tooltip-text: #000;
     --vesta-color-danger: #a00000;
     --vesta-color-danger-hover: #b00000;
     --vesta-color-danger-active: #800000;
     --vesta-color-danger-text: #a00000;
     --vesta-color-danger-border: #a00000;
     --vesta-color-on-danger: #fff;
+    --vesta-color-success: #145214;
     --vesta-color-success-text: #145214;
+    --vesta-color-warning: #654500;
     --vesta-color-warning-text: #654500;
     --vesta-color-info-text: #0a246a;
-    --vesta-color-focus: #000;
-    --vesta-color-overlay: #d4d0c8;
-    --vesta-color-overlay-text: #000;
-    --vesta-color-scrim: rgb(0 0 0 / 20%);
+
+    /* Roles: the parts that would otherwise borrow the face or the white field colour.
+       Tracks keep the face colour (the default) and read through the sunken edge. */
+    --vesta-color-sidebar: #d4d0c8;
+    --vesta-color-placeholder: #c0c0c0;
+    --vesta-color-frame: #d4d0c8;
+    --vesta-color-selected: #eae8e4;
+    --vesta-color-selected-text: #000;
+    --vesta-color-selected-border: transparent;
+    --vesta-edge-raised: inset 1px 1px 0 #fff, inset -1px -1px 0 #404040,
+      inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #808080;
+    --vesta-edge-sunken: inset 1px 1px 0 #808080, inset -1px -1px 0 #fff,
+      inset 2px 2px 0 #404040, inset -2px -2px 0 #dfdfdf;
+    --vesta-edge-selected: var(--vesta-edge-sunken);
+    --vesta-data-lightness: 0.5;
+    --vesta-art-backdrop-opacity: 0;
+    --vesta-art-tint: 0;
+
     /* Geometry aliases inherited from :root do not re-resolve at this scope. */
     --vesta-radius-factor: 0;
     --vesta-radius-sm: 0px;
@@ -73,10 +89,6 @@
     --vesta-border-width: 1px;
     --vesta-focus-width: 1px;
     --vesta-focus-offset: -4px;
-    --classic-raised: inset 1px 1px 0 #fff, inset -1px -1px 0 #404040,
-      inset 2px 2px 0 #dfdfdf, inset -2px -2px 0 #808080;
-    --classic-sunken: inset 1px 1px 0 #808080, inset -1px -1px 0 #fff,
-      inset 2px 2px 0 #404040, inset -2px -2px 0 #dfdfdf;
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='button']) {
@@ -86,7 +98,7 @@
     --button-fg: #000;
     --button-border-color: transparent;
     --button-font-weight: 400;
-    box-shadow: var(--classic-raised);
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='button'][data-tone='danger']) {
@@ -95,38 +107,35 @@
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='button']:not([data-disabled])):active,
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='button'][aria-expanded='true']) {
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='field']) {
-    --field-bg: #fff;
-    --field-fg: #000;
     --field-border-color: transparent;
     --field-border-color-hover: transparent;
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='field-control']) {
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='field'][data-invalid]) :where([data-vesta='field-control']) {
-    box-shadow: var(--classic-sunken), 0 0 0 1px var(--vesta-color-danger-border);
+    box-shadow: var(--vesta-edge-sunken), 0 0 0 1px var(--vesta-color-danger-border);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='select-chevron']) {
     background: #d4d0c8;
     color: #000;
-    box-shadow: var(--classic-raised);
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='checkbox']) {
-    --checkbox-bg: #fff;
     --checkbox-border-color: transparent;
     --checkbox-fg: #000;
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='checkbox-control']) {
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
 
   /* Preserve the switch's real input, size and semantics; only its parts change. */
@@ -143,7 +152,7 @@
     inline-size: var(--switch-height);
     block-size: var(--switch-height);
     background: #fff;
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='switch-thumb']) {
@@ -174,7 +183,7 @@
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='tab']) {
-    box-shadow: var(--classic-raised);
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='tab'][data-selected]) {
@@ -186,13 +195,17 @@
     background: transparent;
   }
 
+  [data-vesta-theme-example='windows-2000'] :where([data-vesta='tab']:not([data-disabled]):hover) {
+    background: #dfdfdf;
+  }
+
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
     --overlay-bg: #d4d0c8;
     --overlay-fg: #000;
     --overlay-border-color: transparent;
     --overlay-radius: 0px;
     --overlay-backdrop: none;
-    --overlay-shadow: var(--classic-raised), 2px 2px 0 rgb(0 0 0 / 25%);
+    --overlay-shadow: var(--vesta-edge-raised), 2px 2px 0 rgb(0 0 0 / 25%);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='menu-item'], [data-vesta='select-item']) {
@@ -206,12 +219,18 @@
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='dialog-header']) {
+    min-block-size: 24px;
+    flex: none;
+    margin-inline: 4px;
+    padding-inline: 6px;
     background: linear-gradient(to right, #0a246a, #a6caf0);
     color: #fff;
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='dialog-title']) {
+    color: #fff;
     font-weight: 700;
+    text-shadow: 1px 1px #0a246a;
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta][data-disabled]) {
@@ -240,10 +259,10 @@
     outline: 1px dotted #000;
     outline-offset: 2px;
   }
+
   /* Launcher surfaces use public hooks, leaving artwork and preset miniatures intact. */
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='board']) {
-    --board-bg: #d4d0c8;
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='titlebar'], [data-vesta='rail']) {
@@ -254,46 +273,25 @@
   [data-vesta-theme-example='windows-2000'] :where([data-vesta-icon-tile]) {
     --icon-tile-bg: #d4d0c8;
     --icon-tile-fg: #000;
-    box-shadow: var(--classic-raised);
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='resources']) {
     --resource-pack-tint: #c0c0c0;
   }
 
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='segmented-control']) {
-    --segmented-track-bg: #b0ada6;
-    --segmented-item-fg: #000;
-    --segmented-item-fg-hover: #000;
-    --segmented-item-fg-selected: #000;
-    --segmented-thumb-bg: #d4d0c8;
-    --segmented-thumb-shadow: var(--classic-sunken);
-    box-shadow: var(--classic-sunken);
-  }
-
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='segmented-item']:not([data-disabled]):hover) {
+  [data-vesta-theme-example='windows-2000'] :where([data-vesta='segmented-item']:not([data-disabled], [data-checked]):hover) {
     background: #dfdfdf;
-    box-shadow: var(--classic-raised);
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='field']:has([data-vesta='slider-track'])) {
     --slider-track-size: 4px;
-    --slider-track-bg: #808080;
-    --slider-fill-bg: #0a246a;
-    --slider-thumb-bg: #d4d0c8;
     --slider-thumb-border: transparent;
   }
 
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='slider-track']) {
-    box-shadow: var(--classic-sunken);
-  }
-
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='slider-thumb']) {
-    box-shadow: var(--classic-raised);
-  }
-
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='tab']:not([data-disabled]):hover) {
-    background: #dfdfdf;
+    box-shadow: var(--vesta-edge-raised);
   }
 
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='project-link'], [data-vesta='project-creator']) {
@@ -307,27 +305,9 @@
     --vesta-color-text-subtle: #fff;
   }
 
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='project-creator-avatar']) {
-    background: #d4d0c8;
-    color: #000;
-  }
-
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='dialog-header']) {
-    min-block-size: 24px;
-    flex: none;
-    margin-inline: 4px;
-    padding-inline: 6px;
-  }
-
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='dialog-title']) {
-    color: #fff;
-    text-shadow: 1px 1px #0a246a;
-  }
-
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='prefs-bar'], [data-vesta='prefs-instance-bar']) {
+  [data-vesta-theme-example='windows-2000'] :where([data-vesta='prefs-bar'], [data-vesta='prefs-instance-bar'], [data-vesta='prefs-legend-bar']) {
     box-sizing: border-box;
     padding: 2px;
-    box-shadow: var(--classic-sunken);
+    box-shadow: var(--vesta-edge-sunken);
   }
-
 }

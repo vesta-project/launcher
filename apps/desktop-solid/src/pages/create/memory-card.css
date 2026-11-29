@@ -42,9 +42,11 @@
     padding: 8px 10px;
   }
   :where([data-vesta="memory-comparison"]) > div[data-selected] {
-    border: var(--vesta-border-width) solid var(--memory-selected-border, color-mix(in oklab, var(--vesta-color-accent) 28%, var(--vesta-color-border)));
+    border: var(--vesta-border-width) solid var(--vesta-color-selected-border, color-mix(in oklab, var(--vesta-color-accent) 28%, var(--vesta-color-border)));
     border-radius: var(--vesta-radius-container);
-    background: var(--memory-selected-bg, color-mix(in oklab, var(--vesta-color-accent) 11%, var(--vesta-color-surface-sunken)));
+    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 11%, var(--vesta-color-surface-sunken)));
+    box-shadow: var(--vesta-edge-selected, none);
+    color: var(--vesta-color-selected-text, inherit);
   }
   :where([data-vesta="memory-comparison"]) span {
     font-size: var(--vesta-text-xs);

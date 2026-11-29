@@ -10,6 +10,8 @@
     position: absolute;
     inset: 0;
     padding: var(--board-inset);
+    /* The gutter: transparent shows the shell canvas behind it. */
+    background: var(--vesta-color-frame);
   }
 
   :where([data-vesta='board']) {

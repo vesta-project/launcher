@@ -168,7 +168,7 @@
   /* "Any instance": an empty slot waiting for one, as legible as a thumbnail beside it. */
   :where([data-vesta='browse-target-icon'][data-empty]) {
     border: var(--vesta-border-width) dashed color-mix(in oklab, var(--vesta-color-text-muted) 70%, transparent);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
     color: var(--vesta-color-text-muted);
   }
 
@@ -445,8 +445,8 @@
     overflow: hidden;
     background: linear-gradient(
       135deg,
-      color-mix(in oklab, oklch(0.6 0.1 var(--browse-hue, 250)) 40%, var(--vesta-color-surface-raised)),
-      color-mix(in oklab, oklch(0.45 0.08 calc(var(--browse-hue, 250) + 50)) 25%, var(--vesta-color-surface-raised))
+      color-mix(in oklab, oklch(0.6 0.1 var(--browse-hue, 250)) calc(40% * var(--vesta-art-tint)), var(--vesta-color-surface-raised)),
+      color-mix(in oklab, oklch(0.45 0.08 calc(var(--browse-hue, 250) + 50)) calc(25% * var(--vesta-art-tint)), var(--vesta-color-surface-raised))
     );
   }
 
@@ -483,7 +483,7 @@
   }
 
   :where([data-vesta='browse-card-banner'] > img[data-backdrop][data-loaded]) {
-    opacity: 0.55;
+    opacity: var(--vesta-art-backdrop-opacity);
   }
 
   :where([data-vesta='browse-card']:hover [data-vesta='browse-card-banner'] > img:not([data-backdrop])) {
@@ -491,7 +491,7 @@
   }
 
   :where([data-vesta='browse-card'][data-skeleton] [data-vesta='browse-card-banner']) {
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
   }
 
   /* ---- Body: one grid, two arrangements ----
@@ -534,7 +534,7 @@
     block-size: var(--browse-icon-size);
     overflow: hidden;
     border-radius: var(--vesta-radius-lg);
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
     box-shadow: inset 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
   }
 
@@ -845,7 +845,7 @@
     block-size: 28px;
     border-radius: var(--vesta-radius-sm);
     object-fit: cover;
-    background: var(--vesta-color-fill);
+    background: var(--vesta-color-placeholder);
   }
 
   :where(span[data-vesta='browse-picker-icon'][data-empty]) {

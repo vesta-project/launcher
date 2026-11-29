@@ -21,7 +21,7 @@
     overflow: hidden;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-control);
-    background: var(--vesta-color-surface-sunken);
+    background: var(--vesta-color-well);
   }
 
   :where([data-vesta='code-editor']):focus-within {

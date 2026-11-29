@@ -12,11 +12,7 @@
     --instance-gutter: 24px;
     /* Kept for tabs that pad their own scrollers; it now equals the gutter. */
     --instance-pane-padding-block: var(--instance-gutter);
-    --instance-bar-bg: color-mix(
-      in oklab,
-      var(--vesta-color-surface-sunken) 70%,
-      var(--vesta-color-surface)
-    );
+    --instance-bar-bg: var(--vesta-color-sidebar);
     --board-bg: var(--vesta-color-chrome);
 
     border: var(--vesta-border-width) solid var(--vesta-color-border);

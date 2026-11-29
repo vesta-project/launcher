@@ -14,9 +14,9 @@
   :where([data-vesta='field']:has([data-vesta='slider-track'])) {
     --slider-track-size: 6px;
     --slider-thumb-size: 16px;
-    --slider-track-bg: var(--vesta-color-fill);
+    --slider-track-bg: var(--vesta-color-track);
     --slider-fill-bg: var(--vesta-color-accent);
-    --slider-thumb-bg: var(--vesta-color-surface-raised);
+    --slider-thumb-bg: var(--vesta-color-thumb);
     --slider-thumb-border: var(--vesta-color-accent);
     /* Match progress: header → control gap is space-1; height is the thumb, not the track. */
     gap: var(--vesta-space-1);
@@ -61,6 +61,7 @@
     block-size: var(--slider-track-size);
     border-radius: var(--vesta-radius-full);
     background: var(--slider-track-bg);
+    box-shadow: var(--vesta-edge-sunken);
     cursor: default;
     touch-action: none;
   }

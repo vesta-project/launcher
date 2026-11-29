@@ -193,6 +193,47 @@
     --vesta-color-success-hover: color-mix(in oklab, var(--vesta-color-success), var(--vesta-color-state-mix) var(--vesta-state-hover));
     --vesta-color-success-active: color-mix(in oklab, var(--vesta-color-success), var(--vesta-color-state-mix) var(--vesta-state-active));
     --vesta-color-success-border: color-mix(in oklab, var(--vesta-color-success-text) 55%, transparent);
+
+    /*
+     * Shared roles. Each names one job, so a theme can colour that job without breaking parts that
+     * used to borrow the same token (a grey button face also blanking every slider track). Every
+     * role derives from the base tokens by default, so themes that only set those keep working.
+     *
+     *   track         bars things run along: slider, progress, segmented, storage bar
+     *   thumb         the knob that moves along a track
+     *   raised        a face that sits above the surface: segmented thumb, secondary faces
+     *   well          a recess that holds input or output: fields, code, console
+     *   sidebar       side and tab bars beside content: settings nav, instance and project bars
+     *   placeholder   stands in for missing art: icons, avatars, skeletons, problem cards
+     *   frame         the gutter around the content sheet (transparent shows the canvas)
+     */
+    --vesta-color-track: var(--vesta-color-fill);
+    --vesta-color-thumb: var(--vesta-color-surface-raised);
+    --vesta-color-raised: var(--vesta-color-surface-raised);
+    --vesta-color-well: var(--vesta-color-surface-sunken);
+    --vesta-color-sidebar: color-mix(in oklab, var(--vesta-color-surface-sunken) 70%, var(--vesta-color-surface));
+    --vesta-color-placeholder: var(--vesta-color-fill);
+    --vesta-color-frame: transparent;
+    /*
+     * Selected (chosen segment, current nav item, current rail page, chosen memory) is opt in:
+     * --vesta-color-selected, --vesta-color-selected-text, --vesta-color-selected-border and
+     * --vesta-edge-selected are left unset here, so each part keeps its own look until a theme
+     * sets them, then every selected part follows the theme together.
+     */
+
+    /* Depth edges (box-shadow lists). None by default; a bevelled theme sets them once. */
+    --vesta-edge-raised: 0 0 transparent;
+    --vesta-edge-sunken: 0 0 transparent;
+
+    /* Data series (storage bar, legends): lightness and chroma around each series hue. */
+    --vesta-data-lightness: 0.7;
+    --vesta-data-chroma: 0.13;
+  }
+
+  :where(:root) {
+    /* Artwork stand-ins: the blurred icon behind a card banner, and the hue tint under it (0 is flat). */
+    --vesta-art-backdrop-opacity: 0.55;
+    --vesta-art-tint: 1;
   }
 
   @media (prefers-reduced-motion: reduce) {

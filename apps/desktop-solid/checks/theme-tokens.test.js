@@ -27,8 +27,8 @@ const exceptions = {
     values: ['#6fae4a', '#7a5a3a', '#c2453a', '#5a1d1d', '#dcd89a', '#6d4f8f'],
   },
   'src/pages/settings/sections/storage.css': {
-    reason: 'Storage segment lightness/chroma are explicit theme hooks; hue identifies content.',
-    values: ['oklch(var(--storage-segment-lightness, 0.7) var(--storage-segment-chroma, 0.13) var(--part-hue, 200))'],
+    reason: 'Data series lightness/chroma are public theme tokens; hue identifies content.',
+    values: ['oklch(var(--vesta-data-lightness) var(--vesta-data-chroma) var(--part-hue, 200))'],
   },
   'src/pages/settings/sections/appearance.css': {
     reason: 'Hue slider must display the editable colour spectrum.',

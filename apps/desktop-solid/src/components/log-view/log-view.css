@@ -12,7 +12,7 @@
  */
 @layer launcher {
   :where([data-vesta="console"]) {
-    --console-bg: var(--vesta-color-surface-sunken);
+    --console-bg: var(--vesta-color-well);
     --console-fg: var(--vesta-color-text);
 
     display: flex;

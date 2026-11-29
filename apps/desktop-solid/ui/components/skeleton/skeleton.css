@@ -9,7 +9,7 @@
 
 @layer ui.components {
   :where([data-vesta='skeleton']) {
-    --skeleton-bg: var(--vesta-color-fill);
+    --skeleton-bg: var(--vesta-color-placeholder);
     --skeleton-highlight: var(--vesta-color-fill-hover);
     --skeleton-radius: var(--skeleton-preferred-radius, var(--vesta-radius-sm));
 
