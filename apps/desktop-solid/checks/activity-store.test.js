@@ -24,16 +24,29 @@ test('aggregate weights progress by remaining work and propagates unknown work',
   expect(weightedProgress([task('done', { state: 'done', progress: 1 }), ...rows])).toBeCloseTo(0.27);
   expect(weightedProgress([])).toBeUndefined();
 });
-test('background work never takes the pill, while still listed after 1.5 seconds running', () => {
+test('background work shows calmly after 1.5 seconds running, and never as a success', () => {
   const ledger = new ActivityLedger();
   ledger.upsert(task('quiet', { kind: 'background', state: 'queued' }), 0);
   expect(backgroundList(ledger.rows, 20_000)).toEqual([]);
   ledger.upsert({ id: 'quiet', state: 'running' }, 20_000);
   expect(backgroundList(ledger.rows, 21_499)).toEqual([]);
+  expect(selectPill(ledger.rows, 21_499).state).toBe('idle');
   expect(backgroundList(ledger.rows, 21_500)).toHaveLength(1);
-  expect(selectPill(ledger.rows, 21_500).state).toBe('idle');
+  expect(selectPill(ledger.rows, 21_500)).toMatchObject({ state: 'running', background: true, count: 1 });
   ledger.upsert({ id: 'quiet', state: 'done' }, 22_000);
   expect(selectPill(ledger.rows, 22_001).state).toBe('idle');
+});
+test('background chores stay behind user-started work and ready installs', () => {
+  const ledger = new ActivityLedger();
+  ledger.upsert(task('quiet', { kind: 'background' }), 0);
+  ledger.upsert(task('install', { kind: 'instance_install', progress: 0.5 }), 0);
+  const running = selectPill(ledger.rows, 5000);
+  expect(running).toMatchObject({ state: 'running', count: 1, progress: 0.5 });
+  expect(running.background).toBeUndefined();
+  ledger.upsert({ id: 'install', state: 'done', action: 'play', target: { instanceId: 'i' } }, 6000);
+  expect(selectPill(ledger.rows, 6001).state).toBe('ready');
+  ledger.dismiss('install');
+  expect(selectPill(ledger.rows, 6002)).toMatchObject({ state: 'running', background: true });
 });
 test('success expires after 2.5 seconds in pill while retained in panel history', () => {
   const ledger = new ActivityLedger();
@@ -47,10 +60,12 @@ test('success expires after 2.5 seconds in pill while retained in panel history'
   ledger.clearFinished();
   expect(ledger.rows).toEqual([]);
 });
-test('failure persists until seen; routine background failures stay out of the pill', () => {
+test('failure persists until seen, background failures included', () => {
   const quiet = new ActivityLedger();
-  quiet.upsert(task('index', { kind: 'background' }), 0);
+  quiet.upsert(task('index', { kind: 'background', failTitle: "Couldn't check Java" }), 0);
   quiet.upsert({ id: 'index', state: 'failed', error: 'offline' }, 100);
+  expect(selectPill(quiet.rows, 1e12)).toMatchObject({ state: 'failed', activity: { failTitle: "Couldn't check Java" } });
+  quiet.markSeen(['index']);
   expect(selectPill(quiet.rows, 1e12).state).toBe('idle');
   const ledger = new ActivityLedger();
   ledger.upsert(task('fail'), 0);
@@ -61,6 +76,23 @@ test('failure persists until seen; routine background failures stay out of the p
   ledger.markSeen(['fail']);
   expect(selectPill(ledger.rows, 1e12).state).toBe('idle');
   expect(ledger.rows).toHaveLength(1);
+});
+test('a chore that runs again replaces its older failure, and a success clears it', () => {
+  const ledger = new ActivityLedger();
+  ledger.upsert(task('java-1', { kind: 'background', title: 'Checking Java' }), 0);
+  ledger.upsert({ id: 'java-1', state: 'failed', error: 'x' }, 10);
+  ledger.upsert(task('java-2', { kind: 'background', title: 'Checking Java' }), 20);
+  ledger.upsert({ id: 'java-2', state: 'failed', error: 'y' }, 30);
+  expect(ledger.rows.filter((a) => a.state === 'failed').map((a) => a.id)).toEqual(['java-2']);
+  ledger.upsert(task('java-3', { kind: 'background', title: 'Checking Java' }), 40);
+  ledger.upsert({ id: 'java-3', state: 'done' }, 50);
+  expect(ledger.rows.some((a) => a.state === 'failed')).toBe(false);
+  // Foreground failures are never settled by a chore.
+  ledger.upsert(task('fg', { title: 'Checking Java' }), 60);
+  ledger.upsert({ id: 'fg', state: 'failed' }, 70);
+  ledger.upsert(task('java-4', { kind: 'background', title: 'Checking Java' }), 80);
+  ledger.upsert({ id: 'java-4', state: 'done' }, 90);
+  expect(ledger.rows.find((a) => a.id === 'fg')?.state).toBe('failed');
 });
 test('running pill limits icons to three and takes precedence over previous failure', () => {
   const rows = Array.from({ length: 5 }, (_, i) => task(String(i), { progress: 0.4 }));

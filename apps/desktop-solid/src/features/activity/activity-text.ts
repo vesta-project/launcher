@@ -61,6 +61,13 @@ const finished: Record<string, MessageId> = {
   world_transfer: 'activity.done-world-transfer',
   drop_apply: 'activity.done-drop-apply',
 };
+/** Background chores fail in plain words; foreground work reads "{title} failed". */
+const failures: Record<string, MessageId> = {
+  import_resync: 'activity.failed-import-resync',
+  resource_enrichment: 'activity.failed-resource-enrichment',
+  manifest_refresh: 'activity.failed-manifest-refresh',
+  profile_sync: 'activity.failed-profile-sync',
+};
 const stages: Record<string, MessageId> = {
   preparing: 'activity.stage-preparing',
   installing: 'activity.stage-installing',
@@ -106,7 +113,7 @@ export function formatActivityText(activity: StructuredActivity, t: Translate, l
   if (!titleId) {
     const title = typeof activity.title === 'string' && activity.title.trim() ? activity.title
       : typeof activity.name === 'string' && activity.name.trim() ? activity.name : t('activity.working');
-    return { title, subtitle: activity.subtitle, step: activity.step, stageLabel: undefined, counter: undefined, doneTitle: undefined };
+    return { title, subtitle: activity.subtitle, step: activity.step, stageLabel: undefined, counter: undefined, doneTitle: undefined, failTitle: undefined };
   }
   const fallback = activity.kind === 'world_transfer' ? 'activity.subject-world'
     : activity.kind === 'resource_install' ? 'activity.subject-resource'
@@ -115,6 +122,7 @@ export function formatActivityText(activity: StructuredActivity, t: Translate, l
   const move = activity.kind === 'world_transfer' && activity.mode === 'move';
   const title = t(move ? 'activity.kind-world-move' : titleId, { name });
   const doneTitle = t(move ? 'activity.done-world-move' : finished[activity.kind]!, { name });
+  const failTitle = Object.hasOwn(failures, activity.kind) ? t(failures[activity.kind]!, { name }) : undefined;
   const source = label(activity.source?.name);
   const subtitle = source ? activity.kind === 'instance_duplicate'
     ? t('activity.duplicate-subtitle', { name: source })
@@ -133,5 +141,5 @@ export function formatActivityText(activity: StructuredActivity, t: Translate, l
     counterText = total === undefined ? done : t('activity.counter', { done, total });
   }
   // The stage and its counter are also kept apart, so a row can truncate the words but never the numbers.
-  return { title, subtitle, step, stageLabel: stage, counter: counterText, doneTitle };
+  return { title, subtitle, step, stageLabel: stage, counter: counterText, doneTitle, failTitle };
 }

@@ -1,9 +1,8 @@
-// Turning a server on and off: button wording, failures in words, skipped automation runs and
-// the fixture's rules.
+// Turning a server on and off: button wording, failures in words, skipped automation runs, the
+// fixture's rules, the instant switch and the warning before a running game stops.
 import { describe, expect, test } from 'bun:test';
-import { deferAction } from '../ui/components/toast/deferred-action';
 import { createPowerChanges } from '../src/features/servers/power-changes';
-import { powerFailure, turnOffLabel } from '../src/features/servers/power-model';
+import { powerFailure, turnOffLabel, turnOffStopsGame } from '../src/features/servers/power-model';
 import { errorMessage } from '../src/features/servers/errors';
 import { fixtureDisabled } from '../src/features/servers/fixtures-manage';
 
@@ -89,55 +88,77 @@ describe('[power] fixture', () => {
   });
 });
 
-describe('[power] Undo', () => {
+describe('[power] instant switch', () => {
   for (const enabled of [true, false]) {
     const action = enabled ? 'turn on' : 'turn off';
 
-    test(`${action} waits for Undo before writing to the Host`, async () => {
+    test(`${action} writes to the Host at once, with no Undo window`, async () => {
       const power = createPowerChanges();
       const calls = [];
-      const defer = (callbacks) => {
-        callbacks.apply();
-        return deferAction({ ...callbacks, delay: 0, onCommit() {} });
-      };
+      let done = 0;
       const id = 'host:srv';
-      power.switchTo(id, enabled, !enabled, defer, async () => { calls.push(enabled); }, () => {});
-      expect(power.active(id)).toMatchObject({ enabled, phase: 'undo' });
-      expect(calls).toEqual([]);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      let finish;
+      const written = new Promise((resolve) => { finish = resolve; });
+      const run = power.switchTo(id, enabled, !enabled, async () => { calls.push(enabled); await written; }, () => {}, () => { done += 1; });
+      // Sent synchronously on the click, and shown as on its way.
       expect(calls).toEqual([enabled]);
+      expect(power.active(id)).toEqual({ enabled, phase: 'writing' });
+      finish();
+      await run;
       expect(power.active(id)).toBeUndefined();
+      expect(done).toBe(1);
     });
 
-    test(`${action} can be reversed from another control without writing`, async () => {
+    test(`${action} sends one write at a time and skips a switch to the current state`, async () => {
       const power = createPowerChanges();
       const calls = [];
-      const defer = (callbacks) => {
-        callbacks.apply();
-        return deferAction({ ...callbacks, delay: 0, onCommit() {} });
-      };
       const id = 'host:srv';
       const write = async () => { calls.push(enabled); };
-      power.switchTo(id, enabled, !enabled, defer, write, () => {});
-      power.switchTo(id, !enabled, !enabled, defer, write, () => {});
-      expect(power.active(id)).toBeUndefined();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(calls).toEqual([]);
+      const first = power.switchTo(id, enabled, !enabled, write, () => {});
+      await power.switchTo(id, !enabled, enabled, write, () => {});
+      await first;
+      await power.switchTo(id, enabled, enabled, write, () => {});
+      expect(calls).toEqual([enabled]);
     });
   }
 
-  test('the toast Undo action restores the prior state', async () => {
+  test('a refused switch clears its pending state and reports why, without the done toast', async () => {
     const power = createPowerChanges();
-    let undo;
-    const calls = [];
-    power.switchTo('host:srv', true, false, (callbacks) => {
-      callbacks.apply();
-      undo = deferAction({ ...callbacks, delay: 0, onCommit() {} });
-      return undo;
-    }, async () => { calls.push(true); }, () => {});
-    undo();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const errors = [];
+    let done = 0;
+    await power.switchTo('host:srv', false, true, async () => { throw { code: 'conflict', reason: 'backup_job_active' }; },
+      (reason) => errors.push(reason), () => { done += 1; });
     expect(power.active('host:srv')).toBeUndefined();
-    expect(calls).toEqual([]);
+    expect(errors).toEqual([{ code: 'conflict', reason: 'backup_job_active' }]);
+    expect(done).toBe(0);
+  });
+});
+
+describe('[power] running game warning', () => {
+  test('only a running game asks before turning off', () => {
+    expect(turnOffStopsGame({ status: { state: 'running' } })).toBe(true);
+    expect(turnOffStopsGame({ status: { state: 'starting' } })).toBe(true);
+    expect(turnOffStopsGame({ status: { state: 'stopped' } })).toBe(false);
+    expect(turnOffStopsGame({ status: null })).toBe(false);
+  });
+
+  test('the warning names the stop and the player count when known', async () => {
+    const { createFluentBundle, formatMessage } = await import('../src/localization/catalog.ts');
+    const ftl = await Bun.file(new URL('../src/localization/locales/en/servers.ftl', import.meta.url)).text();
+    const bundle = createFluentBundle('en', [ftl]);
+    // Fluent wraps placeables in bidi isolation marks; compare the words.
+    const say = (id, args) => formatMessage(bundle, id, args).replace(/[⁨⁩]/g, '');
+    expect(say('servers.power.stop-title', { name: 'Lobby' })).toBe('Turn off Lobby?');
+    expect(say('servers.power.stop-warning', {})).toContain('stops the game');
+    expect(say('servers.power.stop-warning-players', { count: 3 })).toBe('3 players are on. Turning it off stops the game for everyone.');
+    expect(say('servers.power.stop-warning-players', { count: 1 })).toBe('1 player is on. Turning it off stops the game for them.');
+    expect(say('servers.power.stop-warning-players', { count: 0 })).toContain('nobody on');
+  });
+
+  test('the row asks only when the game is running, and the header has no Undo left', async () => {
+    const menu = await Bun.file(new URL('../src/pages/servers/power-menu.tsx', import.meta.url)).text();
+    expect(menu).toContain('if (power.stopsGame()) setConfirming(true);');
+    const header = await Bun.file(new URL('../src/pages/servers/server-header.tsx', import.meta.url)).text();
+    expect(header).not.toContain('power.undo');
   });
 });

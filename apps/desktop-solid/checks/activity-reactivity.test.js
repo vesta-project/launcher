@@ -70,9 +70,15 @@ test('reactive store coalesces deltas, preserves terminal transitions and wakes 
     store.advance(0);
     expect(store.snapshot().pill.state).toBe('idle');
     store.receiveActivity({ id: 'quiet', kind: 'background', title: 'Index', state: 'running' });
-    store.advance(1500);
+    store.advance(1499);
     expect(store.snapshot().pill.state).toBe('idle');
+    // The store wakes at the quiet threshold, then shows the chore calmly.
+    store.advance(1);
+    expect(store.snapshot().pill).toMatchObject({ state: 'running', background: true });
     store.receiveActivity({ id: 'quiet', state: 'failed', error: 'offline' });
+    store.advance(0);
+    expect(store.snapshot().pill.state).toBe('failed');
+    store.markSeen(['quiet']);
     store.advance(0);
     expect(store.snapshot().pill.state).toBe('idle');
     store.receiveActivity({ id: 'broken', title: 'Install', state: 'running' });
@@ -109,4 +115,27 @@ test('server operations without canonical titles do not halt reactive activity u
     store.stopActivityTimers();
   }, { scenario: 'server-operation-title-compatibility' });
   store.expectNoDiagnostics(artifact);
+});
+
+test('a failed background chore offers Retry, which runs it again in place of the failure', async () => {
+  const store = await storeHarness();
+  let runs = 0;
+  const run = () => store.runBackgroundActivity('Checking Java', async () => { runs += 1; throw new Error('offline'); },
+    { failTitle: "Couldn't check Java", retry: () => void run().catch(() => undefined) });
+  await run().catch(() => undefined);
+  store.advance(0);
+  const failed = store.snapshot().rows.find((row) => row.state === 'failed');
+  expect(failed).toMatchObject({ retryable: true, failTitle: "Couldn't check Java" });
+  expect(store.snapshot().pill).toMatchObject({ state: 'failed' });
+  store.retryActivity(failed.id);
+  await Promise.resolve();
+  store.advance(0);
+  expect(runs).toBe(2);
+  // The old failure left; the new run's failure replaced it, so they never pile up.
+  const rows = store.snapshot().rows.filter((row) => row.state === 'failed');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].id).not.toBe(failed.id);
+  // A chore without a retry offers none.
+  await store.runBackgroundActivity('Refreshing', async () => { throw new Error('x'); }).catch(() => undefined);
+  expect(store.snapshot().rows.find((row) => row.title === 'Refreshing')?.retryable).toBe(false);
 });

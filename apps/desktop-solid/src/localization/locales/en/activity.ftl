@@ -6,6 +6,13 @@ activity-fixture-error = Download interrupted. Check your connection and retry.
 
 activity-java-check = Checking Java runtimes
 activity-metadata-refresh = Refreshing version metadata
+# Background chores fail in plain words in the activity bar.
+activity-failed-java-check = Couldn't check Java
+activity-failed-metadata-refresh = Couldn't load game and loader versions
+activity-failed-import-resync = Couldn't sync resources for { $name }
+activity-failed-resource-enrichment = Couldn't match resources for { $name }
+activity-failed-manifest-refresh = Couldn't refresh game versions
+activity-failed-profile-sync = Couldn't sync profiles
 
 # Titlebar status pill and activity panel.
 activity-panel-title = Activity
@@ -44,7 +51,6 @@ activity-playing = Playing { $title }
 activity-playing-count = { $count } playing
 activity-playing-section = Playing
 activity-stop-playing = Stop { $title }
-activity-stopping = Stopping { $title }
 # Finished installs wait in the pill and panel until played or dismissed.
 activity-ready-to-play = Ready to play
 activity-play-ready = Play { $title }

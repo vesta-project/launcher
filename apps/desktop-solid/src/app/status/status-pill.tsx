@@ -3,6 +3,7 @@ import { Popover } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import {
   activities,
+  backgroundActivities,
   configureActivityTargets,
   markInstancesPlayed,
   markSeen,
@@ -55,7 +56,7 @@ function statusText(state: Shown): string {
     case 'success':
       return state.activity.doneTitle ?? t('activity.status-complete', { title: state.activity.title });
     case 'failed':
-      return t('activity.status-failed', { title: state.activity.title });
+      return state.activity.failTitle ?? t('activity.status-failed', { title: state.activity.title });
     case 'ready':
       return state.activities.length > 1
         ? t('activity.status-ready-more', { title: readyName(state.activities[0]!), count: state.activities.length - 1 })
@@ -204,6 +205,8 @@ export function StatusPill() {
   const shown = createMemo<Shown | undefined>(
     (previous) => {
       const state = live();
+      // Background chores stay behind a game being played: its calm face keeps the pill.
+      if (state.state === 'running' && state.background && playing().length) return undefined;
       if (state.state !== 'idle') return state;
       // Work finished while a game is open: the playing face takes over.
       if (playing().length) return undefined;
@@ -216,7 +219,8 @@ export function StatusPill() {
   createEffect(
     () => pillState().state === 'idle'
       && !playing().length
-      && !activities().some((row) => isForeground(row)),
+      && !backgroundActivities().length
+      && !activities().some((row) => isForeground(row) || row.state === 'failed'),
     (empty) => { if (empty) setOpen(false); },
   );
   const collapsed = createMemo(() => live().state === 'idle' && !playing().length && !open(), { name: 'activityPillCollapsed' });
@@ -253,7 +257,8 @@ export function StatusPill() {
   const announcement = createMemo<{ text: string; announced: ReadonlySet<string> }>((previous) => {
     const announced = previous?.announced ?? new Set<string>();
     const state = pillState();
-    if (state.state === 'idle') return { text: '', announced };
+    // Quiet chores are not announced while they run; only their failures are.
+    if (state.state === 'idle' || (state.state === 'running' && state.background)) return { text: '', announced };
     if (state.state === 'ready') {
       if (state.activities.every((row) => announced.has(row.id))) return { text: '', announced };
       return { text: statusText(state), announced: new Set([...announced, ...state.activities.map((row) => row.id)]) };
@@ -311,6 +316,7 @@ export function StatusPill() {
         ref={(element: HTMLDivElement) => (pill = element)}
         data-vesta="status-pill"
         data-face={face()}
+        data-background={(() => { const state = shown(); return state?.state === 'running' && state.background ? '' : undefined; })()}
         data-collapsed={collapsed() ? '' : undefined}
         data-demo={(() => { const state = shown(); return state && 'activities' in state && state.activities[0]?.id === 'tour-demo' ? '' : undefined; })()}
         data-open={open() ? '' : undefined}

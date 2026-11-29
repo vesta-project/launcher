@@ -17,7 +17,8 @@ export async function loadMetadata() {
   if (!nativeInstances) return;
   try {
     // Never clear the published snapshot while a stale response is refreshed.
-    setSnapshot(await cache.read('minecraft', () => runBackgroundActivity(t('activity.metadata-refresh'), async () => indexMetadata(await invoke<Metadata>('get_minecraft_versions')))));
+    setSnapshot(await cache.read('minecraft', () => runBackgroundActivity(t('activity.metadata-refresh'), async () => indexMetadata(await invoke<Metadata>('get_minecraft_versions')),
+      { failTitle: t('activity.failed-metadata-refresh'), retry: () => void loadMetadata() })));
     setMetadataError(undefined);
   } catch (reason) { setMetadataError(String(reason)); }
 }

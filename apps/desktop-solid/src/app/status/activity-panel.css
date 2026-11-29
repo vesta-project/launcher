@@ -6,7 +6,7 @@
  *         [data-vesta=activity-recent] -rows -row -time (data-section=ready: installs waiting for Play;
  *         data-section=playing: games being played, first in the panel)
  * States: activity-row / activity-recent-row: data-state
- *         (queued | running | done | failed | cancelled | playing), data-stopping (Stop in its Undo window)
+ *         (queued | running | done | failed | cancelled | playing)
  *
  * A live row reads top to bottom: what (title, percent), how far (a full-width bar), where
  * (stage words, then the counter, which never truncates). Finished rows shrink to one past-tense
@@ -299,10 +299,6 @@
 
   :where([data-vesta='activity-recent-row'][data-state='playing']) :where([data-vesta='activity-row-title']) {
     color: var(--vesta-color-text);
-  }
-
-  :where([data-vesta='activity-recent-row'][data-stopping]) :where([data-vesta='activity-row-title']) {
-    color: var(--vesta-color-text-muted);
   }
 
   @keyframes activity-row-in {

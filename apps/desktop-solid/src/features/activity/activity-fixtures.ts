@@ -1,8 +1,8 @@
 import { untrack } from 'solid-js';
 import { t } from '../../localization';
-import { clearFinishedActivities, receiveActivity, activities } from './activity-store';
+import { clearFinishedActivities, receiveActivity, activities, runBackgroundActivity } from './activity-store';
 import { setUpdaterFixture } from '../settings/updates';
-export type ActivityFixture = 'single' | 'multiple' | 'background' | 'success' | 'failure' | 'update-ready' | 'indeterminate' | 'long-title';
+export type ActivityFixture = 'single' | 'multiple' | 'background' | 'background-failure' | 'success' | 'failure' | 'update-ready' | 'indeterminate' | 'long-title';
 /**
  * Dev-only simulator, on `window.vestaDev.simulateActivity('multiple')` in dev builds (the
  * WebKit console cannot run top-level `import`). Only fixture rows are touched, so real
@@ -20,6 +20,14 @@ function startSimulation(scenario: ActivityFixture): () => void {
     receiveActivity({ id: 'fixture-background', title: t('activity.fixture-background'), kind: 'background', state: 'running' });
     const timer = setTimeout(() => receiveActivity({ id: 'fixture-background', state: 'done' }), 5000);
     return () => clearTimeout(timer);
+  }
+  if (scenario === 'background-failure') {
+    // A Java check that fails after crossing the quiet threshold, with Retry running it again.
+    const run = (): void => void runBackgroundActivity(t('activity.java-check'),
+      () => new Promise<never>((_, reject) => setTimeout(() => reject(new Error(t('activity.fixture-error'))), 2500)),
+      { failTitle: t('activity.failed-java-check'), retry: run }).catch(() => undefined);
+    run();
+    return () => {};
   }
   const count = scenario === 'multiple' ? 5 : 1;
   for (let i = 0; i < count; i++) receiveActivity({ id: `fixture-install-${i}`, kind: 'task', title: scenario === 'long-title' ? `${title} — ${'Minecraft modpack '.repeat(8)}` : `${title} ${i + 1}`, subtitle: 'Fabric for Minecraft 1.21.1',

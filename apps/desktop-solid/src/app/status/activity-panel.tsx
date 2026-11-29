@@ -4,10 +4,12 @@ import {
   clearFinishedActivities,
   activities,
   activityError,
+  backgroundActivities,
   cancelActivity,
   clearFinished,
   dismissActivity,
   readyActivities,
+  retryActivity,
   type Activity,
 } from '../../features/activity';
 import { active, activityProgress, awaitingPlay, isForeground, pillWorthy } from '../../features/activity/activity-model';
@@ -21,7 +23,6 @@ import { ActivityIcon } from './activity-icon';
 import { percentText } from './format';
 import { PlayingArt } from './playing-art';
 import type { PlayingEntry } from './playing-model';
-import { stopPlaying, stopping, undoStop } from './playing-stop';
 import './activity-panel.css';
 
 /** How long a finished row stays in the panel. Failures stay until dismissed, and installs
@@ -194,14 +195,20 @@ function RecentRow(props: { activity: Activity; now: number; ready?: boolean; on
   );
 }
 
-/** Failed: stays until dismissed, with the error and a way to the instance when it still exists. */
+/** Failed: stays until dismissed, with the error, Retry when the job can run again, and a way
+ * to the instance when it still exists. */
 function FailedRow(props: { activity: Activity; onNavigate: () => void }) {
   const route = () => routeOf(props.activity);
   return (
     <li data-vesta="activity-row" data-state="failed">
       <ActivityIcon activity={props.activity} size="row" />
       <div data-vesta="activity-row-line">
-        <RowTitle activity={props.activity} text={props.activity.title} onNavigate={props.onNavigate} />
+        <RowTitle activity={props.activity} text={props.activity.failTitle ?? props.activity.title} onNavigate={props.onNavigate} />
+        <Show when={props.activity.retryable}>
+          <Button size="sm" variant="outline" onClick={() => retryActivity(props.activity.id)}>
+            {t('common.retry')}
+          </Button>
+        </Show>
         <Show when={route()}>
           {(to) => (
             <Button
@@ -233,12 +240,15 @@ function FailedRow(props: { activity: Activity; onNavigate: () => void }) {
   );
 }
 
-/** A game being played: its art and name (which opens the instance), and Stop. Stop waits out
- * an Undo window, so the row offers Undo until the game actually closes. */
+/** Stops a game at once, the same way as the card and header Stop. */
+function stopPlaying(id: string) {
+  if (findInstance(id)?.state.kind === 'running') playInstance(id);
+}
+
+/** A game being played: its art and name (which opens the instance), and Stop. */
 function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void }) {
-  const pending = () => stopping().has(props.entry.id);
   return (
-    <li data-vesta="activity-recent-row" data-state="playing" data-stopping={pending() ? '' : undefined}>
+    <li data-vesta="activity-recent-row" data-state="playing">
       <PlayingArt entry={props.entry} />
       <button
         type="button"
@@ -251,24 +261,15 @@ function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void }) {
       >
         {props.entry.name}
       </button>
-      <Show
-        when={pending()}
-        fallback={
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={t('activity.stop-playing', { title: props.entry.name })}
-            icon={<Icon name="icons/actions/stop" size={10} />}
-            onClick={() => stopPlaying(props.entry)}
-          >
-            {t('instance.stop')}
-          </Button>
-        }
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={t('activity.stop-playing', { title: props.entry.name })}
+        icon={<Icon name="icons/actions/stop" size={10} />}
+        onClick={() => stopPlaying(props.entry.id)}
       >
-        <Button size="sm" variant="ghost" onClick={() => undoStop(props.entry.id)}>
-          {t('common.undo')}
-        </Button>
-      </Show>
+        {t('instance.stop')}
+      </Button>
     </li>
   );
 }
@@ -285,9 +286,13 @@ export function ActivityPanel(props: { onNavigate: () => void; playing: () => re
   const foreground = createMemo(() => activities().filter((row) => isForeground(row)), {
     name: 'activityPanelForeground',
   });
-  // Quick jobs confirm where they happen; only their failures reach this panel.
-  const live = createMemo(() => foreground().filter((row) => active(row) && pillWorthy(row)).sort(byPlace), { name: 'activityPanelLive' });
-  const failed = createMemo(() => foreground().filter((row) => row.state === 'failed').sort(byPlace), {
+  // Quick jobs confirm where they happen; only their failures reach this panel. Background
+  // chores list after the user's own work while they run, and only their failures stay.
+  const live = createMemo(() => [
+    ...foreground().filter((row) => active(row) && pillWorthy(row)).sort(byPlace),
+    ...[...backgroundActivities()].sort(byPlace),
+  ], { name: 'activityPanelLive' });
+  const failed = createMemo(() => activities().filter((row) => row.state === 'failed').sort(byPlace), {
     name: 'activityPanelFailed',
   });
   // Finished work is a short receipt, not a history: it leaves the panel a few minutes later.

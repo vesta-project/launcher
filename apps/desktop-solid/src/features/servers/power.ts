@@ -5,18 +5,18 @@ import { serverEnabledResource } from './access-resources';
 import { stableConnectionId } from './connection-id';
 import { refreshHosts } from './hosts-store';
 import { createPowerChanges } from './power-changes';
-import { hostListsOff, powerFailure, powerSupported, retryWhileBusy, turnOffLabel } from './power-model';
+import { hostListsOff, powerFailure, powerSupported, retryWhileBusy, turnOffLabel, turnOffStopsGame } from './power-model';
 import { newIntentId } from './model';
 import type { ServerSnapshot } from './native';
 import { invalidateServerResources, peekServerResource, readServerResource, seedServerResource, useServerResource } from './resources';
 import { refreshServers, serverCommand } from './store';
 
-export { hostListsOff, powerFailure, powerSupported, serverOff, turnOffLabel } from './power-model';
+export { hostListsOff, powerFailure, powerSupported, serverOff, turnOffLabel, turnOffStopsGame } from './power-model';
 
 const [changeVersion, setChangeVersion] = createSignal(0, { name: 'server-power:changes' });
 const changes = createPowerChanges(() => setChangeVersion((value) => value + 1));
 
-/** On and off for one server, including changes waiting in the Undo window. */
+/** On and off for one server, including a switch on its way to the Host. */
 export function usePower(snapshot: Accessor<ServerSnapshot>) {
   const id = stableConnectionId(snapshot);
   const supported = () => powerSupported(snapshot());
@@ -29,7 +29,7 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
   const canManage = () => !!state.value()?.canManage;
   const busy = () => {
     const change = pending();
-    return change?.phase === 'writing' ? (change.enabled ? 'on' : 'off') : null;
+    return change ? (change.enabled ? 'on' : 'off') : null;
   };
 
   const switchTo = (enabled: boolean) => {
@@ -37,12 +37,7 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
     const before = peekServerResource(connection, serverEnabledResource);
     if (!before?.canManage) return;
     const name = snapshot().connection.name;
-    changes.switchTo(connection, enabled, before.enabled,
-      (callbacks) => toast.undo({
-        ...callbacks,
-        title: t(enabled ? 'servers.power.turned-on' : 'servers.power.turned-off', { name }),
-        undoLabel: t('common.undo'),
-      }),
+    void changes.switchTo(connection, enabled, before.enabled,
       async () => {
         // A refused attempt changed nothing, so each try reads the version again and sends a new intent.
         const outcome = await retryWhileBusy(async () => {
@@ -61,6 +56,10 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
         invalidateServerResources(connection, [serverEnabledResource.name]);
         toast.show({ title: t(powerFailure(reason)), tone: 'danger' });
       },
+      // Done at once. Turning off offers a quick way back on; it never holds the switch back.
+      () => toast.show(enabled
+        ? { title: t('servers.power.turned-on', { name }) }
+        : { title: t('servers.power.turned-off', { name }), actions: [{ label: t('servers.power.turn-on'), onClick: () => switchTo(true) }] }),
     );
   };
 
@@ -70,17 +69,14 @@ export function usePower(snapshot: Accessor<ServerSnapshot>) {
     return off() ? 'servers.power.turn-on' : turnOffLabel(snapshot());
   };
   /** The switch the page should already show: set from the click until the Host has it. */
-  const target = (): { enabled: boolean; undoable: boolean } | null => {
+  const target = (): { enabled: boolean } | null => {
     const change = pending();
-    return change ? { enabled: change.enabled, undoable: change.phase === 'undo' } : null;
+    return change ? { enabled: change.enabled } : null;
   };
-  /** Takes back a switch still in its Undo window, from any control (also closes its toast). */
-  const undo = () => {
-    const change = pending();
-    if (change?.phase === 'undo') change.cancel();
-  };
+  /** Turning off now would stop a running game, which can't be taken back. */
+  const stopsGame = () => !off() && turnOffStopsGame(snapshot());
   return {
-    supported, state, off, canManage, busy, pending, target, undo, actionLabel,
+    supported, state, off, canManage, busy, pending, target, actionLabel, stopsGame,
     toggle: () => switchTo(off()),
     turnOff: () => switchTo(false),
   };

@@ -74,7 +74,8 @@ test('structured foreground and background visibility is independent of kind', (
   expect(selectPill(ledger.rows, 0).state).toBe('running');
   ledger.upsert({ id: 'drop', visibility: 'background' }, 0);
   expect(selectPill(ledger.rows, 0).state).toBe('idle');
-  expect(selectPill(ledger.rows, 1500).state).toBe('idle');
+  // Background work shows calmly once it has run a moment.
+  expect(selectPill(ledger.rows, 1500)).toMatchObject({ state: 'running', background: true });
 });
 test('overall remains monotonic across stages, completes only on success, resets on retry', () => {
   const ledger = new ActivityLedger();

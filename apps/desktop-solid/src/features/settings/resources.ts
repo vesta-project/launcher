@@ -33,7 +33,7 @@ export const javaInventory = cachedResource<JavaInventory>({
         invoke<JavaInventory["global"]>("get_global_java_paths"),
       ]);
       return { requirements, detected, managed, global };
-    });
+    }, { failTitle: t('activity.failed-java-check'), retry: () => void javaInventory.refresh(true) });
   },
 });
 

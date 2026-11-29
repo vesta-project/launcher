@@ -1033,6 +1033,13 @@ servers-power-off = Off
 servers-power-on = On
 servers-power-turn-off = Turn off
 servers-power-turn-off-stop = Turn off and stop
+servers-power-stop-title = Turn off { $name }?
+servers-power-stop-warning = Its game is running. Turning it off stops the game.
+servers-power-stop-warning-players = { $count ->
+    [0] Its game is running with nobody on. Turning it off stops the game.
+    [one] { $count } player is on. Turning it off stops the game for them.
+   *[other] { $count } players are on. Turning it off stops the game for everyone.
+  }
 servers-power-turn-on = Turn on
 servers-power-turning-off = Turning off
 servers-power-turning-on = Turning on

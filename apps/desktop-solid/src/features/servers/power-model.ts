@@ -28,9 +28,13 @@ export function serverOff(snapshot: ServerSnapshot): boolean {
   return known ? !known.enabled : hostListsOff(snapshot);
 }
 
+/** Whether turning off would also stop a game that is running (or on its way up or down). */
+export const turnOffStopsGame = (snapshot: Pick<ServerSnapshot, 'status'>): boolean =>
+  !!snapshot.status && snapshot.status.state !== 'stopped';
+
 /** Turning off a running game also stops it, and the button says so. */
 export const turnOffLabel = (snapshot: Pick<ServerSnapshot, 'status'>): MessageId =>
-  snapshot.status && snapshot.status.state !== 'stopped' ? 'servers.power.turn-off-stop' : 'servers.power.turn-off';
+  turnOffStopsGame(snapshot) ? 'servers.power.turn-off-stop' : 'servers.power.turn-off';
 
 /** The Host refuses a switch for a moment while automation applies an action or a job is admitted. */
 export function powerBusy(reason: unknown): boolean {

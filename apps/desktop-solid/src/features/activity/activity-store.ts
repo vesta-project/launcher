@@ -16,7 +16,7 @@ let cancel: (id: string) => Promise<unknown> = async () => {};
 
 function samePill(a: PillState, b: PillState): boolean {
   if (a.state === 'idle' && b.state === 'idle') return true;
-  if (a.state === 'running' && b.state === 'running') return a.progress === b.progress && sameRows(a.activities, b.activities);
+  if (a.state === 'running' && b.state === 'running') return a.progress === b.progress && a.background === b.background && sameRows(a.activities, b.activities);
   if (a.state === 'ready' && b.state === 'ready') return sameRows(a.activities, b.activities);
   if ((a.state === 'success' || a.state === 'failed') && a.state === b.state && 'activity' in b) return a.activity === b.activity;
   return false;
@@ -30,8 +30,11 @@ export const { visibleTasks, backgroundActivities, readyActivities, overallProgr
   const pillState = createMemo<PillState>(() => selectPill(activities(), clock(), targets().live), { name: 'activityPill', equals: samePill });
   return { visibleTasks, backgroundActivities, readyActivities, overallProgress, pillState };
 });
+/** Retry for failed client chores, by activity ID. Pruned with the rows it belongs to. */
+const retries = new Map<string, () => void>();
 function publish() {
   const now = Date.now();
+  for (const id of retries.keys()) if (!ledger.rows.some((a) => a.id === id && a.state === 'failed')) retries.delete(id);
   setActivities(ledger.rows);
   setClock(now);
   clearTimeout(wake);
@@ -104,15 +107,25 @@ let backgroundSequence = 0;
 /** Wrap work without host lifecycle events. Call inside a cache loader so cache hits stay silent.
  * The caller supplies a localized label; this helper never stores results or credentials.
  */
-export async function runBackgroundActivity<T>(title: string, work: () => Promise<T>): Promise<T> {
+export async function runBackgroundActivity<T>(title: string, work: () => Promise<T>,
+  options: { failTitle?: string; retry?: () => void } = {}): Promise<T> {
   const id = `background-client-${++backgroundSequence}`;
-  receiveActivity({ id, title, kind: 'background', state: 'running', cancellable: false });
+  receiveActivity({ id, title, kind: 'background', state: 'running', cancellable: false, failTitle: options.failTitle });
   try {
     const result = await work();
     receiveActivity({ id, state: 'done' });
     return result;
   } catch (error) {
-    receiveActivity({ id, state: 'failed', error: String(error) });
+    if (options.retry) retries.set(id, options.retry);
+    receiveActivity({ id, state: 'failed', error: String(error), retryable: !!options.retry });
     throw error;
   }
+}
+
+/** Runs a failed chore again from the panel. Its failure row leaves at once; a new run takes its place. */
+export function retryActivity(id: string) {
+  const retry = retries.get(id);
+  if (!retry) return;
+  clearFinishedActivities([id]);
+  retry();
 }

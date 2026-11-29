@@ -73,18 +73,24 @@ ready (in memory only) until that instance starts running from any launch path
 (`markInstancesPlayed`), the user dismisses it, or the app restarts. It is hidden while
 its instance is missing (`configureActivityTargets`) and is never evicted from history.
 The pill is an activity bar for things that are happening. Only `pillWorthy` rows
-(foreground, and not a quick kind such as `instance_delete`) run or flash in it: installs,
-updates, downloads, imports, exports, copies and long Host jobs. Background work never takes
-the pill, and neither do background failures; foreground failures of any kind do. Only work
-seen active this session (`watched`) earns a success moment, so snapshot or restored rows that
-arrive finished stay silent, and repeating a terminal state keeps its original finish time.
-`backgroundList` still lists background work after 1500ms of running for other callers.
-Cancelled work has no success flash. Running work takes pill priority, then unseen
-failures, then recent task success, then ready installs.
+(foreground, and not a quick kind such as `instance_delete`) run or flash in it as the user's
+own work: installs, updates, downloads, imports, exports, copies and long Host jobs.
+Background chores (import resync, resource enrichment, manifest refresh, profile sync, the
+Java check and version metadata) show calmly once they have run for 1500ms (`backgroundShown`,
+`backgroundList`), as a running state with `background: true`. They come after everything
+else, stay behind a game being played, are not announced, and never get a success moment.
+Every unseen failure takes the pill, background ones included. A background failure reads in
+plain words (`failTitle`), offers Retry when its producer passed one (`retryable`,
+`retryActivity`), and a newer run of the same chore replaces it (a success clears it).
+Only work seen active this session (`watched`) earns a success moment, so snapshot or
+restored rows that arrive finished stay silent, and repeating a terminal state keeps its
+original finish time. Cancelled work has no success flash. User work running takes pill
+priority, then unseen failures, then recent task success, then ready installs, then
+background chores.
 
 Instances being played are not activities: the titlebar pill reads them from the catalog
 (`app/status/playing-model.ts`), shows them calmly in front of any work, and lists them
-first in the panel with Stop (an Undo window, `app/status/playing-stop.ts`).
+first in the panel with Stop, which stops the game at once like the card and header Stop.
 
 Overall progress uses `sum(progress * remainingWeight) / sum(remainingWeight)` over
 active foreground tasks. Unknown progress makes the aggregate indeterminate. Known
@@ -108,8 +114,8 @@ Nothing in this feature writes localStorage or caches operation results/credenti
 ## Producer API
 
 `receiveActivity(patch, coalesce?)` supports future native or client producers.
-`runBackgroundActivity<T>(localizedTitle, work): Promise<T>` wraps a client-side
-operation, rethrows failures, and stores only lifecycle metadata. Call it inside a
+`runBackgroundActivity<T>(localizedTitle, work, { failTitle?, retry? }): Promise<T>` wraps a
+client-side operation, rethrows failures, and stores only lifecycle metadata. Call it inside a
 request-cache loader so cache hits and joined requests do not create duplicate work.
 Java inventory and Minecraft version metadata use this wrapper.
 
@@ -125,6 +131,7 @@ const stop = simulateActivity('multiple');
 ```
 
 Scenarios: `single`, `multiple` (five installs), `background` (crosses threshold),
+`background-failure` (a Java check that fails, with Retry),
 `success` (Play action and six-second expiry), `failure`, `update-ready`.
 A new scenario replaces the previous fixture history; call the previous `stop()`
 before starting the next one. Fixture actions point at synthetic instance IDs;

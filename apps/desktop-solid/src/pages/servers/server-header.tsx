@@ -179,7 +179,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
       }
       notices={
         <>
-          {/* Off, or on its way: the change shows here at once, with its own Undo. */}
+          {/* Off, or on its way: the change shows here at once. */}
           <Show when={power.off() || turningOn()}>
             <div data-vesta="instance-notice" data-tone="neutral" data-power-change={power.target() ? '' : undefined} role="status">
               <Icon name="icons/actions/power" size={14} />
@@ -189,12 +189,8 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
                   {(writing) => <span>{t(writing() === 'on' ? 'servers.power.turning-on' : 'servers.power.turning-off')}</span>}
                 </Show>
               </p>
-              <Show when={power.target()?.undoable} fallback={
-                <Show when={power.off() && power.canManage()}>
-                  <Button size="sm" tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={power.toggle}>{t('servers.power.turn-on')}</Button>
-                </Show>
-              }>
-                <Button size="sm" variant="outline" onClick={power.undo}>{t('common.undo')}</Button>
+              <Show when={power.off() && power.canManage()}>
+                <Button size="sm" tone="accent" icon={<Icon name="icons/actions/power" />} disabled={!!power.busy()} onClick={power.toggle}>{t('servers.power.turn-on')}</Button>
               </Show>
             </div>
           </Show>

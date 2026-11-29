@@ -1,11 +1,7 @@
-import type { toast } from '@vesta/ui';
+type PowerChange = { enabled: boolean; phase: 'writing' };
 
-type UndoCallbacks = Pick<Parameters<typeof toast.undo>[0], 'apply' | 'rollback' | 'commit' | 'onError'>;
-type PowerChange =
-  | { enabled: boolean; phase: 'undo'; cancel: () => void }
-  | { enabled: boolean; phase: 'writing' };
-
-/** Shared by every control for the same server, including while a view is closed. */
+/** Shared by every control for the same server, including while a view is closed. A switch is
+ * sent at once: there is no Undo window, so turning off never waits. */
 export function createPowerChanges(onChange = () => {}) {
   const changes = new Map<string, PowerChange>();
   const active = (id: string) => changes.get(id);
@@ -17,25 +13,20 @@ export function createPowerChanges(onChange = () => {}) {
 
   return {
     active,
-    switchTo(id: string, enabled: boolean, current: boolean, defer: (callbacks: UndoCallbacks) => () => void,
-      write: () => Promise<void>, onError: (reason: unknown) => void) {
-      const pending = active(id);
-      if (pending) {
-        if (pending.phase === 'undo' && pending.enabled !== enabled) pending.cancel();
+    async switchTo(id: string, enabled: boolean, current: boolean, write: () => Promise<void>,
+      onError: (reason: unknown) => void, onDone: () => void = () => {}) {
+      // One write at a time per server; a second click while it is on its way does nothing.
+      if (active(id) || current === enabled) return;
+      update(id, { enabled, phase: 'writing' });
+      try {
+        await write();
+      } catch (reason) {
+        update(id);
+        onError(reason);
         return;
       }
-      if (current === enabled) return;
-      let cancel: () => void;
-      cancel = defer({
-        apply: () => update(id, { enabled, phase: 'undo', cancel: () => cancel() }),
-        rollback: () => update(id),
-        commit: async () => {
-          update(id, { enabled, phase: 'writing' });
-          await write();
-          update(id);
-        },
-        onError,
-      });
+      update(id);
+      onDone();
     },
   };
 }
