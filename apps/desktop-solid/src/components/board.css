@@ -2,6 +2,8 @@
  * Board: the recessed content panel inside the scene.
  * Hooks: [data-vesta=board-frame] [data-vesta=board]
  * Knobs: --board-bg, --board-radius, --board-inset
+ * Theme tokens: --vesta-color-frame (gutter), --vesta-color-board-edge and
+ * --vesta-board-edge-width (the sheet's edge line), --vesta-frame-inset (gutter width, shell.css)
  */
 @layer launcher {
   :where([data-vesta='board-frame']) {
@@ -20,11 +22,23 @@
 
     block-size: 100%;
     overflow-y: auto;
+    /* The edge sits on the board's border box, so content never covers it, and it still shows
+       with no gutter at all. */
+    border: var(--vesta-board-edge-width) solid;
+    border-color: var(--vesta-color-board-edge);
     border-radius: var(--board-radius);
     background: var(--board-bg);
     box-shadow: var(--vesta-edge-highlight, inset 0 0 0 0 transparent);
     scrollbar-width: thin;
     scrollbar-color: var(--vesta-color-border-strong) transparent;
+  }
+
+  /*
+   * Built-in presets keep the sheet edge-free: their gradient frame or chrome already separates it.
+   * A preset can opt in by setting the width inline. Author themes keep the 1px default.
+   */
+  :where(:root:not([data-vesta-author-theme])) {
+    --vesta-board-edge-width: 0px;
   }
 
   /*

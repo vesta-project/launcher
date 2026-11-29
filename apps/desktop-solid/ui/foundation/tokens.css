@@ -206,6 +206,13 @@
      *   sidebar       side and tab bars beside content: settings nav, instance and project bars
      *   placeholder   stands in for missing art: icons, avatars, skeletons, problem cards
      *   frame         the gutter around the content sheet (transparent shows the canvas)
+     *   board-edge    the line round the content sheet, so it never blends into the frame. Takes
+     *                 one to four colours like border-color (top right bottom left), so a theme can
+     *                 draw a sunken or raised edge; --vesta-board-edge-width sets its width (0px is
+     *                 off). Built-in presets turn it off (board.css); author themes get a 1px line.
+     *
+     * Frame inset: --vesta-frame-inset sets the gutter's width, from 0px (no frame) up to the
+     * default 16px. It is left unset here and clamped where the shell reads it (app/shell.css).
      */
     --vesta-color-track: var(--vesta-color-fill);
     --vesta-color-thumb: var(--vesta-color-surface-raised);
@@ -214,6 +221,8 @@
     --vesta-color-sidebar: color-mix(in oklab, var(--vesta-color-surface-sunken) 70%, var(--vesta-color-surface));
     --vesta-color-placeholder: var(--vesta-color-fill);
     --vesta-color-frame: transparent;
+    --vesta-color-board-edge: var(--vesta-color-border);
+    --vesta-board-edge-width: 1px;
     /*
      * Selected (chosen segment, current nav item, current rail page, chosen memory) is opt in:
      * --vesta-color-selected, --vesta-color-selected-text, --vesta-color-selected-border and

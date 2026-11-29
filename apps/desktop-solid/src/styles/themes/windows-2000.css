@@ -62,9 +62,12 @@
 
     /* Roles: the parts that would otherwise borrow the face or the white field colour.
        Tracks keep the face colour (the default) and read through the sunken edge. */
-    --vesta-color-sidebar: #d4d0c8;
+    --vesta-color-sidebar: color-mix(in oklab, #fff 70%, #d4d0c8);
     --vesta-color-placeholder: #c0c0c0;
     --vesta-color-frame: #d4d0c8;
+    /* The sheet sits in the face like a sunken pane: grey top and left, white bottom and right. */
+    --vesta-color-board-edge: #808080 #fff #fff #808080;
+    --vesta-board-edge-width: 1px;
     --vesta-color-selected: #eae8e4;
     --vesta-color-selected-text: #000;
     --vesta-color-selected-border: transparent;
@@ -261,10 +264,6 @@
   }
 
   /* Launcher surfaces use public hooks, leaving artwork and preset miniatures intact. */
-  [data-vesta-theme-example='windows-2000'] :where([data-vesta='board']) {
-    box-shadow: var(--vesta-edge-sunken);
-  }
-
   [data-vesta-theme-example='windows-2000'] :where([data-vesta='titlebar'], [data-vesta='rail']) {
     background: #d4d0c8;
     color: #000;

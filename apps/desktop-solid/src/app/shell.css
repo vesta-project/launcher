@@ -105,8 +105,9 @@
   }
 
   :where([data-vesta='shell-body']) {
-    /* The content sheet's inset in the frame (the board's gutter); the junction fillet follows it. */
-    --shell-sheet-inset: 16px;
+    /* The content sheet's inset in the frame (the board's gutter); the junction fillet follows it.
+       Themes set --vesta-frame-inset, from 0px (no frame) up to the default 16px. */
+    --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 16px), 16px);
 
     display: contents;
   }
@@ -136,7 +137,7 @@
 
   @container app (max-width: 640px) {
     :where([data-vesta='shell-body']) {
-      --shell-sheet-inset: 8px;
+      --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 16px), 8px);
     }
 
     :where([data-vesta='rail']) {
