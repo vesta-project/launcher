@@ -3,7 +3,7 @@
 // preparing/draining blockers with cancel, calm cutover reconnect state, automatic
 // rollback notice, pending supervisor updates, and Host-level update automation policy.
 import { Button, Progress, Select, Switch } from '@vesta/ui';
-import { For, Match, Show, Switch as PhaseSwitch, createEffect, createSignal, onSettled } from 'solid-js';
+import { For, Match, Show, Switch as PhaseSwitch, createEffect, createSignal } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { SettingRow } from '../../components/setting-row';
 import { t } from '../../localization';
@@ -48,7 +48,9 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
     }
   };
 
-  onSettled(() => void load());
+  createEffect(shown, (visible) => {
+    if (visible) void load();
+  });
 
   createEffect(
     () => {
@@ -135,7 +137,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
         description={
           status()
             ? t('vesta-server.updates.version', { version: status()!.currentVersion })
-            : t('vesta-server.host.checking')
+            : undefined
         }
         action={
           <Show when={props.canManage}>
