@@ -3,7 +3,6 @@ import { Popover } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import {
   activities,
-  backgroundActivities,
   configureActivityTargets,
   markInstancesPlayed,
   markSeen,
@@ -11,7 +10,7 @@ import {
   type Activity,
   type PillState,
 } from '../../features/activity';
-import { findInstance, playInstance, playingInstanceIds } from '../../features/instances/catalog';
+import { findInstance, instances, playInstance, playingInstanceIds } from '../../features/instances/catalog';
 import { tour } from '../../features/onboarding/tour';
 import demoArt from '../../assets/images/placeholders/placeholder-image1.jpg';
 import { Icon } from '../../components/icon';
@@ -19,10 +18,12 @@ import { t } from '../../localization';
 import { percentText } from './format';
 import { ActivityIcon } from './activity-icon';
 import { ActivityPanel } from './activity-panel';
+import { PlayingArt } from './playing-art';
+import { nextPlayOrder, playingEntries, type PlayingEntry } from './playing-model';
 import './status-pill.css';
 
 type Shown = Exclude<PillState, { state: 'idle' }>;
-type Face = 'quiet' | 'single' | 'multi' | 'success' | 'failed' | 'ready';
+type Face = 'single' | 'multi' | 'success' | 'failed' | 'ready' | 'playing';
 
 const faceOf = (state: Shown): Face =>
   state.state === 'running' ? (state.count > 1 ? 'multi' : 'single') : state.state;
@@ -42,16 +43,13 @@ const readyName = (activity: Activity) =>
 const countLabel = (rows: readonly Activity[]) =>
   t(rows.every((row) => row.action === 'play') ? 'activity.installs' : 'activity.tasks', { count: rows.length });
 
-const quietTitle = (rows: readonly Activity[]) =>
-  rows.length > 1
-    ? t('activity.quiet-more', { title: rows[0]!.title, count: rows.length - 1 })
-    : (rows[0]?.title ?? '');
+/** "Playing Vanilla Plus", or "2 playing" when several games are open. */
+const playingText = (rows: readonly PlayingEntry[]) =>
+  rows.length > 1 ? t('activity.playing-count', { count: rows.length }) : t('activity.playing', { title: rows[0]?.name ?? '' });
 
 /** What the pill is doing, without the percentage (also the polite announcement). */
 function statusText(state: Shown): string {
   switch (state.state) {
-    case 'quiet':
-      return t('activity.status-quiet', { title: quietTitle(state.activities) });
     case 'running':
       return t('activity.status-running', { count: state.count, title: state.activities[0]!.title });
     case 'success':
@@ -75,16 +73,32 @@ function Ring() {
   );
 }
 
+/** The calm "playing" layer: up to two arts with a live dot. With a label when nothing else
+ * is running; just the art in front of running work, so progress keeps the room. */
+function Playing(props: { rows: readonly PlayingEntry[]; labelled: boolean }) {
+  return (
+    <span data-vesta="status-pill-playing" data-labelled={props.labelled ? '' : undefined}>
+      <span data-vesta="status-pill-lead">
+        <span data-vesta="status-pill-stack">
+          <For each={props.rows.slice(0, 2)} keyed={(row) => row.id}>
+            {(row) => <PlayingArt entry={row()} />}
+          </For>
+        </span>
+        <i data-vesta="status-pill-live-dot" aria-hidden="true" />
+      </span>
+      <Show when={props.labelled}>
+        <span data-vesta="status-pill-label" data-tip-overflow>{playingText(props.rows)}</span>
+      </Show>
+    </span>
+  );
+}
+
 /** The visible contents for one face. Re-created (and faded in) when the face changes. */
 function PillFace(props: { state: Shown; face: Face }) {
   const running = () => (props.state.state === 'running' ? props.state : undefined);
   const ready = () => (props.state.state === 'ready' ? props.state : undefined);
   return (
     <span data-vesta="status-pill-face" data-face={props.face}>
-      <Show when={props.face === 'quiet'}>
-        <span data-vesta="status-spinner" aria-hidden="true" />
-      </Show>
-
       <Show when={props.face === 'single' || props.face === 'success'}>
         <span data-vesta="status-pill-lead">
           <ActivityIcon activity={leadOf(props.state)} />
@@ -130,17 +144,15 @@ function PillFace(props: { state: Shown; face: Face }) {
         <b data-vesta="status-pill-alert" aria-hidden="true">!</b>
       </Show>
 
-      <Show when={props.face !== 'quiet'}>
-        <span data-vesta="status-pill-label" data-tip-overflow>
-          {props.face === 'single'
-            ? leadOf(props.state).title
-            : props.face === 'ready'
-              ? readyName(leadOf(props.state))
-              : props.face === 'multi'
-              ? countLabel(running()?.activities ?? [])
-              : statusText(props.state)}
-        </span>
-      </Show>
+      <span data-vesta="status-pill-label" data-tip-overflow>
+        {props.face === 'single'
+          ? leadOf(props.state).title
+          : props.face === 'ready'
+            ? readyName(leadOf(props.state))
+            : props.face === 'multi'
+            ? countLabel(running()?.activities ?? [])
+            : statusText(props.state)}
+      </span>
 
       <Show when={running()?.progress !== undefined}>
         <span data-vesta="status-pill-percent">{percentText(running()?.progress ?? 0)}</span>
@@ -150,8 +162,9 @@ function PillFace(props: { state: Shown; face: Face }) {
 }
 
 /**
- * The titlebar status pill: a small "island" that shows running work, a short success
- * moment and failures, and opens the activity panel. Its width is measured from its
+ * The titlebar status pill: a small "island" for things that are happening. It shows the
+ * games being played (calm, for as long as they run), running work with its progress, a short
+ * success moment and failures, and opens the activity panel. Hidden when there is nothing. Its width is measured from its
  * content and animated, so it grows leftward from its right edge; the tint behind the
  * content is the progress bar.
  */
@@ -177,6 +190,10 @@ export function StatusPill() {
     const timer = setInterval(() => setDemoProgress((value) => Math.min(0.9, value + 0.025 + Math.random() * 0.03)), 500);
     return () => clearInterval(timer);
   });
+  // Games being played, newest first. Any launch path counts, including members of a library group.
+  const [playOrder, setPlayOrder] = createSignal<readonly string[]>(untrack(playingInstanceIds), { name: 'activityPlayOrder' });
+  const playing = createMemo(() => playingEntries(instances(), playOrder()), { name: 'activityPlaying' });
+
   const live = createMemo<PillState>(() => {
     if (!demoOn()) return pillState();
     const demo: Activity = { id: 'tour-demo', kind: 'instance_install', state: 'running', title: t('tour.demo-activity'), icon: demoArt, startedAt: 0, cancellable: false };
@@ -188,6 +205,8 @@ export function StatusPill() {
     (previous) => {
       const state = live();
       if (state.state !== 'idle') return state;
+      // Work finished while a game is open: the playing face takes over.
+      if (playing().length) return undefined;
       return previous && 'activities' in previous && previous.activities[0]?.id === 'tour-demo' && demoGone() ? undefined : previous;
     },
     { name: 'activityPillShown' },
@@ -196,40 +215,45 @@ export function StatusPill() {
   // Close only an empty panel; retain task history and failures the user is inspecting.
   createEffect(
     () => pillState().state === 'idle'
-      && !backgroundActivities().length
-      && !activities().some((row) => isForeground(row) || row.state === 'failed'),
+      && !playing().length
+      && !activities().some((row) => isForeground(row)),
     (empty) => { if (empty) setOpen(false); },
   );
-  const collapsed = createMemo(() => live().state === 'idle' && !open(), { name: 'activityPillCollapsed' });
-  const face = createMemo(() => {
+  const collapsed = createMemo(() => live().state === 'idle' && !playing().length && !open(), { name: 'activityPillCollapsed' });
+  /** Playing only: the calm face. Work present: its own face, with the playing art in front. */
+  const playingOnly = () => !shown() && playing().length > 0;
+  const face = createMemo<Face | undefined>(() => {
     const state = shown();
-    return state ? faceOf(state) : undefined;
+    return state ? faceOf(state) : playing().length ? 'playing' : undefined;
   }, { name: 'activityPillFace' });
   const faceKey = createMemo(() => {
     const state = shown();
+    if (!state) return playing().length ? 'playing:' : undefined;
     // A ready face keys on its lead, so playing the front install fades in the next one.
-    return state ? `${faceOf(state)}:${faceOf(state) === 'multi' ? '' : leadOf(state).id}` : undefined;
+    return `${faceOf(state)}:${faceOf(state) === 'multi' ? '' : leadOf(state).id}`;
   }, { name: 'activityPillFaceKey' });
   const progress = () => {
     const state = shown();
-    if (!state || state.state === 'quiet') return 0;
+    if (!state) return 0;
     return state.state === 'running' ? state.progress : 1;
   };
   const label = () => {
     const state = shown();
-    if (!state || live().state === 'idle') return t('activity.panel-title');
+    const games = playing().length ? playingText(playing()) : '';
+    if (!state || live().state === 'idle') return games || t('activity.panel-title');
     const status = statusText(state);
     const value = progress();
-    return state.state === 'running' && value !== undefined
+    const work = state.state === 'running' && value !== undefined
       ? t('activity.status-percent', { label: status, value: percentText(value) })
       : status;
+    return games ? `${games}. ${work}` : work;
   };
-  // Announce state changes, not progress ticks; quiet work is not worth interrupting for.
+  // Announce state changes, not progress ticks. Playing is not announced: the user just launched it.
   // A ready install is announced once: returning after other work or moving to the front is silent.
   const announcement = createMemo<{ text: string; announced: ReadonlySet<string> }>((previous) => {
     const announced = previous?.announced ?? new Set<string>();
     const state = pillState();
-    if (state.state === 'idle' || state.state === 'quiet') return { text: '', announced };
+    if (state.state === 'idle') return { text: '', announced };
     if (state.state === 'ready') {
       if (state.activities.every((row) => announced.has(row.id))) return { text: '', announced };
       return { text: statusText(state), announced: new Set([...announced, ...state.activities.map((row) => row.id)]) };
@@ -243,11 +267,6 @@ export function StatusPill() {
     name: 'activityAnnouncement',
     equals: (a, b) => a.text === b.text && a.announced === b.announced,
   });
-  // Quiet work has nothing visible but a spinner, so the hint names it.
-  const tip = () => {
-    const state = shown();
-    return state?.state === 'quiet' && pillState().state === 'quiet' ? quietTitle(state.activities) : undefined;
-  };
   const play = () => {
     const state = shown();
     return state?.state === 'ready' ? state.activities[0] : undefined;
@@ -255,10 +274,11 @@ export function StatusPill() {
 
   // A successful launch from anywhere (pill, panel, card, shortcut) ends the wait; a failed
   // launch never reaches "running", so the install stays ready.
-  let playing: readonly string[] = untrack(playingInstanceIds);
+  let runningIds: readonly string[] = untrack(playingInstanceIds);
   createEffect(playingInstanceIds, (ids) => {
-    const started = ids.filter((id) => !playing.includes(id));
-    playing = ids;
+    const started = ids.filter((id) => !runningIds.includes(id));
+    runningIds = ids;
+    setPlayOrder((order) => nextPlayOrder(order, ids));
     markInstancesPlayed(started);
   });
 
@@ -312,16 +332,20 @@ export function StatusPill() {
                 type="button"
                 data-vesta="status-pill-button"
                 aria-label={label()}
-                data-tip={tip()}
                 tabindex={collapsed() ? -1 : undefined}
               >
+                <Show when={!playingOnly() && playing().length}>
+                  <Playing rows={playing()} labelled={false} />
+                </Show>
                 <Show when={faceKey()} keyed>
-                  {(key) => <PillFace state={shown()!} face={key.slice(0, key.indexOf(':')) as Face} />}
+                  {(key) => key === 'playing:'
+                    ? <span data-vesta="status-pill-face" data-face="playing"><Playing rows={playing()} labelled /></span>
+                    : <PillFace state={shown()!} face={key.slice(0, key.indexOf(':')) as Face} />}
                 </Show>
               </button>
             )}
           >
-            <ActivityPanel onNavigate={() => setOpen(false)} />
+            <ActivityPanel onNavigate={() => setOpen(false)} playing={playing} />
           </Popover>
           <Show when={play()}>
             {(activity) => (

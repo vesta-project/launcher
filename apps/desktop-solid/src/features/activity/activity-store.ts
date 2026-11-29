@@ -1,5 +1,5 @@
 import { createMemo, createRoot, createSignal } from 'solid-js';
-import { ActivityLedger, active, awaitingPlay, BACKGROUND_DELAY, SUCCESS_DURATION, backgroundList, readyList, selectPill, visibleTaskList, weightedProgress, isForeground, type Activity, type ActivityPatch, type PillState, type TargetLive } from './activity-model';
+import { ActivityLedger, active, awaitingPlay, BACKGROUND_DELAY, SUCCESS_DURATION, backgroundList, readyList, selectPill, visibleTaskList, weightedProgress, isForeground, pillWorthy, type Activity, type ActivityPatch, type PillState, type TargetLive } from './activity-model';
 export type { Activity, ActivityKind, ActivityState, ActivityPatch, PillState } from './activity-model';
 
 const ledger = new ActivityLedger();
@@ -16,7 +16,6 @@ let cancel: (id: string) => Promise<unknown> = async () => {};
 
 function samePill(a: PillState, b: PillState): boolean {
   if (a.state === 'idle' && b.state === 'idle') return true;
-  if (a.state === 'quiet' && b.state === 'quiet') return sameRows(a.activities, b.activities);
   if (a.state === 'running' && b.state === 'running') return a.progress === b.progress && sameRows(a.activities, b.activities);
   if (a.state === 'ready' && b.state === 'ready') return sameRows(a.activities, b.activities);
   if ((a.state === 'success' || a.state === 'failed') && a.state === b.state && 'activity' in b) return a.activity === b.activity;
@@ -27,7 +26,7 @@ export const { visibleTasks, backgroundActivities, readyActivities, overallProgr
   const visibleTasks = createMemo(() => visibleTaskList(activities(), clock(), targets().live), { name: 'visibleActivities', equals: sameRows });
   const readyActivities = createMemo(() => readyList(activities(), targets().live), { name: 'readyActivities', equals: sameRows });
   const backgroundActivities = createMemo(() => backgroundList(activities(), clock()), { name: 'backgroundActivities', equals: sameRows });
-  const overallProgress = createMemo(() => weightedProgress(activities().filter((a) => isForeground(a) && !a.pillDismissed)), { name: 'overallActivityProgress' });
+  const overallProgress = createMemo(() => weightedProgress(activities().filter((a) => pillWorthy(a) && !a.pillDismissed)), { name: 'overallActivityProgress' });
   const pillState = createMemo<PillState>(() => selectPill(activities(), clock(), targets().live), { name: 'activityPill', equals: samePill });
   return { visibleTasks, backgroundActivities, readyActivities, overallProgress, pillState };
 });
@@ -37,7 +36,7 @@ function publish() {
   setClock(now);
   clearTimeout(wake);
   const deadlines = ledger.rows.flatMap((a) => !isForeground(a) && a.state === 'running' ? [a.startedAt + BACKGROUND_DELAY]
-    : isForeground(a) && a.state === 'done' && !a.pillDismissed && !awaitingPlay(a) ? [(a.finishedAt ?? now) + SUCCESS_DURATION] : []).filter((at) => at > now);
+    : pillWorthy(a) && a.state === 'done' && a.watched && !a.pillDismissed && !awaitingPlay(a) ? [(a.finishedAt ?? now) + SUCCESS_DURATION] : []).filter((at) => at > now);
   if (deadlines.length) wake = setTimeout(publish, Math.min(...deadlines) - now);
 }
 export function flushActivityProgress() {

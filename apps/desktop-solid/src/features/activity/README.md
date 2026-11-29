@@ -18,7 +18,6 @@ Types are defined in `activity-model.ts`:
 - `ActivityPatch`: partial Activity with required id.
 - `PillState`: discriminated by `state`:
   - idle: no additional data
-  - quiet: `activities`
   - running: `activities`, `count`, `icons` (up to three Activity records),
     `extraCount`, optional `progress`
   - success/failed: `activity` (includes action and target)
@@ -68,15 +67,24 @@ accessor remains supported by the same updater owner.
 remains. `markSeen()` acknowledges all existing failures; pass only displayed IDs
 when the panel shows a subset. Opening a panel should acknowledge its displayed
 failures. `clearFinished` explicitly removes all terminal rows, including failures.
-Success expires from the pill 6000ms after completion, independently of panel history.
+Success expires from the pill 2500ms after completion, independently of panel history.
 A finished install with action `'play'` and a target instance is the exception: it stays
 ready (in memory only) until that instance starts running from any launch path
 (`markInstancesPlayed`), the user dismisses it, or the app restarts. It is hidden while
 its instance is missing (`configureActivityTargets`) and is never evicted from history.
-Quiet work appears after 1500ms of running (queue time does not count). Cancelled work
-has no success flash. Running work takes pill priority, then unseen failures, then
-recent task success, then ready installs, then quiet work. Unseen background failures
-also get attention.
+The pill is an activity bar for things that are happening. Only `pillWorthy` rows
+(foreground, and not a quick kind such as `instance_delete`) run or flash in it: installs,
+updates, downloads, imports, exports, copies and long Host jobs. Background work never takes
+the pill, and neither do background failures; foreground failures of any kind do. Only work
+seen active this session (`watched`) earns a success moment, so snapshot or restored rows that
+arrive finished stay silent, and repeating a terminal state keeps its original finish time.
+`backgroundList` still lists background work after 1500ms of running for other callers.
+Cancelled work has no success flash. Running work takes pill priority, then unseen
+failures, then recent task success, then ready installs.
+
+Instances being played are not activities: the titlebar pill reads them from the catalog
+(`app/status/playing-model.ts`), shows them calmly in front of any work, and lists them
+first in the panel with Stop (an Undo window, `app/status/playing-stop.ts`).
 
 Overall progress uses `sum(progress * remainingWeight) / sum(remainingWeight)` over
 active foreground tasks. Unknown progress makes the aggregate indeterminate. Known

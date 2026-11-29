@@ -44,11 +44,13 @@ export interface Activity {
   pillDismissed?: boolean;
   /** Set once the install's instance has started playing; ends its "ready to play" state. */
   played?: boolean;
+  /** Seen active in this session. Only watched work earns a success moment; rows that arrive
+   * already finished (a snapshot, a restored Host job) are history, not news. */
+  watched?: boolean;
 }
 export type ActivityPatch = Partial<Activity> & Pick<Activity, 'id'>;
 export type PillState =
   | { state: 'idle' }
-  | { state: 'quiet'; activities: readonly Activity[] }
   | { state: 'running'; activities: readonly Activity[]; count: number; icons: readonly Activity[]; extraCount: number; progress?: number }
   | { state: 'success' | 'failed'; activity: Activity }
   /** Finished installs waiting to be played, newest first; older ones stack behind the lead. */
@@ -59,6 +61,12 @@ export const active = (activity: Activity) => activity.state === 'running' || ac
 export const terminal = (activity: Activity) => !active(activity);
 
 export const isForeground = (activity: Activity) => activity.visibility ? activity.visibility === 'foreground' : activity.kind !== 'background';
+/** Foreground work that is quick and confirms where it happens. It never takes the pill while
+ * running or as a success; its failures still do. Background work never takes the pill at all. */
+const QUICK_KINDS: ReadonlySet<ActivityKind> = new Set<ActivityKind>(['instance_delete']);
+/** Real, user-visible work for the titlebar activity bar: installs, updates, downloads, imports,
+ * exports, copies and long Host jobs the user started. */
+export const pillWorthy = (activity: Activity) => isForeground(activity) && !QUICK_KINDS.has(activity.kind);
 /** Whether an instance still exists; the store supplies the catalog's answer. */
 export type TargetLive = (instanceId: string) => boolean;
 const anyTarget: TargetLive = () => true;
@@ -83,9 +91,10 @@ export function readyList(rows: readonly Activity[], live: TargetLive = anyTarge
 
 export function visibleTaskList(rows: readonly Activity[], now: number, live: TargetLive = anyTarget): Activity[] {
   const ready = new Set(readyList(rows, live));
-  return rows.filter((a) => ready.has(a) || (isForeground(a) && !a.pillDismissed && !awaitingPlay(a) && (active(a)
-    || (a.state === 'failed' && !a.seen)
-    || (a.state === 'done' && !a.played && now < (a.finishedAt ?? now) + SUCCESS_DURATION))));
+  return rows.filter((a) => ready.has(a) || (isForeground(a) && !a.pillDismissed && !awaitingPlay(a) && (
+    (a.state === 'failed' && !a.seen)
+    || (pillWorthy(a) && active(a))
+    || (pillWorthy(a) && a.state === 'done' && !!a.watched && !a.played && now < (a.finishedAt ?? now) + SUCCESS_DURATION))));
 }
 export function backgroundList(rows: readonly Activity[], now: number): Activity[] {
   return rows.filter((a) => !isForeground(a) && a.state === 'running' && now - a.startedAt >= BACKGROUND_DELAY);
@@ -109,16 +118,15 @@ export function selectPill(rows: readonly Activity[], now: number, live: TargetL
   const visible = visibleTaskList(rows, now, live);
   const running = visible.filter(active);
   if (running.length) return { state: 'running', activities: running, count: running.length, icons: running.slice(0, 3), extraCount: Math.max(0, running.length - 3), progress: weightedProgress(running) };
-  // Quiet failures also need attention, even if they failed before the delay.
-  const failed = rows.find((a) => a.state === 'failed' && !a.seen && !a.pillDismissed);
+  // Failures of anything the user started need them; routine background failures do not.
+  const failed = rows.find((a) => isForeground(a) && a.state === 'failed' && !a.seen && !a.pillDismissed);
   if (failed) return { state: 'failed', activity: failed };
   const done = visible.find((a) => a.state === 'done' && !awaitingPlay(a));
   if (done) return { state: 'success', activity: done };
   // Running work and short successes pass in front; ready installs return afterwards.
   const ready = readyList(rows, live);
   if (ready.length) return { state: 'ready', activities: ready, icons: ready.slice(1, 3), extraCount: Math.max(0, ready.length - 3) };
-  const background = backgroundList(rows, now);
-  return background.length ? { state: 'quiet', activities: background } : { state: 'idle' };
+  return { state: 'idle' };
 }
 
 /** Pure lifecycle model; the reactive adapter owns event batching and wake-up timers. */
@@ -138,7 +146,10 @@ export class ActivityLedger {
       if (!restarting && old?.overallProgress !== undefined && next.overallProgress !== undefined)
         next.overallProgress = Math.max(old.overallProgress, next.overallProgress);
     }
+    if (active(next)) next.watched = true;
     if (terminal(next)) {
+      // Repeating a terminal state (a Host job republished) keeps its moment instead of restarting it.
+      if (old && !restarting && old.state === next.state && old.finishedAt !== undefined) next.finishedAt = old.finishedAt;
       next.finishedAt ??= now;
       next.cancellable = false;
       if (next.state === 'done') { next.progress = 1; if (next.overallProgress !== undefined) next.overallProgress = 1; }

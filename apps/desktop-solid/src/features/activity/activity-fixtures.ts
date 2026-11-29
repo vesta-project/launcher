@@ -23,10 +23,12 @@ function startSimulation(scenario: ActivityFixture): () => void {
   }
   const count = scenario === 'multiple' ? 5 : 1;
   for (let i = 0; i < count; i++) receiveActivity({ id: `fixture-install-${i}`, kind: 'task', title: scenario === 'long-title' ? `${title} — ${'Minecraft modpack '.repeat(8)}` : `${title} ${i + 1}`, subtitle: 'Fabric for Minecraft 1.21.1',
-    iconFallback: 'minecraft', state: scenario === 'success' ? 'done' : scenario === 'failure' ? 'failed' : 'running',
+    iconFallback: 'minecraft', state: scenario === 'failure' ? 'failed' : 'running',
     progress: scenario === 'indeterminate' ? undefined : scenario === 'multiple' ? i / 6 : 0.42, weight: (i + 1) * 100, step: t('activity.fixture-step', { count: 47, max: 112 }),
     cancellable: true, startedAt: now, target: { instanceId: `fixture-${i}` }, action: 'play',
     error: scenario === 'failure' ? t('activity.fixture-error') : undefined });
+  // Success is shown finishing, since only work seen running earns a success moment.
+  if (scenario === 'success') for (let i = 0; i < count; i++) receiveActivity({ id: `fixture-install-${i}`, state: 'done' });
   if (scenario === 'success' || scenario === 'failure' || scenario === 'indeterminate') return () => {};
   const timer = setInterval(() => {
     for (const row of untrack(activities)) {

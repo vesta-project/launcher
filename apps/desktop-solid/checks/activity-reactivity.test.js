@@ -56,7 +56,7 @@ test('reactive store coalesces deltas, preserves terminal transitions and wakes 
     store.receiveActivity({ id: 'install', state: 'done' });
     store.advance(0);
     expect(store.snapshot().pill.state).toBe('success');
-    store.advance(5999);
+    store.advance(2499);
     expect(store.snapshot().pill.state).toBe('success');
     store.advance(1);
     expect(store.snapshot().pill.state).toBe('idle');
@@ -70,11 +70,13 @@ test('reactive store coalesces deltas, preserves terminal transitions and wakes 
     store.advance(0);
     expect(store.snapshot().pill.state).toBe('idle');
     store.receiveActivity({ id: 'quiet', kind: 'background', title: 'Index', state: 'running' });
-    store.advance(1499);
+    store.advance(1500);
     expect(store.snapshot().pill.state).toBe('idle');
-    store.advance(1);
-    expect(store.snapshot().pill.state).toBe('quiet');
     store.receiveActivity({ id: 'quiet', state: 'failed', error: 'offline' });
+    store.advance(0);
+    expect(store.snapshot().pill.state).toBe('idle');
+    store.receiveActivity({ id: 'broken', title: 'Install', state: 'running' });
+    store.receiveActivity({ id: 'broken', state: 'failed', error: 'offline' });
     store.advance(1_000_000);
     expect(store.snapshot().pill.state).toBe('failed');
     store.markSeen();

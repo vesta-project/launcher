@@ -24,13 +24,14 @@ test('aggregate weights progress by remaining work and propagates unknown work',
   expect(weightedProgress([task('done', { state: 'done', progress: 1 }), ...rows])).toBeCloseTo(0.27);
   expect(weightedProgress([])).toBeUndefined();
 });
-test('quiet work appears after 1.5 seconds running, excluding queued and finished work', () => {
+test('background work never takes the pill, while still listed after 1.5 seconds running', () => {
   const ledger = new ActivityLedger();
   ledger.upsert(task('quiet', { kind: 'background', state: 'queued' }), 0);
   expect(backgroundList(ledger.rows, 20_000)).toEqual([]);
   ledger.upsert({ id: 'quiet', state: 'running' }, 20_000);
   expect(backgroundList(ledger.rows, 21_499)).toEqual([]);
-  expect(selectPill(ledger.rows, 21_500).state).toBe('quiet');
+  expect(backgroundList(ledger.rows, 21_500)).toHaveLength(1);
+  expect(selectPill(ledger.rows, 21_500).state).toBe('idle');
   ledger.upsert({ id: 'quiet', state: 'done' }, 22_000);
   expect(selectPill(ledger.rows, 22_001).state).toBe('idle');
 });
@@ -46,9 +47,13 @@ test('success expires after 2.5 seconds in pill while retained in panel history'
   ledger.clearFinished();
   expect(ledger.rows).toEqual([]);
 });
-test('failure persists until seen, including failures of short quiet work', () => {
+test('failure persists until seen; routine background failures stay out of the pill', () => {
+  const quiet = new ActivityLedger();
+  quiet.upsert(task('index', { kind: 'background' }), 0);
+  quiet.upsert({ id: 'index', state: 'failed', error: 'offline' }, 100);
+  expect(selectPill(quiet.rows, 1e12).state).toBe('idle');
   const ledger = new ActivityLedger();
-  ledger.upsert(task('fail', { kind: 'background' }), 0);
+  ledger.upsert(task('fail'), 0);
   ledger.upsert({ id: 'fail', state: 'failed', error: 'offline' }, 100);
   expect(selectPill(ledger.rows, 1e12).state).toBe('failed');
   ledger.markSeen(['unrelated']);

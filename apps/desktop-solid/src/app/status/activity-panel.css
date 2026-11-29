@@ -3,10 +3,10 @@
  * Hooks:  .activity-panel (popover), .activity-panel-clear, .activity-row-progress, .activity-row-cancel
  *         [data-vesta=activity-panel] -error -empty, [data-vesta=activity-rows], [data-vesta=activity-section-title]
  *         [data-vesta=activity-row] -line -title -percent -status -stage -counter -error
- *         [data-vesta=activity-recent] -rows -row -time (data-section=ready: installs waiting for Play)
- *         [data-vesta=activity-background] -rows -row -name
- * States: activity-row / activity-recent-row / activity-background-row: data-state
- *         (queued | running | done | failed | cancelled)
+ *         [data-vesta=activity-recent] -rows -row -time (data-section=ready: installs waiting for Play;
+ *         data-section=playing: games being played, first in the panel)
+ * States: activity-row / activity-recent-row: data-state
+ *         (queued | running | done | failed | cancelled | playing), data-stopping (Stop in its Undo window)
  *
  * A live row reads top to bottom: what (title, percent), how far (a full-width bar), where
  * (stage words, then the counter, which never truncates). Finished rows shrink to one past-tense
@@ -53,7 +53,7 @@
     overflow-wrap: anywhere;
   }
 
-  :where([data-vesta='activity-rows'], [data-vesta='activity-background-rows']) {
+  :where([data-vesta='activity-rows']) {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -276,11 +276,6 @@
     cursor: default;
   }
 
-  :where([data-vesta='activity-background']) {
-    padding: 4px 0 10px;
-    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
-  }
-
   :where([data-vesta='activity-section-title']) {
     margin: 4px 12px;
     color: var(--vesta-color-text-subtle);
@@ -288,39 +283,26 @@
     font-weight: var(--vesta-weight-semibold);
   }
 
-  :where([data-vesta='activity-background-row']) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 8px;
-    padding: 3px 12px;
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-xs);
-    animation: activity-row-in var(--vesta-duration-slow) var(--vesta-ease-out);
+  /* Playing: calm rows at the top. Full-strength art and name, unlike past-tense receipts. */
+  :where([data-vesta='activity-recent'][data-section='playing']) {
+    border-block-start: 0;
   }
 
-  :where([data-vesta='activity-background-row']) :where([data-vesta='status-spinner']) {
-    inline-size: 10px;
-    block-size: 10px;
+  /* Work under the games gets the same hairline the other sections have. */
+  :where([data-vesta='activity-recent'][data-section='playing']) + :where([data-vesta='activity-rows']) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
   }
 
-  :where([data-vesta='activity-background-row'][data-state='failed']) {
-    color: var(--vesta-color-danger-text);
+  :where([data-vesta='activity-recent-row'][data-state='playing']) > :where([data-vesta='activity-icon']) {
+    opacity: 1;
   }
 
-  :where([data-vesta='activity-background-row']) :where([data-vesta='activity-row-error']) {
-    flex-basis: 100%;
-    padding-inline-start: 18px;
-  }
-
-  :where([data-vesta='activity-background-name']) {
-    flex: 1;
-    min-inline-size: 0;
-    overflow: clip visible;
+  :where([data-vesta='activity-recent-row'][data-state='playing']) :where([data-vesta='activity-row-title']) {
     color: var(--vesta-color-text);
-    font-weight: var(--vesta-weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  :where([data-vesta='activity-recent-row'][data-stopping]) :where([data-vesta='activity-row-title']) {
+    color: var(--vesta-color-text-muted);
   }
 
   @keyframes activity-row-in {

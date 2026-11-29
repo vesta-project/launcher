@@ -4,14 +4,13 @@ import {
   clearFinishedActivities,
   activities,
   activityError,
-  backgroundActivities,
   cancelActivity,
   clearFinished,
   dismissActivity,
   readyActivities,
   type Activity,
 } from '../../features/activity';
-import { active, activityProgress, awaitingPlay, isForeground, terminal } from '../../features/activity/activity-model';
+import { active, activityProgress, awaitingPlay, isForeground, pillWorthy } from '../../features/activity/activity-model';
 import { formatRelative } from '../../features/browse/browse-model';
 import { findInstance, playInstance } from '../../features/instances/catalog';
 import { EmptyLine } from '../../components/empty-state';
@@ -20,6 +19,9 @@ import { locale, t } from '../../localization';
 import { transitionTo } from '../transition';
 import { ActivityIcon } from './activity-icon';
 import { percentText } from './format';
+import { PlayingArt } from './playing-art';
+import type { PlayingEntry } from './playing-model';
+import { stopPlaying, stopping, undoStop } from './playing-stop';
 import './activity-panel.css';
 
 /** How long a finished row stays in the panel. Failures stay until dismissed, and installs
@@ -231,8 +233,48 @@ function FailedRow(props: { activity: Activity; onNavigate: () => void }) {
   );
 }
 
-/** The activity panel under the status pill: tasks, then quiet background work. */
-export function ActivityPanel(props: { onNavigate: () => void }) {
+/** A game being played: its art and name (which opens the instance), and Stop. Stop waits out
+ * an Undo window, so the row offers Undo until the game actually closes. */
+function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void }) {
+  const pending = () => stopping().has(props.entry.id);
+  return (
+    <li data-vesta="activity-recent-row" data-state="playing" data-stopping={pending() ? '' : undefined}>
+      <PlayingArt entry={props.entry} />
+      <button
+        type="button"
+        data-vesta="activity-row-title"
+        data-tip-overflow
+        onClick={() => {
+          props.onNavigate();
+          transitionTo(`/library/${props.entry.id}`);
+        }}
+      >
+        {props.entry.name}
+      </button>
+      <Show
+        when={pending()}
+        fallback={
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={t('activity.stop-playing', { title: props.entry.name })}
+            icon={<Icon name="icons/actions/stop" size={10} />}
+            onClick={() => stopPlaying(props.entry)}
+          >
+            {t('instance.stop')}
+          </Button>
+        }
+      >
+        <Button size="sm" variant="ghost" onClick={() => undoStop(props.entry.id)}>
+          {t('common.undo')}
+        </Button>
+      </Show>
+    </li>
+  );
+}
+
+/** The activity panel under the status pill: games being played, then real work. */
+export function ActivityPanel(props: { onNavigate: () => void; playing: () => readonly PlayingEntry[] }) {
   // Relative times ("2 minutes ago") only need to move while the panel is open.
   const [now, setNow] = createSignal(Date.now(), { name: 'activityPanelClock' });
   onSettled(() => {
@@ -243,7 +285,8 @@ export function ActivityPanel(props: { onNavigate: () => void }) {
   const foreground = createMemo(() => activities().filter((row) => isForeground(row)), {
     name: 'activityPanelForeground',
   });
-  const live = createMemo(() => foreground().filter(active).sort(byPlace), { name: 'activityPanelLive' });
+  // Quick jobs confirm where they happen; only their failures reach this panel.
+  const live = createMemo(() => foreground().filter((row) => active(row) && pillWorthy(row)).sort(byPlace), { name: 'activityPanelLive' });
   const failed = createMemo(() => foreground().filter((row) => row.state === 'failed').sort(byPlace), {
     name: 'activityPanelFailed',
   });
@@ -252,22 +295,14 @@ export function ActivityPanel(props: { onNavigate: () => void }) {
   const recent = createMemo(
     () =>
       foreground()
-        .filter((row) => (row.state === 'done' || row.state === 'cancelled') && !awaitingPlay(row)
+        .filter((row) => (row.state === 'done' || row.state === 'cancelled') && pillWorthy(row) && !awaitingPlay(row)
           && now() - (row.finishedAt ?? 0) < RECENT_WINDOW)
         .sort(byPlace),
     { name: 'activityPanelRecent' },
   );
-  const background = createMemo(
-    () => [
-      ...backgroundActivities(),
-      ...activities().filter((row) => !isForeground(row) && row.state === 'failed'),
-    ],
-    { name: 'activityPanelBackground' },
-  );
-  const hasFinished = () =>
-    readyActivities().length > 0 || recent().length > 0 || failed().length > 0 || background().some(terminal);
+  const hasFinished = () => readyActivities().length > 0 || recent().length > 0 || failed().length > 0;
   const empty = () =>
-    !live().length && !failed().length && !readyActivities().length && !recent().length && !background().length;
+    !props.playing().length && !live().length && !failed().length && !readyActivities().length && !recent().length;
 
   return (
     <div data-vesta="activity-panel">
@@ -287,6 +322,16 @@ export function ActivityPanel(props: { onNavigate: () => void }) {
       </Show>
 
       <Show when={!empty()} fallback={<EmptyLine>{t('activity.empty')}</EmptyLine>}>
+        <Show when={props.playing().length}>
+          <section data-vesta="activity-recent" data-section="playing">
+            <h3 data-vesta="activity-section-title">{t('activity.playing-section')}</h3>
+            <ul data-vesta="activity-recent-rows">
+              <For each={props.playing()} keyed={(row) => row.id}>
+                {(row) => <PlayingRow entry={row()} onNavigate={props.onNavigate} />}
+              </For>
+            </ul>
+          </section>
+        </Show>
         <Show when={live().length || failed().length}>
           <ul data-vesta="activity-rows">
             <For each={failed()} keyed={(row) => row.id}>
@@ -313,26 +358,6 @@ export function ActivityPanel(props: { onNavigate: () => void }) {
             <ul data-vesta="activity-recent-rows">
               <For each={recent()} keyed={(row) => row.id}>
                 {(row) => <RecentRow activity={row()} now={now()} onNavigate={props.onNavigate} />}
-              </For>
-            </ul>
-          </section>
-        </Show>
-        <Show when={background().length}>
-          <section data-vesta="activity-background">
-            <h3 data-vesta="activity-section-title">{t('activity.background')}</h3>
-            <ul data-vesta="activity-background-rows">
-              <For each={background()} keyed={(row) => row.id}>
-                {(row) => (
-                  <li data-vesta="activity-background-row" data-state={row().state}>
-                    <Show when={row().state === 'failed'} fallback={<span data-vesta="status-spinner" aria-hidden="true" />}>
-                      <Icon name="icons/status/error" size={11} />
-                    </Show>
-                    <span data-vesta="activity-background-name" data-tip-overflow>{row().title}</span>
-                    <Show when={row().state === 'failed' && row().error}>
-                      <ActivityError message={row().error!} />
-                    </Show>
-                  </li>
-                )}
               </For>
             </ul>
           </section>

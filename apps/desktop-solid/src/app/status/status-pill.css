@@ -3,10 +3,10 @@
  *
  * Hooks:  [data-vesta=status-pill-slot] (the free space it may grow into; a size container)
  *         [data-vesta=status-pill] -fill -content -button -face -lead -stack -more -ring
- *         -ring-track -ring-value -alert -label -percent -play -play-label
+ *         -ring-track -ring-value -alert -label -percent -play -play-label -playing -live-dot
  *         [data-vesta=status-spinner] [data-vesta=status-live] (polite announcements)
  *         [data-vesta=activity-icon] -initials
- * States: status-pill: data-face (quiet | single | multi | success | failed | ready), data-collapsed,
+ * States: status-pill: data-face (single | multi | success | failed | ready | playing), data-collapsed,
  *         data-open, data-indeterminate. activity-icon: data-size (pill | row), data-fallback
  * Knobs:  --status-pill-height, --status-pill-progress (0–1, set inline), --status-pill-tint,
  *         --status-pill-edge, --status-pill-morph (width/state duration), --status-pill-ease,
@@ -16,6 +16,8 @@
  * a transition animates it; the right edge stays put because the slot aligns it to the end.
  * Progress moves the fill with a transform (no layout). Each face fades in when it changes.
  * Narrow windows: the slot is a container; the label drops first, then a ring replaces the icon.
+ * Playing is calm and persistent: art with a small live dot, no tint. When work runs too, the
+ * playing art stays in front with no label and the work face carries the progress.
  */
 @layer launcher {
   :where([data-vesta="status-pill-slot"]) {
@@ -102,15 +104,6 @@
     outline-offset: var(--vesta-focus-offset);
   }
 
-  :where([data-vesta="status-pill"][data-face="quiet"]) {
-    --status-pill-border: transparent;
-    background: transparent;
-  }
-
-  :where([data-vesta="status-pill"][data-face="quiet"]:hover) {
-    background: var(--vesta-color-fill);
-  }
-
   :where([data-vesta="status-pill"][data-face="success"], [data-vesta="status-pill"][data-face="ready"]) {
     --status-pill-tint: color-mix(in oklab, var(--vesta-color-success) 24%, transparent);
     --status-pill-edge: transparent;
@@ -190,10 +183,37 @@
     animation: status-pill-face-in var(--status-pill-morph) var(--status-pill-ease) both;
   }
 
-  :where([data-vesta="status-pill-face"][data-face="quiet"]) {
-    justify-content: center;
-    inline-size: var(--status-pill-height);
-    padding: 0;
+  :where([data-vesta="status-pill-playing"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding-inline-start: 3px;
+  }
+
+  :where([data-vesta="status-pill-playing"][data-labelled]) {
+    padding-inline-start: 0;
+  }
+
+  /* The latest game leads: the first art sits on top of the one behind it. */
+  :where([data-vesta="status-pill-playing"])
+    :where([data-vesta="status-pill-stack"]) > :where([data-vesta="activity-icon"]:first-child) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* A small "on air" dot on the lead art: calm, never pulsing. */
+  :where([data-vesta="status-pill-live-dot"]) {
+    position: relative;
+    z-index: 2;
+    align-self: end;
+    justify-self: end;
+    inline-size: 6px;
+    block-size: 6px;
+    margin: 0 -2px -2px 0;
+    border-radius: 50%;
+    background: var(--vesta-color-success);
+    box-shadow: 0 0 0 1.5px var(--vesta-color-surface);
   }
 
   :where([data-vesta="status-pill-face"][data-face="failed"]) {

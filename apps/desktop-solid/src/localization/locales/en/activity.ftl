@@ -11,7 +11,6 @@ activity-metadata-refresh = Refreshing version metadata
 activity-panel-title = Activity
 activity-clear-finished = Clear finished
 activity-empty = Nothing is running.
-activity-background = Background
 activity-installs = { $count ->
     [one] { $count } install
    *[other] { $count } installs
@@ -27,9 +26,7 @@ activity-failed = Failed
 activity-open = Open
 activity-cancel = Cancel { $title }
 activity-cancelled-ago = Cancelled { $time }
-activity-quiet-more = { $title } and { $count } more
 # Accessible names and polite announcements; progress ticks are not announced.
-activity-status-quiet = Working in the background: { $title }
 activity-status-running = { $count ->
     [one] { $title } in progress
    *[other] { $count } tasks in progress
@@ -42,6 +39,12 @@ activity-status-ready-more = { $count ->
     [one] { $title } and { $count } other are ready
    *[other] { $title } and { $count } others are ready
   }
+# Instances being played: calm and persistent in the pill, listed in the panel.
+activity-playing = Playing { $title }
+activity-playing-count = { $count } playing
+activity-playing-section = Playing
+activity-stop-playing = Stop { $title }
+activity-stopping = Stopping { $title }
 # Finished installs wait in the pill and panel until played or dismissed.
 activity-ready-to-play = Ready to play
 activity-play-ready = Play { $title }
