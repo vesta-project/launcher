@@ -14,6 +14,11 @@ export const themeFields = {
   theme_gradient_harmony: "gradientHarmony",
   theme_border_width: "borderWidth",
   theme_weight: "weight",
+  theme_corners: "corners",
+  theme_bevel: "bevel",
+  theme_rail: "rail",
+  theme_frame_inset: "frameInset",
+  theme_board_edge: "boardEdgeWidth",
 } as const;
 export const defaultTheme = {
   id: "vesta",
@@ -28,6 +33,12 @@ export const defaultTheme = {
   gradientHarmony: "analogous",
   borderWidth: 1,
   weight: "regular",
+  /** Fine tune. "auto" keeps the preset's own corners, bevel and rail. */
+  corners: "auto",
+  bevel: "auto",
+  rail: "auto",
+  frameInset: 16,
+  boardEdgeWidth: 1,
 } as const;
 
 export function themeSettings(theme: Record<string, unknown>): Record<string, unknown> {
@@ -417,6 +428,17 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
           ]
         : ["none", "none", "0 4px 12px oklch(0 0 0 / 0.18)"];
 
+  // Vesta's frame: the background's colour runs up through the rail into the titlebar, so the
+  // two read as one solid bar around the board, as in the first launcher. Windows and Linux fade
+  // it out around the account tile at the top left (shell.css); macOS keeps a solid titlebar.
+  const vestaFrame = def.id === "vesta" && theme.gradient && theme.rail === "auto"
+    ? {
+        glow: `linear-gradient(180deg, ${mix(`oklch(0.6 0.12 ${hue})`, 40)} 0, ${mix(`oklch(0.56 0.1 ${hue})`, 18)} 38%, ${mix(colors[1], 22)} 100%)`,
+        fade: "radial-gradient(180px 120px at 0 0, var(--vesta-color-canvas) 30%, transparent)",
+        solid: `color-mix(in oklab, var(--vesta-color-canvas), oklch(0.6 0.12 ${hue}) calc(36% * var(--vesta-bg-strength, 1)))`,
+      }
+    : undefined;
+
   return {
     "--vesta-theme-accent-hue": String(hue),
     "--vesta-neutral-hue": String(neutralHue),
@@ -429,7 +451,6 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-accent-chroma-dark": String(def.accentChroma.dark),
     "--vesta-theme-accent-chroma-light": String(def.accentChroma.light),
     ...weightTokens(theme.weight, def.spaceUnit),
-    "--vesta-radius-factor": String(def.radius),
     "--vesta-border-width": `${theme.borderWidth}px`,
     "--vesta-theme-canvas-opacity": pct(canvas),
     "--vesta-theme-canvas-opacity-light": pct(canvasLight),
@@ -454,9 +475,76 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-grain-opacity": flat
       ? "0"
       : String(Math.round(clamp(theme.grain, 0, 100) * 8) / 10000),
-    "--vesta-theme-background": background,
+    "--vesta-theme-background": vestaFrame ? `${vestaFrame.glow}, ${background}` : background,
     "--vesta-theme-shadow-sm": shadows[0]!,
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
+    ...(vestaFrame ? {
+      "--vesta-theme-frame-fill": "transparent",
+      "--vesta-theme-frame-fade": vestaFrame.fade,
+      "--vesta-theme-titlebar-solid": vestaFrame.solid,
+    } : {}),
+    ...fineTuneTokens(theme, def),
   };
+}
+
+const finiteOr = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
+/** Radius tokens for a corner factor, restated so nested preview scopes never inherit the root's. */
+export function radiusTokens(radius: number): Record<string, string> {
+  return {
+    "--vesta-radius-factor": String(radius),
+    "--vesta-radius-sm": `${4 * radius}px`,
+    "--vesta-radius-md": `${6 * radius}px`,
+    "--vesta-radius-lg": `${8 * radius}px`,
+    "--vesta-radius-xl": `${12 * radius}px`,
+    "--vesta-radius-control": `${6 * radius}px`,
+    "--vesta-radius-container": `${8 * radius}px`,
+    "--vesta-radius-full": radius === 0 ? "0px" : "9999px",
+  };
+}
+
+export const cornerRadius = { square: 0, soft: 1, round: 1.5 } as const;
+
+/**
+ * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail. "auto" leaves the
+ * preset's look alone. Bevels are written with role tokens so they follow the colour mode.
+ */
+function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string, string> {
+  const tokens: Record<string, string> = {
+    "--vesta-frame-inset": `${clamp(finiteOr(theme.frameInset, 16), 0, 32)}px`,
+    "--vesta-board-edge-width": `${clamp(finiteOr(theme.boardEdgeWidth, 1), 0, 3)}px`,
+    ...radiusTokens(theme.corners in cornerRadius ? cornerRadius[theme.corners as keyof typeof cornerRadius] : def.radius),
+  };
+  const line = "var(--vesta-color-border)";
+  const raised = "var(--vesta-color-raised, var(--vesta-color-surface-raised))";
+  const stroke = `inset 0 0 0 1px ${line}`;
+  const tone = (color: string, amount: number) => `color-mix(in oklab, ${raised}, ${color} ${amount}%)`;
+  const edges: Record<string, [string, string]> = {
+    none: ["none", "none"],
+    flat: [stroke, stroke],
+    soft: [`${stroke}, 0 1px 2px oklch(0 0 0 / 0.2)`, `${stroke}, inset 0 1px 2px oklch(0 0 0 / 0.2)`],
+    classic: [
+      `inset 1px 1px ${tone("white", 70)}, inset -1px -1px ${tone("black", 40)}, inset 2px 2px ${tone("white", 25)}, inset -2px -2px ${tone("black", 24)}`,
+      `inset 1px 1px ${tone("black", 24)}, inset -1px -1px ${tone("white", 70)}, inset 2px 2px ${tone("black", 40)}, inset -2px -2px ${tone("white", 25)}`,
+    ],
+    pixel: [
+      `inset 0 -3px oklch(0 0 0 / 0.33), inset 0 2px oklch(1 0 0 / 0.2), 0 0 0 2px ${line}`,
+      `inset 0 3px oklch(0 0 0 / 0.33), inset 0 -2px oklch(1 0 0 / 0.2), 0 0 0 2px ${line}`,
+    ],
+  };
+  const edge = edges[theme.bevel];
+  if (edge) {
+    tokens["--vesta-edge-raised"] = tokens["--vesta-control-edge-raised"] = edge[0];
+    tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = tokens["--vesta-edge-selected"] = edge[1];
+  }
+  if (theme.rail === "transparent") tokens["--vesta-theme-frame-fill"] = "transparent";
+  if (theme.rail === "solid") tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
+  if (theme.rail === "content") {
+    tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
+    tokens["--vesta-color-rail"] = "var(--vesta-color-panel)";
+    tokens["--vesta-rail-fillet"] = "none";
+    tokens["--vesta-board-gutter-corners"] = '""';
+  }
+  return tokens;
 }

@@ -26,7 +26,17 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // The old launcher's exact wash: deep teal through slate to magenta-purple, and a see-through frame.
   expect(byId.legacy["--vesta-theme-background"]).toContain("#4f2159");
   expect(byId.legacy["--vesta-theme-frame-fill"]).toBe("transparent");
-  expect(byId.vesta["--vesta-theme-frame-fill"]).toBeUndefined();
+  // Vesta's frame carries its glow up into the titlebar as one bar: no chrome layer over it, a
+  // fade around the account tile (not on macOS) and a solid titlebar colour for macOS.
+  expect(byId.vesta["--vesta-theme-frame-fill"]).toBe("transparent");
+  expect(byId.vesta["--vesta-theme-frame-fade"]).toContain("radial-gradient");
+  expect(byId.vesta["--vesta-theme-titlebar-solid"]).toContain("var(--vesta-color-canvas)");
+  expect(byId.vesta["--vesta-theme-background"].startsWith("linear-gradient(180deg")).toBe(true);
+  expect(byId.slate["--vesta-theme-frame-fade"]).toBeUndefined();
+  const solidVesta = resolveThemeTokens({ ...themePresets[0].values, rail: "solid" });
+  expect(solidVesta["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
+  expect(solidVesta["--vesta-theme-frame-fade"]).toBeUndefined();
+  expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false })["--vesta-theme-frame-fill"]).toBeUndefined();
   expect(byId.legacy["--vesta-theme-accent-hue"]).toBe("187");
   expect(presetUpdates(definitions.legacy)).toMatchObject({
     theme_id: "legacy",
@@ -46,6 +56,27 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   expect(resolveThemeTokens({ ...defaultTheme, id: "gone" })).toEqual(
     resolveThemeTokens(defaultTheme),
   );
+});
+
+test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to tokens", () => {
+  const base = themePresets.find((preset) => preset.id === "slate").values;
+  const auto = resolveThemeTokens(base);
+  expect(auto["--vesta-frame-inset"]).toBe("16px");
+  expect(auto["--vesta-board-edge-width"]).toBe("1px");
+  expect(auto["--vesta-radius-factor"]).toBe("0.4");
+  expect(auto["--vesta-edge-raised"]).toBeUndefined();
+  const tuned = resolveThemeTokens({ ...base, frameInset: 0, boardEdgeWidth: 3, corners: "round", bevel: "classic", rail: "content" });
+  expect(tuned["--vesta-frame-inset"]).toBe("0px");
+  expect(tuned["--vesta-board-edge-width"]).toBe("3px");
+  expect(tuned["--vesta-radius-factor"]).toBe("1.5");
+  expect(tuned["--vesta-radius-container"]).toBe("12px");
+  expect(tuned["--vesta-edge-raised"]).toContain("inset 1px 1px");
+  expect(tuned["--vesta-edge-sunken"]).not.toBe(tuned["--vesta-edge-raised"]);
+  expect(tuned["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
+  // Out-of-range or missing values from older files clamp to the supported range.
+  expect(resolveThemeTokens({ ...base, frameInset: 99 })["--vesta-frame-inset"]).toBe("32px");
+  expect(resolveThemeTokens({ ...base, frameInset: undefined })["--vesta-frame-inset"]).toBe("16px");
+  expect(resolveThemeTokens({ ...base, corners: "square" })["--vesta-radius-full"]).toBe("0px");
 });
 
 test("materials resolve to structurally different tokens", () => {

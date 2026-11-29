@@ -34,10 +34,6 @@ const exceptions = {
     reason: 'The shade square and hue strip must show the true colour spectrum.',
     values: ['#000', '#fff', '#f00', '#ff0', '#0f0', '#0ff', '#00f', '#f0f'],
   },
-  'src/pages/settings/sections/appearance.css': {
-    reason: 'Hue slider must display the editable colour spectrum.',
-    values: ['oklch(0.7 0.14 0)', 'oklch(0.7 0.14 360)'],
-  },
 };
 
 function expressions(css) {

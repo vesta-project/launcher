@@ -769,6 +769,54 @@ impl Store {
         })
     }
 
+    /// Paint a theme with a v2 recipe. A remix is repainted in place; anything else
+    /// (built-in, imported file) is never edited and gains a "My ..." remix instead.
+    /// Part CSS from the painted theme is kept. Returns the painted remix, now selected.
+    pub fn paint(
+        &mut self,
+        id: &str,
+        mut recipe: AuthorFileV2,
+        builtin_name: Option<String>,
+    ) -> Result<String, String> {
+        let entry = self.entry(id).ok();
+        let css = entry.and_then(Entry::file).and_then(|file| match file {
+            AuthorFile::V1(file) => (!file.css.trim().is_empty()).then(|| file.css.clone()),
+            AuthorFile::V2(file) => file.css.clone(),
+        });
+        recipe.css = css;
+        let remix = entry.is_some_and(|entry| matches!(entry.theme, LibraryTheme::Remix { .. }));
+        if remix {
+            recipe.name = entry.and_then(Entry::name).unwrap_or("My theme").to_owned();
+            recipe.validate()?;
+            let Some(Entry {
+                theme: LibraryTheme::Remix { document, .. },
+                ..
+            }) = self.themes.iter_mut().find(|entry| entry.id == id)
+            else {
+                return Err("Unknown theme".into());
+            };
+            *document = RemixDocument::File(AuthorFile::V2(recipe));
+            self.selected = id.to_owned();
+            return Ok(id.to_owned());
+        }
+        let name = if Theme::BUILT_INS.contains(&id) {
+            self.builtin(id)?;
+            builtin_name.ok_or("Missing built-in theme name")?
+        } else {
+            let entry = self.entry(id)?;
+            entry.snapshot()?;
+            entry.name().ok_or("Missing theme document")?.to_owned()
+        };
+        recipe.name = format!("My {}", name.trim().chars().take(125).collect::<String>());
+        recipe.validate()?;
+        let created = self.add(LibraryTheme::Remix {
+            origin: id.to_owned(),
+            document: RemixDocument::File(AuthorFile::V2(recipe)),
+        })?;
+        self.selected = created.clone();
+        Ok(created)
+    }
+
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
         validate_name(name.trim())?;
         let Some(Entry {
@@ -1340,5 +1388,75 @@ mod tests {
         assert!(
             matches!(&s.entry(&id).unwrap().theme, LibraryTheme::Remix { origin: parent, .. } if parent == &origin)
         );
+    }
+
+    fn recipe(accent: &str) -> AuthorFileV2 {
+        serde_json::from_value(serde_json::json!({
+            "type": "vesta-theme", "formatVersion": 2, "name": "Draft",
+            "colors": { "frame": "#101418", "paper": "#161b20", "ink": "#e8eef2", "accent": accent },
+            "shape": { "corners": "round", "frameInset": 8 }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn paint_never_edits_originals_and_repaints_its_remix() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        let id = s
+            .paint(DEFAULT_ID, recipe("#1aa3b8"), Some("Vesta".into()))
+            .unwrap();
+        assert_eq!(s.selected, id);
+        assert_eq!(s.entry(&id).unwrap().name(), Some("My Vesta"));
+        assert!(s.entry(DEFAULT_ID).is_err(), "the built-in stays untouched");
+        assert_eq!(s.paint(&id, recipe("#e9a23b"), None).unwrap(), id);
+        assert_eq!(s.custom_count(), 1);
+        let Some(AuthorFile::V2(painted)) = s.entry(&id).unwrap().file() else {
+            panic!("expected a v2 remix")
+        };
+        assert_eq!(painted.name, "My Vesta");
+        assert!(serde_json::to_string(painted).unwrap().contains("#e9a23b"));
+
+        s.import(include_str!(
+            "../../../../apps/desktop-solid/examples/windows-2000.vestatheme"
+        ))
+        .unwrap();
+        let file = s.themes.last().unwrap().id.clone();
+        let before = serde_json::to_string(s.entry(&file).unwrap().file().unwrap()).unwrap();
+        let copy = s.paint(&file, recipe("#0a246a"), None).unwrap();
+        assert_ne!(copy, file);
+        assert_eq!(
+            before,
+            serde_json::to_string(s.entry(&file).unwrap().file().unwrap()).unwrap()
+        );
+        let Some(AuthorFile::V2(copy)) = s.entry(&copy).unwrap().file() else {
+            panic!("expected a v2 remix")
+        };
+        assert!(copy.css.is_some(), "part CSS travels with the paint");
+        s.persist(root.path()).unwrap();
+        assert!(load_snapshot(root.path()).warning.is_none());
+    }
+
+    #[test]
+    fn builtin_fine_tune_reads_old_files_and_checks_new_fields() {
+        let mut old = serde_json::to_value(Theme::preset("vesta")).unwrap();
+        for key in ["corners", "bevel", "rail", "frameInset", "boardEdgeWidth"] {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        let theme: Theme = serde_json::from_value(old).unwrap();
+        theme.validate().unwrap();
+        let mut value = serde_json::to_value(&theme).unwrap();
+        assert_eq!(value["frameInset"], 16.0);
+        value["frameInset"] = 40.into();
+        assert!(serde_json::from_value::<Theme>(value.clone())
+            .unwrap()
+            .validate()
+            .is_err());
+        value["frameInset"] = 0.into();
+        value["rail"] = "sideways".into();
+        assert!(serde_json::from_value::<Theme>(value)
+            .unwrap()
+            .validate()
+            .is_err());
     }
 }

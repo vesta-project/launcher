@@ -9,6 +9,7 @@ import {
 } from './author-theme-model';
 import { themePresets } from './theme-model';
 import { portableTheme } from './theme-export';
+import type { ThemeRecipe } from './theme-roles';
 
 export const authorThemesAvailable = typeof window !== 'undefined' && isTauri();
 export const [appearanceSnapshot, setAppearanceSnapshot] = createSignal<AppearanceSnapshot | undefined>(undefined, { name: 'appearanceSnapshot' });
@@ -226,7 +227,40 @@ export async function remixCurrentTheme() {
   await selectTheme(result.id);
 }
 
-export const renameAuthorTheme = (id: string, name: string) => mutate('rename_author_theme', { id, name });
+/** A copy of any theme, next to it on the shelf. The selection stays where it is. */
+export async function duplicateTheme(id: string) {
+  const current = await refreshAuthorThemes();
+  const builtinName = themePresets.find((preset) => preset.id === id)?.name;
+  const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('remix_author_theme', {
+    id, builtinName, expectedRevision: current.revision,
+  });
+  acceptAppearance(result.snapshot);
+  return result.id;
+}
+
+/**
+ * Paint the selected theme. Built-in and imported themes are never edited: the first paint
+ * makes "My ..." and selects it, later paints update that copy. Returns the painted theme's id.
+ */
+export async function paintTheme(recipe: ThemeRecipe) {
+  const current = await refreshAuthorThemes();
+  const id = current.selected;
+  const builtinName = themePresets.find((preset) => preset.id === id)?.name;
+  const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('paint_author_theme', {
+    id,
+    builtinName,
+    recipe: { type: 'vesta-theme', formatVersion: 2, name: 'Draft', ...recipe },
+    expectedRevision: current.revision,
+  });
+  acceptAppearance(result.snapshot);
+  if (result.id !== id) {
+    const name = customThemes(result.snapshot).find((theme) => theme.id === result.id)?.name ?? '';
+    toast.show({ title: t('prefs.appearance.painted-copy', { name }), duration: 5000 });
+  }
+  return result.id;
+}
+
+export const renameAuthorTheme =(id: string, name: string) => mutate('rename_author_theme', { id, name });
 
 export async function exportTheme(id: string) {
   const current = await refreshAuthorThemes();

@@ -7,9 +7,10 @@ import {
   defaultTheme,
   resolveThemeTokens,
   themeDefinition,
+  themeFields,
   type ThemeValues,
 } from "./theme-model";
-import { resolveThemeRecipe, themeModes, type Pattern } from './theme-roles';
+import { resolveThemeRecipe, themeModes, type Pattern, type ThemeRecipe } from './theme-roles';
 import "./theme-runtime.css";
 
 /**
@@ -46,6 +47,27 @@ function createTileImage(): string | null {
     }
   }
   return canvas.toDataURL('image/png');
+}
+
+/**
+ * Every token a v2 theme sets, in one scheme. The app root, the Appearance stage and the shelf
+ * tiles share this, so a preview is exactly what applying the theme will look like.
+ */
+export function recipeTokens(recipe: ThemeRecipe, scheme?: 'light' | 'dark'): Record<string, string> {
+  const resolved = resolveThemeRecipe(recipe, scheme);
+  return {
+    ...resolveThemeTokens({ ...defaultTheme, material: recipe.finish ?? 'glass', gradient: false, grain: 0 }),
+    ...resolved.tokens,
+    ...framePatternTokens(resolved.roles['frame-pattern']),
+    '--vesta-theme-overlay-opacity': '100%',
+  };
+}
+
+/** The live built-in theme settings, in the shape the token resolver takes. */
+export function themeFromSettings(): ThemeValues {
+  return Object.fromEntries(
+    Object.entries(themeFields).map(([key, field]) => [field, setting(key as keyof typeof themeFields)]),
+  ) as ThemeValues;
 }
 
 const framePatterns: Partial<Record<Exclude<Pattern, 'none'>, string | null>> = {};
@@ -98,20 +120,7 @@ export function useThemeRuntime() {
     const snapshot = appearanceSnapshot();
     if (snapshot && (snapshot.failedTheme || snapshot.selected !== themeConfigSelection())) return snapshot.builtIn;
     if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
-    return {
-      id: setting("theme_id"),
-      mode: setting("theme"),
-      hue: setting("theme_primary_hue"),
-      material: setting("theme_style"),
-      translucency: setting("theme_translucency"),
-      grain: setting("theme_grain"),
-      gradient: setting("theme_gradient_enabled"),
-      gradientType: setting("theme_gradient_type"),
-      gradientAngle: setting("theme_gradient_angle"),
-      gradientHarmony: setting("theme_gradient_harmony"),
-      borderWidth: setting("theme_border_width"),
-      weight: setting("theme_weight"),
-    };
+    return themeFromSettings();
   }, { name: "resolvedThemeSettings" });
   const resolvedRecipe = createMemo(() => {
     const v2 = recipe();

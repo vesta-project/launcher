@@ -495,6 +495,30 @@ pub async fn remix_author_theme(
     .await
 }
 
+/// The Appearance studio's paints. Never edits a built-in or imported file: the first
+/// paint makes a "My ..." remix, later paints update that remix.
+#[tauri::command]
+pub async fn paint_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    recipe: super::author_theme_v2::AuthorFileV2,
+    builtin_name: Option<String>,
+    expected_revision: u64,
+) -> Result<RemixResult, String> {
+    blocking(move || {
+        let mut painted = String::new();
+        let snapshot = mutate(&app, expected_revision, |state| {
+            painted = state.paint(&id, recipe, builtin_name)?;
+            Ok(())
+        })?;
+        Ok(RemixResult {
+            id: painted,
+            snapshot,
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn rename_author_theme(
     app: tauri::AppHandle,

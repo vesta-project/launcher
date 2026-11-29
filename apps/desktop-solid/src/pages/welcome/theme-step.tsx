@@ -2,7 +2,7 @@ import { Button, SegmentedControl } from '@vesta/ui';
 import { setting, updateSetting } from '../../features/settings/config';
 import { onboarding } from '../../features/onboarding';
 import { t } from '../../localization';
-import { ThemeGrid } from '../settings/sections/appearance';
+import { ThemeShelf } from '../settings/sections/appearance';
 
 /** Step 4: the same live theme tiles as Settings → Appearance, plus the colour mode. */
 export function ThemeStep() {
@@ -27,7 +27,7 @@ export function ThemeStep() {
       </header>
 
       <div data-vesta="welcome-theme-grid">
-        <ThemeGrid />
+        <ThemeShelf builtInOnly />
       </div>
 
       <footer data-vesta="welcome-foot">

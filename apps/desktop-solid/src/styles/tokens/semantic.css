@@ -19,6 +19,8 @@
     --vesta-color-canvas: var(--vesta-neutral-1);
     --vesta-color-canvas-fill: color-mix(in oklab, var(--vesta-neutral-1) var(--vesta-canvas-alpha, 100%), transparent);
     --vesta-color-chrome: color-mix(in oklab, color-mix(in oklab, var(--vesta-neutral-2), var(--vesta-accent-9) 5%) var(--vesta-theme-chrome-opacity, 100%), transparent);
+    /* The chrome colour with no translucency, for themes and fine tunes that ask for a solid rail. */
+    --vesta-color-chrome-solid: color-mix(in oklab, var(--vesta-neutral-2), var(--vesta-accent-9) 5%);
     --vesta-color-panel: color-mix(in oklab, color-mix(in oklab, var(--vesta-neutral-1) 40%, var(--vesta-neutral-2)) var(--vesta-theme-panel-opacity, 100%), transparent);
     --vesta-color-surface: var(--vesta-neutral-2);
     --vesta-color-surface-raised: var(--vesta-neutral-3);
@@ -45,6 +47,8 @@
     --vesta-color-canvas: var(--vesta-neutral-3);
     --vesta-color-canvas-fill: color-mix(in oklab, var(--vesta-neutral-3) var(--vesta-canvas-alpha, 100%), transparent);
     --vesta-color-chrome: color-mix(in oklab, color-mix(in oklab, var(--vesta-neutral-4), var(--vesta-accent-9) 5%) var(--vesta-theme-chrome-opacity, 100%), transparent);
+    /* The chrome colour with no translucency, for themes and fine tunes that ask for a solid rail. */
+    --vesta-color-chrome-solid: color-mix(in oklab, var(--vesta-neutral-4), var(--vesta-accent-9) 5%);
     --vesta-color-panel: color-mix(in oklab, var(--vesta-neutral-2) var(--vesta-theme-panel-opacity, 100%), transparent);
     --vesta-color-surface: var(--vesta-neutral-1);
     --vesta-color-surface-raised: var(--vesta-neutral-1);

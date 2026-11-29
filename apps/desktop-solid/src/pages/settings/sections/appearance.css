@@ -1,70 +1,147 @@
+/*
+ * Appearance: a studio you paint (stage, four paints, finish, corners), a shelf of every theme,
+ * and a folded fine tune drawer. Only roles and tokens, so the page itself follows any theme.
+ * Hooks: appearance, appearance-studio, -studio-head, -title, -stage (data-paintable,
+ *        data-drafting), -stage-scene, -palette, -wells, -shape, -choice, -shelf, -shelf-head,
+ *        -tune (data-open), -tune-head, -tune-toggle, -tune-body, -knob (data-wide), -knob-label,
+ *        -knob-row; prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
+ *        prefs-theme-frame, -check, -caption, -name, -source, -more, prefs-theme-drop,
+ *        prefs-theme-preview
+ * Miniature parts (data-part): window, titlebar, rail, board, head, play, cards, card (data-art),
+ *        controls, field, segmented, slider, switch, button, progress
+ */
 @layer launcher {
-  :where([data-vesta="prefs-imported-themes"]) {
+  [data-vesta='prefs-page'][data-section='appearance'] {
+    max-inline-size: 1180px;
+  }
+
+  :where([data-vesta='appearance']) {
     display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-areas:
+      'studio shelf'
+      'tune shelf';
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: var(--vesta-space-6) var(--vesta-space-8, 32px);
+  }
+
+  @container pane (max-width: 860px) {
+    :where([data-vesta='appearance']) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'studio'
+        'shelf'
+        'tune';
+      grid-template-rows: none;
+    }
+  }
+
+  /* Studio */
+  :where([data-vesta='appearance-studio']) {
+    grid-area: studio;
+    display: grid;
+    gap: var(--vesta-space-4);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='appearance-studio-head'], [data-vesta='appearance-shelf-head']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--vesta-space-3);
-    padding: 0 var(--vesta-space-4) var(--vesta-space-4);
+    min-block-size: var(--vesta-size-control-md);
   }
-  :where([data-vesta="prefs-imported-note"]) {
+
+  :where([data-vesta='appearance-title']) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='appearance-title'] h3, [data-vesta='appearance-shelf-head'] h3) {
     margin: 0;
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-sm);
-    overflow-wrap: anywhere;
+    min-inline-size: 0;
+    overflow: clip visible;
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  :where([data-vesta="prefs-imported-list"]) {
+
+  :where([data-vesta='appearance-title'] span) {
+    flex: none;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta='appearance-stage']) {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--vesta-radius-xl);
+    box-shadow: var(--vesta-shadow-md);
+  }
+
+  /* Paint straight onto the stage: the region under the pointer shows what it paints. */
+  :where([data-vesta='appearance-stage'][data-paintable]) [data-paint]:hover:not(:has([data-paint]:hover)) {
+    outline: calc(2px / var(--mini-scale, 1)) dashed var(--vesta-color-focus);
+    outline-offset: calc(-2px / var(--mini-scale, 1));
+  }
+
+  :where([data-vesta='appearance-palette']) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta='appearance-wells']) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta='appearance-shape']) {
+    display: flex;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta='appearance-choice']) {
     display: grid;
+    justify-items: center;
+    gap: var(--vesta-space-1-5, 6px);
+  }
+
+  :where([data-vesta='appearance-choice'] > span) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* Shelf */
+  :where([data-vesta='appearance-shelf']) {
+    grid-area: shelf;
+    display: grid;
+    gap: var(--vesta-space-4);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='prefs-themes']) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: var(--vesta-space-4) var(--vesta-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  :where([data-vesta="prefs-imported-entry"]) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--vesta-space-3);
-    padding-block: var(--vesta-space-3);
-    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
-  }
-  :where([data-vesta="prefs-imported-name"]) {
-    display: grid;
-    gap: var(--vesta-space-1);
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
-  }
-  :where([data-vesta="prefs-imported-name"] span) {
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-sm);
-  }
-  :where([data-vesta="prefs-imported-actions"]) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--vesta-space-2);
-  }
-  :where([data-vesta="prefs-imported-error"]) {
-    margin: 0;
-    color: var(--vesta-color-danger-text);
-    overflow-wrap: anywhere;
-  }
-  /*
-   * Theme tiles: a simple miniature of the launcher in that theme's real tokens (rail, board,
-   * two instance cards, one in the accent). The selected tile gets an accent ring and a check.
-   * Hooks: prefs-themes, prefs-theme (aria-pressed), -frame (a size container), -check, -caption,
-   *        -name, -material, -preview (data-material, data-vesta-accent), -preview-rail,
-   *        -preview-board, -preview-card (data-accent)
-   * Knobs: --u (one window pixel)
-   */
-  :where([data-vesta="prefs-themes"]) {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: var(--vesta-space-4) var(--vesta-space-3);
-    margin: 0;
-    padding: var(--vesta-space-1) var(--vesta-space-4) var(--vesta-space-4);
-    list-style: none;
-  }
-  :where([data-vesta="prefs-themes"] > li) {
+
+  :where([data-vesta='prefs-themes'] > li) {
+    position: relative;
     min-inline-size: 0;
   }
-  :where([data-vesta="prefs-theme"]) {
+
+  :where([data-vesta='prefs-theme']) {
     display: flex;
     flex-direction: column;
     gap: var(--vesta-space-2);
@@ -78,41 +155,53 @@
     text-align: start;
     cursor: default;
   }
-  :where([data-vesta="prefs-theme"]:focus-visible) {
+
+  :where([data-vesta='prefs-theme']:focus-visible) {
     outline: none;
   }
-  :where([data-vesta="prefs-theme-frame"]) {
+
+  :where([data-vesta='prefs-theme-frame']) {
     position: relative;
     display: block;
     inline-size: 100%;
     aspect-ratio: 16 / 10;
-    border-radius: var(--vesta-radius-xl);
-    box-shadow:
-      0 0 0 1px var(--vesta-color-border),
-      var(--vesta-shadow-sm);
-    transition:
-      box-shadow var(--vesta-duration-normal) var(--vesta-ease-standard),
-      transform var(--vesta-duration-normal) var(--vesta-ease-standard);
+    border-radius: var(--vesta-radius-lg);
+    box-shadow: var(--vesta-shadow-sm);
   }
-  :where([data-vesta="prefs-theme"]:hover [data-vesta="prefs-theme-frame"]) {
-    box-shadow:
-      0 0 0 1px var(--vesta-color-border-strong),
-      var(--vesta-shadow-md);
-    transform: translateY(-1px);
+
+  /*
+   * Outline and selection ring sit on a layer of their own. Theme shadow tokens may be `none`,
+   * which would void a shadow list that mixed them with the ring.
+   */
+  :where([data-vesta='prefs-theme-frame'], [data-vesta='appearance-stage'])::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
+    pointer-events: none;
+    transition: box-shadow var(--vesta-duration-normal) var(--vesta-ease-standard);
   }
-  :where([data-vesta="prefs-theme"][aria-pressed="true"] [data-vesta="prefs-theme-frame"]) {
+
+  :where([data-vesta='prefs-theme']:hover [data-vesta='prefs-theme-frame'])::after {
+    box-shadow: 0 0 0 var(--vesta-border-width) var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta='prefs-theme'][aria-pressed='true'] [data-vesta='prefs-theme-frame'])::after {
     box-shadow:
       0 0 0 2px var(--vesta-color-surface),
-      0 0 0 4px var(--vesta-color-accent),
-      var(--vesta-shadow-md);
+      0 0 0 4px var(--vesta-color-accent);
   }
-  :where([data-vesta="prefs-theme"]:focus-visible [data-vesta="prefs-theme-frame"]) {
+
+  :where([data-vesta='prefs-theme']:focus-visible [data-vesta='prefs-theme-frame']) {
     outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
     outline-offset: 5px;
   }
-  :where([data-vesta="prefs-theme-check"]) {
+
+  :where([data-vesta='prefs-theme-check']) {
     position: absolute;
-    z-index: 1;
+    z-index: 2;
     inset: auto -6px -6px auto;
     display: grid;
     place-items: center;
@@ -122,131 +211,452 @@
     border-radius: 50%;
     background: var(--vesta-color-accent);
     color: var(--vesta-color-on-accent);
-    animation: prefs-theme-check 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: prefs-theme-check var(--vesta-duration-slow) var(--vesta-ease-out) both;
   }
-  :where([data-vesta="prefs-theme-caption"]) {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--vesta-space-2);
-    min-inline-size: 0;
-    padding-inline: 2px;
-  }
-  :where([data-vesta="prefs-theme-name"]) {
-    min-inline-size: 0;
-    overflow: clip visible;
-    font-weight: var(--vesta-weight-semibold);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  :where([data-vesta="prefs-theme-material"]) {
-    flex: none;
-    color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-xs);
-  }
-  :where([data-vesta="prefs-theme"][aria-pressed="true"] [data-vesta="prefs-theme-name"]) {
-    color: var(--vesta-color-accent-text);
-  }
-  /*
-   * The window in miniature, kept to two things: the rail and the board with two instance
-   * cards. Sizes are in "window pixels" (--u is one pixel of a 300px-wide launcher; the frame
-   * is a size container) so the proportions hold at any tile size.
-   */
-  :where([data-vesta="prefs-theme-frame"]) {
-    container-type: inline-size;
-  }
-  :where([data-vesta="prefs-theme-preview"]) {
-    --u: calc(100cqi / 300);
-    /* Re-resolve geometry here: inherited radii were computed for the active theme. */
-    --vesta-radius-lg: calc(8 * var(--vesta-radius-factor) * var(--u));
-    --vesta-radius-container: var(--vesta-radius-lg);
-    --preview-border-width: calc(var(--vesta-border-width) / 1px * var(--u));
 
-    position: absolute;
-    inset: 0;
-    display: grid;
-    grid-template-columns: calc(54 * var(--u)) minmax(0, 1fr);
-    overflow: hidden;
-    border-radius: inherit;
-    background: var(--vesta-theme-background, none), var(--vesta-color-canvas);
-    color: var(--vesta-color-text);
-  }
-  :where([data-vesta="prefs-theme-preview-rail"]) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: calc(12 * var(--u));
-    padding-block-start: calc(18 * var(--u));
-    background: var(--vesta-color-chrome);
-  }
-  :where([data-vesta="prefs-theme-preview-rail"]) > i {
-    inline-size: calc(30 * var(--u));
-    block-size: calc(30 * var(--u));
-    border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-fill-active);
-  }
-  :where([data-vesta="prefs-theme-preview-rail"]) > i:first-child {
-    background: var(--vesta-color-accent);
-  }
-  :where([data-vesta="prefs-theme-preview-board"]) {
-    display: flex;
-    align-items: flex-start;
-    gap: calc(12 * var(--u));
-    min-inline-size: 0;
-    margin: calc(10 * var(--u));
-    padding: calc(18 * var(--u));
-    overflow: hidden;
-    border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-panel);
-    box-shadow: var(--vesta-edge-highlight, inset 0 0 0 0 transparent);
-  }
-  /* Two square instance cards: art filling the tile and a name bar over a soft scrim. */
-  :where([data-vesta="prefs-theme-preview-card"]) {
-    position: relative;
-    flex: none;
-    inline-size: calc(84 * var(--u));
-    aspect-ratio: 1;
-    overflow: hidden;
-    border-radius: var(--vesta-radius-container);
-    background:
-      linear-gradient(to top, color-mix(in oklab, var(--vesta-color-text) 45%, transparent), transparent 55%),
-      var(--vesta-color-surface-raised);
-    border: var(--preview-border-width) solid color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
-    box-shadow: var(--vesta-theme-shadow-sm);
-  }
-  :where([data-vesta="prefs-theme-preview-card"][data-accent]) {
-    background:
-      linear-gradient(to top, color-mix(in oklab, var(--vesta-color-text) 45%, transparent), transparent 55%),
-      linear-gradient(150deg, var(--vesta-color-accent), color-mix(in oklab, var(--vesta-color-accent) 45%, var(--vesta-color-media-shade)));
-  }
-  :where([data-vesta="prefs-theme-preview-card"]) > i {
-    position: absolute;
-    inset: auto auto calc(10 * var(--u)) calc(10 * var(--u));
-    inline-size: 48%;
-    block-size: calc(7 * var(--u));
-    border-radius: var(--vesta-radius-sm);
-    background: color-mix(in oklab, var(--vesta-color-text) 90%, transparent);
-  }
   @keyframes prefs-theme-check {
     from {
       opacity: 0;
       transform: scale(0.4);
     }
   }
-  :where([data-vesta="prefs-material-note"]) {
-    margin: 0;
-    padding: 0 var(--vesta-space-4) var(--vesta-space-3);
+
+  :where([data-vesta='prefs-theme-caption']) {
+    display: grid;
+    gap: 1px;
+    min-inline-size: 0;
+    padding-inline: 2px;
+  }
+
+  :where([data-vesta='prefs-theme-name'], [data-vesta='prefs-theme-source']) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta='prefs-theme-name']) {
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta='prefs-theme-source']) {
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta='prefs-theme'][aria-pressed='true'] [data-vesta='prefs-theme-name']) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  /* The tile menu shows on hover and keyboard focus, like the instance cards' actions. */
+  :where([data-vesta='prefs-theme-more']) {
+    position: absolute;
+    z-index: 2;
+    inset: 4px 4px auto auto;
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-overlay);
+    box-shadow: var(--vesta-shadow-sm);
+    opacity: 0;
+    transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='prefs-theme-item']:hover, [data-vesta='prefs-theme-item']:focus-within) [data-vesta='prefs-theme-more'],
+  :where([data-vesta='prefs-theme-more']:has([data-expanded])) {
+    opacity: 1;
+  }
+
+  :where([data-vesta='prefs-theme-drop']) {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--vesta-space-1);
+    inline-size: 100%;
+    aspect-ratio: 16 / 10;
+    padding: var(--vesta-space-2);
+    border: calc(var(--vesta-border-width) * 1.5) dashed var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-lg);
+    background: none;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    text-align: center;
+    cursor: default;
+  }
+
+  :where([data-vesta='prefs-theme-drop']:hover) {
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='prefs-theme-drop'] small) {
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* Fine tune drawer */
+  :where([data-vesta='appearance-tune']) {
+    grid-area: tune;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    padding-block-start: var(--vesta-space-2);
+  }
+
+  :where([data-vesta='appearance-tune-head']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta='appearance-tune-toggle']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: var(--vesta-size-control-md);
+    padding: 0 var(--vesta-space-2) 0 0;
+    border: 0;
+    border-radius: var(--vesta-radius-control);
+    background: none;
+    color: var(--vesta-color-text);
+    font: inherit;
+    font-weight: var(--vesta-weight-semibold);
+    cursor: default;
+  }
+
+  :where([data-vesta='appearance-tune-toggle']:hover) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta='appearance-tune-body']) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--vesta-space-5) var(--vesta-space-6);
+    padding-block: var(--vesta-space-3) var(--vesta-space-2);
+    animation: appearance-tune-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
+  }
+
+  @keyframes appearance-tune-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  :where([data-vesta='appearance-knob']) {
+    display: grid;
+    align-content: start;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='appearance-knob'][data-wide]) {
+    grid-column: span 2;
+  }
+
+  @container pane (max-width: 620px) {
+    :where([data-vesta='appearance-knob'][data-wide]) {
+      grid-column: auto;
+    }
+  }
+
+  :where([data-vesta='appearance-knob-label']) {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
   }
-  .prefs-hue [data-vesta="slider-fill"] {
-    display: none;
+
+  :where([data-vesta='appearance-knob-label'] output) {
+    color: var(--vesta-color-text-subtle);
+    font-variant-numeric: tabular-nums;
   }
-  .prefs-hue [data-vesta="slider-track"] {
-    background: linear-gradient(
-      to right in oklch longer hue,
-      oklch(0.7 0.14 0),
-      oklch(0.7 0.14 360)
-    );
+
+  :where([data-vesta='appearance-knob-row']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta='appearance-knob-row'] > :last-child) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  /*
+   * The miniature launcher. The window is laid out at 960 by 600 real pixels with the theme's
+   * own radii, insets, edges and bevels, then scaled to its box (--mini-scale, set from its
+   * width), so a preview is what applying the theme looks like.
+   */
+  :where([data-vesta='prefs-theme-preview'], [data-vesta='appearance-stage-scene']) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  :where([data-vesta='prefs-theme-preview'], [data-vesta='appearance-stage-scene']) [data-part='window'] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-rows: 32px minmax(0, 1fr);
+    inline-size: 960px;
+    block-size: 600px;
+    transform: scale(var(--mini-scale, 0.2));
+    transform-origin: 0 0;
+    background:
+      var(--vesta-theme-frame-fade, none), var(--vesta-theme-background, none), var(--vesta-color-canvas);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-part='window']) i,
+  :where([data-part='window']) b {
+    display: block;
+  }
+
+  :where([data-part='titlebar']) {
+    grid-area: 1 / 2;
+    display: grid;
+    place-items: center;
+    background: var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+  }
+
+  :where([data-part='titlebar']) > i {
+    inline-size: 120px;
+    block-size: 8px;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--vesta-color-frame-ink, var(--vesta-color-text)) 40%, transparent);
+  }
+
+  :where([data-part='rail']) {
+    grid-area: 1 / 1 / 3 / 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding-block: 10px;
+    background: var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+    box-shadow: inset -1px 0 var(--vesta-color-rail-edge, transparent);
+  }
+
+  :where([data-part='rail']) > i {
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: var(--vesta-radius-lg);
+    background: color-mix(in oklab, var(--vesta-color-rail-ink, var(--vesta-color-text)) 14%, transparent);
+  }
+
+  :where([data-part='rail']) > i[data-account] {
+    margin-block-end: 14px;
+    background: var(--vesta-color-placeholder, var(--vesta-color-surface-raised));
+  }
+
+  :where([data-part='rail']) > i[data-current] {
+    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 24%, transparent));
+    box-shadow: inset 0 0 0 1px var(--vesta-color-selected-border, var(--vesta-color-accent));
+  }
+
+  :where([data-part='board']) {
+    grid-area: 2 / 2;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    min-inline-size: 0;
+    margin: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
+    padding: 30px 34px;
+    overflow: hidden;
+    border: var(--vesta-board-edge-width, 1px) solid var(--vesta-color-board-edge, var(--vesta-color-border));
+    border-radius: var(--vesta-radius-xl);
+    background: var(--vesta-color-panel);
+    box-shadow: var(--vesta-edge-highlight, 0 0 transparent);
+  }
+
+  :where([data-part='head']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+
+  :where([data-part='head']) > i {
+    inline-size: 260px;
+    block-size: 22px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-text);
+  }
+
+  :where([data-part='play']) {
+    display: grid;
+    place-items: center;
+    inline-size: 132px;
+    block-size: 40px;
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-accent);
+    box-shadow: var(--vesta-edge-raised, 0 0 transparent);
+  }
+
+  :where([data-part='play']) > i {
+    inline-size: 56px;
+    block-size: 10px;
+    border-radius: 5px;
+    background: var(--vesta-color-on-accent);
+  }
+
+  :where([data-part='cards']) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px;
+  }
+
+  :where([data-part='card']) {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    box-shadow: var(--vesta-theme-shadow-sm, none);
+  }
+
+  :where([data-part='card'][data-art='1']) {
+    background:
+      linear-gradient(to top, color-mix(in oklab, var(--vesta-color-media-shade, var(--vesta-color-canvas)) 60%, transparent), transparent 60%),
+      linear-gradient(160deg, var(--vesta-color-accent), color-mix(in oklab, var(--vesta-color-accent) 35%, var(--vesta-color-canvas)));
+  }
+
+  :where([data-part='card'][data-art='2']) {
+    background:
+      linear-gradient(to top, color-mix(in oklab, var(--vesta-color-media-shade, var(--vesta-color-canvas)) 60%, transparent), transparent 60%),
+      linear-gradient(200deg, color-mix(in oklab, var(--vesta-color-accent) 45%, var(--vesta-color-raised, var(--vesta-color-surface-raised))), var(--vesta-color-sidebar, var(--vesta-color-surface)));
+  }
+
+  :where([data-part='card'][data-art='3']) {
+    background: var(--vesta-color-card, var(--vesta-color-surface));
+  }
+
+  :where([data-part='card']) > i {
+    position: absolute;
+    inset: auto auto 16px 16px;
+    inline-size: 46%;
+    block-size: 12px;
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--vesta-color-text) 88%, transparent);
+  }
+
+  :where([data-part='controls']) {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+
+  :where([data-part='field']) {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    block-size: 40px;
+    padding-inline: 14px;
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-well, var(--vesta-color-surface-sunken));
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    box-shadow: var(--vesta-edge-sunken, 0 0 transparent);
+  }
+
+  :where([data-part='field']) > i {
+    inline-size: 38%;
+    block-size: 10px;
+    border-radius: 5px;
+    background: var(--vesta-color-text-subtle);
+  }
+
+  :where([data-part='segmented']) {
+    display: grid;
+    grid-template-columns: repeat(3, 84px);
+    block-size: 40px;
+    padding: 4px;
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-track, var(--vesta-color-fill));
+  }
+
+  :where([data-part='segmented']) > i:first-child {
+    border-radius: calc(var(--vesta-radius-control) - 2px);
+    background: var(--vesta-color-raised, var(--vesta-color-surface-raised));
+    box-shadow: var(--vesta-edge-raised, 0 0 transparent);
+  }
+
+  :where([data-part='slider']) {
+    position: relative;
+    flex: 1;
+    block-size: 24px;
+  }
+
+  :where([data-part='slider']) > i {
+    position: absolute;
+    inset: 9px 0 auto;
+    block-size: 6px;
+    border-radius: var(--vesta-radius-full);
+    background: linear-gradient(to right, var(--vesta-color-accent) 58%, var(--vesta-color-track, var(--vesta-color-fill)) 58%);
+  }
+
+  :where([data-part='slider']) > b {
+    position: absolute;
+    inset: 0 auto auto calc(58% - 12px);
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-thumb, var(--vesta-color-surface-raised));
+    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
+  }
+
+  :where([data-part='switch']) {
+    display: flex;
+    justify-content: flex-end;
+    inline-size: 52px;
+    block-size: 28px;
+    padding: 4px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-accent);
+  }
+
+  :where([data-part='switch']) > i {
+    inline-size: 20px;
+    block-size: 20px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-on-accent);
+  }
+
+  :where([data-part='button']) {
+    display: grid;
+    place-items: center;
+    inline-size: 120px;
+    block-size: 40px;
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-raised, var(--vesta-color-surface-raised));
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    box-shadow: var(--vesta-edge-raised, 0 0 transparent);
+  }
+
+  :where([data-part='button']) > i {
+    inline-size: 52px;
+    block-size: 10px;
+    border-radius: 5px;
+    background: var(--vesta-color-text);
+  }
+
+  :where([data-part='progress']) {
+    block-size: 8px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-track, var(--vesta-color-fill));
+  }
+
+  :where([data-part='progress']) > i {
+    inline-size: 64%;
+    block-size: 100%;
+    border-radius: inherit;
+    background: var(--vesta-color-accent);
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta='prefs-theme'][aria-pressed='true'] [data-vesta='prefs-theme-frame']) {
+      outline: 2px solid Highlight;
+      outline-offset: 3px;
+    }
   }
 }

@@ -30,6 +30,14 @@
     background: var(--vesta-theme-background, none), var(--vesta-color-canvas-fill, var(--vesta-color-canvas));
   }
 
+  /* Vesta's frame colour fades out around the account tile at the top left (not on macOS,
+     where the titlebar is solid and the traffic lights own that corner). */
+  :where([data-vesta='shell']:not([data-platform='macos'])) {
+    background:
+      var(--vesta-theme-frame-fade, none), var(--vesta-theme-background, none),
+      var(--vesta-color-canvas-fill, var(--vesta-color-canvas));
+  }
+
   /*
    * Grain is texture, not tint: one static noise layer blended over the canvas (the token is 0 for
    * flat material). It sits behind content inside the shell's isolated group.
@@ -61,6 +69,11 @@
   /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
   [data-vesta='titlebar'] {
     background: var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+  }
+
+  /* macOS: a theme's solid titlebar colour, when it has one (Vesta). */
+  [data-vesta='shell'][data-platform='macos'] > [data-vesta='titlebar'] {
+    background: var(--vesta-theme-titlebar-solid, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
   }
 
   [data-vesta='rail'] {

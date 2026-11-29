@@ -21,9 +21,29 @@ pub struct Theme {
     /// Added after v1 shipped: files written before it read as "regular".
     #[serde(default = "regular_weight")]
     weight: String,
+    /// Fine tune added with the Appearance studio. "auto" keeps the preset's own look.
+    #[serde(default = "auto")]
+    corners: String,
+    #[serde(default = "auto")]
+    bevel: String,
+    #[serde(default = "auto")]
+    rail: String,
+    #[serde(default = "default_frame_inset")]
+    frame_inset: f64,
+    #[serde(default = "default_board_edge_width")]
+    board_edge_width: f64,
 }
 fn regular_weight() -> String {
     "regular".into()
+}
+fn auto() -> String {
+    "auto".into()
+}
+fn default_frame_inset() -> f64 {
+    16.0
+}
+fn default_board_edge_width() -> f64 {
+    1.0
 }
 impl Default for Theme {
     fn default() -> Self {
@@ -40,6 +60,11 @@ impl Default for Theme {
             gradient_harmony: "analogous".into(),
             border_width: 1.0,
             weight: regular_weight(),
+            corners: auto(),
+            bevel: auto(),
+            rail: auto(),
+            frame_inset: default_frame_inset(),
+            board_edge_width: default_board_edge_width(),
         }
     }
 }
@@ -87,6 +112,9 @@ impl Theme {
             || !["none", "analogous", "complementary", "triadic"]
                 .contains(&self.gradient_harmony.as_str())
             || !["light", "regular", "heavy"].contains(&self.weight.as_str())
+            || !["auto", "square", "soft", "round"].contains(&self.corners.as_str())
+            || !["auto", "flat", "soft", "classic", "pixel", "none"].contains(&self.bevel.as_str())
+            || !["auto", "transparent", "solid", "content"].contains(&self.rail.as_str())
         {
             return Err("Unsupported rewrite theme value".into());
         }
@@ -96,6 +124,8 @@ impl Theme {
             (self.grain, 100.0),
             (self.gradient_angle, 360.0),
             (self.border_width, 6.0),
+            (self.frame_inset, 32.0),
+            (self.board_edge_width, 3.0),
         ] {
             if !value.is_finite() || value < 0.0 || value > max {
                 return Err("Theme value outside supported range".into());
