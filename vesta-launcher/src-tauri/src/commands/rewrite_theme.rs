@@ -7,8 +7,8 @@ const FILE: &str = "rewrite-theme-v1.json";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Theme {
-    id: String,
-    mode: String,
+    pub(super) id: String,
+    pub(super) mode: String,
     hue: f64,
     material: String,
     translucency: f64,
@@ -44,6 +44,37 @@ impl Default for Theme {
     }
 }
 impl Theme {
+    pub(super) const BUILT_INS: &[&str] = &[
+        "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy",
+    ];
+
+    // Presets without a retained fine tune use the same defaults as themeDefinitions.
+    pub(super) fn preset(id: &str) -> Self {
+        let (hue, material, background, weight) = match id {
+            "slate" => (220., "flat", "none", "regular"),
+            "mono" => (207., "flat", "none", "regular"),
+            "aurora" => (285., "glass", "linear", "regular"),
+            "haze" => (235., "frosted", "radial", "regular"),
+            "sorbet" => (330., "glass", "linear", "regular"),
+            "legacy" => (187., "glass", "linear", "heavy"),
+            _ => (207., "glass", "radial", "regular"),
+        };
+        Self {
+            id: id.into(),
+            hue,
+            material: material.into(),
+            gradient: background != "none",
+            gradient_type: if background == "linear" {
+                "linear"
+            } else {
+                "radial"
+            }
+            .into(),
+            weight: weight.into(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         // Retain readable Paper documents from the earlier rewrite preset catalog.
         if ![

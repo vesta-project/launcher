@@ -1,10 +1,12 @@
-import type { ThemeValues } from './theme-model';
-import type { ThemeRecipe } from './theme-roles';
+import { themePresets, type ThemeValues } from './theme-model';
+import { themeModes, type ThemeModes, type ThemeRecipe } from './theme-roles';
 
-/** Only Rust-validated, canonical styles are returned by the native theme commands. */
 interface AuthorThemeEntry {
   id: string;
   name: string;
+  source: 'file' | 'vscode' | 'remix';
+  origin?: string;
+  /** Rust-validated, canonical styles. */
   css: string;
 }
 
@@ -13,12 +15,19 @@ export type AuthorTheme = AuthorThemeEntry & (
   | { contractVersion: 2; recipe: ThemeRecipe; base?: undefined }
 );
 
+interface BuiltinFineTune {
+  id: string;
+  source: 'builtin';
+  fineTune: ThemeValues;
+}
+
 export interface AppearanceSnapshot {
   revision: number;
   builtIn: ThemeValues;
-  selected: string | null;
-  imports: AuthorTheme[];
-  warning?: string | null;
+  selected: string;
+  themes: (BuiltinFineTune | AuthorTheme)[];
+  warning?: string;
+  failedTheme?: string;
 }
 
 export interface AuthorThemePreview {
@@ -28,22 +37,36 @@ export interface AuthorThemePreview {
 }
 
 export const MAX_THEME_FILE_BYTES = 256 * 1024;
+export const DEFAULT_THEME_ID = 'vesta';
+
+export function customThemes(snapshot: AppearanceSnapshot | undefined): AuthorTheme[] {
+  return snapshot?.themes.filter((entry) => entry.source !== 'builtin') ?? [];
+}
+
+export function builtinValues(snapshot: AppearanceSnapshot | undefined, id: string): ThemeValues {
+  const entry = snapshot?.themes.find((theme) => theme.id === id);
+  return (entry?.source === 'builtin' ? entry.fineTune : undefined)
+    ?? (themePresets.find((preset) => preset.id === id) ?? themePresets[0]!).values;
+}
 
 export function selectedAuthorTheme(snapshot: AppearanceSnapshot | undefined): AuthorTheme | undefined {
-  return snapshot?.imports.find((entry) => entry.id === snapshot.selected);
+  return customThemes(snapshot).find((entry) => entry.id === snapshot?.selected);
+}
+
+export function authorModes(entry: AuthorTheme): ThemeModes {
+  if (entry.recipe) return themeModes(entry.recipe).modes;
+  const mode = entry.base.mode;
+  return mode === 'light' || mode === 'dark' ? mode : 'both';
 }
 
 /** Entire generated declarations are replaced together; only engine-owned inputs enter here. */
 export function generatedThemeStyles(tokens: Record<string, string>): string {
-  return `@layer theme.generated { :root { ${Object.entries(tokens)
-    .map(([key, value]) => `${key}: ${value};`)
-    .join('\n')} } }`;
+  return '@layer theme.generated { :root { ' + Object.entries(tokens)
+    .map(([key, value]) => key + ': ' + value + ';')
+    .join('\n') + ' } }';
 }
 
 /** A late response must never restore a selection superseded by another window. */
-export function isCurrentAppearance(
-  current: AppearanceSnapshot | undefined,
-  incoming: AppearanceSnapshot,
-): boolean {
+export function isCurrentAppearance(current: AppearanceSnapshot | undefined, incoming: AppearanceSnapshot): boolean {
   return !current || incoming.revision >= current.revision;
 }

@@ -15,7 +15,7 @@ import { loadMetadata } from '../features/instances/metadata';
 import { AccountLoginDialog } from '../features/accounts/account-login-dialog';
 import { ExternalLinkDialog } from '../features/links/external-link-dialog';
 import { LinkPreview } from '../features/links/link-preview';
-import { TooltipHints, ToastRegion } from '@vesta/ui';
+import { TooltipHints } from '@vesta/ui';
 import { useInstanceSync } from '../features/instances/native-service';
 import { useAccountSync } from '../features/accounts/accounts';
 import { prefetchSettingsWhenIdle, useSettingsResourceSync } from '../features/settings/resources';
@@ -106,7 +106,6 @@ export function Shell() {
       <AccountLoginDialog />
       <GlobalChangelogDialog />
       <TooltipHints />
-      <ToastRegion />
       <LinkPreview />
       <ExternalLinkDialog />
       <ServerEulaDialog />

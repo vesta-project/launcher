@@ -29,6 +29,12 @@ const defaults: Omit<Shortcut, 'chord'>[] = [
     defaultChord: 'Mod+R',
   },
   {
+    id: 'default-theme',
+    group: 'application',
+    label: 'prefs.shortcuts.default-theme',
+    defaultChord: null,
+  },
+  {
     id: 'close-page',
     group: 'application',
     label: 'prefs.shortcuts.close-page',

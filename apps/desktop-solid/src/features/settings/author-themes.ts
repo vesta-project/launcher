@@ -1,24 +1,52 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { toast } from '@vesta/ui';
 import { createSignal, onSettled, untrack } from 'solid-js';
+import { t } from '../../localization';
 import {
-  isCurrentAppearance,
-  MAX_THEME_FILE_BYTES,
-  type AppearanceSnapshot,
-  type AuthorThemePreview,
+  builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance, MAX_THEME_FILE_BYTES,
+  type AppearanceSnapshot, type AuthorThemePreview,
 } from './author-theme-model';
+import { themePresets } from './theme-model';
+import { portableTheme } from './theme-export';
 
 export const authorThemesAvailable = typeof window !== 'undefined' && isTauri();
 export const [appearanceSnapshot, setAppearanceSnapshot] = createSignal<AppearanceSnapshot | undefined>(undefined, { name: 'appearanceSnapshot' });
 export const [authorThemePreview, setAuthorThemePreview] = createSignal<AuthorThemePreview | undefined>(undefined, { name: 'authorThemePreview' });
 export const [authorThemesReady, setAuthorThemesReady] = createSignal(false, { name: 'authorThemesReady' });
 export const [authorThemesError, setAuthorThemesError] = createSignal<string | undefined>(undefined, { name: 'authorThemesError' });
-let previewTimer: ReturnType<typeof setTimeout> | undefined;
 let request = 0;
 let previewRequest = 0;
+let previewToast: number | undefined;
+let previewTick: ReturnType<typeof setInterval> | undefined;
+let keeping: string | undefined;
+let undoToast: { id: number; revision: number } | undefined;
+let reportedStartupFailure = false;
+
+function reportStartupFailure(name?: string) {
+  if (reportedStartupFailure) return;
+  reportedStartupFailure = true;
+  toast.show({
+    tone: 'warning',
+    title: name && name !== 'Saved theme'
+      ? t('prefs.appearance.theme-load-failed', { name })
+      : t('prefs.appearance.saved-theme-load-failed'),
+  });
+}
+
+function operationError(error: unknown) {
+  toast.show({ title: t('prefs.appearance.theme-operation-failed'), description: String(error), tone: 'danger' });
+}
 
 export function acceptAppearance(snapshot: AppearanceSnapshot) {
-  setAppearanceSnapshot((current) => isCurrentAppearance(current, snapshot) ? snapshot : current);
+  const current = untrack(appearanceSnapshot);
+  if (!isCurrentAppearance(current, snapshot)) return;
+  setAppearanceSnapshot(snapshot);
+  if (!current && snapshot.failedTheme) reportStartupFailure(snapshot.failedTheme);
+  if (undoToast && snapshot.revision !== undoToast.revision) {
+    toast.dismiss(undoToast.id);
+    undoToast = undefined;
+  }
 }
 
 export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
@@ -27,15 +55,14 @@ export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
     const snapshot = await invoke<AppearanceSnapshot>('get_author_theme_state');
     acceptAppearance(snapshot);
     if (started === request) {
-      // Hydration is valid even while the native window is waiting to be presented.
       setAuthorThemesReady(true);
       setAuthorThemesError(undefined);
     }
     return untrack(appearanceSnapshot)!;
   } catch (error) {
     if (started === request) {
-      // Keep the last canonical theme during transient read failures.
       setAuthorThemesError(String(error));
+      if (!untrack(appearanceSnapshot)) reportStartupFailure();
       clearLocalPreview();
     }
     throw error;
@@ -43,9 +70,12 @@ export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
 }
 
 function clearLocalPreview() {
-  clearTimeout(previewTimer);
-  previewTimer = undefined;
+  clearInterval(previewTick);
   setAuthorThemePreview(undefined);
+  if (previewToast !== undefined) {
+    toast.dismiss(previewToast);
+    previewToast = undefined;
+  }
 }
 
 export async function cancelAuthorThemePreview() {
@@ -55,41 +85,64 @@ export async function cancelAuthorThemePreview() {
   if (preview) await invoke('cancel_author_theme_preview', { token: preview.token });
 }
 
-/** No renderer confirmation flag: Rust owns the native dialog and the commit decision. */
-export async function tryAuthorTheme(id: string) {
-  await cancelAuthorThemePreview();
-  const started = previewRequest;
-  const current = await refreshAuthorThemes();
-  if (started !== previewRequest) return;
+async function keepPreview(preview: AuthorThemePreview) {
+  if (untrack(authorThemePreview)?.token !== preview.token || keeping) return;
+  keeping = preview.token;
+  try {
+    const snapshot = await invoke<AppearanceSnapshot>('confirm_author_theme_preview', { token: preview.token });
+    acceptAppearance(snapshot);
+  } catch (error) {
+    operationError(error);
+    await refreshAuthorThemes().catch(() => {});
+  } finally {
+    keeping = undefined;
+    if (untrack(authorThemePreview)?.token === preview.token) clearLocalPreview();
+  }
+}
+
+async function previewTheme(id: string, revision: number, started: number) {
   const preview = await invoke<AuthorThemePreview>('begin_author_theme_preview', {
-    id, expectedRevision: current.revision,
+    id, expectedRevision: revision,
   });
-  if (started !== previewRequest || document.visibilityState === 'hidden') {
+  if (started !== previewRequest || document.visibilityState === 'hidden' ||
+    untrack(appearanceSnapshot)?.revision !== revision || preview.expiresAt <= Date.now()) {
     await invoke('cancel_author_theme_preview', { token: preview.token });
     return;
   }
   setAuthorThemePreview(preview);
-  previewTimer = setTimeout(() => {
-    if (untrack(authorThemePreview)?.token === preview.token)
-      void cancelAuthorThemePreview().catch((error) => setAuthorThemesError(String(error)));
-  }, Math.max(0, preview.expiresAt - Date.now()));
-  try {
-    // Let the WebView paint the preview before opening the native confirmation.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    if (started !== previewRequest || untrack(authorThemePreview)?.token !== preview.token) return;
-    const snapshot = await invoke<AppearanceSnapshot>('confirm_author_theme_preview', { token: preview.token });
-    acceptAppearance(snapshot);
-  } finally {
-    if (untrack(authorThemePreview)?.token === preview.token) clearLocalPreview();
-    // Preserve the original native failure; refresh reports its own failure through the error signal.
-    await refreshAuthorThemes().catch(() => {});
-  }
+  const countdown = () => {
+    const remaining = Math.max(0, preview.expiresAt - Date.now());
+    return {
+      progress: Math.min(100, remaining / 150),
+      progressLabel: t('prefs.appearance.preview-seconds', { seconds: Math.ceil(remaining / 1000) }),
+    };
+  };
+  previewToast = toast.show({
+    title: t('prefs.appearance.keep-theme'),
+    ...countdown(),
+    persistent: true,
+    dismissible: false,
+    actions: [
+      { label: t('prefs.appearance.keep'), dismiss: false, onClick: () => void keepPreview(preview) },
+      { label: t('prefs.appearance.undo'), dismiss: false, onClick: () => void cancelAuthorThemePreview().catch(operationError) },
+    ],
+    onDismiss: () => {
+      if (!keeping && untrack(authorThemePreview)?.token === preview.token)
+        void cancelAuthorThemePreview().catch(operationError);
+    },
+  });
+  previewTick = setInterval(() => {
+    if (Date.now() >= preview.expiresAt) {
+      if (!keeping) void cancelAuthorThemePreview().catch(operationError);
+    } else if (previewToast !== undefined) {
+      toast.update(previewToast, countdown());
+    }
+  }, 250);
 }
 
-async function mutate(command: string, args: Record<string, unknown> = {}) {
-  const current = await refreshAuthorThemes();
+async function change(command: string, args: Record<string, unknown>, revision: number) {
   try {
-    const snapshot = await invoke<AppearanceSnapshot>(command, { ...args, expectedRevision: current.revision });
+    const snapshot = await invoke<AppearanceSnapshot>(command, { ...args, expectedRevision: revision });
     acceptAppearance(snapshot);
     return snapshot;
   } catch (error) {
@@ -98,14 +151,98 @@ async function mutate(command: string, args: Record<string, unknown> = {}) {
   }
 }
 
+async function mutate(command: string, args: Record<string, unknown> = {}) {
+  const current = await refreshAuthorThemes();
+  return change(command, args, current.revision);
+}
+
+function offerUndo(title: string, revision: number) {
+  if (untrack(appearanceSnapshot)?.revision !== revision) return;
+  if (undoToast) toast.dismiss(undoToast.id);
+  const id = toast.show({
+    title,
+    duration: 8000,
+    actions: [{
+      label: t('prefs.appearance.undo'),
+      onClick: () => void change('undo_author_theme_change', {}, revision).catch(operationError),
+    }],
+    onDismiss: () => {
+      clearTimeout(expiry);
+      if (undoToast?.id === id) undoToast = undefined;
+    },
+  });
+  const expiry = setTimeout(() => toast.dismiss(id), 8000);
+  undoToast = { id, revision };
+}
+
+export async function selectTheme(id: string) {
+  const cancellation = cancelAuthorThemePreview();
+  const started = previewRequest;
+  await cancellation;
+  const current = await refreshAuthorThemes();
+  if (started !== previewRequest || (id === current.selected && !current.failedTheme)) return;
+  const entry = customThemes(current).find((theme) => theme.id === id);
+  if (entry?.css) {
+    await previewTheme(id, current.revision, started);
+    return;
+  }
+  const snapshot = await change('select_author_theme', { id }, current.revision);
+  const name = entry?.name ?? themePresets.find((preset) => preset.id === id)?.name ?? 'Vesta';
+  offerUndo(t('prefs.appearance.theme-applied', { name }), snapshot.revision);
+}
+
+export async function useDefaultTheme() {
+  try {
+    await selectTheme(DEFAULT_THEME_ID);
+  } catch (error) {
+    operationError(error);
+  }
+}
+
 export async function importAuthorTheme(file: File) {
-  if (file.size > MAX_THEME_FILE_BYTES) throw new Error('Theme files must be no larger than 256 KiB.');
+  if (file.size > MAX_THEME_FILE_BYTES) throw new Error(t('prefs.appearance.import-too-large'));
   const contents = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
   return mutate('import_author_theme', { contents });
 }
-export const removeAuthorTheme = (id: string) => mutate('remove_author_theme', { id });
-export const disableAuthorTheme = () => mutate('disable_author_theme');
-export const persistBuiltInTheme = (updates: Record<string, unknown>) => mutate('update_rewrite_theme', { updates });
+
+export const importDroppedThemes = (paths: string[]) => mutate('import_dropped_author_themes', { paths });
+
+export async function removeAuthorTheme(id: string) {
+  const current = await refreshAuthorThemes();
+  const entry = customThemes(current).find((theme) => theme.id === id);
+  if (!entry) return;
+  const snapshot = await change('remove_author_theme', { id }, current.revision);
+  offerUndo(t('prefs.appearance.theme-removed', { name: entry.name }), snapshot.revision);
+}
+
+export async function remixCurrentTheme() {
+  const current = await refreshAuthorThemes();
+  const id = current.selected;
+  const builtinName = themePresets.find((preset) => preset.id === id)?.name;
+  const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('remix_author_theme', {
+    id, builtinName, expectedRevision: current.revision,
+  });
+  acceptAppearance(result.snapshot);
+  await selectTheme(result.id);
+}
+
+export const renameAuthorTheme = (id: string, name: string) => mutate('rename_author_theme', { id, name });
+
+export async function exportTheme(id: string) {
+  const current = await refreshAuthorThemes();
+  const entry = customThemes(current).find((theme) => theme.id === id);
+  const preset = themePresets.find((theme) => theme.id === id);
+  const portable = entry?.recipe ? undefined : portableTheme(
+    entry?.base ?? builtinValues(current, id), entry?.name ?? preset?.name ?? 'Vesta', !!entry?.css,
+  );
+  return invoke<boolean>('export_author_theme', { id, portable, expectedRevision: current.revision });
+}
+
+export async function persistBuiltInTheme(updates: Record<string, unknown>, selection?: string) {
+  const current = await refreshAuthorThemes();
+  if (selection && current.selected !== selection) throw new Error(t('prefs.appearance.selection-changed'));
+  return change('update_rewrite_theme', { updates }, current.revision);
+}
 
 /** Subscribe before loading. Never mirror author CSS into localStorage. */
 export function useAuthorThemeSync() {
@@ -114,22 +251,20 @@ export function useAuthorThemeSync() {
     let disposed = false;
     const stops: (() => void)[] = [];
     const refresh = () => {
-      if (!disposed)
-        void refreshAuthorThemes().catch(() => {});
-    };
-    const visibility = () => {
-      if (document.visibilityState === 'hidden') {
-        void cancelAuthorThemePreview().catch(() => {});
-      } else refresh();
+      if (!disposed) void refreshAuthorThemes().catch(() => {});
     };
     const leaving = () => void cancelAuthorThemePreview().catch(() => {});
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') leaving();
+      else refresh();
+    };
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', refresh);
     window.addEventListener('pagehide', leaving);
     void Promise.all([
       listen('rewrite-theme-updated', refresh),
       listen<{ token: string }>('author-theme-preview-ended', (event) => {
-        if (untrack(authorThemePreview)?.token === event.payload.token) {
+        if (untrack(authorThemePreview)?.token === event.payload.token && keeping !== event.payload.token) {
           clearLocalPreview();
           refresh();
         }

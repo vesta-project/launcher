@@ -3,6 +3,9 @@ import { onSettled } from 'solid-js';
 import { detectPlatform } from '../../app/platform';
 import { navigate } from '../../app/router';
 import { pinnedInstances } from '../instances/catalog';
+import { useDefaultTheme } from './author-themes';
+import { drainSettings, flushSettings, updateSetting } from './config';
+import { defaultTheme, themeSettings } from './theme-model';
 import { shortcuts, shortcutCatalog, useShortcutSync } from './shortcuts';
 import { matchesShortcut, ownsDeletionKey, isTextEditingTarget } from './shortcut-model';
 
@@ -31,6 +34,14 @@ export function useShortcutRuntime() {
       let action: (() => void) | undefined;
       const paths: Record<string, string> = { library: '/library', 'new-instance': '/create', explore: '/browse', settings: '/settings', 'close-page': '/library', notifications: '/settings/notifications' };
       if (command.id in paths) action = () => navigate(paths[command.id]);
+      else if (command.id === 'default-theme') action = () => {
+        if (isTauri()) void drainSettings().then(useDefaultTheme, useDefaultTheme);
+        else {
+          for (const [key, value] of Object.entries(themeSettings(defaultTheme)))
+            updateSetting(key as Parameters<typeof updateSetting>[0], value as never);
+          flushSettings();
+        }
+      };
       else if (command.id === 'reload') action = () => location.reload();
       else if (command.id === 'back') action = () => history.back();
       else if (command.id === 'forward') action = () => history.forward();

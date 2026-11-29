@@ -2,6 +2,7 @@
 export function shortcutCommandId(id: string) {
   if (id === 'reload') return 'app.reload';
   if (id === 'close-page') return 'app.close';
+  if (id === 'default-theme') return 'app.default-theme';
   if (id === 'search') return 'navigation.focus-search';
   if (id.startsWith('pinned-')) return `navigation.pinned.${id.slice(7)}`;
   return `navigation.${id}`;

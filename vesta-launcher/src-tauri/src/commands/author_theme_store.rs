@@ -11,6 +11,9 @@ use std::{
     path::Path,
 };
 
+const SCHEMA: u32 = 3;
+const ROLLBACK_FILE: &str = "rewrite-theme-v2.before-library.json";
+pub const DEFAULT_ID: &str = "vesta";
 pub const FILE: &str = "rewrite-theme-v2.json";
 pub const MAX_INPUT: usize = 256 * 1024;
 const MAX_STORE: usize = 3 * 1024 * 1024;
@@ -63,6 +66,13 @@ impl AuthorFile {
         }
     }
 
+    fn name(&self) -> &str {
+        match self {
+            Self::V1(file) => &file.name,
+            Self::V2(file) => &file.name,
+        }
+    }
+
     fn imported(&self, id: &str) -> Result<ImportedTheme, String> {
         let css = self.validate()?;
         let (name, contract_version, base, recipe) = match self {
@@ -93,16 +103,153 @@ impl AuthorFile {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct Entry {
+struct OldEntry {
     pub id: String,
     source: AuthorFile,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Confirmed {
+struct OldConfirmed {
     built_in: Theme,
-    selected: Option<String>,
+    #[serde(rename = "selected")]
+    _selected: Option<String>,
 }
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct OldStore {
+    #[serde(rename = "type")]
+    kind: String,
+    schema_version: u32,
+    pub revision: u64,
+    pub built_in: Theme,
+    imports: Vec<OldEntry>,
+    pub selected: Option<String>,
+    previous_confirmed: Option<OldConfirmed>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Entry {
+    id: String,
+    #[serde(flatten)]
+    theme: LibraryTheme,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "source",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+enum LibraryTheme {
+    Builtin {
+        fine_tune: Theme,
+    },
+    File {
+        document: AuthorFile,
+    },
+    Vscode {
+        document: AuthorFile,
+    },
+    Remix {
+        origin: String,
+        document: RemixDocument,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum RemixDocument {
+    File(AuthorFile),
+    Builtin(BuiltinCopy),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BuiltinCopy {
+    name: String,
+    base: Theme,
+}
+
+impl RemixDocument {
+    fn name(&self) -> &str {
+        match self {
+            Self::File(file) => file.name(),
+            Self::Builtin(copy) => &copy.name,
+        }
+    }
+
+    fn rename(&mut self, name: String) {
+        match self {
+            Self::File(AuthorFile::V1(file)) => file.name = name,
+            Self::File(AuthorFile::V2(file)) => file.name = name,
+            Self::Builtin(copy) => copy.name = name,
+        }
+    }
+}
+
+impl Entry {
+    fn file(&self) -> Option<&AuthorFile> {
+        match &self.theme {
+            LibraryTheme::File { document }
+            | LibraryTheme::Vscode { document }
+            | LibraryTheme::Remix {
+                document: RemixDocument::File(document),
+                ..
+            } => Some(document),
+            _ => None,
+        }
+    }
+
+    fn name(&self) -> Option<&str> {
+        match &self.theme {
+            LibraryTheme::Remix { document, .. } => Some(document.name()),
+            _ => self.file().map(AuthorFile::name),
+        }
+    }
+
+    fn snapshot(&self) -> Result<LibraryItem, String> {
+        let (source, origin) = match &self.theme {
+            LibraryTheme::Builtin { fine_tune } => {
+                fine_tune.validate()?;
+                return Ok(LibraryItem::Builtin {
+                    source: "builtin",
+                    id: self.id.clone(),
+                    fine_tune: fine_tune.clone(),
+                });
+            }
+            LibraryTheme::File { .. } => ("file", None),
+            LibraryTheme::Vscode { .. } => ("vscode", None),
+            LibraryTheme::Remix { origin, .. } => ("remix", Some(origin.clone())),
+        };
+        let theme = match &self.theme {
+            LibraryTheme::Remix {
+                document: RemixDocument::Builtin(copy),
+                ..
+            } => {
+                validate_name(&copy.name)?;
+                copy.base.validate()?;
+                ImportedTheme {
+                    id: self.id.clone(),
+                    name: copy.name.clone(),
+                    contract_version: 1,
+                    base: Some(copy.base.clone()),
+                    recipe: None,
+                    css: String::new(),
+                }
+            }
+            _ => self
+                .file()
+                .ok_or("Missing theme document")?
+                .imported(&self.id)?,
+        };
+        Ok(LibraryItem::Custom {
+            source,
+            origin,
+            theme,
+        })
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Store {
@@ -110,10 +257,27 @@ pub struct Store {
     kind: String,
     schema_version: u32,
     pub revision: u64,
-    pub built_in: Theme,
-    pub imports: Vec<Entry>,
-    pub selected: Option<String>,
-    previous_confirmed: Option<Confirmed>,
+    pub selected: String,
+    preferred_mode: String,
+    themes: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum LibraryItem {
+    Builtin {
+        source: &'static str,
+        id: String,
+        #[serde(rename = "fineTune")]
+        fine_tune: Theme,
+    },
+    Custom {
+        source: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        origin: Option<String>,
+        #[serde(flatten)]
+        theme: ImportedTheme,
+    },
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,8 +296,10 @@ pub struct ImportedTheme {
 pub struct AppearanceSnapshot {
     pub revision: u64,
     pub built_in: Theme,
-    pub selected: Option<String>,
-    pub imports: Vec<ImportedTheme>,
+    pub selected: String,
+    pub themes: Vec<LibraryItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     #[serde(skip)]
@@ -256,73 +422,221 @@ pub fn bounded_read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 impl Store {
-    fn fresh(built_in: Theme) -> Self {
+    fn fresh() -> Self {
         Self {
             kind: "vesta-rewrite-appearance".into(),
-            schema_version: 2,
+            schema_version: SCHEMA,
             revision: 0,
-            built_in,
-            imports: vec![],
-            selected: None,
-            previous_confirmed: None,
+            selected: DEFAULT_ID.into(),
+            preferred_mode: Theme::default().mode,
+            themes: vec![],
         }
     }
+
+    fn retain_builtin(&mut self, mut fine_tune: Theme) {
+        // Paper was removed from the catalog and rendered with Vesta's definition.
+        if fine_tune.id == "paper" {
+            fine_tune.id = DEFAULT_ID.into();
+        }
+        self.themes.retain(|entry| entry.id != fine_tune.id);
+        self.themes.push(Entry {
+            id: fine_tune.id.clone(),
+            theme: LibraryTheme::Builtin { fine_tune },
+        });
+    }
+
+    fn migrate(old: OldStore) -> Result<Self, String> {
+        if old.kind != "vesta-rewrite-appearance"
+            || old.schema_version != 2
+            || old.imports.len() > 16
+        {
+            return Err("Invalid previous appearance store".into());
+        }
+        old.built_in.validate()?;
+        let mut state = Self::fresh();
+        state.revision = old.revision;
+        if let Some(previous) = old.previous_confirmed {
+            if previous.built_in.validate().is_ok() {
+                state.retain_builtin(previous.built_in);
+            }
+        }
+        state.preferred_mode = old.built_in.mode.clone();
+        let id = old.built_in.id.clone();
+        state.retain_builtin(old.built_in);
+        state.selected =
+            old.selected
+                .unwrap_or_else(|| if id == "paper" { DEFAULT_ID.into() } else { id });
+        state
+            .themes
+            .extend(old.imports.into_iter().map(|entry| Entry {
+                id: entry.id,
+                theme: LibraryTheme::File {
+                    document: entry.source,
+                },
+            }));
+        Ok(state)
+    }
+
     pub fn read(root: &Path) -> Result<Self, String> {
         if !root.join(FILE).exists() {
-            return Ok(Self::fresh(rewrite_theme::read_v1(root)?));
+            let mut state = Self::fresh();
+            let theme = rewrite_theme::read_v1(root)?;
+            state.preferred_mode = theme.mode.clone();
+            state.selected = if theme.id == "paper" {
+                DEFAULT_ID.into()
+            } else {
+                theme.id.clone()
+            };
+            if root.join("rewrite-theme-v1.json").exists() {
+                state.retain_builtin(theme);
+            }
+            return Ok(state);
         }
         let bytes = bounded_read(&root.join(FILE), MAX_STORE)?;
-        let store: Self =
+        let envelope: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| format!("Invalid appearance store: {e}"))?;
-        if store.kind != "vesta-rewrite-appearance" || store.schema_version != 2 {
-            return Err("Unsupported appearance store version; file preserved".into());
-        }
-        store.built_in.validate()?;
-        if store.revision >= 9_007_199_254_740_991 || store.imports.len() > 16 {
-            return Err("Invalid appearance store budget/revision".into());
+        let state = match envelope["schemaVersion"].as_u64() {
+            Some(2) => Self::migrate(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)?,
+            Some(version) if version == u64::from(SCHEMA) => {
+                serde_json::from_slice::<Self>(&bytes).map_err(|e| e.to_string())?
+            }
+            _ => {
+                return Err("Unsupported appearance store version. Original file preserved".into())
+            }
+        };
+        state.validate_structure()?;
+        Ok(state)
+    }
+
+    fn validate_structure(&self) -> Result<(), String> {
+        if self.kind != "vesta-rewrite-appearance"
+            || self.revision >= 9_007_199_254_740_991
+            || self.themes.len() > 16 + Theme::BUILT_INS.len()
+            || self.custom_count() > 16
+            || !["system", "light", "dark"].contains(&self.preferred_mode.as_str())
+        {
+            return Err("Invalid appearance store budget or revision".into());
         }
         let mut ids = HashSet::new();
-        if store
-            .imports
-            .iter()
-            .any(|e| uuid::Uuid::parse_str(&e.id).is_err() || !ids.insert(&e.id))
-        {
-            return Err("Invalid imported theme IDs".into());
+        if self.themes.iter().any(|entry| {
+            let valid_id = match &entry.theme {
+                LibraryTheme::Builtin { fine_tune } => {
+                    Theme::BUILT_INS.contains(&entry.id.as_str()) && entry.id == fine_tune.id
+                }
+                _ => uuid::Uuid::parse_str(&entry.id).is_ok(),
+            };
+            !valid_id || !ids.insert(&entry.id)
+        }) {
+            return Err("Invalid appearance library IDs".into());
         }
-        Ok(store)
+        Ok(())
     }
+
+    fn custom_count(&self) -> usize {
+        self.themes
+            .iter()
+            .filter(|entry| !matches!(entry.theme, LibraryTheme::Builtin { .. }))
+            .count()
+    }
+
     pub fn snapshot(&self) -> AppearanceSnapshot {
         let mut warning = None;
-        let imports: Vec<_> = self
-            .imports
+        let themes: Vec<_> = self
+            .themes
             .iter()
-            .filter_map(|e| match e.source.imported(&e.id) {
-                Ok(imported) => Some(imported),
+            .filter_map(|entry| match entry.snapshot() {
+                Ok(item) => Some(item),
                 Err(_) => {
                     warning =
-                        Some("Invalid imported theme ignored; original store preserved".into());
+                        Some("A theme could not be loaded. Its original data was preserved".into());
                     None
                 }
             })
             .collect();
-        let selected = self
-            .selected
-            .clone()
-            .filter(|id| imports.iter().any(|e| &e.id == id));
-        if selected != self.selected {
-            warning =
-                Some("Selected author theme is unavailable; using built-in appearance".into());
-        }
-        let safe_fallback = self.selected != selected;
+        let available = themes.iter().any(|item| match item {
+            LibraryItem::Builtin { id, .. } => id == &self.selected,
+            LibraryItem::Custom { theme, .. } => theme.id == self.selected,
+        }) || (Theme::BUILT_INS.contains(&self.selected.as_str())
+            && self.entry(&self.selected).is_err());
+        let failed_theme = (!available).then(|| {
+            self.entry(&self.selected)
+                .ok()
+                .and_then(Entry::name)
+                .filter(|name| validate_name(name).is_ok())
+                .unwrap_or("Saved theme")
+                .to_owned()
+        });
         AppearanceSnapshot {
             revision: self.revision,
-            built_in: self.built_in.clone(),
-            selected,
-            imports,
+            built_in: if available {
+                self.control_theme(&self.selected)
+            } else {
+                Theme::default()
+            },
+            selected: if available {
+                self.selected.clone()
+            } else {
+                DEFAULT_ID.into()
+            },
+            themes,
             warning,
-            safe_fallback,
+            failed_theme,
+            safe_fallback: false,
         }
     }
+
+    fn builtin(&self, id: &str) -> Result<Theme, String> {
+        if !Theme::BUILT_INS.contains(&id) {
+            return Err("Unknown built-in theme".into());
+        }
+        if let Ok(Entry {
+            theme: LibraryTheme::Builtin { fine_tune },
+            ..
+        }) = self.entry(id)
+        {
+            fine_tune.validate()?;
+            return Ok(fine_tune.clone());
+        }
+        Ok(Theme::preset(id))
+    }
+
+    fn control_theme(&self, id: &str) -> Theme {
+        if let Ok(Entry {
+            theme:
+                LibraryTheme::Remix {
+                    document: RemixDocument::Builtin(copy),
+                    ..
+                },
+            ..
+        }) = self.entry(id)
+        {
+            return copy.base.clone();
+        }
+        self.builtin(id).unwrap_or_else(|_| {
+            let mut theme = Theme::default();
+            theme.mode.clone_from(&self.preferred_mode);
+            theme
+        })
+    }
+
+    fn entry(&self, id: &str) -> Result<&Entry, String> {
+        self.themes
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| "Unknown theme".into())
+    }
+
+    pub fn has_css(&self, id: &str) -> Result<bool, String> {
+        if Theme::BUILT_INS.contains(&id) {
+            self.builtin(id)?;
+            return Ok(false);
+        }
+        match self.entry(id)?.snapshot()? {
+            LibraryItem::Custom { theme, .. } => Ok(!theme.css.is_empty()),
+            LibraryItem::Builtin { .. } => Ok(false),
+        }
+    }
+
     pub fn check(&self, expected: u64) -> Result<(), String> {
         if self.revision != expected {
             return Err(format!(
@@ -332,77 +646,191 @@ impl Store {
         }
         Ok(())
     }
-    fn remember(&mut self) {
-        self.previous_confirmed = Some(Confirmed {
-            built_in: self.built_in.clone(),
-            selected: self.selected.clone(),
-        });
-    }
+
     pub fn persist(&mut self, root: &Path) -> Result<AppearanceSnapshot, String> {
         self.revision = self
             .revision
             .checked_add(1)
             .filter(|r| *r < 9_007_199_254_740_991)
             .ok_or("Appearance revision exhausted")?;
+        self.validate_structure()?;
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_STORE {
             return Err("Appearance library exceeds size limit".into());
         }
-        let mut temp = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
-        use std::io::Write;
-        temp.write_all(&bytes).map_err(|e| e.to_string())?;
-        temp.as_file().sync_all().map_err(|e| e.to_string())?;
-        temp.persist(root.join(FILE)).map_err(|e| e.to_string())?;
+        let path = root.join(FILE);
+        if !root.join(ROLLBACK_FILE).exists() && path.exists() {
+            if let Ok(previous) = bounded_read(&path, MAX_STORE) {
+                if serde_json::from_slice::<serde_json::Value>(&previous)
+                    .is_ok_and(|v| v["schemaVersion"] == 2)
+                {
+                    write_atomic(&root.join(ROLLBACK_FILE), &previous, false)?;
+                }
+            }
+        }
+        write_atomic(&path, &bytes, true)?;
         Ok(self.snapshot())
     }
+
+    fn add(&mut self, theme: LibraryTheme) -> Result<String, String> {
+        if self.custom_count() >= 16 {
+            return Err("Theme library is full (16 custom themes)".into());
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.themes.push(Entry {
+            id: id.clone(),
+            theme,
+        });
+        Ok(id)
+    }
+
     pub fn import(&mut self, contents: &str) -> Result<(), String> {
         if contents.len() > MAX_INPUT {
             return Err("Theme file exceeds 256 KiB".into());
         }
-        if self.imports.len() >= 16 {
-            return Err("Theme library is full (16 entries)".into());
+        let document = parse_author_source(contents)?;
+        document.validate()?;
+        if self.themes.iter().any(|entry| {
+            matches!(&entry.theme,
+            LibraryTheme::File { document: existing } | LibraryTheme::Vscode { document: existing }
+            if existing.is_duplicate(&document))
+        }) {
+            return Err("This theme is already imported".into());
         }
-        let source = parse_author_source(contents)?;
-        source.validate()?;
-        if self.imports.iter().any(|e| e.source.is_duplicate(&source)) {
-            return Err("This author theme is already imported".into());
-        }
-        self.imports.push(Entry {
-            id: uuid::Uuid::new_v4().to_string(),
-            source,
-        });
+        self.add(LibraryTheme::File { document })?;
         Ok(())
     }
-    pub fn select(&mut self, id: Option<String>) -> Result<(), String> {
-        if let Some(id) = &id {
-            self.imports
-                .iter()
-                .find(|e| &e.id == id)
-                .ok_or("Unknown imported theme")?
-                .source
-                .validate()?;
+
+    pub fn select(&mut self, id: &str) -> Result<(), String> {
+        self.has_css(id)?;
+        self.selected = id.to_owned();
+        if Theme::BUILT_INS.contains(&id)
+            || matches!(
+                self.entry(id),
+                Ok(Entry {
+                    theme: LibraryTheme::Remix {
+                        document: RemixDocument::Builtin(_),
+                        ..
+                    },
+                    ..
+                })
+            )
+        {
+            self.preferred_mode = self.control_theme(id).mode;
         }
-        self.remember();
-        self.selected = id;
         Ok(())
     }
-    pub fn remove(&mut self, id: &str) -> Result<(), String> {
-        if !self.imports.iter().any(|e| e.id == id) {
-            return Err("Unknown imported theme".into());
+
+    pub fn remove(&mut self, id: &str) -> Result<(usize, Entry), String> {
+        if Theme::BUILT_INS.contains(&id) {
+            return Err("Built-in themes cannot be removed".into());
         }
-        if self.selected.as_deref() == Some(id) {
-            self.select(None)?;
+        let index = self
+            .themes
+            .iter()
+            .position(|entry| entry.id == id)
+            .ok_or("Unknown theme")?;
+        if self.selected == id {
+            self.select(DEFAULT_ID)?;
         }
-        self.imports.retain(|e| e.id != id);
+        Ok((index, self.themes.remove(index)))
+    }
+
+    pub fn undo_removal(
+        &mut self,
+        (index, entry): (usize, Entry),
+        previous: &str,
+    ) -> Result<(), String> {
+        self.themes.insert(index, entry);
+        self.select(previous)
+    }
+
+    pub fn remix(&mut self, id: &str, builtin_name: Option<String>) -> Result<String, String> {
+        let mut document = if Theme::BUILT_INS.contains(&id) {
+            RemixDocument::Builtin(BuiltinCopy {
+                name: builtin_name.ok_or("Missing built-in theme name")?,
+                base: self.builtin(id)?,
+            })
+        } else {
+            let entry = self.entry(id)?;
+            entry.snapshot()?;
+            match &entry.theme {
+                LibraryTheme::Remix { document, .. } => document.clone(),
+                _ => RemixDocument::File(entry.file().ok_or("Missing theme document")?.clone()),
+            }
+        };
+        let name = document.name();
+        validate_name(name)?;
+        let name = format!("My {}", name.trim().chars().take(125).collect::<String>());
+        document.rename(name);
+        self.add(LibraryTheme::Remix {
+            origin: id.to_owned(),
+            document,
+        })
+    }
+
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        validate_name(name.trim())?;
+        let Some(Entry {
+            theme: LibraryTheme::Remix { document, .. },
+            ..
+        }) = self.themes.iter_mut().find(|entry| entry.id == id)
+        else {
+            return Err("Only remixes can be renamed".into());
+        };
+        document.rename(name.trim().to_owned());
         Ok(())
     }
+
+    pub fn export(
+        &self,
+        id: &str,
+        portable: Option<AuthorFileV2>,
+    ) -> Result<(String, Vec<u8>), String> {
+        self.has_css(id)?;
+        let entry = self.entry(id).ok();
+        let file = entry.and_then(Entry::file);
+        let mut theme = match file {
+            Some(AuthorFile::V2(file)) => file.clone(),
+            _ => portable.ok_or("Missing portable theme colors")?,
+        };
+        if let Some(name) = entry.and_then(Entry::name) {
+            theme.name = name.to_owned();
+        }
+        theme.css = match file {
+            Some(AuthorFile::V1(file)) => Some(file.css.clone()),
+            Some(AuthorFile::V2(file)) => file.css.clone(),
+            None => None,
+        };
+        theme.validate()?;
+        let bytes = serde_json::to_vec_pretty(&theme).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_INPUT {
+            return Err("Theme file exceeds 256 KiB".into());
+        }
+        Ok((theme.name, bytes))
+    }
+
     pub fn update_builtin(
         &mut self,
-        updates: HashMap<String, serde_json::Value>,
+        mut updates: HashMap<String, serde_json::Value>,
     ) -> Result<(), String> {
-        let mut value = serde_json::to_value(&self.built_in).map_err(|e| e.to_string())?;
-        let fields = value.as_object_mut().ok_or("Invalid built-in theme")?;
         let selecting = updates.contains_key("id");
+        let id = match updates.remove("id") {
+            Some(value) => value
+                .as_str()
+                .filter(|id| Theme::BUILT_INS.contains(id))
+                .ok_or("Unknown built-in theme")?
+                .to_owned(),
+            None => self.snapshot().selected,
+        };
+        let builtin = Theme::BUILT_INS.contains(&id.as_str());
+        let theme = if builtin {
+            self.builtin(&id)?
+        } else {
+            self.control_theme(&id)
+        };
+        let mut value = serde_json::to_value(&theme).map_err(|e| e.to_string())?;
+        let fields = value.as_object_mut().ok_or("Invalid built-in theme")?;
         for (key, value) in updates {
             if !fields.contains_key(&key) {
                 return Err(format!("Unknown rewrite theme field: {key}"));
@@ -411,84 +839,114 @@ impl Store {
         }
         let theme: Theme = serde_json::from_value(value).map_err(|e| e.to_string())?;
         theme.validate()?;
-        self.remember();
-        self.built_in = theme;
-        if selecting {
-            self.selected = None;
+        if builtin {
+            self.retain_builtin(theme);
+            if selecting || self.selected == id {
+                self.select(&id)?;
+            }
+        } else if let Some(Entry {
+            theme:
+                LibraryTheme::Remix {
+                    document: RemixDocument::Builtin(copy),
+                    ..
+                },
+            ..
+        }) = self.themes.iter_mut().find(|entry| entry.id == id)
+        {
+            self.preferred_mode = theme.mode.clone();
+            copy.base = theme;
+        } else {
+            return Err("This theme has its own appearance settings".into());
         }
         Ok(())
     }
 }
+
+pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<(), String> {
+    use std::io::Write;
+    let directory = path.parent().ok_or("File has no parent directory")?;
+    let mut temp = tempfile::NamedTempFile::new_in(directory).map_err(|e| e.to_string())?;
+    temp.write_all(bytes).map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    if replace {
+        temp.persist(path)
+    } else {
+        temp.persist_noclobber(path)
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn load_snapshot(root: &Path) -> AppearanceSnapshot {
     match Store::read(root) {
-        Ok(s) => s.snapshot(),
+        Ok(store) => store.snapshot(),
         Err(error) => {
-            let mut s = Store::fresh(Theme::default()).snapshot();
-            s.warning = Some(error);
-            s.safe_fallback = true;
-            s
+            let mut snapshot = Store::fresh().snapshot();
+            snapshot.warning = Some(error);
+            snapshot.failed_theme = Some("Saved theme".into());
+            snapshot.safe_fallback = true;
+            snapshot
         }
     }
 }
-/// Shared by first-launch and second-instance recovery. No library deletion,
-/// built-in changes, legacy writes or source-CSS validation is needed to disable.
+
+/// The recovery switch can disable a broken selection without deleting its document.
 pub fn recover(root: &Path, revision_floor: u64) -> Result<AppearanceSnapshot, String> {
     match Store::read(root) {
-        Ok(mut s) => {
-            if s.selected.is_some() || s.revision < revision_floor {
-                s.revision = s.revision.max(revision_floor);
-                s.select(None)?;
-                s.persist(root)
+        Ok(mut state) => {
+            if state.selected != DEFAULT_ID
+                || state.builtin(DEFAULT_ID).is_err()
+                || state.revision < revision_floor
+            {
+                state.revision = state.revision.max(revision_floor);
+                if state.builtin(DEFAULT_ID).is_err() {
+                    state.retain_builtin(Theme::default());
+                }
+                state.select(DEFAULT_ID)?;
+                state.persist(root)
             } else {
-                Ok(s.snapshot())
+                Ok(state.snapshot())
             }
         }
         Err(_) => Ok(load_snapshot(root)),
     }
 }
 
-/// Reset does not require validating author CSS. A bounded version inspection
-/// protects future schemas; corrupt evidence is copied before atomic replacement.
 pub fn reset(
     root: &Path,
     expected: u64,
     revision_floor: u64,
 ) -> Result<AppearanceSnapshot, String> {
     match Store::read(root) {
-        Ok(mut s) => {
-            if expected != s.revision.max(revision_floor) {
-                return Err("Appearance revision conflict; reload before reset".into());
+        Ok(mut state) => {
+            if expected != state.revision.max(revision_floor) {
+                return Err("Appearance revision conflict. Reload before reset".into());
             }
-            s.revision = s.revision.max(revision_floor);
-            s.remember();
-            s.selected = None;
-            s.built_in = Theme::default();
-            s.persist(root)
+            state.revision = state.revision.max(revision_floor);
+            state.themes.retain(|entry| entry.id != DEFAULT_ID);
+            state.select(DEFAULT_ID)?;
+            state.persist(root)
         }
         Err(_) => {
-            // An oversized future schema cannot be identified safely within this
-            // version's read budget. Preserve it and keep the safe load fallback.
-            if std::fs::metadata(root.join(FILE)).is_ok_and(|m| m.len() > MAX_STORE as u64) {
-                return Err(
-                    "Oversized appearance store preserved; safe built-in fallback is active".into(),
-                );
+            let path = root.join(FILE);
+            if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_STORE as u64) {
+                return Err("Oversized appearance store preserved".into());
             }
-            if let Ok(bytes) = bounded_read(&root.join(FILE), MAX_STORE) {
-                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                    if v.get("schemaVersion")
-                        .and_then(|v| v.as_u64())
-                        .is_some_and(|v| v > 2)
-                    {
-                        return Err("Unsupported future appearance schema; reset refused".into());
-                    }
+            if let Ok(bytes) = bounded_read(&path, MAX_STORE) {
+                if serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| {
+                    v["schemaVersion"]
+                        .as_u64()
+                        .is_some_and(|v| v > u64::from(SCHEMA))
+                }) {
+                    return Err("Unsupported future appearance schema. Reset refused".into());
                 }
             }
             if expected != revision_floor {
-                return Err("Appearance revision conflict; reload before reset".into());
+                return Err("Appearance revision conflict. Reload before reset".into());
             }
-            if root.join(FILE).exists() {
+            if path.exists() {
                 std::fs::copy(
-                    root.join(FILE),
+                    &path,
                     root.join(format!(
                         "rewrite-theme-v2.corrupt-{}.json",
                         uuid::Uuid::new_v4()
@@ -496,7 +954,7 @@ pub fn reset(
                 )
                 .map_err(|e| e.to_string())?;
             }
-            let mut fresh = Store::fresh(Theme::default());
+            let mut fresh = Store::fresh();
             fresh.revision = revision_floor;
             fresh.persist(root)
         }
@@ -506,6 +964,16 @@ pub fn reset(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn imports(snapshot: &AppearanceSnapshot) -> Vec<&ImportedTheme> {
+        snapshot
+            .themes
+            .iter()
+            .filter_map(|item| match item {
+                LibraryItem::Custom { theme, .. } => Some(theme),
+                _ => None,
+            })
+            .collect()
+    }
     fn file(name: &str, css: &str) -> String {
         serde_json::json!({"type":"vesta-author-theme","formatVersion":1,"contractVersion":1,"name":name,"css":css}).to_string()
     }
@@ -518,18 +986,18 @@ mod tests {
         ))
         .unwrap();
         let saved = s.persist(root.path()).unwrap();
-        assert!(saved.selected.is_none());
-        assert_eq!(saved.imports.len(), 1);
-        assert!(saved.imports[0].css.starts_with("@layer theme.author {"));
-        assert!(saved.imports[0].css.contains("[data-vesta"));
-        assert!(!saved.imports[0].css.contains("data-vesta-theme-example"));
-        assert_eq!(saved.imports[0].contract_version, 2);
-        assert!(saved.imports[0].base.is_none());
+        assert_eq!(saved.selected, DEFAULT_ID);
+        assert_eq!(imports(&saved).len(), 1);
+        assert!(imports(&saved)[0].css.starts_with("@layer theme.author {"));
+        assert!(imports(&saved)[0].css.contains("[data-vesta"));
+        assert!(!imports(&saved)[0].css.contains("data-vesta-theme-example"));
+        assert_eq!(imports(&saved)[0].contract_version, 2);
+        assert!(imports(&saved)[0].base.is_none());
         assert_eq!(
-            serde_json::to_value(&saved.imports[0].recipe).unwrap()["modes"],
+            serde_json::to_value(&imports(&saved)[0].recipe).unwrap()["modes"],
             "light"
         );
-        assert!(serde_json::to_value(&saved.imports[0].recipe)
+        assert!(serde_json::to_value(&imports(&saved)[0].recipe)
             .unwrap()
             .get("css")
             .is_none());
@@ -538,8 +1006,8 @@ mod tests {
             "system"
         );
         assert_eq!(
-            Store::read(root.path()).unwrap().snapshot().imports[0].css,
-            saved.imports[0].css
+            imports(&Store::read(root.path()).unwrap().snapshot())[0].css,
+            imports(&saved)[0].css
         );
     }
     #[test]
@@ -553,22 +1021,22 @@ mod tests {
             let input: serde_json::Value = serde_json::from_str(fixture).unwrap();
             store.import(fixture).unwrap();
             assert!(store.import(fixture).is_err());
-            let entry = store.imports.last().unwrap();
-            assert_eq!(serde_json::to_value(&entry.source).unwrap(), input);
+            let entry = store.themes.last().unwrap();
+            assert_eq!(serde_json::to_value(entry.file().unwrap()).unwrap(), input);
             let id = entry.id.clone();
-            store.select(Some(id.clone())).unwrap();
+            store.select(&id).unwrap();
             store.persist(root.path()).unwrap();
             store = Store::read(root.path()).unwrap();
-            assert_eq!(store.selected.as_ref(), Some(&id));
+            assert_eq!(store.selected, id);
             assert_eq!(
-                serde_json::to_value(&store.imports.last().unwrap().source).unwrap(),
+                serde_json::to_value(store.themes.last().unwrap().file().unwrap()).unwrap(),
                 input
             );
         }
         let snapshot = store.snapshot();
-        assert_eq!(snapshot.imports[0].css, "");
-        assert_eq!(snapshot.imports[0].name, "Harbour");
-        assert_eq!(snapshot.imports[1].contract_version, 2);
+        assert_eq!(imports(&snapshot)[0].css, "");
+        assert_eq!(imports(&snapshot)[0].name, "Harbour");
+        assert_eq!(imports(&snapshot)[1].contract_version, 2);
     }
     #[test]
     fn v2_rejects_bad_schema_and_resource_values() {
@@ -633,7 +1101,7 @@ mod tests {
             input[value] = serde_json::json!({});
             assert!(store.import(&input.to_string()).is_err());
         }
-        assert!(store.imports.is_empty());
+        assert!(store.themes.is_empty());
     }
     #[test]
     fn classic_stylesheet_form_imports_like_the_envelope() {
@@ -644,9 +1112,9 @@ mod tests {
         ))
         .unwrap();
         let saved = s.persist(root.path()).unwrap();
-        assert_eq!(saved.imports[0].name, "Windows 2000");
-        assert!(saved.imports[0].css.starts_with("@layer theme.author {"));
-        let base = serde_json::to_value(&saved.imports[0].base).unwrap();
+        assert_eq!(imports(&saved)[0].name, "Windows 2000");
+        assert!(imports(&saved)[0].css.starts_with("@layer theme.author {"));
+        let base = serde_json::to_value(&imports(&saved)[0].base).unwrap();
         assert_eq!(base["mode"], "light");
         assert_eq!(base["material"], "flat");
         // Unlisted settings come from the defaults.
@@ -695,26 +1163,26 @@ mod tests {
             " ".repeat(MAX_INPUT + 1),
         ] {
             assert!(s.import(&bad).is_err());
-            assert!(s.imports.is_empty());
+            assert!(s.themes.is_empty());
         }
         let mut unknown: serde_json::Value =
             serde_json::from_str(&file("Good", "a{color:red}")).unwrap();
         unknown["path"] = serde_json::json!("/tmp/file");
         assert!(s.import(&unknown.to_string()).is_err());
         s.import(&file("Good", "a{color:red}")).unwrap();
-        s.select(Some(s.imports[0].id.clone())).unwrap();
+        s.select(&s.themes[0].id.clone()).unwrap();
         let saved = s.persist(root.path()).unwrap();
         let recovered = recover(root.path(), 0).unwrap();
-        assert!(recovered.selected.is_none());
-        assert_eq!(recovered.imports.len(), 1);
+        assert_eq!(recovered.selected, DEFAULT_ID);
+        assert_eq!(imports(&recovered).len(), 1);
         assert_eq!(recovered.revision, saved.revision + 1);
         assert_eq!(
             recover(root.path(), 0).unwrap().revision,
             recovered.revision
         );
         let reset = reset(root.path(), recovered.revision, 0).unwrap();
-        assert_eq!(reset.imports.len(), 1);
-        assert!(reset.selected.is_none());
+        assert_eq!(imports(&reset).len(), 1);
+        assert_eq!(reset.selected, DEFAULT_ID);
         let path = root.path().join("bounded");
         std::fs::write(&path, [0; 32]).unwrap();
         assert!(bounded_read(&path, 31).is_err());
@@ -723,23 +1191,24 @@ mod tests {
     fn builtin_mutations_share_revision_and_selection_authority() {
         let root = tempfile::tempdir().unwrap();
         let mut s = Store::read(root.path()).unwrap();
-        s.import(&file("Good", "a{color:red}")).unwrap();
-        s.select(Some(s.imports[0].id.clone())).unwrap();
-        s.persist(root.path()).unwrap();
         s.update_builtin(HashMap::from([("hue".into(), serde_json::json!(42))]))
             .unwrap();
-        assert!(s.selected.is_some());
         s.persist(root.path()).unwrap();
-        assert!(s.check(1).is_err());
-        s.update_builtin(HashMap::from([("id".into(), serde_json::json!("slate"))]))
-            .unwrap();
-        assert!(s.selected.is_none());
+        s.select("slate").unwrap();
+        assert_eq!(s.selected, "slate");
         assert!(s
             .update_builtin(HashMap::from([("id".into(), serde_json::json!("custom"))]))
             .is_err());
         s.persist(root.path()).unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        assert!(s.check(1).is_err());
         assert_eq!(
-            serde_json::to_value(Store::read(root.path()).unwrap().built_in).unwrap()["hue"],
+            serde_json::to_value(s.snapshot().built_in).unwrap()["hue"],
+            220.0
+        );
+        s.select("vesta").unwrap();
+        assert_eq!(
+            serde_json::to_value(s.snapshot().built_in).unwrap()["hue"],
             42.0
         );
     }
@@ -749,17 +1218,17 @@ mod tests {
         let mut s = Store::read(root.path()).unwrap();
         s.import(&file("Classic", "a{color:red}")).unwrap();
         s.import(&file("Classic", "a{color:blue}")).unwrap();
-        assert_ne!(s.imports[0].id, s.imports[1].id);
-        assert!(s.selected.is_none());
+        assert_ne!(s.themes[0].id, s.themes[1].id);
+        assert_eq!(s.selected, DEFAULT_ID);
         let snap = s.persist(root.path()).unwrap();
         assert_eq!(snap.revision, 1);
         assert!(s.check(0).is_err());
-        let id = s.imports[0].id.clone();
-        s.select(Some(id.clone())).unwrap();
+        let id = s.themes[0].id.clone();
+        s.select(&id).unwrap();
         s.persist(root.path()).unwrap();
         s.remove(&id).unwrap();
         s.persist(root.path()).unwrap();
-        assert!(Store::read(root.path()).unwrap().selected.is_none());
+        assert_eq!(Store::read(root.path()).unwrap().selected, DEFAULT_ID);
     }
     #[test]
     fn rejection_and_failed_write_preserve_disk() {
@@ -790,19 +1259,86 @@ mod tests {
         std::fs::write(root.path().join("rewrite-theme-v1.json"), &legacy).unwrap();
         let mut s = Store::read(root.path()).unwrap();
         s.import(&file("Good", "a{color:red}")).unwrap();
-        s.selected = Some(s.imports[0].id.clone());
-        let AuthorFile::V1(source) = &mut s.imports[0].source else {
+        s.selected = s.themes[1].id.clone();
+        let LibraryTheme::File {
+            document: AuthorFile::V1(source),
+        } = &mut s.themes[1].theme
+        else {
             panic!("expected a v1 theme")
         };
         source.css = "a{background:url(bad)}".into();
         s.persist(root.path()).unwrap();
         let snap = load_snapshot(root.path());
-        assert!(snap.selected.is_none());
-        assert!(snap.imports.is_empty());
+        assert_eq!(snap.selected, DEFAULT_ID);
+        assert!(imports(&snap).is_empty());
         assert!(snap.warning.is_some());
         assert_eq!(
             legacy,
             std::fs::read_to_string(root.path().join("rewrite-theme-v1.json")).unwrap()
+        );
+    }
+
+    #[test]
+    fn migrates_v2_with_stable_ids_fine_tunes_and_byte_exact_rollback() {
+        let root = tempfile::tempdir().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut retained = Theme::preset("slate");
+        retained.mode = "light".into();
+        let old = serde_json::to_vec(&serde_json::json!({
+            "type": "vesta-rewrite-appearance", "schemaVersion": 2, "revision": 42,
+            "builtIn": retained, "selected": id,
+            "imports": [{"id": id, "source": serde_json::from_str::<serde_json::Value>(&file("X", "a{color:red}")).unwrap()}],
+            "previousConfirmed": {"builtIn": Theme::preset("legacy"), "selected": null}
+        })).unwrap();
+        let path = root.path().join(FILE);
+        std::fs::write(&path, &old).unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        assert_eq!(s.selected, id);
+        assert_eq!(s.revision, 42);
+        assert_eq!(s.builtin("slate").unwrap().id, "slate");
+        assert_eq!(
+            serde_json::to_value(s.builtin("legacy").unwrap()).unwrap()["weight"],
+            "heavy"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        let snapshot = s.persist(root.path()).unwrap();
+        assert_eq!(snapshot.revision, 43);
+        assert_eq!(snapshot.built_in.mode, "light");
+        assert_eq!(std::fs::read(root.path().join(ROLLBACK_FILE)).unwrap(), old);
+        assert_eq!(Store::read(root.path()).unwrap().selected, id);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
+                ["schemaVersion"],
+            3
+        );
+    }
+
+    #[test]
+    fn remix_rename_export_and_removal_undo_keep_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        s.import(include_str!(
+            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+        ))
+        .unwrap();
+        let origin = s.themes[0].id.clone();
+        let id = s.remix(&origin, None).unwrap();
+        assert_eq!(s.entry(&id).unwrap().name(), Some("My Harbour"));
+        s.rename(&id, "Quiet Harbour").unwrap();
+        s.select(&id).unwrap();
+        s.persist(root.path()).unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        let (name, bytes) = s.export(&id, None).unwrap();
+        assert_eq!(name, "Quiet Harbour");
+        let exported = parse_author_source(std::str::from_utf8(&bytes).unwrap()).unwrap();
+        assert!(matches!(exported, AuthorFile::V2(_)));
+        exported.validate().unwrap();
+        let removed = s.remove(&id).unwrap();
+        assert_eq!(s.selected, DEFAULT_ID);
+        s.undo_removal(removed, &id).unwrap();
+        assert_eq!(s.selected, id);
+        assert!(
+            matches!(&s.entry(&id).unwrap().theme, LibraryTheme::Remix { origin: parent, .. } if parent == &origin)
         );
     }
 }

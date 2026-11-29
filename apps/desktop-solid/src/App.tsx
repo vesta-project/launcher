@@ -3,7 +3,7 @@ import './styles/base.css';
 import './styles/tokens/palette.css';
 import './styles/tokens/semantic.css';
 import './styles/tokens/brand.css';
-import '@vesta/ui';
+import { ToastRegion } from '@vesta/ui';
 import { startDesktop } from './platform/desktop';
 import { Shell } from './app/shell';
 import { initializeLocalization } from './localization';
@@ -38,11 +38,14 @@ export default function App() {
       }),
   );
   return (
-    <Show when={onboarding.status() !== 'loading'} fallback={<div style={{ position: 'fixed', inset: '0', background: 'var(--vesta-color-canvas)' }} />}>
-      <Show when={onboarding.status() === 'done'}><Shell /></Show>
-      {/* Leaving setup keeps the welcome screen up for the warp, over the arriving shell. */}
-      <Show when={onboarding.status() === 'active' || onboarding.exiting()}><WelcomePage /></Show>
-      <Show when={onboarding.exiting()}><WelcomeWarp /></Show>
-    </Show>
+    <>
+      <ToastRegion />
+      <Show when={onboarding.status() !== 'loading'} fallback={<div style={{ position: 'fixed', inset: '0', background: 'var(--vesta-color-canvas)' }} />}>
+        <Show when={onboarding.status() === 'done'}><Shell /></Show>
+        {/* Leaving setup keeps the welcome screen up for the warp, over the arriving shell. */}
+        <Show when={onboarding.status() === 'active' || onboarding.exiting()}><WelcomePage /></Show>
+        <Show when={onboarding.exiting()}><WelcomeWarp /></Show>
+      </Show>
+    </>
   );
 }

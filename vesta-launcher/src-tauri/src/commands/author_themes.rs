@@ -1,5 +1,4 @@
-//! Native author-theme IPC. A renderer can request a preview, never authorize a
-//! commit. Only the OS dialog callback can keep an unexpired owner-bound ticket.
+//! Native persistence and owner-bound, temporary previews for part CSS.
 use super::author_theme_store::{self as store, AppearanceSnapshot, Store};
 use serde::Serialize;
 use std::{
@@ -9,7 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use tauri_plugin_dialog::DialogExt;
 
 static AUTHORITY: Mutex<()> = Mutex::new(());
 static PREVIEWS: LazyLock<Mutex<HashMap<PathBuf, Preview>>> =
@@ -40,7 +39,11 @@ fn observe(path: &PathBuf, mut snapshot: AppearanceSnapshot) -> AppearanceSnapsh
         high.fallback = true;
         snapshot.revision = high.revision;
         snapshot.safe_fallback = true;
-        snapshot.selected = None;
+        snapshot.selected = store::DEFAULT_ID.into();
+        snapshot.built_in = Default::default();
+        snapshot
+            .failed_theme
+            .get_or_insert_with(|| "Saved theme".into());
         if snapshot.warning.is_none() {
             snapshot.warning = Some("Appearance store revision regressed; safe built-in fallback is active. Reset to repair.".into());
         }
@@ -65,14 +68,13 @@ fn checked_store(path: &PathBuf, expected: u64) -> Result<Store, String> {
     state.check(expected)?;
     Ok(state)
 }
-const PREVIEW_DURATION: Duration = Duration::from_secs(30);
+const PREVIEW_DURATION: Duration = Duration::from_secs(15);
 struct Preview {
     token: String,
     id: String,
     revision: u64,
     owner: String,
     deadline: Instant,
-    dialog_open: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,21 +154,6 @@ pub async fn import_author_theme(
     blocking(move || mutate(&app, expected_revision, |s| s.import(&contents))).await
 }
 #[tauri::command]
-pub async fn remove_author_theme(
-    app: tauri::AppHandle,
-    id: String,
-    expected_revision: u64,
-) -> Result<AppearanceSnapshot, String> {
-    blocking(move || mutate(&app, expected_revision, |s| s.remove(&id))).await
-}
-#[tauri::command]
-pub async fn disable_author_theme(
-    app: tauri::AppHandle,
-    expected_revision: u64,
-) -> Result<AppearanceSnapshot, String> {
-    blocking(move || mutate(&app, expected_revision, |s| s.select(None))).await
-}
-#[tauri::command]
 pub async fn reset_author_theme_state(
     app: tauri::AppHandle,
     expected_revision: u64,
@@ -206,7 +193,10 @@ pub async fn begin_author_theme_preview(
         let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
         let path = root()?;
         let mut state = checked_store(&path, expected_revision)?;
-        state.select(Some(id.clone()))?;
+        if !state.has_css(&id)? {
+            return Err("This theme can be applied without a preview".into());
+        }
+        state.select(&id)?;
         let mut previews = PREVIEWS.lock().map_err(|e| e.to_string())?;
         if let Some(existing) = previews.get(&path) {
             if existing.deadline > Instant::now() {
@@ -231,7 +221,6 @@ pub async fn begin_author_theme_preview(
                 revision: expected_revision,
                 owner: window.label().to_owned(),
                 deadline,
-                dialog_open: false,
             },
         );
         drop(previews);
@@ -268,70 +257,32 @@ pub async fn confirm_author_theme_preview(
     window: tauri::WebviewWindow,
     token: String,
 ) -> Result<AppearanceSnapshot, String> {
-    let owner = window.label().to_owned();
-    let initial_token = token.clone();
-    let (path, deadline) = blocking(move || {
-        let path = root()?;
-        let deadline = {
-            let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
-            let mut previews = PREVIEWS.lock().map_err(|e| e.to_string())?;
-            let p = previews
-                .get_mut(&path)
-                .ok_or("Preview is no longer active")?;
-            if !owner_matches(p, &initial_token, owner.as_str())
-                || Instant::now() >= p.deadline
-                || p.dialog_open
-            {
-                return Err(
-                "Preview is expired, already awaiting confirmation, or belongs to another window"
-                    .into(),
-            );
-            }
-            p.dialog_open = true;
-            p.deadline
-        };
-        Ok((path, deadline))
-    })
-    .await?;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().message("Keep this author theme? Choose Revert if the launcher is unreadable. This preview expires after 30 seconds; a late Keep is ignored.")
-        .title("Keep author theme?").parent(&window)
-        .buttons(MessageDialogButtons::OkCancelCustom("Keep".into(), "Revert".into()))
-        .show(move |keep| { let _ = tx.send(keep); });
-    // Never hold either mutex while the native dialog is open. Timeout completes
-    // IPC even on platforms where an already-open OS dialog cannot be dismissed.
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let keep = matches!(tokio::time::timeout(remaining, rx).await, Ok(Ok(true)));
-    let owner = window.label().to_owned();
     blocking(move || {
         let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
+        let path = root()?;
+        let owner = window.label();
         let mut previews = PREVIEWS.lock().map_err(|e| e.to_string())?;
-        let ours = previews
+        if !previews
             .get(&path)
-            .is_some_and(|p| owner_matches(p, &token, owner.as_str()));
-        if !ours {
-            return Ok(authoritative_snapshot(&path));
+            .is_some_and(|p| owner_matches(p, &token, owner))
+        {
+            return Err("Preview is no longer active".into());
         }
         let p = previews
             .remove(&path)
             .ok_or("Preview is no longer active")?;
         drop(previews);
         let result = (|| {
-            if !keep {
-                return Ok(authoritative_snapshot(&path));
-            }
             let mut state = checked_store(&path, p.revision)?;
-            if keep
-                && committable(&p, &token, owner.as_str(), state.revision, Instant::now())
-                && app.get_webview_window(owner.as_str()).is_some()
+            if !committable(&p, &token, owner, state.revision, Instant::now())
+                || app.get_webview_window(owner).is_none()
             {
-                state.select(Some(p.id.clone()))?;
-                let snapshot = state.persist(&path)?;
-                publish(&app, &path, &snapshot);
-                Ok(snapshot)
-            } else {
-                Ok(state.snapshot())
+                return Err("Preview is no longer active".into());
             }
+            state.select(&p.id)?;
+            let snapshot = state.persist(&path)?;
+            publish(&app, &path, &snapshot);
+            Ok(snapshot)
         })();
         end(&app, p);
         result
@@ -396,6 +347,206 @@ pub fn recover_from_args(app: Option<&tauri::AppHandle>, args: &[String]) -> Res
     Ok(())
 }
 
+#[tauri::command]
+pub async fn import_dropped_author_themes(
+    app: tauri::AppHandle,
+    paths: Vec<PathBuf>,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    if paths.is_empty() || paths.len() > 16 {
+        return Err("Drop between 1 and 16 theme files".into());
+    }
+    blocking(move || {
+        let mut contents = Vec::with_capacity(paths.len());
+        for path in paths {
+            let metadata =
+                std::fs::symlink_metadata(&path).map_err(|_| "Could not open theme file")?;
+            let valid_extension =
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("vestatheme") || ext.eq_ignore_ascii_case("css")
+                    });
+            if !valid_extension || !metadata.is_file() {
+                return Err("Choose a .vestatheme or .css file".into());
+            }
+            let bytes = store::bounded_read(&path, store::MAX_INPUT)?;
+            contents.push(String::from_utf8(bytes).map_err(|_| "Theme file must be UTF-8")?);
+        }
+        mutate(&app, expected_revision, |state| {
+            for file in contents {
+                state.import(&file)?;
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+type Undo = (u64, Instant, String, Option<(usize, store::Entry)>);
+static UNDO: LazyLock<Mutex<HashMap<PathBuf, Undo>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn undoable(
+    app: &tauri::AppHandle,
+    expected: u64,
+    operation: impl FnOnce(&mut Store) -> Result<Option<(usize, store::Entry)>, String>,
+) -> Result<AppearanceSnapshot, String> {
+    let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
+    let path = root()?;
+    let mut state = checked_store(&path, expected)?;
+    let previous = state.snapshot().selected;
+    let removed = operation(&mut state)?;
+    let snapshot = state.persist(&path)?;
+    UNDO.lock().map_err(|e| e.to_string())?.insert(
+        path.clone(),
+        (
+            snapshot.revision,
+            Instant::now() + Duration::from_secs(10),
+            previous,
+            removed,
+        ),
+    );
+    publish(app, &path, &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub async fn remove_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || undoable(&app, expected_revision, |s| s.remove(&id).map(Some))).await
+}
+
+#[tauri::command]
+pub async fn select_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || {
+        undoable(&app, expected_revision, |s| {
+            if s.has_css(&id)? {
+                return Err("This theme needs a preview before it can be kept".into());
+            }
+            s.select(&id)?;
+            Ok(None)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn undo_author_theme_change(
+    app: tauri::AppHandle,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || {
+        let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
+        let path = root()?;
+        let mut state = checked_store(&path, expected_revision)?;
+        let mut undo = UNDO.lock().map_err(|e| e.to_string())?;
+        let (_, _, previous, removed) = undo
+            .get(&path)
+            .filter(|(revision, deadline, ..)| {
+                *revision == expected_revision && *deadline > Instant::now()
+            })
+            .ok_or("This change can no longer be undone")?;
+        if let Some(removed) = removed {
+            state.undo_removal(removed.clone(), previous)?;
+        } else {
+            state.select(previous)?;
+        }
+        let snapshot = state.persist(&path)?;
+        undo.remove(&path);
+        drop(undo);
+        publish(&app, &path, &snapshot);
+        Ok(snapshot)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemixResult {
+    id: String,
+    snapshot: AppearanceSnapshot,
+}
+
+#[tauri::command]
+pub async fn remix_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    builtin_name: Option<String>,
+    expected_revision: u64,
+) -> Result<RemixResult, String> {
+    blocking(move || {
+        let mut id_created = String::new();
+        let snapshot = mutate(&app, expected_revision, |state| {
+            id_created = state.remix(&id, builtin_name)?;
+            Ok(())
+        })?;
+        Ok(RemixResult {
+            id: id_created,
+            snapshot,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    name: String,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || mutate(&app, expected_revision, |s| s.rename(&id, &name))).await
+}
+
+#[tauri::command]
+pub async fn export_author_theme(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    portable: Option<super::author_theme_v2::AuthorFileV2>,
+    expected_revision: u64,
+) -> Result<bool, String> {
+    let (name, bytes) = blocking(move || {
+        let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
+        checked_store(&root()?, expected_revision)?.export(&id, portable)
+    })
+    .await?;
+    let filename = name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Export theme")
+        .add_filter("Vesta theme", &["vestatheme"])
+        .set_file_name(format!("{filename}.vestatheme"))
+        .save_file(move |path| {
+            let _ = send.send(path);
+        });
+    let Some(path) = receive.await.map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    if !path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("vestatheme"))
+    {
+        return Err("The export filename must end in .vestatheme".into());
+    }
+    blocking(move || {
+        store::write_atomic(&path, &bytes, true)?;
+        Ok(true)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,7 +563,7 @@ mod tests {
         let fallback = authoritative_snapshot(&path);
         assert_eq!(old_response.revision, 9);
         assert_eq!(fallback.revision, 10);
-        assert!(fallback.selected.is_none());
+        assert_eq!(fallback.selected, store::DEFAULT_ID);
         assert!(fallback.warning.is_some());
         assert_eq!(authoritative_snapshot(&path).revision, 10);
         let reset = store::reset(&path, fallback.revision, fallback.revision).unwrap();
@@ -430,7 +581,6 @@ mod tests {
             revision: 4,
             owner: "main".into(),
             deadline: now + Duration::from_secs(1),
-            dialog_open: false,
         };
         assert!(committable(&p, "ticket", "main", 4, now));
         assert!(!committable(&p, "ticket", "other", 4, now));

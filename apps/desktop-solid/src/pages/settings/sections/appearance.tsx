@@ -2,7 +2,6 @@ import { supportedWindowEffects } from "../../../features/settings/window-effect
 import {
   presetUpdates,
   resolveThemeTokens,
-  splitThemeUpdates,
   themeDefinition,
   themePresets,
   type ThemeValues,
@@ -10,11 +9,11 @@ import {
 import { Button, SegmentedControl, Select, Slider } from "@vesta/ui";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
-import { resolvedScheme } from "../../../app/preferences";
 import { Icon } from "../../../components/icon";
 import { SettingRow } from "../../../components/setting-row";
 import { setting, updateSetting, flushSettings, drainSettings, refreshConfig } from "../../../features/settings/config";
-import { appearanceSnapshot, authorThemePreview, authorThemesAvailable, persistBuiltInTheme } from '../../../features/settings/author-themes';
+import { appearanceSnapshot, authorThemePreview, authorThemesAvailable, selectTheme } from '../../../features/settings/author-themes';
+import { builtinValues, selectedAuthorTheme } from '../../../features/settings/author-theme-model';
 import { ImportedThemes } from './imported-themes';
 import { t } from "../../../localization";
 import { Card, Reveal, ToggleRow } from "../parts";
@@ -55,11 +54,12 @@ function ThemePreview(props: {
   tokens: Record<string, string>;
   neutral: boolean;
   material: string;
+  mode: "light" | "dark";
 }) {
   return (
     <span
       data-vesta="prefs-theme-preview"
-      data-vesta-scheme={resolvedScheme()}
+      data-vesta-scheme={props.mode}
       data-vesta-accent={props.neutral ? "neutral" : "hue"}
       data-material={props.material}
       style={props.tokens}
@@ -87,10 +87,9 @@ export function ThemeGrid() {
     setChoosing(true);
     setError(undefined);
     try {
-      // Selecting a preset also disables author CSS, even if its backing values were identical.
       if (authorThemesAvailable) {
         await drainSettings();
-        await persistBuiltInTheme(splitThemeUpdates(presetUpdates(preset.definition)).theme);
+        await selectTheme(preset.id);
         await refreshConfig(true);
       } else {
         for (const [key, value] of Object.entries(presetUpdates(preset.definition)))
@@ -100,22 +99,14 @@ export function ThemeGrid() {
     } catch (reason) { setError(String(reason)); }
     finally { setChoosing(false); }
   };
-  /*
-   * Each preview shows what choosing it gives: the live settings for the current theme, and for
-   * the others the live settings with that preset's overrides (exactly what choose() writes).
-   */
   const previews = createMemo(
     () => {
       const current = currentTheme();
+      const snapshot = appearanceSnapshot();
       return Object.fromEntries(
         themePresets.map((preset) => {
-          const values =
-            preset.id === current.id
-              ? current
-              : ({
-                  ...current,
-                  ...splitThemeUpdates(presetUpdates(preset.definition)).theme,
-                } as ThemeValues);
+          const active = snapshot ? snapshot.selected === preset.id : current.id === preset.id;
+          const values = active ? current : builtinValues(snapshot, preset.id);
           return [preset.id, { tokens: resolveThemeTokens(values), material: values.material }];
         }),
       );
@@ -127,7 +118,7 @@ export function ThemeGrid() {
     <ul data-vesta="prefs-themes">
       <For each={themePresets}>
         {(preset) => {
-          const selected = () => !appearanceSnapshot()?.selected && !authorThemePreview() && definition().id === preset.id;
+          const selected = () => !authorThemePreview() && (appearanceSnapshot()?.selected ?? definition().id) === preset.id;
           const preview = () => previews()[preset.id]!;
           return (
             <li>
@@ -143,6 +134,7 @@ export function ThemeGrid() {
                   <ThemePreview
                     tokens={preview().tokens}
                     material={preview().material}
+                    mode={preset.defaultMode}
                     neutral={preset.definition.accentChroma.dark === 0}
                   />
                   <Show when={selected()}>
@@ -168,9 +160,12 @@ export function ThemeGrid() {
   );
 }
 
-export function AppearanceSettings() {
+export function AppearanceSettings(props: { dropElement: () => HTMLElement | undefined }) {
   const [advanced, setAdvanced] = createSignal(false, { name: 'appearanceAdvanced' });
-  const custom = () => !!appearanceSnapshot()?.selected || !!authorThemePreview();
+  const custom = () => {
+    const entry = selectedAuthorTheme(authorThemePreview()?.candidate ?? appearanceSnapshot());
+    return !!entry && (entry.contractVersion === 2 || !!entry.css);
+  };
   const glassy = () => setting("theme_style") !== "flat";
   const frosted = () => setting("theme_style") === "frosted";
   const effects = supportedWindowEffects;
@@ -183,7 +178,7 @@ export function AppearanceSettings() {
         <ThemeGrid />
       </Card>
 
-      <ImportedThemes />
+      <ImportedThemes dropElement={props.dropElement} />
       <Show when={custom()}>
         <p data-vesta="prefs-imported-note">{t('prefs.appearance.imported-controls')}</p>
       </Show>

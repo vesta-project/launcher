@@ -58,6 +58,7 @@ function moveFocus(event: KeyboardEvent) {
  * the right. Pages render straight from cached state, so nothing here ever waits on the host.
  */
 export function SettingsPage() {
+  let currentPage: HTMLDivElement | undefined;
   const [query, setQuery] = createSignal('', { name: 'settingsSearch' });
   const active = (): SectionId => {
     const section = route().section;
@@ -180,7 +181,7 @@ export function SettingsPage() {
               </div>
             }
           >
-            <div data-vesta="prefs-page" data-section={active()}>
+            <div ref={(element) => { currentPage = element; }} data-vesta="prefs-page" data-section={active()}>
               {/* The section's icon is already beside its name in the list; the page just names itself. */}
               <header data-vesta="prefs-page-header">
                 <div>
@@ -196,7 +197,7 @@ export function SettingsPage() {
                   <GeneralSettings />
                 </Match>
                 <Match when={active() === 'appearance'}>
-                  <AppearanceSettings />
+                  <AppearanceSettings dropElement={() => currentPage} />
                 </Match>
                 <Match when={active() === 'notifications'}>
                   <NotificationsSettings />

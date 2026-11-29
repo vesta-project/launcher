@@ -1,5 +1,5 @@
 import { defaultTheme, themeFields, themeSettings, THEME_MIRROR_KEY } from "./theme-model";
-import { persistBuiltInTheme, refreshAuthorThemes } from './author-themes';
+import { appearanceSnapshot, persistBuiltInTheme, refreshAuthorThemes } from './author-themes';
 import { setLocale, type LocalePreference } from "../../localization";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isEnabled, enable, disable } from "@tauri-apps/plugin-autostart";
@@ -240,8 +240,28 @@ const fields = createRoot(() =>
 export const setting = <K extends keyof LauncherConfig>(key: K): LauncherConfig[K] => fields[key]();
 
 /** Optimistic edits remain overlaid while serialized, coalesced writes reach Rust. */
+const [themeConfigSelection, setThemeConfigSelection] = createSignal<string>();
+export { themeConfigSelection };
+type ThemeEdit = { selection: string | undefined; value: unknown };
+
+function forSelection(updates: Record<string, unknown>, selected: string | undefined): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(updates)) {
+    if (!Object.hasOwn(themeFields, key)) values[key] = value;
+    else {
+      const edit = value as ThemeEdit;
+      if (edit.selection === selected) values[key] = edit.value;
+    }
+  }
+  return values;
+}
+
 const writeQueue = new SettingsWriteQueue(
-  (updates) => persistSettings(invoke, updates, { isEnabled, enable, disable }, persistBuiltInTheme),
+  (updates) => {
+    const selection = untrack(appearanceSnapshot)?.selected;
+    return persistSettings(invoke, forSelection(updates, selection), { isEnabled, enable, disable },
+      (theme) => persistBuiltInTheme(theme, selection));
+  },
   () => console.error("Unable to save launcher settings; reloading saved values."),
   () => void refreshConfig(true),
   200,
@@ -282,7 +302,10 @@ export function updateSetting<K extends keyof LauncherConfig>(key: K, value: Lau
   if (key === "theme") setScheme(value as SchemePreference);
   if (native && !localOnly.has(key)) {
     const persisted = key === "default_sandbox_extra_paths" ? JSON.stringify(value) : value;
-    void writeQueue.enqueue(key, persisted);
+    const queued = Object.hasOwn(themeFields, key)
+      ? { selection: untrack(themeConfigSelection), value: persisted } satisfies ThemeEdit
+      : persisted;
+    void writeQueue.enqueue(key, queued);
   }
 }
 
@@ -329,7 +352,9 @@ export async function refreshConfig(force = false) {
       return { ...host, autostart_enabled: autostart, ...themeSettings(theme.builtIn) };
     });
     setConfig((current) => {
-      const next = { ...current, ...fromHost(value), ...fromHost(writeQueue.pending()) };
+      const theme = untrack(appearanceSnapshot);
+      const optimistic = forSelection(writeQueue.pending(), theme?.selected);
+      const next = { ...current, ...fromHost(value), ...fromHost(theme ? themeSettings(theme.builtIn) : {}), ...fromHost(optimistic) };
       if (
         (Object.keys(next) as (keyof LauncherConfig)[]).every((key) =>
           sameValue(current[key], next[key]),
@@ -339,6 +364,7 @@ export async function refreshConfig(force = false) {
       mirror(next);
       return next;
     });
+    setThemeConfigSelection(untrack(appearanceSnapshot)?.selected);
     const current = untrack(config);
     setLocale(current.language as LocalePreference);
     setScheme(current.theme);

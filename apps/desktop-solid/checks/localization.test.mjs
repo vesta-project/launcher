@@ -19,6 +19,7 @@ const args = {
   done: "12 MB",
   target: "Copy",
   amount: 16,
+  seconds: 15,
   author: "Pack author",
   code: 1,
   date: "Oct 17, 2026",

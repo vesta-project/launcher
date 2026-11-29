@@ -73,7 +73,7 @@ An imported base supplies the effective colour mode without replacing the user's
 - CSS colours, gradients, geometry, system font stacks and supported resource-free value functions. Unsupported functions/syntax fail closed; this first version is deliberately narrower than the browser's CSS grammar.
 - No `!important`, imports, font definitions, resource URLs (including data/file URLs), image-set sources, author layer reordering, conditional rules, nesting or keyframes. No downloaded stylesheets, image/font bundles, archives or network assets. Escaped syntax and custom-property values are inspected too.
 
-Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 16 saved imports, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names can belong to different themes. Legacy theme formats require conversion before import.
+Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 16 custom themes, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names can belong to different themes. Legacy theme formats require conversion before import.
 
 Set aliases where they are consumed: changing an input in a descendant does not recompute an inherited alias. `--vesta-radius-full` is independent of the radius factor. Root author tokens override generated stylesheet declarations without `!important`; component inline measurements/overlay positioning remain owned by the application. The final `preferences` layer retains accessibility preference behavior.
 
@@ -83,13 +83,17 @@ Use the public hooks when targeting parts. Preserve control semantics, keyboard 
 
 CSS validation enforces the supported syntax/resource policy. It is **not a CSS sandbox**, a guarantee of readable UI, or a theme-wide accessibility certification. A theme can hide or visually spoof controls. Only import files you trust.
 
-Choose **Use built-in appearance**, select any built-in preset, or remove the active import to return to built-in appearance. For an unusable theme, launch Vesta with:
+Choose **Use the default theme**, select any built-in preset, or remove the active theme to return to Vesta. The Shortcuts page can assign a keybinding to **Use the default theme**. For an unusable theme, launch Vesta with:
 
 ```text
 --disable-custom-theme
 ```
 
-The argument also works when another instance is already running. It clears custom selection without deleting the library, retained built-in choices or unrelated launcher data. Preview is never a durable selection until confirmed through the native dialog. Hidden windows refetch authoritative state before reapplying author CSS.
+The argument also works when another instance is already running. It clears custom selection without deleting the library, retained built-in choices or unrelated launcher data. A part CSS preview is saved when you click **Keep**. The preview returns to the previous theme after 15 seconds or when you choose **Undo**. Hidden windows refetch authoritative state before reapplying author CSS.
+
+## Rolling back the theme library
+
+The launcher converts the schema 2 library on its first Appearance write. It saves a byte-for-byte copy as `rewrite-theme-v2.before-library.json` beside `rewrite-theme-v2.json`. To roll back to a launcher that reads schema 2, close Vesta, keep a separate copy of the schema 3 file, and restore the backup as `rewrite-theme-v2.json`. The backup reflects the library at migration time. Export themes created after migration before downgrading.
 
 ## Classic acceptance sample
 

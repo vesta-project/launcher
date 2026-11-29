@@ -30,8 +30,11 @@ async function harness() {
       // state module on Windows as well as Unix.
       build.onResolve({filter:/author-themes(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/features/settings/author-themes.ts', import.meta.url))}));
       build.onResolve({filter:/preferences(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/app/preferences.ts', import.meta.url))}));
+      build.onResolve({filter: /^@vesta\/ui$/}, () => ({path:'toast',namespace:'stub'}));
       build.onResolve({filter: /^probe$/}, () => ({path:'probe',namespace:'stub'}));
-      build.onLoad({filter:/.*/,namespace:'stub'}, () => ({loader:'js',contents:`export const probe={reads:[],calls:[],scheme:undefined};`}));
+      build.onLoad({filter:/^toast$/,namespace:'stub'}, () => ({loader:'js',contents:`import {probe} from 'probe'; export const toast={show(options){probe.toasts.push(options);return probe.toasts.length;},dismiss(){},update(){}};`}));
+      build.onLoad({filter:/localization[\\/]index\.ts$/}, () => ({loader:'js',contents:'export const t = (id, args) => id + (args?.name ? " " + args.name : "");'}));
+      build.onLoad({filter:/.*/,namespace:'stub'}, () => ({loader:'js',contents:`export const probe={reads:[],calls:[],scheme:undefined,toasts:[]};`}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]core\.(js|ts)$/}, () => ({loader:'js',contents:`
         import {probe} from 'probe'; export const isTauri=()=>true;
         export const invoke=(command,args)=>{probe.calls.push(command);if(command==='present_window_when_ready')probe.presented={author:document.documentElement.dataset.vestaAuthorTheme,scheme:probe.scheme};return command==='get_author_theme_state' ? new Promise((resolve,reject)=>probe.reads.push({resolve,reject})) : Promise.resolve();};
@@ -45,7 +48,7 @@ async function harness() {
         export const [preferredScheme, setPreferredScheme] = createSignal('dark');
         export const setThemeSchemeOverride = value => { probe.scheme = value; };
       `}));
-      build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];`}));
+      build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];export const themeConfigSelection=()=>undefined;`}));
       build.onLoad({filter:/\.css$/}, () => ({loader:'js',contents:''}));
     }}] });
     if (!built.success) throw new Error(built.logs.join('\n'));
@@ -66,7 +69,7 @@ function dom() {
   return {sheets,events,restore(){Object.assign(globalThis,original);}};
 }
 const tick = async (runtime) => {runtime.flush(); await new Promise(resolve=>setTimeout(resolve,10));runtime.flush();};
-const snapshot = (runtime, selected = 'custom', revision = 1) => ({revision,builtIn:runtime.defaultTheme,selected,imports:[{id:'custom',name:'Custom',base:{...runtime.defaultTheme,mode:'light',hue:35},css:'@layer theme.author { :root { --custom-test: ready; } }'}]});
+const snapshot = (runtime, selected = 'custom', revision = 1) => ({revision,builtIn:runtime.defaultTheme,selected,themes:[{source:'file',contractVersion:1,id:'custom',name:'Custom',base:{...runtime.defaultTheme,mode:'light',hue:35},css:'@layer theme.author { :root { --custom-test: ready; } }'}]});
 
 test('hidden startup waits for the canonical custom sheet before presenting; refresh/hide preserve it', async () => {
   const environment=dom(), runtime=await harness(); let mounted;
@@ -86,7 +89,7 @@ test('hidden startup waits for the canonical custom sheet before presenting; ref
     const refresh=runtime.refreshAuthorThemes(); runtime.probe.reads.at(-1).reject(new Error('offline'));
     await expect(refresh).rejects.toThrow('offline'); await tick(runtime);
     expect(document.documentElement.dataset.vestaAuthorTheme).toBe('custom');
-    const disable=runtime.refreshAuthorThemes();runtime.probe.reads.at(-1).resolve(snapshot(runtime,null,2));await disable;await tick(runtime);
+    const disable=runtime.refreshAuthorThemes();runtime.probe.reads.at(-1).resolve(snapshot(runtime,'vesta',2));await disable;await tick(runtime);
     expect(document.documentElement.dataset.vestaAuthorTheme).toBeUndefined();
   } finally {mounted?.dispose();environment.restore();}
 });
@@ -99,6 +102,19 @@ test('failed initial load presents the fallback instead of leaving the window hi
     expect(runtime.probe.calls).toContain('present_window_when_ready');
     expect(document.documentElement.dataset.vestaAuthorTheme).toBeUndefined();
   } finally {mounted?.dispose();environment.restore();}
+});
+
+test('saved theme failure presents Vesta and reports the failed theme once', async () => {
+  const environment = dom(), runtime = await harness(); let mounted;
+  try {
+    mounted = runtime.mount(); await tick(runtime);
+    const fallback = { ...snapshot(runtime, 'vesta'), failedTheme: 'Midnight Ink' };
+    runtime.probe.reads[0].resolve(fallback); await mounted.ready; await tick(runtime);
+    const refresh = runtime.refreshAuthorThemes();
+    runtime.probe.reads.at(-1).resolve(fallback); await refresh; await tick(runtime);
+    expect(document.documentElement.dataset.vestaTheme).toBe('vesta');
+    expect(runtime.probe.toasts.map(toast => toast.title)).toEqual(['prefs.appearance.theme-load-failed Midnight Ink']);
+  } finally { mounted?.dispose(); environment.restore(); }
 });
 
 test('disposing during startup never presents the obsolete window owner', async () => {
@@ -115,8 +131,8 @@ test('startup applies fixed v2 modes and both-mode recipes track the launcher pr
   const generated = () => environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent;
   const makeSnapshot = (modes, revision) => ({
     ...snapshot(runtime, 'custom', revision),
-    imports: [{
-      id: 'custom', name: 'Custom', contractVersion: 2, css: '',
+    themes: [{
+      source: 'file', id: 'custom', name: 'Custom', contractVersion: 2, css: '',
       recipe: {
         modes, colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
         light: { colors: { frame: '#fed', paper: '#fff', ink: '#222' } },

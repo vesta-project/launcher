@@ -54,6 +54,7 @@ describe('notification source mapping', () => {
 });
 describe('durable shortcut catalog compatibility', () => {
   test('uses original command IDs', () => {
+    expect(shortcutCommandId('default-theme')).toBe('app.default-theme');
     expect(['reload', 'close-page', 'search', 'pinned-1', 'pinned-last', 'new-instance'].map(shortcutCommandId))
       .toEqual(['app.reload', 'app.close', 'navigation.focus-search', 'navigation.pinned.1', 'navigation.pinned.last', 'navigation.new-instance']);
   });

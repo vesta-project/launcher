@@ -2,7 +2,7 @@ import { createEffect, createMemo, onCleanup } from "solid-js";
 import { preferredScheme, setThemeSchemeOverride, type SchemePreference } from '../../app/preferences';
 import { appearanceSnapshot, authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, useAuthorThemeSync } from './author-themes';
 import { generatedThemeStyles, selectedAuthorTheme } from './author-theme-model';
-import { setting } from "./config";
+import { setting, themeConfigSelection } from "./config";
 import {
   defaultTheme,
   resolveThemeTokens,
@@ -93,7 +93,12 @@ export function useThemeRuntime() {
   const theme = createMemo<ThemeValues>(() => {
     const v2 = recipe();
     if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
-    return activeAuthor()?.base ?? {
+    const entry = activeAuthor();
+    if (entry?.css && entry.base) return entry.base;
+    const snapshot = appearanceSnapshot();
+    if (snapshot && (snapshot.failedTheme || snapshot.selected !== themeConfigSelection())) return snapshot.builtIn;
+    if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
+    return {
       id: setting("theme_id"),
       mode: setting("theme"),
       hue: setting("theme_primary_hue"),
@@ -137,8 +142,8 @@ export function useThemeRuntime() {
     { name: 'applyGeneratedTheme' },
   );
   createEffect(
-    () => activeAuthor(),
-    (entry) => {
+    () => [activeAuthor(), theme().mode] as const,
+    ([entry, mode]) => {
       const root = document.documentElement;
       // Host-canonical output, already wrapped in the author layer. Never raw file text.
       const css = entry?.css ?? '';
@@ -150,7 +155,7 @@ export function useThemeRuntime() {
         setThemeSchemeOverride(modes === 'both' ? undefined : modes);
         root.dataset.vestaThemeContract = '2';
       } else {
-        setThemeSchemeOverride(entry?.base.mode as SchemePreference | undefined);
+        setThemeSchemeOverride(mode as SchemePreference);
         delete root.dataset.vestaThemeContract;
       }
     },
