@@ -292,6 +292,10 @@ export function readRestoreSources(reply: unknown): RestoreSource[] {
 
 export interface NearbyFolder { name: string; path: string; token: string }
 
+export function importNameSuggestion(report: unknown, folderLabel: string): string {
+  return text(record(record(report).detected).instanceName) ?? folderLabel;
+}
+
 /**
  * Server folders right inside a folder that isn't one ("Did you mean survival?"). The machine
  * lists them as `nearby`. An older machine doesn't, so the folder's own listing stands in.

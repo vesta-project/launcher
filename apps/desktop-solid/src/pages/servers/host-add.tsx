@@ -19,7 +19,7 @@ import { openExternal } from '../../features/links/external-links';
 import { formatBytes } from '../../features/settings/storage-model';
 import { toServerError } from '../../features/servers/errors';
 import {
-  acknowledgedWarnings, acknowledgements, addProblem, addSupport, buildOptions, chosenBuild, clampMemory, experimentalChoice, findVersion, folderVerdict, formatMemory,
+  acknowledgedWarnings, acknowledgements, addProblem, addSupport, buildOptions, chosenBuild, clampMemory, experimentalChoice, findVersion, folderVerdict, formatMemory, importNameSuggestion,
   keepKind, localDefaults, memoryRange, needsBuild, needsFreshPlan, notOffered, packNotices, phaseAt, phaseSteps, primaryLabel, readDefaults, readResources,
   readRestoreSources, recommendedBuild, reviewFacts, reviewProblems, settingsProblem, softwareChoice, softwareKinds, softwareLabel, startVersion,
   supportedModes, unavailableKinds, validPort, versionOptions, waitingFor,
@@ -280,7 +280,7 @@ function AddWizard(props: { hostId: string; machine: string }) {
       if (disposed || untrack(importChoice)?.folder.token !== folder.token) return;
       const verdict = folderVerdict(report, folder.displayPath);
       setImportChoice({ folder, state: verdict, granted, still: false, rechecking: false });
-      if (verdict.kind === 'server') suggest(setImportSettings, { name: folder.name });
+      if (verdict.kind === 'server') suggest(setImportSettings, { name: importNameSuggestion(report, folder.name) });
     } catch (reason) {
       if (disposed || untrack(importChoice)?.folder.token !== folder.token) return;
       const error = toServerError(reason);

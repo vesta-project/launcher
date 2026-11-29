@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ADD_BLOCKERS, CREATE_ERRORS, CREATE_WARNINGS, acknowledgedWarnings, acknowledgements, addProblem, addSupport, buildOptions, chosenBuild, experimentalChoice,
-  folderVerdict, formatMemory, keepKind, localDefaults, memoryBudget, memoryOverFree, memoryRange, needsBuild, needsFreshPlan, notOffered, overallPercent, phaseAt, phaseProgress, phaseSteps, readDefaults,
+  folderVerdict, formatMemory, importNameSuggestion, keepKind, localDefaults, memoryBudget, memoryOverFree, memoryRange, needsBuild, needsFreshPlan, notOffered, overallPercent, phaseAt, phaseProgress, phaseSteps, readDefaults,
   readNearby, readResources, readRestoreSources, recommendedBuild, reviewFacts, reviewProblems, settingsProblem, softwareChoice, softwareKinds, startVersion,
   supportedModes, unavailableKinds, versionOptions, waitingFor,
 } from '../src/features/servers/host-add-model';
@@ -38,6 +38,11 @@ const importReview = (overrides = {}) => ({
   source: { displayPath: '/srv/survival', snapshot: 'f', files: 10, bytes: 2048 }, detected: { minecraftVersion: '1.21.1', loader: 'fabric' }, runtime: { requiredMajor: 21 },
   destination: { serverId: 's', displayPath: '/d', freeBytes: 9 }, resources: { gamePort: 25566, memoryMiB: 4096 }, processes: [], ports: [], inspection: {},
   ...overrides,
+});
+
+test('import suggests the detected AMP instance name or the selected folder label', () => {
+  expect(importNameSuggestion({ detected: { instanceName: 'Year 13 Server' } }, 'Minecraft')).toBe('Year 13 Server');
+  expect(importNameSuggestion({ detected: { instanceName: null } }, 'Survival')).toBe('Survival');
 });
 
 describe('[add] ways to add a server', () => {
