@@ -10,9 +10,13 @@
  * green slab, inputs are sunken wells under small uppercase labels, the selected sidebar tile has
  * a bar at its left edge, tabs carry a short bar, and the titlebar band ends in a row of grass
  * blades. Everything is drawn here from theme tokens: no images, fonts or textures.
+ *
+ * The Appearance stage and the shelf tile draw the same traits on their miniature launcher, keyed on
+ * the preview's own data-style-pack (a tile shows Turf whatever theme is applied).
  */
 @layer theme.pack {
-  [data-vesta-style-pack='turf'] {
+  [data-vesta-style-pack='turf'],
+  [data-style-pack='turf'] {
     --turf-grass: var(--vesta-color-accent);
     --turf-grass-deep: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-shade) 42%);
     --turf-grass-lit: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-text) 22%);
@@ -29,8 +33,10 @@
     --turf-stone-deep: color-mix(in oklab, var(--turf-stone), var(--vesta-color-media-shade) 38%);
     --turf-well: light-dark(
       color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 6%),
-      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 40%)
+      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 24%)
     );
+    /* A well reads as a slot cut into the sheet: a fine light rim round it, not a black hole. */
+    --turf-well-line: color-mix(in oklab, var(--vesta-color-text) 16%, transparent);
     --turf-ledge: 3px;
     /* Wells sink with a soft shade along their top, not the classic two-tone rim. */
     --vesta-edge-sunken: inset 0 2px 0 color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent);
@@ -130,8 +136,8 @@
 
   /* ---- Inputs: sunken wells under small uppercase labels ---- */
   [data-vesta-style-pack='turf'] [data-vesta='field']:not([data-invalid]) {
-    --field-border-color: transparent;
-    --field-border-color-hover: color-mix(in oklab, var(--vesta-color-text) 22%, transparent);
+    --field-border-color: var(--turf-well-line);
+    --field-border-color-hover: color-mix(in oklab, var(--vesta-color-text) 30%, transparent);
   }
 
   [data-vesta-style-pack='turf'] [data-vesta='field'] {
@@ -203,13 +209,22 @@
     background: var(--vesta-color-text);
   }
 
+  /* The settings list works like the sidebar: a lit tile with the bar inside its own left edge
+     (the list scrolls, so a bar outside it was cut off), no sunken box, the icon in plain ink. */
   [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page'] {
+    background: color-mix(in oklab, var(--vesta-color-text) 12%, transparent);
+    box-shadow: none;
     color: var(--vesta-color-text);
     font-weight: var(--vesta-weight-bold);
   }
 
+  [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page'] > [data-vesta='icon'] {
+    color: var(--vesta-color-text);
+  }
+
   [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page']::after {
-    inset-block: 4px;
+    inset-block: 0;
+    inset-inline-start: 0;
     border-radius: 0;
     background: var(--vesta-color-text);
   }
@@ -228,16 +243,7 @@
     --turf-fade: 0px;
   }
 
-  /* ---- The account tile is the player head: it wears a grass cap ---- */
-  [data-vesta-style-pack='turf'] [data-vesta='rail-account'] [data-vesta='profile-button']::after {
-    border-radius: 0;
-    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--vesta-color-media-shade) 45%, transparent);
-    background:
-      linear-gradient(var(--turf-grass), var(--turf-grass)) 0 0 / 100% 4px no-repeat,
-      repeating-linear-gradient(90deg, var(--turf-grass) 0 4px, transparent 4px 8px, var(--turf-grass) 8px 10px, transparent 10px 14px)
-        0 4px / 100% 3px no-repeat;
-  }
-
+  /* ---- The account tile is the player head: a square tile, nothing on top ---- */
   [data-vesta-style-pack='turf'] [data-vesta='rail-account'] [data-vesta='profile-button'] {
     --profile-radius: var(--vesta-radius-sm);
   }
@@ -248,6 +254,86 @@
   [data-vesta-style-pack='turf'] [data-vesta='settings-section-title'],
   [data-vesta-style-pack='turf'] [data-vesta='overview-panel-header'] :is(h2, h3) {
     font-weight: var(--vesta-weight-heavy);
+  }
+
+  /*
+   * ---- Previews: the miniature launcher on the Appearance stage and on the shelf tile ----
+   * The miniature is laid out at 960 real pixels and scaled down (--mini-scale), so lines that must
+   * stay visible on a small tile are sized against the scale (set on the window part).
+   */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='window'] {
+    --turf-mini-line: max(3px, calc(1.5px / var(--mini-scale, 1)));
+    --turf-mini-fade: 96px;
+  }
+
+  /* The titlebar band starts clear at the sidebar and ends in the row of grass blades. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='titlebar'] {
+    background:
+      linear-gradient(90deg, transparent 0, var(--turf-grass) var(--turf-mini-fade)) 0 100% / 100% var(--turf-mini-line) no-repeat,
+      repeating-linear-gradient(90deg, var(--turf-grass) 0 8px, transparent 8px 14px, var(--turf-grass) 14px 17px, transparent 17px 22px)
+        100% calc(100% - var(--turf-mini-line)) / calc(100% - var(--turf-mini-fade)) var(--turf-mini-line) no-repeat,
+      var(--vesta-theme-titlebar-band, var(--vesta-color-chrome));
+  }
+
+  /* Stacked square tiles; the current one is lit, with a bar at the window edge. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='rail'] > i {
+    position: relative;
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-text) 7%, transparent);
+    box-shadow: none;
+  }
+
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='rail'] > i[data-current] {
+    background: color-mix(in oklab, var(--vesta-color-text) 18%, transparent);
+  }
+
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='rail'] > i[data-current]::before {
+    content: '';
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: -12px;
+    inline-size: var(--turf-mini-line);
+    background: var(--vesta-color-text);
+  }
+
+  /* The play action: the big green slab on its ledge. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='play'] {
+    inline-size: 150px;
+    block-size: 44px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--turf-grass);
+    box-shadow: inset 0 3px 0 var(--turf-grass-lit), 0 6px 0 var(--turf-grass-deep);
+  }
+
+  /* A secondary button: a light stone face on a darker ledge. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='button'] {
+    border-color: transparent;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--turf-stone);
+    box-shadow: 0 5px 0 var(--turf-stone-deep);
+  }
+
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='button'] > i {
+    background: var(--turf-stone-ink);
+  }
+
+  /* The chosen segment is a green block on a short ledge. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='segmented'] > i:first-child {
+    border-radius: var(--vesta-radius-sm);
+    background: var(--turf-grass);
+    box-shadow: 0 3px 0 var(--turf-grass-deep);
+  }
+
+  /* A field is a well with a fine rim and a shade along its top. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='field'] {
+    border-color: var(--turf-well-line);
+    background: var(--turf-well);
+    box-shadow: inset 0 3px 0 color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent);
+  }
+
+  /* Square art tiles. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='card'] {
+    border-radius: var(--vesta-radius-sm);
   }
 
   @media (prefers-reduced-motion: reduce) {

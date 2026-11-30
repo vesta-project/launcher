@@ -139,6 +139,18 @@ export interface ThemeDefinition {
    */
   stylePack?: "turf";
   /**
+   * Personal tweaks the theme does not allow, because its look depends on them (Turf's finish and
+   * bevel). A locked control is left out of the Appearance page and a stored value for it is
+   * ignored: the theme's own value always applies. See theme-tweaks.ts.
+   */
+  locks?: readonly TweakKey[];
+  /**
+   * How a see-through sidebar's titlebar band starts on Windows and Linux. Unset, it eases in from
+   * a little over half strength beside the account tile. "clear" starts fully transparent where
+   * it meets the sidebar, so the sidebar and the band never meet in a visible step (Turf).
+   */
+  bandStart?: "clear";
+  /**
    * The theme's own controls, shown in the Fine tune drawer only while this theme (or a copy
    * of it) is applied. Vesta declares its glow here; other themes keep a fixed background.
    */
@@ -355,8 +367,54 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     bevel: "classic",
     frameInset: 0,
     stylePack: "turf",
+    // Flat sheets and raised stone edges are the look; the other tweaks stay personal.
+    locks: ["finish", "bevel"],
+    bandStart: "clear",
   },
 ];
+
+/**
+ * Personal tweaks: the Fine tune choices people make for a theme without making a copy of it. A
+ * theme can lock any of them (ThemeDefinition.locks, or `locks` in a v2 file). Built-ins keep
+ * them in their own stored values; v2 themes keep them beside the file (theme-tweaks.ts).
+ */
+export const tweakKeys = [
+  "finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture",
+  "translucency", "grain", "weight",
+] as const;
+export type TweakKey = (typeof tweakKeys)[number];
+
+/** The built-in setting each tweak is stored in. Texture is a v2 file role only. */
+export const tweakFields: Partial<Record<TweakKey, keyof ThemeValues>> = {
+  finish: "material",
+  corners: "corners",
+  bevel: "bevel",
+  border: "borderWidth",
+  frameInset: "frameInset",
+  boardEdgeWidth: "boardEdgeWidth",
+  rail: "rail",
+  translucency: "translucency",
+  grain: "grain",
+  weight: "weight",
+};
+
+/** Whether a theme lets people change this tweak. */
+export const tweakable = (definition: Pick<ThemeDefinition, "locks">, key: TweakKey) => !definition.locks?.includes(key);
+
+/**
+ * Built-in values with the theme's locks applied: a locked field takes the theme's own value,
+ * whatever was stored for it (an older save, or a value from before the lock existed).
+ */
+export function lockedValues(theme: ThemeValues, definition = themeDefinition(theme.id)): ThemeValues {
+  if (!definition.locks?.length) return theme;
+  const own = presetValues(definition);
+  const next = { ...theme } as Record<string, unknown>;
+  for (const key of definition.locks) {
+    const field = tweakFields[key];
+    if (field) next[field] = own[field];
+  }
+  return next as ThemeValues;
+}
 
 /** Unknown stored ids fall back to Vesta. */
 export function themeDefinition(id: string): ThemeDefinition {
@@ -477,8 +535,9 @@ export function effectiveCoverage(...alphas: number[]): number {
 }
 
 /** Pure application token resolver. No UI library, DOM, native API or persistence dependency. */
-export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
-  const def = themeDefinition(theme.id);
+export function resolveThemeTokens(values: ThemeValues): Record<string, string> {
+  const def = themeDefinition(values.id);
+  const theme = lockedValues(values, def);
   const hue = effectiveHue(def, theme.hue);
   const material = theme.material;
   const flat = material === "flat";
@@ -630,9 +689,11 @@ function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | u
   // the text colour to read as its own bar.
   const lift = (color: string) => `color-mix(in oklab, ${color}, var(--vesta-color-text) 12%)`;
   const [from, to] = exact ? [lift(start), lift(end)] : colors ? [tint(start, 42), tint(end, 28)] : [tint(start, 30), tint(end, 30)];
+  // Mostly solid: it only eases in over the first stretch beside the account tile, from a little
+  // over half strength, or (bandStart clear) from nothing at all where it meets the sidebar.
+  const first = def.bandStart === "clear" ? "transparent" : `color-mix(in oklab, ${from} 55%, transparent)`;
   return {
-    // Mostly solid: it only eases in over the first stretch beside the account tile.
-    "--vesta-theme-titlebar-band": `linear-gradient(90deg, color-mix(in oklab, ${from} 55%, transparent) 0, ${from} 96px, ${to} 100%)`,
+    "--vesta-theme-titlebar-band": `linear-gradient(90deg, ${first} 0, ${from} 96px, ${to} 100%)`,
     "--vesta-theme-titlebar-band-solid": `linear-gradient(90deg, ${from}, ${to})`,
   };
 }

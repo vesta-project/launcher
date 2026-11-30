@@ -182,6 +182,10 @@ pub struct AppConfig {
     /// Consent for required dependencies of manually dropped mods, independent of provider installs.
     #[serde(default = "default_manual_mod_dependency_policy")]
     pub manual_mod_dependency_policy: String,
+    /// How far the native window effect shows through the frame, 0 to 100 (50 is the original
+    /// look). App-wide, like the effect itself; no theme stores or locks it.
+    #[serde(default = "default_window_effect_strength")]
+    pub theme_window_effect_strength: i32,
 }
 
 impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlite::Sqlite>
@@ -249,6 +253,7 @@ impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlit
         String,         // default_sandbox_wrapper_nesting
         String,         // default_sandbox_extra_paths
         String,         // manual_mod_dependency_policy
+        i32,            // theme_window_effect_strength
     );
 
     fn build(row: Self::Row) -> diesel::deserialize::Result<Self> {
@@ -323,6 +328,7 @@ impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlit
             default_sandbox_wrapper_nesting: row.56,
             default_sandbox_extra_paths: row.57,
             manual_mod_dependency_policy: row.58,
+            theme_window_effect_strength: row.59,
         })
     }
 }
@@ -393,6 +399,7 @@ impl Default for AppConfig {
             default_sandbox_wrapper_nesting: "sandbox-outside".to_string(),
             default_sandbox_extra_paths: "[]".to_string(),
             manual_mod_dependency_policy: default_manual_mod_dependency_policy(),
+            theme_window_effect_strength: default_window_effect_strength(),
         }
     }
 }
@@ -409,9 +416,20 @@ fn validate_manual_mod_dependency_policy(value: &str) -> Result<(), String> {
     }
 }
 
+fn default_window_effect_strength() -> i32 {
+    50
+}
+
 fn validate_config_field(field: &str, value: &Value) -> Result<(), String> {
     if field == "manual_mod_dependency_policy" {
         validate_manual_mod_dependency_policy(value.as_str().unwrap_or(""))?;
+    }
+    if field == "theme_window_effect_strength"
+        && !value.as_i64().is_some_and(|v| (0..=100).contains(&v))
+    {
+        return Err(
+            "theme_window_effect_strength must be a whole number from 0 to 100".to_string(),
+        );
     }
     Ok(())
 }
@@ -1283,6 +1301,48 @@ mod tests {
                 .unwrap()
                 .manual_mod_dependency_policy,
             "ask"
+        );
+    }
+
+    #[test]
+    fn window_effect_strength_defaults_round_trips_and_is_checked() {
+        let mut conn = database();
+        let fresh = app_config::table
+            .find(1)
+            .first::<AppConfig>(&mut conn)
+            .unwrap();
+        assert_eq!(fresh.theme_window_effect_strength, 50);
+        conn.batch_execute(
+            "UPDATE app_config SET theme_window_effect = 'mica', theme_window_effect_strength = 80",
+        )
+        .unwrap();
+        conn.batch_execute(include_str!(
+            "../../../migrations/config/2026-12-01-000000_window_effect_strength/down.sql"
+        ))
+        .unwrap();
+        conn.batch_execute(include_str!(
+            "../../../migrations/config/2026-12-01-000000_window_effect_strength/up.sql"
+        ))
+        .unwrap();
+        let loaded = app_config::table
+            .find(1)
+            .first::<AppConfig>(&mut conn)
+            .unwrap();
+        // The effect itself survives; the strength starts again from the original look.
+        assert_eq!(loaded.theme_window_effect.as_deref(), Some("mica"));
+        assert_eq!(loaded.theme_window_effect_strength, 50);
+        assert!(conn
+            .batch_execute("UPDATE app_config SET theme_window_effect_strength = 101")
+            .is_err());
+        for bad in [
+            serde_json::json!(-1),
+            serde_json::json!(101),
+            serde_json::json!("50"),
+        ] {
+            assert!(validate_config_field("theme_window_effect_strength", &bad).is_err());
+        }
+        assert!(
+            validate_config_field("theme_window_effect_strength", &serde_json::json!(75)).is_ok()
         );
     }
 

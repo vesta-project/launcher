@@ -95,6 +95,13 @@ struct Invalidation {
 fn root() -> Result<PathBuf, String> {
     crate::utils::db_manager::get_app_config_dir().map_err(|e| e.to_string())
 }
+
+/// Read the selected palette for the initial webview document. Library hydration runs over IPC.
+pub(crate) fn startup_appearance() -> Result<AppearanceSnapshot, String> {
+    let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
+    let path = root()?;
+    Ok(observe(&path, store::load_startup_snapshot(&path)))
+}
 fn end(app: &tauri::AppHandle, preview: Preview) {
     let _ = app.emit_to(
         preview.owner.as_str(),
@@ -394,7 +401,7 @@ pub async fn import_dropped_author_themes(
                         &path,
                         vscode::MAX_VSIX_INPUT,
                     )?)?;
-                    if themes.len() == 1 {
+                    if themes.len() == 1 && !themes[0].has_vscode_pair() {
                         contents.extend(themes.into_iter().map(FileImport::VsCode));
                     } else {
                         packages.push(ThemePackageChoices {
@@ -454,10 +461,14 @@ pub async fn import_dropped_author_themes(
 #[tauri::command]
 pub async fn import_vscode_theme_choice(
     app: tauri::AppHandle,
-    theme: AuthorFileV2,
+    mut theme: AuthorFileV2,
+    swap: Option<bool>,
     expected_revision: u64,
 ) -> Result<AppearanceSnapshot, String> {
     blocking(move || {
+        if swap == Some(true) {
+            theme.swap_vscode_variants()?;
+        }
         undoable(&app, expected_revision, |state| {
             state.import_vscode(theme)?;
             Ok(None)
@@ -610,6 +621,22 @@ pub async fn rename_author_theme(
     expected_revision: u64,
 ) -> Result<AppearanceSnapshot, String> {
     blocking(move || mutate(&app, expected_revision, |s| s.rename(&id, &name))).await
+}
+
+/// Keep Fine tune choices for a theme without a copy. None clears them (Reset).
+#[tauri::command]
+pub async fn tweak_author_theme(
+    app: tauri::AppHandle,
+    id: String,
+    tweaks: Option<super::author_theme_v2::Tweaks>,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || {
+        mutate(&app, expected_revision, |s| {
+            s.tweak(&id, tweaks.unwrap_or_default())
+        })
+    })
+    .await
 }
 
 #[tauri::command]

@@ -70,7 +70,8 @@
     --menu-icon-color: var(--vesta-color-text-muted);
   }
 
-  :where([data-vesta='menu-item'], [data-vesta='select-item'])[data-highlighted],
+  :where([data-vesta='menu-item'])[data-highlighted]:is(:hover, :focus-visible),
+  :where([data-vesta='select-item'])[data-highlighted],
   :where([data-vesta='menu-item'])[data-expanded] {
     background: var(--menu-item-highlight);
     color: var(--menu-item-highlight-fg);

@@ -482,6 +482,7 @@ pub fn run(context: tauri::Context) {
             commands::author_themes::remix_author_theme,
             commands::author_themes::paint_author_theme,
             commands::author_themes::rename_author_theme,
+            commands::author_themes::tweak_author_theme,
             commands::author_themes::export_author_theme,
             commands::author_themes::reset_author_theme_state,
             commands::author_themes::begin_author_theme_preview,

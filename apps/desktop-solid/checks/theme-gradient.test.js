@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { toOklch } from "../src/features/settings/theme-colors";
 import {
-  backgroundImage, cleanBackground, harmonise, settleStop, startingBackground,
+  backgroundImage, cleanBackground, colourAtDot, dotAt, dotHue, dotStrength, harmonise, moveStop, settleStop, startingBackground,
+  wheelDot, wheelSpectrum,
 } from "../src/features/settings/theme-gradient";
 import { resolveRoles, resolveThemeRecipe } from "../src/features/settings/theme-roles";
 
@@ -55,7 +56,10 @@ test("harmonies follow the first colour round the circle", () => {
 });
 
 test("a background is cleaned, and turns into a gradient behind the frame", () => {
-  expect(cleanBackground({ stops: ["#123"] })).toBeUndefined();
+  // One colour is a solid background; junk still leaves none.
+  expect(cleanBackground({ stops: ["#123"] })).toEqual({ stops: ["#112233"], angle: 135, harmony: "free" });
+  expect(backgroundImage({ stops: ["#112233"] })).toBe("linear-gradient(135deg, #112233, #112233)");
+  expect(cleanBackground({ stops: ["url(x)"] })).toBeUndefined();
   expect(cleanBackground({ stops: ["#112233", "url(x)", "#445566"] })).toEqual({ stops: ["#112233", "#445566"], angle: 135, harmony: "free" });
   expect(cleanBackground({ stops: ["#123", "#456", "#789", "#abc"], angle: 999 })).toEqual({ stops: ["#112233", "#445566", "#778899"], angle: 360, harmony: "free" });
   const start = startingBackground(dark.frame, dark.accent);
@@ -82,6 +86,69 @@ test("sidebar and titlebar text stay readable on every stop, whatever was picked
       }
     }
   }
+});
+
+/** A grid over the wheel and its rim, where colours are strongest. */
+const wheelPositions = () => {
+  const dots = [];
+  for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) {
+    const dot = { x: (i / 12) * 2 - 1, y: (j / 12) * 2 - 1 };
+    if (Math.hypot(dot.x, dot.y) <= 1) dots.push(dot);
+  }
+  for (let hue = 0; hue < 360; hue += 10) dots.push(dotAt(hue, 1));
+  return dots;
+};
+
+test("the wheel: angle is hue, distance is strength, and a colour finds its own spot", () => {
+  expect(dotHue({ x: 0, y: -1 })).toBeCloseTo(0, 6);
+  expect(dotHue({ x: 1, y: 0 })).toBeCloseTo(90, 6);
+  expect(dotStrength(dotAt(200, 0.7))).toBeCloseTo(0.7, 6);
+  for (const frame of [dark.frame, light.frame]) {
+    const picked = colourAtDot(settleStop("#3a6ea8", frame), dotAt(140, 0.8), frame);
+    const back = wheelDot(picked, frame);
+    expect(Math.abs(((dotHue(back) - 140 + 540) % 360) - 180)).toBeLessThan(6);
+    expect(wheelSpectrum(frame).spectrum).toStartWith("conic-gradient(#");
+  }
+});
+
+test("every spot on the wheel keeps the theme readable, with one, two or three colours", () => {
+  for (const [colors, scheme] of [[dark, "dark"], [light, "light"]]) {
+    for (const dot of wheelPositions()) {
+      // One colour is the frame itself: it keeps its lightness, so its text keeps its contrast.
+      const frame = colourAtDot(colors.frame, dot, colors.frame, true);
+      expect(Math.abs(toOklch(frame)[0] - toOklch(colors.frame)[0])).toBeLessThan(0.02);
+      const solid = resolveRoles({ ...colors, frame }, { rail: "transparent" }, {}, scheme).roles;
+      expect(contrast(solid["frame-ink"], frame)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(solid["rail-ink"], frame)).toBeGreaterThanOrEqual(4.5);
+      // Two and three colours, moved under every harmony.
+      for (const harmony of ["free", "close", "opposite", "spread"]) {
+        for (const count of [2, 3]) {
+          const start = harmonise(settleStop(colors.accent, colors.frame), count, harmony, colors.frame);
+          for (const index of [0, count - 1]) {
+            const stops = moveStop(start, index, dot, harmony, colors.frame);
+            expect(stops).toHaveLength(count);
+            const { roles } = resolveRoles(colors, { rail: "transparent" }, {}, scheme, { stops, angle: 135, harmony });
+            for (const stop of stops) {
+              expect(contrast(roles["frame-ink"], stop)).toBeGreaterThanOrEqual(4.5);
+              expect(contrast(roles["rail-ink"], stop)).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test("under a harmony the dots turn together, keeping their spacing", () => {
+  const start = harmonise(settleStop("#3a6ea8", dark.frame), 3, "spread", dark.frame);
+  const turned = moveStop(start, 2, dotAt(toOklch(start[2])[2] + 40, 0.7), "spread", dark.frame);
+  expect(hueGap(turned[0], start[0])).toBeGreaterThan(30);
+  expect(hueGap(turned[0], turned[1])).toBeGreaterThan(100);
+  expect(hueGap(turned[0], turned[2])).toBeGreaterThan(100);
+  // Free colours move alone.
+  const free = moveStop(start, 1, dotAt(10, 0.5), "free", dark.frame);
+  expect(free[0]).toBe(start[0]);
+  expect(free[2]).toBe(start[2]);
 });
 
 test("a variant's own gradient wins for its colour mode", () => {

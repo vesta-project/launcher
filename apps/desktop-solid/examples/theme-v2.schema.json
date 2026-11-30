@@ -36,6 +36,12 @@
       "properties": { "ui": { "enum": ["system", "tahoma"] } }
     },
     "background": { "$ref": "#/$defs/background" },
+    "locks": {
+      "description": "Personal tweaks this theme does not allow, because its look depends on them. The Appearance page hides these controls.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture"] }
+    },
     "css": { "type": "string", "minLength": 1, "maxLength": 131072 }
   },
   "allOf": [
@@ -82,12 +88,12 @@
       }
     },
     "background": {
-      "description": "A hand-made gradient behind the frame: two or three colours, in order across the window.",
+      "description": "A hand-made background behind the frame: one to three colours, in order across the window. One colour is solid.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stops"],
       "properties": {
-        "stops": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "$ref": "#/$defs/hex" } },
+        "stops": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/hex" } },
         "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Degrees, like CSS linear-gradient. Default 135." },
         "harmony": { "enum": ["free", "close", "opposite", "spread"], "description": "How the Appearance page keeps the later colours following the first." }
       }

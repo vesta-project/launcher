@@ -69,8 +69,7 @@ export function startDesktop(themeReady: Promise<void>): () => void {
     }
     unlistenExit = unlisten;
 
-    // The host keeps the initial window hidden. Do not reveal a built-in theme
-    // while the canonical saved author theme is still being loaded/applied.
+    // The host keeps the initial window hidden until the startup theme reaches the document.
     await themeReady;
     if (disposed) return;
     await afterNextPaint();

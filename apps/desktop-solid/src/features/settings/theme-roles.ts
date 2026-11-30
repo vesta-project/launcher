@@ -66,6 +66,8 @@ export interface ThemeRecipe {
   fonts?: { ui: 'system' | 'tahoma' };
   /** A hand-made gradient behind the frame (theme-gradient.ts). A variant's own one wins. */
   background?: ThemeBackground;
+  /** Tweaks the theme does not allow, because its look depends on them (theme-tweaks.ts). */
+  locks?: readonly ('finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture')[];
 }
 
 /** Also used by theme lists to choose each theme's initial preview scheme. */
@@ -285,6 +287,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-color-text': ink,
     '--vesta-color-text-muted': roles['ink-muted'],
     '--vesta-color-text-subtle': roles['ink-faint'],
+    '--vesta-color-track-text': readable ? clampContrast(ink, 4.5, roles.track) : ink,
     '--vesta-color-selected-text': roles['selected-ink'],
     '--vesta-color-accent-text': accentInk,
     '--vesta-color-accent-active': clampContrast(mix(accent, onAccent, 0.14), 4.5, onAccent),

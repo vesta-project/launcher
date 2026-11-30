@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { effectiveCoverage, materialOpacities, resolveThemeTokens, defaultTheme } from "../src/features/settings/theme-model";
-import { createWindowEffectDrain, resolveWindowEffect, windowEffectKey } from "../src/features/settings/window-effect-model";
+import { createWindowEffectDrain, resolveWindowEffect, windowEffectCover, windowEffectKey } from "../src/features/settings/window-effect-model";
 
 const glass60 = { material: "glass", translucency: 60 };
 const round = (value) => Math.round(value * 10) / 10;
@@ -67,6 +67,34 @@ test("reveal CSS: no extra titlebar/rail fill, translucent card fields, author t
   expect(runtime).toContain("--vesta-theme-canvas-opacity-light");
   const page = readFileSync(new URL("../src/pages/library/library-page.tsx", import.meta.url), "utf8");
   expect(page).toContain("<Board showcase>");
+});
+
+test("effect strength: 50 is the original look, more lets the effect through, one app-wide setting", () => {
+  expect(windowEffectCover(50)).toBe(1);
+  expect(windowEffectCover(100)).toBe(0.3);
+  expect(windowEffectCover(0)).toBe(1.9);
+  expect(windowEffectCover(Number.NaN)).toBe(1);
+  expect(windowEffectCover(500)).toBe(0.3);
+  let last = Infinity;
+  for (let strength = 0; strength <= 100; strength += 5) {
+    const cover = windowEffectCover(strength);
+    expect(cover).toBeLessThan(last);
+    last = cover;
+    // The frame tint thins, but panels keep their own cover, so a board over the frame keeps the same floor as the translucency slider (85%).
+    const o = materialOpacities(glass60);
+    const frame = Math.min(100, o.canvas * cover);
+    expect(effectiveCoverage(frame, o.panel)).toBeGreaterThanOrEqual(85);
+  }
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const runtime = read("../src/features/settings/theme-runtime.css");
+  expect(runtime).toContain("min(100%, var(--vesta-theme-canvas-opacity, 100%) * var(--vesta-window-effect-cover, 1))");
+  const effects = read("../src/features/settings/window-effects.ts");
+  expect(effects).toContain('windowEffectCover(setting("theme_window_effect_strength"))');
+  // Never a theme setting: not a theme field, so presets, tweaks and Reset cannot touch it.
+  const model = read("../src/features/settings/theme-model.ts");
+  expect(model).not.toContain("window_effect");
+  const config = read("../../../vesta-launcher/src-tauri/src/utils/config/mod.rs");
+  expect(config).toContain("pub theme_window_effect_strength: i32,");
 });
 
 test("window effect key includes the scheme; reduced transparency and unsupported fall back to none", () => {

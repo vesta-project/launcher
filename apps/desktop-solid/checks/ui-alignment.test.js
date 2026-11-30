@@ -29,7 +29,6 @@ test('button variants share border-box height and sizes select control tokens', 
 // fixed block-size leaves no room for the line box. Clip across, grow down.
 const trimmed = {
   'breadcrumb label': ["ui/components/breadcrumb/breadcrumb.css", "[data-vesta='breadcrumb-label']"],
-  'segmented text': ['ui/components/segmented-control/segmented-control.css', "[data-vesta='segmented-text']"],
   'browse tag': ['src/pages/browse/browse.css', "[data-vesta='browse-tag'] > span"],
   'browse chip': ['src/pages/browse/search-field.css', ":where([data-vesta='browse-chip-body'])"],
   'server files trail': ['src/pages/servers/tabs/files-tab.css', '.server-files-crumbs'],
@@ -41,6 +40,13 @@ for (const [name, [path, selector]] of Object.entries(trimmed)) {
     expect(declarations).not.toMatch(/overflow:\s*hidden/);
   });
 }
+
+// Segmented labels wrap onto a second line in tight spots instead of clipping or scrolling.
+test('segmented text wraps instead of clipping', () => {
+  const declarations = rule(read('ui/components/segmented-control/segmented-control.css'), "[data-vesta='segmented-text']");
+  expect(declarations).toMatch(/overflow-wrap:\s*anywhere/);
+  expect(declarations).not.toMatch(/overflow:\s*(hidden|clip)/);
+});
 
 test('the breadcrumb trail puts every label in the same centred box', () => {
   const markup = read('ui/components/breadcrumb/breadcrumb.tsx');

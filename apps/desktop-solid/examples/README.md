@@ -29,7 +29,8 @@ The palette paints the frame, content surfaces, text and actions. Use opaque `#R
 | `shape.frameInset` | Content gutter in pixels, 0–32. Default 16. The launcher caps the inset at 8px in narrow layouts. |
 | `shape.boardEdgeWidth` | Board edge width in pixels, 0–3. Default 1. Set the `board-edge` role to one to four space-separated colours in CSS border order. |
 | `shape.rail` | `solid` (default) paints the titlebar and rail in the frame colour, as one frame round the page with a quiet hairline. `transparent` lets the background show through the titlebar and rail. The titlebar then gets a band, faded in from the account tile on Windows and Linux and solid on macOS: the gradient's colours when there is one, otherwise one tint of the accent. A `titlebar` role turns the band off. `content` gives the rail the board background and keeps the titlebar in the frame colour. |
-| `background` | Optional gradient behind the frame: `stops` (two or three hex colours, in order), `angle` (0 to 360, default 135) and `harmony` (`free`, `close`, `opposite` or `spread`, used by the Appearance page). A `light` or `dark` variant can carry its own. Text on the frame is checked against every stop. |
+| `background` | Optional background behind the frame: `stops` (one to three hex colours, in order; one is a solid colour), `angle` (0 to 360, default 135) and `harmony` (`free`, `close`, `opposite` or `spread`, used by the Appearance page). A `light` or `dark` variant can carry its own. Text on the frame is checked against every stop. |
+| `locks` | Optional list of personal tweaks the theme does not allow, because its look depends on them: `finish`, `corners`, `bevel`, `border`, `frameInset`, `boardEdgeWidth`, `rail` or `texture`. People can tweak everything else in Fine tune without making a copy; a locked control is left out there. |
 | `roles.rail`, `roles.titlebar`, `roles.rail-edge` | Override rail and titlebar paint or the 1px line on the rail's content side. Each accepts a hex colour or `transparent`. The edge defaults to transparent. `rail-ink` and `frame-ink` set rail and titlebar text respectively. |
 | `roles.frame-pattern` | `none` (default), `grain`, or `tiles`. The launcher draws the texture locally on the frame behind the chrome. |
 | `roles.art-backdrop` | `on` or `off`. Defaults to off with flat material and on with other finishes. |
@@ -95,6 +96,14 @@ Choose **Use the default theme**, select any built-in preset, or remove the acti
 ```
 
 The argument also works when another instance is already running. It clears custom selection without deleting the library, retained built-in choices or unrelated launcher data. A part CSS preview is saved when you click **Keep**. The preview returns to the previous theme after 15 seconds or when you choose **Undo**. Hidden windows refetch authoritative state before reapplying author CSS.
+
+## Theme library storage and startup
+
+The library lives in `rewrite-theme-v2.json` inside the rewrite launcher's config directory. This is `%APPDATA%/VestaLauncherRewrite` on Windows, `~/Library/Application Support/VestaLauncherRewrite` on macOS and `$XDG_CONFIG_HOME/VestaLauncherRewrite` (normally `~/.config/VestaLauncherRewrite`) on Linux. An isolated development profile uses its own config directory.
+
+VS Code imports save only the mapped Vesta v2 recipe. Vesta reads the original JSON, JSONC or VSIX during import and does not copy it or extract package files to disk. The library is capped at 3 MiB and 16 custom themes. A light and dark pair occupies one entry.
+
+At startup the host reads the bounded store and validates the selected entry before creating the hidden webview. The document bootstrap carries the selected entry and appearance preferences. The frontend resolves its tokens on the first render, while the full library is validated and fetched over IPC. The window is presented after the theme reaches the document.
 
 ## Rolling back the theme library
 

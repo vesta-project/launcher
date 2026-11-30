@@ -1,5 +1,6 @@
 import { themePresets, type ThemeValues } from './theme-model';
 import { themeModes, type ThemeModes, type ThemeRecipe } from './theme-roles';
+import type { ThemeTweaks } from './theme-tweaks';
 
 interface AuthorThemeEntry {
   id: string;
@@ -8,6 +9,8 @@ interface AuthorThemeEntry {
   origin?: string;
   /** Rust-validated, canonical styles. */
   css: string;
+  /** The person's Fine tune choices, kept beside the file (theme-tweaks.ts). Locked ones are dropped natively. */
+  tweaks?: ThemeTweaks;
 }
 
 export type AuthorTheme = AuthorThemeEntry & (

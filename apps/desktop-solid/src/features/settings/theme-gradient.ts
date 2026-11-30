@@ -1,15 +1,16 @@
 import { fromOklch, fullHex, mix, toOklch } from './theme-colors';
 
 /**
- * A hand-made theme's background: two or three colour stops across the window. Only themes made
- * on the Appearance page carry one. Built-ins keep their own backgrounds (Vesta's glow is its
- * own control).
+ * A hand-made theme's background: one to three colour stops across the window. One stop is a
+ * solid colour, so there is no separate flat background: on the Appearance page one stop is the
+ * frame itself, and two or three make a gradient. Only themes made on the Appearance page carry
+ * one. Built-ins keep their own backgrounds (Vesta's glow is its own control).
  */
 export type Harmony = 'free' | 'close' | 'opposite' | 'spread';
 export const harmonies: readonly Harmony[] = ['free', 'close', 'opposite', 'spread'];
 
 export interface ThemeBackground {
-  /** Two or three #RRGGBB stops, in order across the window. */
+  /** One to three #RRGGBB stops, in order across the window. One is a solid colour. */
   stops: string[];
   /** Degrees, like CSS linear-gradient. Default 135 (top left to bottom right). */
   angle?: number;
@@ -17,7 +18,7 @@ export interface ThemeBackground {
   harmony?: Harmony;
 }
 
-export const MIN_STOPS = 2;
+export const MIN_STOPS = 1;
 export const MAX_STOPS = 3;
 export const DEFAULT_ANGLE = 135;
 
@@ -95,7 +96,7 @@ export function adaptBackground(
  */
 export function harmonise(first: string, count: number, harmony: Harmony, frame: string, current: string[] = []): string[] {
   const lead = settleStop(first, frame);
-  const total = Math.min(MAX_STOPS, Math.max(MIN_STOPS, count));
+  const total = Math.min(MAX_STOPS, Math.max(2, count));
   if (harmony === 'free') {
     return Array.from({ length: total }, (_, index) => (index === 0 ? lead : current[index] ?? lead));
   }
@@ -122,7 +123,89 @@ export function cleanBackground(background: ThemeBackground | undefined): ThemeB
   return { stops, angle, harmony: background.harmony ?? 'free' };
 }
 
-/** The CSS gradient for a background. */
+/** The CSS gradient for a background. One stop paints a solid colour. */
 export function backgroundImage(background: ThemeBackground): string {
-  return `linear-gradient(${background.angle ?? DEFAULT_ANGLE}deg, ${background.stops.join(', ')})`;
+  const stops = background.stops.length === 1 ? [background.stops[0], background.stops[0]] : background.stops;
+  return `linear-gradient(${background.angle ?? DEFAULT_ANGLE}deg, ${stops.join(', ')})`;
+}
+
+/*
+ * The colour wheel (Appearance page). A dot sits in the unit disc, centre 0,0 and y growing down.
+ * Its angle, clockwise from the top, is the OKLCH hue; its distance from the centre is how
+ * colourful it is, up to the most a stop may carry on this frame (settleStop). Lightness never
+ * comes from the dot: a stop keeps its own, inside the band beside the frame, and the frame keeps
+ * its own. So every position on the wheel stays as readable as the theme already was.
+ */
+export interface WheelDot {
+  x: number;
+  y: number;
+}
+
+/** Pulls a dot back inside the disc; junk becomes the centre. */
+export function clampDot(dot: WheelDot): WheelDot {
+  const x = Number.isFinite(dot.x) ? dot.x : 0;
+  const y = Number.isFinite(dot.y) ? dot.y : 0;
+  const length = Math.hypot(x, y);
+  return length > 1 ? { x: x / length, y: y / length } : { x, y };
+}
+
+/** Hue in degrees, 0 at the top, clockwise. */
+export function dotHue(dot: WheelDot): number {
+  const degrees = (Math.atan2(dot.x, -dot.y) * 180) / Math.PI;
+  return degrees < 0 ? degrees + 360 : degrees;
+}
+
+/** 0 at the centre, 1 at the rim. */
+export const dotStrength = (dot: WheelDot) => Math.min(1, Math.hypot(dot.x, dot.y));
+
+export function dotAt(hue: number, strength: number): WheelDot {
+  const radians = (hue * Math.PI) / 180;
+  const r = Math.min(1, Math.max(0, strength));
+  return { x: Math.sin(radians) * r, y: -Math.cos(radians) * r };
+}
+
+/** The most chroma a colour may carry on this frame (the rim of the wheel). */
+export const wheelChroma = (frame: string) => (side(frame) === 'dark' ? 0.13 : 0.1);
+
+/** Where a colour sits on the wheel drawn for this frame. */
+export function wheelDot(color: string, frame: string): WheelDot {
+  const [, chroma, hue] = toOklch(fullHex(color));
+  return dotAt(hue, chroma / wheelChroma(frame));
+}
+
+/**
+ * The colour a dot gives. `color` is the colour being moved: it keeps its lightness. A gradient
+ * stop is settled against the frame; the frame itself (one stop) is not settled against itself.
+ */
+export function colourAtDot(color: string, dot: WheelDot, frame: string, isFrame = false): string {
+  const [lightness] = toOklch(fullHex(color));
+  const next = clampDot(dot);
+  const picked = fromOklch([lightness, dotStrength(next) * wheelChroma(frame), dotHue(next)]);
+  return isFrame ? picked : settleStop(picked, frame);
+}
+
+/**
+ * Move one stop on the wheel. Free colours move alone. Under a harmony the dots stay together:
+ * the first leads, and moving any other one turns the whole set round by the same amount, at
+ * that dot's strength.
+ */
+export function moveStop(stops: string[], index: number, dot: WheelDot, harmony: Harmony, frame: string): string[] {
+  const moved = colourAtDot(stops[index]!, dot, frame);
+  if (harmony === 'free' || stops.length < 2) return stops.map((stop, at) => (at === index ? moved : stop));
+  if (index === 0) return harmonise(moved, stops.length, harmony, frame);
+  const turn = dotHue(clampDot(dot)) - toOklch(fullHex(stops[index]!))[2];
+  const [lightness, , hue] = toOklch(fullHex(stops[0]!));
+  const lead = fromOklch([lightness, dotStrength(clampDot(dot)) * wheelChroma(frame), (hue + turn + 360) % 360]);
+  return harmonise(lead, stops.length, harmony, frame);
+}
+
+/**
+ * The wheel is a map of hue and strength, drawn bright enough to read on this frame. The colours a
+ * theme gets are calmer (they keep the frame's lightness); the dots and the strip show those.
+ */
+export function wheelSpectrum(frame: string): { spectrum: string; centre: string } {
+  const lightness = side(frame) === 'dark' ? 0.62 : 0.74;
+  const stops: string[] = [];
+  for (let hue = 0; hue <= 360; hue += 15) stops.push(`${fromOklch([lightness, 0.14, hue % 360])} ${hue}deg`);
+  return { spectrum: `conic-gradient(${stops.join(', ')})`, centre: fromOklch([lightness, 0, 0]) };
 }

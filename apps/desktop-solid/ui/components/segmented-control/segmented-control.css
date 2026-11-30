@@ -138,7 +138,7 @@
     font-weight: var(--vesta-weight-medium);
     cursor: default;
     user-select: none;
-    transition: color var(--vesta-duration-fast) var(--vesta-ease-standard);
+    transition: color var(--vesta-duration-fast) var(--vesta-ease-standard), background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
   }
 
   :where([data-vesta='segmented-control'][data-fill] [data-vesta='segmented-item']) {
@@ -147,6 +147,7 @@
 
   :where([data-vesta='segmented-item']:not([data-disabled], [data-checked])):hover {
     --segmented-item-fg: var(--segmented-item-fg-hover);
+    background-color: color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
   }
 
   :where([data-vesta='segmented-item'][data-checked]) {

@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { resolvedScheme } from "../../app/preferences";
 import { setting } from "./config";
-import { createWindowEffectDrain, resolveWindowEffect } from "./window-effect-model";
+import { createWindowEffectDrain, resolveWindowEffect, windowEffectCover } from "./window-effect-model";
 
 export type { Scheme, WindowEffectRequest } from "./window-effect-model";
 
@@ -54,6 +54,15 @@ export function useWindowEffects(): Promise<void> {
       reducedTransparencyQuery?.removeEventListener("change", onReducedTransparency);
     };
   });
+  // The app-wide strength, in a sheet of its own: themes never set or lock it.
+  const strengthSheet = document.createElement("style");
+  strengthSheet.dataset.vestaThemeStyles = "window-effect";
+  document.head.append(strengthSheet);
+  createEffect(
+    () => windowEffectCover(setting("theme_window_effect_strength")),
+    (cover) => { strengthSheet.textContent = `@layer launcher { :root { --vesta-window-effect-cover: ${cover}; } }`; },
+    { name: "windowEffectStrength" },
+  );
   const drain = createWindowEffectDrain({
     // `dark` is optional on the native command; the old frontend omits it.
     apply: ({ effect, scheme }) => invoke("set_window_effect", { effect, dark: scheme === "dark" }),

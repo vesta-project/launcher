@@ -175,12 +175,36 @@ fn hex_color(value: &Value, background: Rgb) -> Option<Rgb> {
     ))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Mode {
     Light,
     Dark,
     HighContrastLight,
     HighContrastDark,
+}
+
+impl Mode {
+    fn from_ui_theme(kind: &str) -> Option<Self> {
+        match kind {
+            "vs" => Some(Self::Light),
+            "vs-dark" => Some(Self::Dark),
+            "hc-light" | "hc-black" => theme_type(kind),
+            _ => None,
+        }
+    }
+
+    fn is_light(self) -> bool {
+        matches!(self, Self::Light | Self::HighContrastLight)
+    }
+
+    fn opposite(self) -> Self {
+        match self {
+            Self::Light => Self::Dark,
+            Self::Dark => Self::Light,
+            Self::HighContrastLight => Self::HighContrastDark,
+            Self::HighContrastDark => Self::HighContrastLight,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -222,7 +246,21 @@ impl Palette {
         }
     }
 
-    fn recipe(self, name: &str, ui_theme: Option<&str>) -> Result<AuthorFileV2, String> {
+    fn mode(&self, ui_theme: Option<Mode>) -> Mode {
+        self.kind.or(ui_theme).unwrap_or_else(|| {
+            let paper = self
+                .colors
+                .get("editor.background")
+                .and_then(|value| hex_color(value, Rgb::BLACK));
+            if paper.is_some_and(|p| p.luminance() >= 0.179) {
+                Mode::Light
+            } else {
+                Mode::Dark
+            }
+        })
+    }
+
+    fn recipe(self, name: &str, mode: Mode) -> Result<AuthorFileV2, String> {
         if !self.colors.contains_key("editor.background")
             && !self.colors.contains_key("editor.foreground")
         {
@@ -234,25 +272,7 @@ impl Palette {
                 .find_map(|key| self.colors.get(*key))
                 .and_then(|v| hex_color(v, background))
         };
-        let mode = self
-            .kind
-            .or_else(|| {
-                ui_theme.and_then(|kind| match kind {
-                    "vs" => Some(Mode::Light),
-                    "vs-dark" => Some(Mode::Dark),
-                    "hc-light" | "hc-black" => theme_type(kind),
-                    _ => None,
-                })
-            })
-            .unwrap_or_else(|| {
-                let paper = get(&["editor.background"], Rgb::BLACK);
-                if paper.is_some_and(|p| p.luminance() >= 0.179) {
-                    Mode::Light
-                } else {
-                    Mode::Dark
-                }
-            });
-        let light = matches!(mode, Mode::Light | Mode::HighContrastLight);
+        let light = mode.is_light();
         let high_contrast = matches!(mode, Mode::HighContrastLight | Mode::HighContrastDark);
         let deep = if light { Rgb::WHITE } else { Rgb::BLACK };
         let default_paper = if light { Rgb([248; 3]) } else { Rgb([30; 3]) };
@@ -448,7 +468,8 @@ pub(super) fn loose_theme(text: &str, filename: &str) -> Result<AuthorFileV2, St
     let document = jsonc(text)?;
     let mut palette = Palette::default();
     palette.extend(&document);
-    palette.recipe(name(&document).unwrap_or_else(|| file_stem(filename)), None)
+    let mode = palette.mode(None);
+    palette.recipe(name(&document).unwrap_or_else(|| file_stem(filename)), mode)
 }
 
 // ZIP names are case-sensitive and relative to the containing document. A leading
@@ -535,6 +556,72 @@ impl Package {
     }
 }
 
+struct PackageTheme {
+    palette: Palette,
+    label: String,
+    pair_name: String,
+    ui_mode: Option<Mode>,
+}
+
+fn pair_name(label: &str) -> String {
+    label
+        .split(|ch: char| {
+            ch.is_whitespace() || matches!(ch, '-' | '_' | '(' | ')' | '[' | ']' | '–' | '—')
+        })
+        .filter(|word| {
+            !word.is_empty()
+                && !matches!(
+                    word.trim_end_matches('+').to_ascii_lowercase().as_str(),
+                    "dark" | "light" | "darker" | "lighter"
+                )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn pair_themes(themes: Vec<PackageTheme>) -> Result<Vec<AuthorFileV2>, String> {
+    let mut groups = BTreeMap::<(String, Mode), Vec<usize>>::new();
+    for (index, theme) in themes.iter().enumerate() {
+        if !theme.pair_name.is_empty() {
+            let mode = theme.ui_mode.unwrap_or_else(|| theme.palette.mode(None));
+            groups
+                .entry((theme.pair_name.to_lowercase(), mode))
+                .or_default()
+                .push(index);
+        }
+    }
+    let mut themes: Vec<_> = themes.into_iter().map(Some).collect();
+    let mut result = Vec::new();
+    for index in 0..themes.len() {
+        let Some(theme) = themes[index].take() else {
+            continue;
+        };
+        let mode = theme.ui_mode.unwrap_or_else(|| theme.palette.mode(None));
+        let key = theme.pair_name.to_lowercase();
+        // Ambiguous groups stay separate. Never choose a palette based on manifest order.
+        if let (Some([_]), Some([other])) = (
+            groups.get(&(key.clone(), mode)).map(Vec::as_slice),
+            groups.get(&(key, mode.opposite())).map(Vec::as_slice),
+        ) {
+            if let Some(other) = themes[*other].take() {
+                let (light, dark, light_mode) = if mode.is_light() {
+                    (theme, other, mode)
+                } else {
+                    (other, theme, mode.opposite())
+                };
+                let name = dark.pair_name;
+                let light = light.palette.recipe(&light.label, light_mode)?;
+                let dark = dark.palette.recipe(&dark.label, light_mode.opposite())?;
+                result.push(AuthorFileV2::vscode_pair(name, light, dark)?);
+                continue;
+            }
+        }
+        let mode = theme.palette.mode(theme.ui_mode);
+        result.push(theme.palette.recipe(&theme.label, mode)?);
+    }
+    Ok(result)
+}
+
 pub(super) fn package_themes(bytes: Vec<u8>) -> Result<Vec<AuthorFileV2>, String> {
     if bytes.len() > MAX_VSIX_INPUT {
         return Err("VS Code package exceeds 16 MiB".into());
@@ -569,7 +656,7 @@ pub(super) fn package_themes(bytes: Vec<u8>) -> Result<Vec<AuthorFileV2>, String
     if themes.len() > MAX_THEMES {
         return Err("VS Code package contains too many color themes".into());
     }
-    themes
+    let contributions = themes
         .iter()
         .map(|theme| {
             let reference = theme["path"]
@@ -582,14 +669,20 @@ pub(super) fn package_themes(bytes: Vec<u8>) -> Result<Vec<AuthorFileV2>, String
                 .rsplit('/')
                 .next()
                 .expect("package path has a filename");
+            let manifest_label =
+                name(theme).filter(|name| !(name.starts_with('%') && name.ends_with('%')));
             let label = name(&document)
-                .or_else(|| {
-                    name(theme).filter(|name| !(name.starts_with('%') && name.ends_with('%')))
-                })
+                .or(manifest_label)
                 .unwrap_or_else(|| file_stem(filename));
-            palette.recipe(label, theme["uiTheme"].as_str())
+            Ok::<_, String>(PackageTheme {
+                palette,
+                label: label.to_owned(),
+                pair_name: pair_name(manifest_label.unwrap_or(label)),
+                ui_mode: theme["uiTheme"].as_str().and_then(Mode::from_ui_theme),
+            })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    pair_themes(contributions)
 }
 
 // Enforce the entry budget before zip allocates its central directory. A package
@@ -753,6 +846,132 @@ mod tests {
             serde_json::to_value(&themes[1]).unwrap()["shape"]["focusWidth"],
             2
         );
+    }
+
+    fn named_package(themes: &[(&str, &str)]) -> Vec<AuthorFileV2> {
+        let contributions: Vec<_> = themes
+            .iter()
+            .enumerate()
+            .map(|(index, (label, ui_theme))| {
+                json!({
+                    "label": label, "uiTheme": ui_theme, "path": format!("{index}.jsonc"),
+                })
+            })
+            .collect();
+        let manifest = json!({"contributes": {"themes": contributions}}).to_string();
+        let mut files = vec![("extension/package.json".to_owned(), manifest)];
+        for (index, (label, ui_theme)) in themes.iter().enumerate() {
+            let light = *ui_theme == "vs";
+            let mut document = json!({"name": label, "colors": {
+                "editor.background": if light { "#fff" } else { "#111" },
+            }});
+            if light {
+                document["colors"]["input.background"] = json!("#eee");
+            }
+            files.push((format!("extension/{index}.jsonc"), document.to_string()));
+        }
+        package_themes(archive(
+            files
+                .iter()
+                .map(|(path, data)| (path.as_str(), data.as_str())),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn pairs_exact_names_and_names_with_dark_in_the_middle() {
+        let themes = named_package(&[
+            ("Exact", "vs-dark"),
+            ("Exact", "vs"),
+            ("Gruvbox Dark Medium", "vs-dark"),
+            ("Gruvbox Light Medium", "vs"),
+            ("Gruvbox (Light) Hard", "vs"),
+            ("Gruvbox Dark+ Hard", "vs-dark"),
+        ]);
+        assert_eq!(
+            themes
+                .iter()
+                .map(|theme| theme.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Exact", "Gruvbox Medium", "Gruvbox Hard"]
+        );
+        for theme in themes {
+            let value = serde_json::to_value(theme).unwrap();
+            assert_eq!(value["modes"], "both");
+            assert_eq!(value["light"]["colors"]["paper"], "#ffffff");
+            assert_eq!(value["dark"]["colors"]["paper"], "#111111");
+            assert_eq!(value["light"]["roles"]["well"], "#eeeeee");
+            assert!(value["dark"]["roles"]["well"].is_null());
+            assert!(value["roles"].is_null());
+        }
+    }
+
+    #[test]
+    fn keeps_unpaired_and_ambiguous_variants_in_manifest_order() {
+        let themes = named_package(&[
+            ("Darkwater Dark", "vs-dark"),
+            ("Water Light", "vs"),
+            ("Paper Dark", "vs-dark"),
+            ("Paper Light", "vs"),
+            ("Paper Lighter", "vs"),
+            ("Darkwater Light", "hc-light"),
+        ]);
+        assert_eq!(
+            themes
+                .iter()
+                .map(|theme| theme.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Darkwater Dark",
+                "Water Light",
+                "Paper Dark",
+                "Paper Light",
+                "Paper Lighter",
+                "Darkwater Light"
+            ]
+        );
+        assert!(themes.iter().all(|theme| !theme.has_vscode_pair()));
+    }
+
+    #[test]
+    fn swaps_paired_palettes_and_persists_one_entry_that_can_be_painted() {
+        use super::super::author_theme_store::{load_snapshot, load_startup_snapshot, Store};
+        let mut theme =
+            named_package(&[("Paper Light", "vs"), ("Paper Dark", "vs-dark")]).remove(0);
+        let original = theme.clone();
+        theme.swap_vscode_variants().unwrap();
+        let swapped = serde_json::to_value(&theme).unwrap();
+        assert_eq!(swapped["light"]["colors"]["paper"], "#111111");
+        assert_eq!(swapped["dark"]["colors"]["paper"], "#ffffff");
+        assert_eq!(swapped["dark"]["roles"]["well"], "#eeeeee");
+        assert_eq!(swapped["colors"]["paper"], "#ffffff");
+        let mut swapped_back = theme.clone();
+        swapped_back.swap_vscode_variants().unwrap();
+        assert_eq!(swapped_back, original);
+        assert!(loose_theme(LIGHT, "light.jsonc")
+            .unwrap()
+            .swap_vscode_variants()
+            .is_err());
+
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        store.import_vscode(theme.clone()).unwrap();
+        store.persist(root.path()).unwrap();
+        let snapshot = load_snapshot(root.path());
+        assert_eq!(snapshot.themes.len(), 1);
+        let id = store.selected.clone();
+        let copy = store.paint(&id, theme, None).unwrap();
+        let (name, bytes) = store.export(&copy, None).unwrap();
+        assert_eq!(name, "My Paper");
+        assert!(serde_json::from_slice::<AuthorFileV2>(&bytes)
+            .unwrap()
+            .has_vscode_pair());
+        store.persist(root.path()).unwrap();
+        let startup = load_startup_snapshot(root.path());
+        assert_eq!(startup.selected, copy);
+        let startup = serde_json::to_value(startup).unwrap();
+        assert_eq!(startup["themes"].as_array().unwrap().len(), 1);
+        assert_eq!(startup["themes"][0]["recipe"]["modes"], "both");
     }
 
     #[test]

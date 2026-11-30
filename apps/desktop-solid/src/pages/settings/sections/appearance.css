@@ -5,7 +5,7 @@
  *        data-drafting), -stage-scene, -palette, -wells, -shape, -choice, -shelf, -shelf-head,
  *        -tune (data-open), -tune-head, -tune-toggle, -tune-body, -knob (data-wide), -knob-label,
  *        -knob-row; prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
- *        prefs-theme-frame, -check, -caption, -name, -source, -more, prefs-theme-drop,
+ *        prefs-theme-frame, -check, -caption, -name, -source, -more,
  *        prefs-theme-preview
  * Miniature parts (data-part): window, titlebar, rail, board, head, play, cards, card (data-art),
  *        controls, field, segmented, slider, switch, button, progress
@@ -25,8 +25,9 @@
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     grid-template-areas:
       'studio shelf'
-      'tune shelf';
-    grid-template-rows: auto 1fr;
+      'tune shelf'
+      'window shelf';
+    grid-template-rows: auto auto 1fr;
     align-items: start;
     gap: var(--vesta-space-6) var(--vesta-space-8, 32px);
   }
@@ -37,7 +38,8 @@
       grid-template-areas:
         'studio'
         'shelf'
-        'tune';
+        'tune'
+        'window';
       grid-template-rows: none;
     }
   }
@@ -138,12 +140,24 @@
   }
 
   :where([data-vesta='prefs-themes']) {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
     gap: var(--vesta-space-4) var(--vesta-space-3);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  :where([data-vesta='prefs-themes'][data-drop-active])::after {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    inset: -6px;
+    border: var(--vesta-border-width) dashed var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-container);
+    background: color-mix(in oklab, var(--vesta-color-accent) 8%, transparent);
+    pointer-events: none;
   }
 
   :where([data-vesta='prefs-themes'] > li) {
@@ -238,26 +252,31 @@
     padding-inline: 2px;
   }
 
-  :where([data-vesta='prefs-theme-name'], [data-vesta='prefs-theme-source']) {
+  :where([data-vesta='prefs-theme-name']) {
     min-inline-size: 0;
-    overflow: clip visible;
+    overflow: hidden;
+  }
+
+  :where([data-vesta='prefs-theme-name'] > span) {
+    min-inline-size: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   :where([data-vesta='prefs-theme-name']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
     font-weight: var(--vesta-weight-semibold);
   }
 
   :where([data-vesta='prefs-theme-source']) {
+    flex: none;
+    inline-size: var(--vesta-size-icon-sm);
+    block-size: var(--vesta-size-icon-sm);
     color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-xs);
-  }
-
-  :where([data-vesta='prefs-theme-source'] svg) {
-    display: inline-block;
-    margin-inline-end: var(--vesta-space-1);
-    vertical-align: text-bottom;
+    overflow: visible;
   }
 
   :where([data-vesta='theme-package-choices']) {
@@ -297,10 +316,21 @@
     padding: 0;
   }
 
-  :where([data-vesta='theme-package-choices'] li, [data-vesta='theme-package-choices'] li button) {
+  :where([data-vesta='theme-package-choices'] li) {
+    display: flex;
+    gap: var(--vesta-space-1);
+    max-inline-size: 100%;
+  }
+
+  :where([data-vesta='theme-package-choices'] li button) {
     max-inline-size: 100%;
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+
+  :where([data-vesta='theme-package-choices'] li button[aria-pressed='true']) {
+    background: var(--vesta-color-selected, var(--vesta-color-accent));
+    color: var(--vesta-color-selected-text, var(--vesta-color-on-accent));
   }
 
   :where([data-vesta='prefs-theme'][aria-pressed='true'] [data-vesta='prefs-theme-name']) {
@@ -322,34 +352,6 @@
   :where([data-vesta='prefs-theme-item']:hover, [data-vesta='prefs-theme-item']:has(:focus-visible)) [data-vesta='prefs-theme-more'],
   :where([data-vesta='prefs-theme-more']:has([data-expanded])) {
     opacity: 1;
-  }
-
-  :where([data-vesta='prefs-theme-drop']) {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: var(--vesta-space-1);
-    inline-size: 100%;
-    aspect-ratio: 16 / 10;
-    padding: var(--vesta-space-2);
-    border: calc(var(--vesta-border-width) * 1.5) dashed var(--vesta-color-border-strong);
-    border-radius: var(--vesta-radius-lg);
-    background: none;
-    color: var(--vesta-color-text-muted);
-    font: inherit;
-    font-size: var(--vesta-text-sm);
-    text-align: center;
-    cursor: default;
-  }
-
-  :where([data-vesta='prefs-theme-drop']:hover) {
-    background: var(--vesta-color-fill);
-    color: var(--vesta-color-text);
-  }
-
-  :where([data-vesta='prefs-theme-drop'] small) {
-    color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-xs);
   }
 
   /* Fine tune drawer */
@@ -391,6 +393,16 @@
     gap: var(--vesta-space-5) var(--vesta-space-6);
     padding-block: var(--vesta-space-3) var(--vesta-space-2);
     animation: appearance-tune-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
+  }
+
+  /* The window effect: the launcher's own setting, below the theme's Fine tune. */
+  :where([data-vesta='appearance-window']) {
+    grid-area: window;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: var(--vesta-space-5) var(--vesta-space-6);
+    padding-block-start: var(--vesta-space-4);
+    border-block-start: 1px solid var(--vesta-color-border);
   }
 
   @keyframes appearance-tune-in {
@@ -532,11 +544,9 @@
     z-index: 1;
     pointer-events: none;
     --mini-edge: var(--vesta-frame-edge, transparent);
-    background:
-      radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - 1.25px), var(--mini-edge) calc(var(--mini-fillet) - 0.75px), var(--mini-edge) calc(var(--mini-fillet) - 0.25px), transparent var(--mini-fillet))
-        0 0 / var(--mini-fillet) var(--mini-fillet) no-repeat,
-      linear-gradient(var(--mini-edge), var(--mini-edge)) var(--mini-fillet) 0 / 100% 1px no-repeat,
-      linear-gradient(var(--mini-edge), var(--mini-edge)) 0 var(--mini-fillet) / 1px 100% no-repeat;
+    box-sizing: border-box;
+    border: calc(var(--vesta-border-width) / var(--mini-scale, 1)) solid var(--mini-edge);
+    border-radius: var(--mini-fillet);
   }
 
   :where([data-part='rail']) > i {

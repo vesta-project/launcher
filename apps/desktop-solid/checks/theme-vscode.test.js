@@ -31,3 +31,12 @@ test('the Rust-mapped VS Code fixture clamps supplied text colors', () => {
   expect(contrast(roles.track, roles.board)).toBeGreaterThanOrEqual(1.4);
   expect(contrast(roles.line, roles.board)).toBeGreaterThanOrEqual(1.4);
 });
+
+test('loader text stays readable when a mapped track uses the palette ink', () => {
+  const ink = '#ffffff';
+  const { roles, tokens } = resolveThemeRecipe({
+    ...theme, colors: { ...theme.colors, ink }, roles: { ...theme.roles, track: ink },
+  });
+  expect(roles.track).toBe('#ffffff');
+  expect(contrast(tokens['--vesta-color-track-text'], roles.track)).toBeGreaterThanOrEqual(4.5);
+});

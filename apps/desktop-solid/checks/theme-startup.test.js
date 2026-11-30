@@ -108,6 +108,36 @@ test('hidden startup waits for the canonical custom sheet before presenting; ref
   } finally {mounted?.dispose();environment.restore();}
 });
 
+test('the native boot projection applies a paired scheme while the library request is pending', async () => {
+  const environment = dom();
+  let mounted;
+  try {
+    const builtIn = { mode: 'light' };
+    const theme = {
+      source: 'vscode', contractVersion: 2, id: 'paired', name: 'Paper', css: '',
+      recipe: {
+        modes: 'both', defaultMode: 'dark',
+        colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
+        light: { colors: { frame: '#fed', paper: '#fff', ink: '#222' } },
+      },
+    };
+    window.__VESTA_BOOTSTRAP__ = { appearance: { revision: 1, builtIn, selected: theme.id, themes: [theme] } };
+    const runtime = await harness(true);
+    mounted = runtime.mount();
+    await mounted.ready;
+    await tick(runtime);
+    expect(runtime.authorThemesReady()).toBe(false);
+    expect(runtime.probe.reads).toHaveLength(1);
+    expect(runtime.probe.presented?.author).toBe(theme.id);
+    expect(environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent)
+      .toContain('--vesta-color-frame: #fed;');
+    runtime.probe.reads[0].reject(new Error('offline'));
+    await tick(runtime);
+    expect(runtime.probe.toasts).toHaveLength(0);
+    expect(document.documentElement.dataset.vestaAuthorTheme).toBe(theme.id);
+  } finally { mounted?.dispose(); environment.restore(); }
+});
+
 test('failed initial load presents the fallback instead of leaving the window hidden', async () => {
   const environment=dom(),runtime=await harness();let mounted;
   try {

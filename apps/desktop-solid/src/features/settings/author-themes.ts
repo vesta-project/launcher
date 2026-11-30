@@ -11,8 +11,12 @@ import { themePresets, type ThemeValues } from './theme-model';
 import { portableTheme, type PortableTheme } from './theme-export';
 import { showThemePreviewPrompt } from './theme-preview-prompt';
 import type { ThemeRecipe } from './theme-roles';
+import type { ThemeTweaks } from './theme-tweaks';
 
 export const authorThemesAvailable = typeof window !== 'undefined' && isTauri();
+export const startupAppearance = authorThemesAvailable
+  ? (window as Window & { __VESTA_BOOTSTRAP__?: { appearance?: AppearanceSnapshot | null } }).__VESTA_BOOTSTRAP__?.appearance ?? undefined
+  : undefined;
 export const [appearanceSnapshot, setAppearanceSnapshot] = createSignal<AppearanceSnapshot | undefined>(undefined, { name: 'appearanceSnapshot' });
 export const [authorThemePreview, setAuthorThemePreview] = createSignal<AuthorThemePreview | undefined>(undefined, { name: 'authorThemePreview' });
 export const [authorThemesReady, setAuthorThemesReady] = createSignal(false, { name: 'authorThemesReady' });
@@ -94,7 +98,9 @@ export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
   } catch (error) {
     if (started === request) {
       setAuthorThemesError(String(error));
-      if (!untrack(appearanceSnapshot)) reportStartupFailure();
+      if (!untrack(appearanceSnapshot) && (!startupAppearance || startupAppearance.failedTheme)) {
+        reportStartupFailure(startupAppearance?.failedTheme);
+      }
       clearLocalPreview();
     }
     throw error;
@@ -262,8 +268,8 @@ export async function importDroppedThemes(paths: string[]) {
   }
 }
 
-export async function importVSCodeThemeChoice(theme: PortableTheme) {
-  const snapshot = await mutate('import_vscode_theme_choice', { theme });
+export async function importVSCodeThemeChoice(theme: PortableTheme, swap: boolean) {
+  const snapshot = await mutate('import_vscode_theme_choice', { theme, swap });
   offerUndo(t('prefs.appearance.theme-applied', { name: theme.name }), snapshot.revision);
 }
 
@@ -318,6 +324,12 @@ export async function paintTheme(recipe: ThemeRecipe) {
   }
   return result.id;
 }
+
+/**
+ * Keep Fine tune choices for an imported or hand-made theme, without a copy. Undefined clears
+ * them (Reset).
+ */
+export const tweakAuthorTheme = (id: string, tweaks: ThemeTweaks | undefined) => mutate('tweak_author_theme', { id, tweaks: tweaks ?? null });
 
 export const renameAuthorTheme =(id: string, name: string) => mutate('rename_author_theme', { id, name });
 

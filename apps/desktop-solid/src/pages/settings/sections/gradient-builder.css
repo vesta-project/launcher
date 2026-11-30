@@ -1,6 +1,10 @@
 /*
- * Gradient builder: a hand-made theme's background, flat or two or three colours.
- * Hooks: gradient-builder (data-on), -head, -strip, -stops, -row
+ * Background builder: one to three colours on a colour wheel (one is the frame itself), the
+ * colours in order beside it, and the harmony and direction under them.
+ * Hooks: gradient-builder (data-stops, data-disabled), -head, -body, -side, -strip, -stops, -stop,
+ *        -swatch, -slot, -row; gradient-wheel, -disc, -links, -dot (data-main, data-selected, data-held)
+ * The wheel, dots and swatches show the theme's own colours (set inline from theme-gradient.ts);
+ * everything round them uses role tokens.
  */
 @layer launcher {
   :where([data-vesta='gradient-builder']) {
@@ -8,6 +12,108 @@
     gap: var(--vesta-space-3);
     padding-block-start: var(--vesta-space-4);
     border-block-start: 1px solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta='gradient-builder'][data-disabled]) :where([data-vesta='gradient-wheel']) {
+    opacity: var(--vesta-opacity-disabled);
+  }
+
+  :where([data-vesta='gradient-builder-body']) {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--vesta-space-5);
+  }
+
+  :where([data-vesta='gradient-builder-side']) {
+    display: grid;
+    gap: var(--vesta-space-3);
+    min-inline-size: 0;
+  }
+
+  @container (max-width: 420px) {
+    :where([data-vesta='gradient-builder-body']) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  :where([data-vesta='gradient-wheel']) {
+    position: relative;
+    padding: var(--vesta-space-2);
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-surface-sunken);
+    box-shadow: var(--vesta-edge-sunken, 0 0 transparent), inset 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
+  }
+
+  /* The wheel is a colour space, so it stays round in every theme. */
+  :where([data-vesta='gradient-wheel-disc']) {
+    position: relative;
+    inline-size: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(closest-side, var(--wheel-centre) 0%, color-mix(in oklab, var(--wheel-centre) 55%, transparent) 30%, transparent 85%),
+      var(--wheel-spectrum);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-text) 12%, transparent);
+    cursor: default;
+    touch-action: none;
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='gradient-wheel-links']) {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='gradient-wheel-links']) :where(polyline) {
+    fill: none;
+    stroke: var(--vesta-color-media-text);
+    stroke-dasharray: 0 7;
+    stroke-linecap: round;
+    stroke-width: 3;
+    vector-effect: non-scaling-stroke;
+  }
+
+  :where([data-vesta='gradient-wheel-dot']) {
+    position: absolute;
+    box-sizing: border-box;
+    inline-size: 20px;
+    block-size: 20px;
+    border: 3px solid var(--vesta-color-media-text);
+    border-radius: var(--vesta-radius-full);
+    background: var(--wheel-dot);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--vesta-color-media-shade) 45%, transparent), var(--vesta-shadow-sm);
+    cursor: default;
+    translate: -50% -50%;
+    transition: box-shadow var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='gradient-wheel-dot'][data-main]) {
+    inline-size: 26px;
+    block-size: 26px;
+  }
+
+  :where([data-vesta='gradient-wheel-dot'][data-selected]) {
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--vesta-color-media-shade) 45%, transparent), 0 0 0 5px color-mix(in oklab, var(--vesta-color-media-text) 30%, transparent);
+  }
+
+  :where([data-vesta='gradient-wheel-dot'][data-held]) {
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--vesta-color-media-shade) 45%, transparent), var(--vesta-shadow-md);
+  }
+
+  :where([data-vesta='gradient-wheel-dot']):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta='gradient-wheel-dot']) {
+      border-color: CanvasText;
+    }
   }
 
   :where([data-vesta='gradient-builder-head']) {
@@ -43,6 +149,14 @@
   :where([data-vesta='gradient-builder-stop']) {
     display: grid;
     justify-items: center;
+    gap: var(--vesta-space-1-5);
+    padding: var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-control);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    cursor: default;
+    font: inherit;
     inline-size: var(--gradient-slot);
     touch-action: pan-y;
     transform: translateX(calc(var(--stop-offset, 0px) + var(--stop-shift, 0) * (var(--gradient-slot) + var(--vesta-space-2))));
@@ -54,8 +168,36 @@
     transition: none;
   }
 
-  :where([data-vesta='gradient-builder-stop'][data-lifted]) :where([data-vesta='colour-picker-well']) {
-    box-shadow: var(--colour-picker-well-edge), var(--vesta-shadow-md);
+  /* The colour itself, in a round well the size of the add and remove slots. */
+  :where([data-vesta='gradient-builder-swatch']) {
+    display: block;
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--stop-colour);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-text) 18%, transparent);
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='gradient-builder-stop'][aria-pressed='true']) {
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='gradient-builder-stop'][aria-pressed='true']) :where([data-vesta='gradient-builder-swatch']) {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-text) 18%, transparent), 0 0 0 2px var(--vesta-color-surface), 0 0 0 4px var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta='gradient-builder-stop'][data-lifted]) :where([data-vesta='gradient-builder-swatch']) {
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-text) 18%, transparent), var(--vesta-shadow-md);
+  }
+
+  :where([data-vesta='gradient-builder-stop']):focus-visible {
+    outline: none;
+  }
+
+  :where([data-vesta='gradient-builder-stop']):focus-visible :where([data-vesta='gradient-builder-swatch']) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset, 2px);
   }
 
   :where([data-vesta='gradient-builder-stops'][data-dragging]) {

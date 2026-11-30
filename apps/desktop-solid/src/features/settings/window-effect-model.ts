@@ -9,6 +9,19 @@ export interface WindowEffectRequest {
 /** Desired/applied identity. The scheme is part of it: a light/dark switch must reapply Mica. */
 export const windowEffectKey = (request: WindowEffectRequest) => `${request.effect}:${request.scheme}`;
 
+/**
+ * How much of the frame tint stays over the window effect, from the app-wide strength (0 to 100).
+ * Native Mica and Acrylic cannot be scaled, so strength thins or thickens the launcher's own frame
+ * tint above them instead: 50 is the original look (1), 100 lets most of the effect through (0.3)
+ * and 0 is nearly solid (1.9, capped at a full tint in CSS). Panels keep their own cover, so text
+ * on them reads the same at every strength.
+ */
+export function windowEffectCover(strength: number): number {
+  const value = Number.isFinite(strength) ? Math.min(100, Math.max(0, strength)) : 50;
+  const cover = value <= 50 ? 1 + ((50 - value) / 50) * 0.9 : 1 - ((value - 50) / 50) * 0.7;
+  return Math.round(cover * 1000) / 1000;
+}
+
 /** The effect actually requested: unsupported, or reduced transparency, falls back to solid. */
 export function resolveWindowEffect(requested: string, supportedEffects: readonly string[], reducedTransparency: boolean): string {
   if (reducedTransparency) return "none";

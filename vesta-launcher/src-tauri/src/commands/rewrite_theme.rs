@@ -1,4 +1,5 @@
 //! Rewrite-only theme storage. Never reads or modifies legacy theme rows.
+use super::author_theme_v2::Lock;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path};
 
@@ -155,6 +156,34 @@ impl Theme {
         ] {
             if *value == before {
                 *value = now;
+            }
+        }
+    }
+
+    /// The tweaks each built-in locks, the same as ThemeDefinition.locks in the frontend
+    /// (checks/theme-runtime.test.js reads this table and compares). Themes not listed lock none.
+    const LOCKS: &[(&str, &[Lock])] = &[("turf", &[Lock::Finish, Lock::Bevel])];
+
+    pub(super) fn locks(id: &str) -> &'static [Lock] {
+        Self::LOCKS
+            .iter()
+            .find(|row| row.0 == id)
+            .map_or(&[], |row| row.1)
+    }
+
+    /// A locked field always keeps the theme's own value, whatever was asked for.
+    pub(super) fn apply_locks(&mut self) {
+        let own = Self::preset(&self.id);
+        for lock in Self::locks(&self.id) {
+            match lock {
+                Lock::Finish => self.material.clone_from(&own.material),
+                Lock::Corners => self.corners.clone_from(&own.corners),
+                Lock::Bevel => self.bevel.clone_from(&own.bevel),
+                Lock::Border => self.border_width = own.border_width,
+                Lock::FrameInset => self.frame_inset = own.frame_inset,
+                Lock::BoardEdgeWidth => self.board_edge_width = own.board_edge_width,
+                Lock::Rail => self.rail.clone_from(&own.rail),
+                Lock::Texture => {}
             }
         }
     }

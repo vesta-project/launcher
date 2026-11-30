@@ -1,16 +1,18 @@
 import { createEffect, createMemo, onCleanup } from "solid-js";
 import { preferredScheme, setThemeSchemeOverride, type SchemePreference } from '../../app/preferences';
-import { authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, shownAppearance, useAuthorThemeSync } from './author-themes';
+import { authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, shownAppearance, startupAppearance, useAuthorThemeSync } from './author-themes';
 import { generatedThemeStyles, selectedAuthorTheme } from './author-theme-model';
 import { setting, themeConfigSelection } from "./config";
 import {
   defaultTheme,
+  lockedValues,
   resolveThemeTokens,
   themeDefinition,
   themeFields,
   type ThemeValues,
 } from "./theme-model";
 import { resolveThemeRecipe, themeModes, type Pattern, type ThemeRecipe } from './theme-roles';
+import { applyBaseTweaks, applyTweaks } from './theme-tweaks';
 import "./theme-runtime.css";
 
 /**
@@ -102,24 +104,30 @@ export function useThemeRuntime() {
   const author = document.createElement('style');
   author.dataset.vestaThemeStyles = 'author';
   document.head.append(grainSheet, generated, author);
+  const appearance = () => shownAppearance() ?? startupAppearance;
   const activeAuthor = createMemo(() => {
-    const snapshot = authorThemePreview()?.candidate ?? shownAppearance();
+    const snapshot = authorThemePreview()?.candidate ?? appearance();
     return selectedAuthorTheme(snapshot);
   }, {
     name: 'activeAuthorTheme',
     // Snapshots are replaced on every refresh; only a different theme is a change.
     equals: (a, b) => a?.id === b?.id && a?.css === b?.css
-      && JSON.stringify(a?.recipe ?? a?.base) === JSON.stringify(b?.recipe ?? b?.base),
+      && JSON.stringify(a?.recipe ?? a?.base) === JSON.stringify(b?.recipe ?? b?.base)
+      && JSON.stringify(a?.tweaks) === JSON.stringify(b?.tweaks),
   });
-  const recipe = () => activeAuthor()?.recipe;
+  // A theme as the person tweaked it (theme-tweaks.ts); the file itself is never changed.
+  const recipe = () => {
+    const entry = activeAuthor();
+    return entry?.recipe && applyTweaks(entry.recipe, entry.tweaks);
+  };
   const theme = createMemo<ThemeValues>(() => {
     const v2 = recipe();
     if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
     const entry = activeAuthor();
-    if (entry?.css && entry.base) return entry.base;
+    if (entry?.css && entry.base) return applyBaseTweaks(entry.base, entry.tweaks, themeDefinition(entry.base.id).locks);
     const trial = authorThemePreview();
     if (trial) return trial.candidate.builtIn;
-    const snapshot = shownAppearance();
+    const snapshot = appearance();
     if (snapshot && (snapshot.failedTheme || snapshot.selected !== themeConfigSelection())) return snapshot.builtIn;
     if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
     return themeFromSettings();
@@ -187,7 +195,8 @@ export function useThemeRuntime() {
       const definition = themeDefinition(theme().id);
       return [
         definition.id,
-        theme().material,
+        // A locked finish is the theme's own, whatever an older save holds (Turf is flat).
+        lockedValues(theme(), definition).material,
         definition.accentChroma.dark === 0 ? "neutral" : "hue",
         definition.stylePack,
       ];
@@ -206,7 +215,7 @@ export function useThemeRuntime() {
   // canonical author sheet, root hooks and scheme have all reached the document.
   // A failed initial read allows the existing fallback UI and theme error to appear.
   createEffect(
-    () => !authorThemesAvailable || authorThemesReady() || authorThemesError() !== undefined,
+    () => !!startupAppearance || !authorThemesAvailable || authorThemesReady() || authorThemesError() !== undefined,
     (settled) => { if (settled) finishStartup(); },
     { name: 'initialThemeReady' },
   );

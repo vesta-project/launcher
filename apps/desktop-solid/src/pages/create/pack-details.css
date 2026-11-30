@@ -4,7 +4,7 @@
     min-inline-size: 0;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
-    background: color-mix(in oklab, var(--vesta-color-surface) 88%, transparent);
+    background: var(--vesta-color-card, var(--vesta-color-surface));
     overflow: hidden;
   }
   :where([data-vesta="install-pack-identity"]) {
@@ -36,8 +36,8 @@
     inline-size: 56px;
     block-size: 56px;
     border-radius: var(--vesta-radius-md);
-    background: var(--vesta-color-fill);
-    color: var(--vesta-color-text-subtle);
+    background: var(--vesta-color-placeholder);
+    color: var(--vesta-color-text);
     overflow: hidden;
   }
   :where([data-vesta="install-pack-art"]) img {

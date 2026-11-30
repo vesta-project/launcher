@@ -60,7 +60,7 @@
     padding: var(--vesta-space-4);
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-md);
-    background: var(--vesta-color-surface);
+    background: var(--vesta-color-card, var(--vesta-color-surface));
   }
   :where([data-vesta="install-section"]) h2 {
     margin: 0 0 var(--vesta-space-4);
@@ -98,7 +98,22 @@
   }
   :where([data-vesta="install-field"]) > label {
     font-size: var(--vesta-text-sm);
-    color: var(--vesta-color-text-muted);
+    color: var(--vesta-color-text);
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-field"]) {
+    --segmented-item-fg: var(--vesta-color-track-text, var(--vesta-color-text));
+    --segmented-item-fg-hover: var(--segmented-item-fg);
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-item"][data-checked]) {
+    --segmented-item-fg-selected: var(--vesta-color-selected-text, var(--vesta-color-raised-ink, var(--vesta-color-text)));
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-thumb"]) {
+    --segmented-thumb-bg: var(--vesta-color-selected, var(--vesta-color-raised));
+    --segmented-thumb-shadow: var(--vesta-edge-selected, inset 0 0 0 var(--vesta-border-width) var(--vesta-color-accent));
+  }
+  :where([data-vesta="install-field"] [data-vesta="software-mark"]) {
+    background: transparent;
+    color: inherit;
   }
   :where([data-vesta="install-version-row"]) {
     display: grid;
@@ -121,7 +136,8 @@
     padding-block: var(--vesta-space-3);
     padding-inline: max(var(--vesta-space-5), calc((100% - var(--install-content-width)) / 2));
     border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
-    background: var(--vesta-color-surface);
+    background: var(--vesta-color-raised);
+    color: var(--vesta-color-raised-ink, var(--vesta-color-text));
   }
   :where([data-vesta="install-error"]) {
     max-inline-size: var(--install-content-width);
@@ -166,6 +182,9 @@
     --field-height: calc(var(--vesta-size-control-md) * 2);
     --field-font-size: var(--vesta-text-xl);
     --field-padding-x: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-identity"]) .install-name-field [data-vesta="field-input"]::placeholder {
+    color: var(--vesta-color-placeholder-ink, var(--vesta-color-text-muted));
   }
 }
 

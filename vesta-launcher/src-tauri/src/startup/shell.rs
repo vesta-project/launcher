@@ -61,15 +61,23 @@ fn build_main_window(
         "Account display snapshot prepared in {:?}",
         snapshot_started.elapsed()
     );
+    let rewrite = app.config().identifier == "com.vesta.launcher.rewrite";
+    let appearance = rewrite
+        .then(crate::commands::author_themes::startup_appearance)
+        .transpose()
+        .unwrap_or_else(|error| {
+            log::warn!("Unable to prepare startup appearance: {error}");
+            None
+        });
     let bootstrap = serde_json::json!({
         "snapshot_id": uuid::Uuid::new_v4().to_string(),
         "os": os,
         "config": config,
         "account_summaries": account_summaries,
+        "appearance": appearance,
     });
     let native_file_drop_probe = native_file_drop_probe_enabled();
-    let native_file_drop_enabled =
-        app.config().identifier == "com.vesta.launcher.rewrite" || native_file_drop_probe;
+    let native_file_drop_enabled = rewrite || native_file_drop_probe;
     let initialization_script = format!(
         "window.__VESTA_OS__ = {os}; window.__VESTA_BOOTSTRAP__ = {bootstrap}; window.__VESTA_NATIVE_FILE_DROP_PROBE__ = {probe};",
         os = serde_json::to_string(os).expect("serialize startup OS"),

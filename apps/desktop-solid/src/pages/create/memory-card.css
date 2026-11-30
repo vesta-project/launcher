@@ -44,7 +44,7 @@
   :where([data-vesta="memory-comparison"]) > div[data-selected] {
     border: var(--vesta-border-width) solid var(--vesta-color-selected-border, color-mix(in oklab, var(--vesta-color-accent) 28%, var(--vesta-color-border)));
     border-radius: var(--vesta-radius-container);
-    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 11%, var(--vesta-color-surface-sunken)));
+    background: var(--vesta-color-selected, var(--vesta-color-raised));
     box-shadow: var(--vesta-edge-selected, none);
     color: var(--vesta-color-selected-text, inherit);
   }
@@ -72,6 +72,9 @@
   :where([data-vesta="memory-comparison"]) button:focus-visible {
     outline: 2px solid var(--vesta-color-focus);
     outline-offset: 3px;
+  }
+  :where([data-vesta="memory-comparison"] > [data-selected]) :where(span, button) {
+    color: inherit;
   }
   :where([data-vesta="memory-controls"]) {
     display: flex;

@@ -1,5 +1,5 @@
 import { defaultTheme, themeFields, themeSettings, THEME_MIRROR_KEY } from "./theme-model";
-import { appearanceSnapshot, persistBuiltInTheme, refreshAuthorThemes } from './author-themes';
+import { appearanceSnapshot, persistBuiltInTheme, refreshAuthorThemes, startupAppearance } from './author-themes';
 import { setLocale, type LocalePreference } from "../../localization";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isEnabled, enable, disable } from "@tauri-apps/plugin-autostart";
@@ -54,6 +54,8 @@ export interface LauncherConfig {
   theme_primary_hue: number;
   theme_style: "glass" | "frosted" | "flat";
   theme_window_effect: string;
+  /** How far the window effect shows through the frame, 0 to 100 (50 is the original look). App-wide. */
+  theme_window_effect_strength: number;
   theme_background_opacity: number;
   theme_translucency: number;
   theme_grain: number;
@@ -118,6 +120,7 @@ export const configDefaults: LauncherConfig = {
   theme_primary_hue: 207,
   theme_style: "glass",
   theme_window_effect: "none",
+  theme_window_effect_strength: 50,
   theme_background_opacity: 100,
   theme_translucency: 60,
   theme_grain: 20,
@@ -231,8 +234,7 @@ function flushMirror() {
 }
 if (hasWindow) window.addEventListener("pagehide", flushMirror);
 
-const initialConfig = { ...configDefaults, ...stored() };
-// Hydrate only the new theme mirror before the shell's first render, including browser previews.
+const initialConfig = { ...configDefaults, ...stored(), ...(startupAppearance && themeSettings(startupAppearance.builtIn)) };
 setScheme(initialConfig.theme);
 const [config, setConfig] = createSignal<LauncherConfig>(initialConfig, { name: "launcherConfig" });
 export { config };
@@ -250,7 +252,7 @@ const fields = createRoot(() =>
 export const setting = <K extends keyof LauncherConfig>(key: K): LauncherConfig[K] => fields[key]();
 
 /** Optimistic edits remain overlaid while serialized, coalesced writes reach Rust. */
-const [themeConfigSelection, setThemeConfigSelection] = createSignal<string>();
+const [themeConfigSelection, setThemeConfigSelection] = createSignal(startupAppearance?.selected);
 export { themeConfigSelection };
 type ThemeEdit = { selection: string | undefined; value: unknown };
 

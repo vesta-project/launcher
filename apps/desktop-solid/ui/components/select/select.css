@@ -84,7 +84,7 @@
   }
 
   :where([data-vesta='select-value'])[data-placeholder-shown] {
-    color: var(--vesta-color-text-subtle);
+    color: var(--vesta-color-placeholder-ink, var(--vesta-color-text-muted));
   }
 
   :where([data-vesta='select-value-text']) {
@@ -127,13 +127,24 @@
     outline: none;
   }
 
-  :where([data-vesta='select-item']) {
+  :where([data-vesta='select-content']) [data-vesta='select-item'] {
     padding-block: var(--vesta-space-1);
+    color: var(--vesta-color-overlay-text);
+    --menu-item-highlight: var(--vesta-color-selected, var(--vesta-color-raised));
+    --menu-item-highlight-fg: var(--vesta-color-selected-text, var(--vesta-color-raised-ink, var(--vesta-color-text)));
   }
 
-  :where([data-vesta='select-item'][data-selected]:not([data-highlighted])) {
-    color: var(--vesta-color-accent-text);
+  :where([data-vesta='select-item'])[data-selected]:not([data-highlighted]) {
+    background: var(--menu-item-highlight);
+    color: var(--menu-item-highlight-fg);
     font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta='select-content']) [data-vesta='select-item'][data-highlighted] {
+    background: var(--menu-item-highlight);
+    color: var(--menu-item-highlight-fg);
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(-1 * var(--vesta-focus-width));
   }
 
   :where([data-vesta='select-item-text']) {
@@ -167,7 +178,13 @@
     line-height: var(--vesta-leading-tight);
   }
 
-  :where([data-vesta='select-item'][data-highlighted] [data-vesta='select-item-description']) {
-    color: color-mix(in oklab, var(--vesta-color-on-accent) 85%, transparent);
+  :where([data-vesta='select-item'])[data-selected],
+  :where([data-vesta='select-item'])[data-highlighted] {
+    --menu-icon-color: currentColor;
+  }
+
+  :where([data-vesta='select-item']):is([data-selected], [data-highlighted])
+    :where([data-vesta='select-item-icon'], [data-vesta='select-item-description']) {
+    color: inherit;
   }
 }

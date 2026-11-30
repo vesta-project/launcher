@@ -165,7 +165,7 @@ test("Turf: flat charcoal, no frame, raised buttons and a green band in a see-th
   expect(tokens["--vesta-edge-raised"]).not.toBe(resolveThemeTokens(themePresets.find((preset) => preset.id === "sorbet").values)["--vesta-edge-raised"]);
 });
 
-test("only Turf ships a style pack, and every pack rule is keyed on it", () => {
+test("only Turf ships a style pack, and every pack rule is keyed on it or on a Turf preview", () => {
   expect(themePresets.filter((preset) => preset.definition.stylePack).map((preset) => [preset.id, preset.definition.stylePack])).toEqual([["turf", "turf"]]);
   const css = readFileSync(resolve(import.meta.dir, "../src/styles/packs/turf.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   expect(css).toContain("@layer theme.pack {");
@@ -183,7 +183,21 @@ test("only Turf ships a style pack, and every pack rule is keyed on it", () => {
   };
   const selectors = [...css.matchAll(/([^{};]+)\{[^{}]*;[^{}]*\}/g)].flatMap((match) => topLevel(match[1]));
   expect(selectors.length).toBeGreaterThan(20);
-  for (const selector of selectors) expect([selector, /^(html)?\[data-vesta-style-pack='turf'\]/.test(selector)]).toEqual([selector, true]);
+  // The Appearance previews (stage and shelf tile) carry their own key, so a Turf tile shows Turf
+  // whatever theme is applied; nothing else is reached.
+  const preview = ":is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack]))";
+  const keyed = (selector) => /^(html)?\[data-vesta-style-pack='turf'\]/.test(selector)
+    || selector === "[data-style-pack='turf']" || selector.startsWith(preview + " [data-part=");
+  for (const selector of selectors) expect([selector, keyed(selector)]).toEqual([selector, true]);
+  expect(selectors.filter((selector) => selector.startsWith(preview)).length).toBeGreaterThan(6);
+});
+
+test("the native lock table matches the built-in definitions", () => {
+  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const table = source.match(/const LOCKS: &\[\(&str, &\[Lock\]\)\] = &\[([^;]*)\];/)?.[1] ?? "";
+  const native = [...table.matchAll(/\("(\w+)", &\[([^\]]*)\]\)/g)].map(([, id, locks]) =>
+    [id, locks.match(/Lock::(\w+)/g).map((lock) => lock.slice(6, 7).toLowerCase() + lock.slice(7))]);
+  expect(native).toEqual(themePresets.filter((preset) => preset.definition.locks?.length).map((preset) => [preset.id, [...preset.definition.locks]]));
 });
 
 test("the native presets match the built-in definitions", () => {

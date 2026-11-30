@@ -1,7 +1,7 @@
 //! Single revision authority for built-in settings, library and confirmed selection.
 use super::{
     author_css,
-    author_theme_v2::AuthorFileV2,
+    author_theme_v2::{AuthorFileV2, Lock, Tweaks},
     rewrite_theme::{self, Theme},
 };
 use serde::{Deserialize, Serialize};
@@ -91,6 +91,7 @@ impl AuthorFile {
             base,
             recipe,
             css,
+            tweaks: Tweaks::default(),
         })
     }
 
@@ -133,6 +134,10 @@ pub struct Entry {
     id: String,
     #[serde(flatten)]
     theme: LibraryTheme,
+    /// The person's Fine tune choices for this theme, kept beside its file (theme-tweaks.ts).
+    /// Built-ins and their v1 copies keep theirs in their own values instead.
+    #[serde(default, skip_serializing_if = "Tweaks::is_empty")]
+    tweaks: Tweaks,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -208,6 +213,15 @@ impl Entry {
         }
     }
 
+    /// Tweaks the theme locks: a v2 file's own, or a v1 file's built-in base's.
+    fn locks(&self) -> Vec<Lock> {
+        match self.file() {
+            Some(AuthorFile::V2(file)) => file.locks.clone(),
+            Some(AuthorFile::V1(file)) => Theme::locks(&file.base.id).to_vec(),
+            None => Vec::new(),
+        }
+    }
+
     fn snapshot(&self) -> Result<LibraryItem, String> {
         let (source, origin) = match &self.theme {
             LibraryTheme::Builtin { fine_tune } => {
@@ -236,12 +250,17 @@ impl Entry {
                     base: Some(copy.base.clone()),
                     recipe: None,
                     css: String::new(),
+                    tweaks: Tweaks::default(),
                 }
             }
-            _ => self
-                .file()
-                .ok_or("Missing theme document")?
-                .imported(&self.id)?,
+            _ => {
+                let mut theme = self
+                    .file()
+                    .ok_or("Missing theme document")?
+                    .imported(&self.id)?;
+                theme.tweaks = self.tweaks.clone().without(&self.locks());
+                theme
+            }
         };
         Ok(LibraryItem::Custom {
             source,
@@ -291,6 +310,8 @@ pub struct ImportedTheme {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipe: Option<AuthorFileV2>,
     pub css: String,
+    #[serde(skip_serializing_if = "Tweaks::is_empty")]
+    pub tweaks: Tweaks,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -443,6 +464,7 @@ impl Store {
         self.themes.push(Entry {
             id: fine_tune.id.clone(),
             theme: LibraryTheme::Builtin { fine_tune },
+            tweaks: Tweaks::default(),
         });
     }
 
@@ -474,6 +496,7 @@ impl Store {
                 theme: LibraryTheme::File {
                     document: entry.source,
                 },
+                tweaks: Tweaks::default(),
             }));
         state.migrate_presets();
         Ok(state)
@@ -700,8 +723,27 @@ impl Store {
         self.themes.push(Entry {
             id: id.clone(),
             theme,
+            tweaks: Tweaks::default(),
         });
         Ok(id)
+    }
+
+    /// Keep the person's Fine tune choices for a theme without making a copy of it. Locked
+    /// tweaks are refused. Built-ins and their v1 copies keep theirs in update_builtin.
+    pub fn tweak(&mut self, id: &str, tweaks: Tweaks) -> Result<(), String> {
+        tweaks.validate()?;
+        let entry = self.entry(id)?;
+        if entry.file().is_none() {
+            return Err("This theme has its own appearance settings".into());
+        }
+        let locks = entry.locks();
+        if tweaks.clone().without(&locks) != tweaks {
+            return Err("This theme does not allow that change".into());
+        }
+        if let Some(entry) = self.themes.iter_mut().find(|entry| entry.id == id) {
+            entry.tweaks = tweaks;
+        }
+        Ok(())
     }
 
     pub fn import(&mut self, contents: &str) -> Result<(), String> {
@@ -799,10 +841,19 @@ impl Store {
         validate_name(name)?;
         let name = format!("My {}", name.trim().chars().take(125).collect::<String>());
         document.rename(name);
-        self.add(LibraryTheme::Remix {
+        // A copy looks like the theme it was made from, tweaks included.
+        let tweaks = self
+            .entry(id)
+            .map(|entry| entry.tweaks.clone())
+            .unwrap_or_default();
+        let created = self.add(LibraryTheme::Remix {
             origin: id.to_owned(),
             document,
-        })
+        })?;
+        if let Some(entry) = self.themes.iter_mut().find(|entry| entry.id == created) {
+            entry.tweaks = tweaks;
+        }
+        Ok(created)
     }
 
     /// Paint a theme with a v2 recipe. A remix is repainted in place; anything else
@@ -874,8 +925,13 @@ impl Store {
         self.has_css(id)?;
         let entry = self.entry(id).ok();
         let file = entry.and_then(Entry::file);
+        // A file leaves as it looks: the person's tweaks are written into it.
         let mut theme = match file {
-            Some(AuthorFile::V2(file)) => file.clone(),
+            Some(AuthorFile::V2(file)) => file.clone().with_tweaks(
+                &entry
+                    .map(|entry| entry.tweaks.clone().without(&entry.locks()))
+                    .unwrap_or_default(),
+            ),
             _ => portable.ok_or("Missing portable theme colors")?,
         };
         if let Some(name) = entry.and_then(Entry::name) {
@@ -922,7 +978,9 @@ impl Store {
             }
             fields.insert(key, value);
         }
-        let theme: Theme = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        let mut theme: Theme = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        // A locked field always keeps the theme's own value (Turf's finish and bevel).
+        theme.apply_locks();
         theme.validate()?;
         if builtin {
             self.retain_builtin(theme);
@@ -966,8 +1024,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Stri
 }
 
 pub fn load_snapshot(root: &Path) -> AppearanceSnapshot {
+    load_appearance(root, false)
+}
+
+pub(super) fn load_startup_snapshot(root: &Path) -> AppearanceSnapshot {
+    load_appearance(root, true)
+}
+
+fn load_appearance(root: &Path, selected_only: bool) -> AppearanceSnapshot {
     match Store::read(root) {
-        Ok(store) => store.snapshot(),
+        Ok(mut store) => {
+            if selected_only {
+                store.themes.retain(|theme| theme.id == store.selected);
+            }
+            store.snapshot()
+        }
         Err(error) => {
             let mut snapshot = Store::fresh().snapshot();
             snapshot.warning = Some(error);
@@ -1160,7 +1231,8 @@ mod tests {
                 serde_json::json!({"edge-raised":"inset 0 0 2px #000"}),
             ),
             ("light", serde_json::json!({"colors":{"frame":"#1234"}})),
-            ("background", serde_json::json!({"stops":["#123"]})),
+            // One colour is a solid background now; none is still invalid.
+            ("background", serde_json::json!({"stops":[]})),
             (
                 "background",
                 serde_json::json!({"stops":["#123","#456","#789","#abc"]}),
@@ -1181,10 +1253,7 @@ mod tests {
                 "background",
                 serde_json::json!({"stops":["#123","#456"],"image":"x.png"}),
             ),
-            (
-                "light",
-                serde_json::json!({"background":{"stops":["#123"]}}),
-            ),
+            ("light", serde_json::json!({"background":{"stops":[]}})),
             (
                 "fonts",
                 serde_json::json!({"ui":"https://example.invalid/font"}),
@@ -1660,5 +1729,133 @@ mod tests {
             .unwrap()
             .validate()
             .is_err());
+    }
+
+    fn tweak(value: serde_json::Value) -> Tweaks {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn tweaks_stay_beside_the_file_without_a_copy_and_locks_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        s.import(
+            &serde_json::json!({
+                "type": "vesta-theme", "formatVersion": 2, "name": "Locked",
+                "colors": { "frame": "#101418", "paper": "#161b20", "ink": "#e8eef2", "accent": "#3aa0c8" },
+                "finish": "flat", "shape": { "bevel": "classic", "frameInset": 4 },
+                "locks": ["finish", "bevel"]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let id = s.themes.last().unwrap().id.clone();
+        let before = serde_json::to_string(s.entry(&id).unwrap().file().unwrap()).unwrap();
+        s.tweak(
+            &id,
+            tweak(serde_json::json!({ "frameInset": 20, "rail": "content", "texture": "grain" })),
+        )
+        .unwrap();
+        assert_eq!(s.custom_count(), 1, "a tweak never makes a copy");
+        assert_eq!(
+            before,
+            serde_json::to_string(s.entry(&id).unwrap().file().unwrap()).unwrap()
+        );
+        assert!(s
+            .tweak(&id, tweak(serde_json::json!({ "finish": "glass" })))
+            .is_err());
+        assert!(s
+            .tweak(&id, tweak(serde_json::json!({ "bevel": "pixel" })))
+            .is_err());
+        assert!(s
+            .tweak(&id, tweak(serde_json::json!({ "frameInset": 40 })))
+            .is_err());
+        assert!(serde_json::from_value::<Tweaks>(serde_json::json!({ "hue": 3 })).is_err());
+        assert!(s
+            .tweak("vesta", tweak(serde_json::json!({ "frameInset": 2 })))
+            .is_err());
+
+        // Saved and read back; the snapshot carries them for the page.
+        s.persist(root.path()).unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        let item = s.snapshot().themes.into_iter().find_map(|item| match item {
+            LibraryItem::Custom { theme, .. } if theme.id == id => Some(theme),
+            _ => None,
+        });
+        assert_eq!(
+            item.unwrap().tweaks,
+            tweak(serde_json::json!({ "frameInset": 20, "rail": "content", "texture": "grain" }))
+        );
+
+        // A copy looks like the theme it came from; an export is written as it looks.
+        let copy = s.remix(&id, None).unwrap();
+        assert_eq!(s.entry(&copy).unwrap().tweaks, s.entry(&id).unwrap().tweaks);
+        let (_, bytes) = s.export(&id, None).unwrap();
+        let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(exported["shape"]["frameInset"], 20.0);
+        assert_eq!(exported["shape"]["rail"], "content");
+        assert_eq!(exported["shape"]["bevel"], "classic");
+        assert_eq!(exported["roles"]["frame-pattern"], "grain");
+        assert_eq!(exported["locks"], serde_json::json!(["finish", "bevel"]));
+
+        // Painting a remix keeps its tweaks apart; Reset clears them.
+        let painted = s.paint(&copy, recipe("#e9a23b"), None).unwrap();
+        assert_eq!(painted, copy);
+        assert!(!s.entry(&copy).unwrap().tweaks.is_empty());
+        s.tweak(&copy, Tweaks::default()).unwrap();
+        assert!(s.entry(&copy).unwrap().tweaks.is_empty());
+        s.persist(root.path()).unwrap();
+        assert!(load_snapshot(root.path()).warning.is_none());
+    }
+
+    #[test]
+    fn one_colour_backgrounds_load_and_unknown_locks_are_rejected() {
+        let file = |extra: serde_json::Value| {
+            let mut value = serde_json::json!({
+                "type": "vesta-theme", "formatVersion": 2, "name": "Solid",
+                "colors": { "frame": "#101418", "paper": "#161b20", "ink": "#e8eef2", "accent": "#3aa0c8" }
+            });
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            parse_author_source(&value.to_string()).and_then(|file| file.validate().map(|_| file))
+        };
+        assert!(file(serde_json::json!({ "background": { "stops": ["#123"] } })).is_ok());
+        assert!(file(serde_json::json!({ "background": { "stops": [] } })).is_err());
+        assert!(file(
+            serde_json::json!({ "background": { "stops": ["#123", "#234", "#345", "#456"] } })
+        )
+        .is_err());
+        assert!(file(serde_json::json!({ "locks": ["frameInset", "texture"] })).is_ok());
+        assert!(file(serde_json::json!({ "locks": ["hue"] })).is_err());
+    }
+
+    #[test]
+    fn turf_keeps_its_own_finish_and_bevel_whatever_is_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        s.select("turf").unwrap();
+        s.update_builtin(HashMap::from([
+            ("material".into(), serde_json::json!("glass")),
+            ("bevel".into(), serde_json::json!("pixel")),
+            ("frameInset".into(), serde_json::json!(12)),
+        ]))
+        .unwrap();
+        let turf = serde_json::to_value(s.snapshot().built_in).unwrap();
+        assert_eq!(turf["material"], "flat");
+        assert_eq!(turf["bevel"], "auto");
+        assert_eq!(turf["frameInset"], 12.0);
+        // Other built-ins lock nothing.
+        s.select("vesta").unwrap();
+        s.update_builtin(HashMap::from([(
+            "material".into(),
+            serde_json::json!("flat"),
+        )]))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(s.snapshot().built_in).unwrap()["material"],
+            "flat"
+        );
     }
 }

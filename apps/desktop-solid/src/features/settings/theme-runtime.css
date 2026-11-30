@@ -15,13 +15,17 @@
     --vesta-bg-strength: 1.25;
   }
 
-  /* Native window effect: the canvas lets it show through, unless the material is flat. */
+  /*
+   * Native window effect: the canvas lets it show through, unless the material is flat. The
+   * app-wide effect strength scales the frame tint (--vesta-window-effect-cover, window-effects.ts):
+   * 1 is the original look, less lets more of the effect through.
+   */
   :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat'])) {
-    --vesta-canvas-alpha: var(--vesta-theme-canvas-opacity, 100%);
+    --vesta-canvas-alpha: min(100%, var(--vesta-theme-canvas-opacity, 100%) * var(--vesta-window-effect-cover, 1));
   }
   /* Light Mica is bright: the light frame tint is a little denser so labels keep their contrast. */
   :where(:root[data-vesta-scheme='light'][data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat'])) {
-    --vesta-canvas-alpha: var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%));
+    --vesta-canvas-alpha: min(100%, var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%)) * var(--vesta-window-effect-cover, 1));
   }
   /*
    * Effect reveal (applied effect, non-flat, built-in theme): background artwork is painted over the

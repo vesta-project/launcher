@@ -77,6 +77,10 @@ pub struct AuthorFileV2 {
         skip_serializing_if = "Option::is_none"
     )]
     background: Option<Background>,
+    /// Personal tweaks this theme does not allow (theme-tweaks.ts): the Appearance page hides
+    /// them and the store refuses them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) locks: Vec<Lock>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -109,8 +113,8 @@ struct Variant {
     background: Option<Background>,
 }
 
-/// A hand-made gradient behind the frame: two or three hex stops, an angle and how the stops
-/// were picked (the Appearance page re-derives followers from the first stop).
+/// A hand-made background behind the frame: one to three hex stops (one is a solid colour), an
+/// angle and how the stops were picked (the Appearance page re-derives followers from the first).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Background {
@@ -131,8 +135,8 @@ struct Background {
 
 impl Background {
     fn validate(&self) -> Result<(), String> {
-        if !(2..=3).contains(&self.stops.len()) || !self.stops.iter().all(|stop| is_hex(stop)) {
-            return Err("Theme background needs two or three #RGB or #RRGGBB stops".into());
+        if !(1..=3).contains(&self.stops.len()) || !self.stops.iter().all(|stop| is_hex(stop)) {
+            return Err("Theme background needs one to three #RGB or #RRGGBB stops".into());
         }
         if self
             .angle
@@ -160,6 +164,112 @@ preset!(Bevel: Flat, Soft, Classic, Pixel, None);
 preset!(Rail: Transparent, Solid, Content);
 preset!(Font: System, Tahoma);
 preset!(Harmony: Free, Close, Opposite, Spread);
+preset!(Pattern: None, Grain, Tiles);
+
+/// A personal tweak a theme can lock. The same names as ThemeTweaks in theme-tweaks.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Lock {
+    Finish,
+    Corners,
+    Bevel,
+    Border,
+    FrameInset,
+    BoardEdgeWidth,
+    Rail,
+    Texture,
+}
+
+/// Fine tune choices kept beside a theme's file, never written into it (theme-tweaks.ts).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Tweaks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finish: Option<Finish>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    corners: Option<Corners>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bevel: Option<Bevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    border: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    frame_inset: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    board_edge_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rail: Option<Rail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    texture: Option<Pattern>,
+}
+
+impl Tweaks {
+    pub(super) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub(super) fn validate(&self) -> Result<(), String> {
+        for (value, max) in [
+            (self.border, 3.),
+            (self.frame_inset, 32.),
+            (self.board_edge_width, 3.),
+        ] {
+            if value.is_some_and(|v| !v.is_finite() || !(0. ..=max).contains(&v)) {
+                return Err("Theme tweak outside supported range".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Write the tweaks into a file's own fields (export).
+    pub(super) fn bake(&self, file: &mut AuthorFileV2) {
+        if self.is_empty() {
+            return;
+        }
+        if self.finish.is_some() {
+            file.finish = self.finish;
+        }
+        let shape = file.shape.get_or_insert(Shape {
+            corners: None,
+            bevel: None,
+            border: None,
+            focus_width: None,
+            frame_inset: None,
+            board_edge_width: None,
+            rail: None,
+        });
+        shape.corners = self.corners.or(shape.corners);
+        shape.bevel = self.bevel.or(shape.bevel);
+        shape.border = self.border.or(shape.border);
+        shape.frame_inset = self.frame_inset.or(shape.frame_inset);
+        shape.board_edge_width = self.board_edge_width.or(shape.board_edge_width);
+        shape.rail = self.rail.or(shape.rail);
+        if let Some(texture) = self.texture {
+            let name = match texture {
+                Pattern::None => "none",
+                Pattern::Grain => "grain",
+                Pattern::Tiles => "tiles",
+            };
+            file.roles.insert("frame-pattern".into(), name.into());
+        }
+    }
+
+    /// Drop every tweak the theme locks.
+    pub(super) fn without(mut self, locks: &[Lock]) -> Self {
+        for lock in locks {
+            match lock {
+                Lock::Finish => self.finish = None,
+                Lock::Corners => self.corners = None,
+                Lock::Bevel => self.bevel = None,
+                Lock::Border => self.border = None,
+                Lock::FrameInset => self.frame_inset = None,
+                Lock::BoardEdgeWidth => self.board_edge_width = None,
+                Lock::Rail => self.rail = None,
+                Lock::Texture => self.texture = None,
+            }
+        }
+        self
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -303,6 +413,60 @@ fn validate_roles(roles: &Roles) -> Result<(), String> {
 }
 
 impl AuthorFileV2 {
+    pub(super) fn with_tweaks(mut self, tweaks: &Tweaks) -> Self {
+        tweaks.bake(&mut self);
+        self
+    }
+
+    /// Combine mapped VS Code palettes without inheriting roles across schemes.
+    pub(super) fn vscode_pair(
+        name: String,
+        mut light: Self,
+        mut dark: Self,
+    ) -> Result<Self, String> {
+        let variant = |theme: &mut Self| Variant {
+            colors: BTreeMap::from([
+                ("frame".into(), theme.colors.frame.clone()),
+                ("paper".into(), theme.colors.paper.clone()),
+                ("ink".into(), theme.colors.ink.clone()),
+                ("accent".into(), theme.colors.accent.clone()),
+            ]),
+            roles: std::mem::take(&mut theme.roles),
+            background: None,
+        };
+        dark.light = Some(variant(&mut light));
+        dark.dark = Some(variant(&mut dark));
+        dark.name = name;
+        dark.modes = Some(Modes::Both);
+        dark.default_mode = Some(Mode::Dark);
+        dark.validate()?;
+        Ok(dark)
+    }
+
+    pub(super) fn swap_vscode_variants(&mut self) -> Result<(), String> {
+        if !self.has_vscode_pair() {
+            return Err("This theme does not have two variants to swap".into());
+        }
+        std::mem::swap(&mut self.light, &mut self.dark);
+        // Keep the base colors aligned with the default (dark) variant for export and editing.
+        let dark = self.dark.as_ref().expect("checked paired variants");
+        for (key, color) in [
+            ("frame", &mut self.colors.frame),
+            ("paper", &mut self.colors.paper),
+            ("ink", &mut self.colors.ink),
+            ("accent", &mut self.colors.accent),
+        ] {
+            if let Some(value) = dark.colors.get(key) {
+                color.clone_from(value);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_vscode_pair(&self) -> bool {
+        matches!(self.modes, Some(Modes::Both)) && self.light.is_some() && self.dark.is_some()
+    }
+
     pub(super) fn validate(&self) -> Result<String, String> {
         if self.kind != "vesta-theme" || self.format_version != 2 {
             return Err("Expected vesta-theme formatVersion 2".into());
