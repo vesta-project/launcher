@@ -21,6 +21,10 @@
     min-inline-size: 0;
   }
 
+  :where([data-vesta='progress']:not([data-tone]), [data-vesta='progress'][data-tone='accent']) {
+    --progress-fill-bg: var(--vesta-color-progress, var(--tone-solid));
+  }
+
   :where([data-vesta='progress'][data-size='sm']) {
     --progress-height: 3px;
   }

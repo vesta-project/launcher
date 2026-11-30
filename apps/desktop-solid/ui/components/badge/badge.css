@@ -66,6 +66,11 @@
     --badge-fg: var(--tone-on-solid);
   }
 
+  :where([data-vesta='badge'][data-variant='solid'][data-tone='accent']) {
+    --badge-bg: var(--vesta-color-badge, var(--tone-solid));
+    --badge-fg: var(--vesta-color-badge-ink, var(--tone-on-solid));
+  }
+
   :where([data-vesta='badge'][data-variant='outline']) {
     --badge-bg: transparent;
     --badge-border-color: var(--tone-border);

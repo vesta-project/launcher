@@ -709,6 +709,19 @@ impl Store {
             return Err("Theme file exceeds 256 KiB".into());
         }
         let document = parse_author_source(contents)?;
+        self.add_import(document, false)?;
+        Ok(())
+    }
+
+    pub(super) fn import_vscode(&mut self, recipe: AuthorFileV2) -> Result<(), String> {
+        if recipe.css.is_some() {
+            return Err("VS Code themes must contain only colors".into());
+        }
+        let id = self.add_import(AuthorFile::V2(recipe), true)?;
+        self.select(&id)
+    }
+
+    fn add_import(&mut self, document: AuthorFile, vscode: bool) -> Result<String, String> {
         document.validate()?;
         if self.themes.iter().any(|entry| {
             matches!(&entry.theme,
@@ -717,8 +730,11 @@ impl Store {
         }) {
             return Err("This theme is already imported".into());
         }
-        self.add(LibraryTheme::File { document })?;
-        Ok(())
+        self.add(if vscode {
+            LibraryTheme::Vscode { document }
+        } else {
+            LibraryTheme::File { document }
+        })
     }
 
     pub fn select(&mut self, id: &str) -> Result<(), String> {

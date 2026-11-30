@@ -1524,6 +1524,7 @@ export const messageIds = [
   "prefs.appearance.imported-success",
   "prefs.appearance.drop-tile",
   "prefs.appearance.drop-tile-hint",
+  "prefs.appearance.choose-package-theme",
   "prefs.appearance.drop-theme",
   "prefs.appearance.source-builtin",
   "prefs.appearance.source-file",

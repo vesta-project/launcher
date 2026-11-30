@@ -476,6 +476,7 @@ pub fn run(context: tauri::Context) {
             commands::author_themes::import_author_theme,
             commands::author_themes::remove_author_theme,
             commands::author_themes::import_dropped_author_themes,
+            commands::author_themes::import_vscode_theme_choice,
             commands::author_themes::select_author_theme,
             commands::author_themes::undo_author_theme_change,
             commands::author_themes::remix_author_theme,

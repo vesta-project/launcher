@@ -24,7 +24,7 @@
     --field-icon-size: var(--vesta-size-icon-md);
     --field-bg: var(--vesta-color-well);
     --field-fg: var(--vesta-color-text);
-    --field-border-color: var(--vesta-color-border);
+    --field-border-color: var(--vesta-color-well-line, var(--vesta-color-border));
     --field-border-color-hover: var(--vesta-color-border-strong);
 
     display: flex;
@@ -106,7 +106,7 @@
   }
 
   :where([data-vesta='field-input'])::placeholder {
-    color: var(--vesta-color-text-subtle);
+    color: var(--vesta-color-placeholder-ink, var(--vesta-color-text-subtle));
   }
 
   :where([data-vesta='field-icon']) {

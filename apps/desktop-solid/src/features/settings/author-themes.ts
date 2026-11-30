@@ -4,11 +4,11 @@ import { toast } from '@vesta/ui';
 import { createSignal, onSettled, untrack } from 'solid-js';
 import { t } from '../../localization';
 import {
-  builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance, MAX_THEME_FILE_BYTES,
+  builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance,
   type AppearanceSnapshot, type AuthorThemePreview,
 } from './author-theme-model';
 import { themePresets, type ThemeValues } from './theme-model';
-import { portableTheme } from './theme-export';
+import { portableTheme, type PortableTheme } from './theme-export';
 import { showThemePreviewPrompt } from './theme-preview-prompt';
 import type { ThemeRecipe } from './theme-roles';
 
@@ -220,13 +220,52 @@ export async function useDefaultTheme() {
   }
 }
 
-export async function importAuthorTheme(file: File) {
-  if (file.size > MAX_THEME_FILE_BYTES) throw new Error(t('prefs.appearance.import-too-large'));
-  const contents = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-  return mutate('import_author_theme', { contents });
+export const themeFileExtensions = ['vestatheme', 'css', 'json', 'jsonc', 'vsix'];
+
+export interface ThemePackageChoices {
+  filename: string;
+  themes: PortableTheme[];
 }
 
-export const importDroppedThemes = (paths: string[]) => mutate('import_dropped_author_themes', { paths });
+interface ThemeImportResult {
+  snapshot: AppearanceSnapshot | null;
+  applied: string | null;
+  packages: ThemePackageChoices[];
+}
+
+export async function pickAuthorTheme() {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({
+    filters: [{ name: t('prefs.appearance.themes'), extensions: themeFileExtensions }],
+  });
+  return path === null ? undefined : importDroppedThemes([path]);
+}
+
+export async function importDroppedThemes(paths: string[]) {
+  const current = await refreshAuthorThemes();
+  try {
+    const result = await invoke<ThemeImportResult>('import_dropped_author_themes', {
+      paths, expectedRevision: current.revision,
+    });
+    if (result.snapshot) {
+      acceptAppearance(result.snapshot);
+      if (result.applied) {
+        offerUndo(t('prefs.appearance.theme-applied', { name: result.applied }), result.snapshot.revision);
+      } else {
+        toast.show({ title: t('prefs.appearance.imported-success'), duration: 4000 });
+      }
+    }
+    return result.packages;
+  } catch (error) {
+    await refreshAuthorThemes().catch(() => {});
+    throw error;
+  }
+}
+
+export async function importVSCodeThemeChoice(theme: PortableTheme) {
+  const snapshot = await mutate('import_vscode_theme_choice', { theme });
+  offerUndo(t('prefs.appearance.theme-applied', { name: theme.name }), snapshot.revision);
+}
 
 export async function removeAuthorTheme(id: string) {
   const current = await refreshAuthorThemes();

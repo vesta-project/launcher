@@ -23,7 +23,7 @@
      * current page is a fill (the theme's selected role) with a soft inner rim, never a hard ring. */
     --rail-button-hover-bg: color-mix(in oklab, var(--vesta-color-text) 9%, transparent);
     --rail-button-active-bg: color-mix(in oklab, var(--vesta-color-accent) 20%, transparent);
-    --rail-button-active-rim: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent);
+    --rail-button-active-rim: inset 0 0 0 1px var(--vesta-color-rail-marker, color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent));
 
     display: flex;
     flex: none;

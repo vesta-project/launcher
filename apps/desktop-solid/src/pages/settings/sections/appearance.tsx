@@ -10,8 +10,8 @@ import { Icon } from '../../../components/icon';
 import { useNativeDropZone } from '../../../features/file-drop/zone';
 import {
   appearanceSnapshot, authorThemePreview, authorThemesAvailable, duplicateTheme, exportTheme,
-  importAuthorTheme, importDroppedThemes, paintTheme, removeAuthorTheme, renameAuthorTheme, selectTheme,
-  showThemeNow, shownAppearance,
+  importDroppedThemes, importVSCodeThemeChoice, paintTheme, pickAuthorTheme, removeAuthorTheme, renameAuthorTheme,
+  selectTheme, showThemeNow, shownAppearance, themeFileExtensions, type ThemePackageChoices,
 } from '../../../features/settings/author-themes';
 import { builtinValues, customThemes, type AuthorTheme } from '../../../features/settings/author-theme-model';
 import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelection, updateSetting } from '../../../features/settings/config';
@@ -94,6 +94,14 @@ const previewBase: Record<string, string> = {
   '--vesta-color-rail-edge': 'initial',
   '--vesta-color-rail-ink': 'initial',
   '--vesta-color-frame-ink': 'initial',
+  '--vesta-color-card': 'initial',
+  '--vesta-color-selected': 'initial',
+  '--vesta-color-selected-text': 'initial',
+  '--vesta-color-rail-marker': 'initial',
+  '--vesta-color-progress': 'initial',
+  '--vesta-color-well-line': 'initial',
+  '--vesta-color-placeholder-ink': 'initial',
+  '--vesta-color-raised-ink': 'initial',
   '--vesta-frame-pattern-image': 'initial',
   '--vesta-edge-raised': '0 0 transparent',
   '--vesta-edge-sunken': '0 0 transparent',
@@ -392,7 +400,15 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
                 </span>
                 <span data-vesta="prefs-theme-caption">
                   <span data-vesta="prefs-theme-name">{theme().name}</span>
-                  <span data-vesta="prefs-theme-source">{sourceLabel(theme())}</span>
+                  <span data-vesta="prefs-theme-source">
+                    <Show when={theme().source === 'vscode'}>
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 4H8a2 2 0 0 0-2 2v3a3 3 0 0 1-3 3 3 3 0 0 1 3 3v3a2 2 0 0 0 2 2h1m6-16h1a2 2 0 0 1 2 2v3a3 3 0 0 0 3 3 3 3 0 0 0-3 3v3a2 2 0 0 1-2 2h-1" />
+                      </svg>
+                    </Show>
+                    {sourceLabel(theme())}
+                  </span>
                 </span>
               </button>
             );
@@ -505,10 +521,10 @@ function ExtraKnob(props: { extra: ThemeExtra; values: () => ThemeValues }) {
 }
 
 export function AppearanceSettings(props: { dropElement: () => HTMLElement | undefined }) {
-  let picker!: HTMLInputElement;
   let disposed = false;
   onCleanup(() => { disposed = true; });
   const [busy, setBusy] = createSignal(false, { name: 'appearanceBusy' });
+  const [packages, setPackages] = createSignal<ThemePackageChoices[]>([], { name: 'themePackageChoices' });
   const [tuning, setTuning] = createSignal(false, { name: 'appearanceFineTune' });
   const [openPaint, setOpenPaint] = createSignal<Paint | undefined>(undefined, { name: 'appearanceOpenPaint' });
   const [draft, setDraft] = createSignal<ThemeRecipe | undefined>(undefined, { name: 'appearanceDraft' });
@@ -599,26 +615,27 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   };
   const texture = () => recipe().roles?.['frame-pattern'] ?? 'none';
 
-  const run = async (operation: () => Promise<unknown>, success?: string) => {
+  const run = async (operation: () => Promise<ThemePackageChoices[] | undefined>) => {
     if (busy()) return;
     setBusy(true);
     try {
       await drainSettings();
-      await operation();
-      if (success && !disposed) toast.show({ title: success, duration: 4000 });
+      const choices = await operation();
+      if (choices && !disposed) setPackages(choices);
     } catch (reason) {
       if (!disposed) toast.show({ tone: 'danger', title: t('prefs.appearance.import-failed'), description: String(reason) });
     } finally {
       if (!disposed) setBusy(false);
     }
   };
+  const add = () => void run(pickAuthorTheme);
   useNativeDropZone({
     element: () => props.dropElement(),
     accept: 'files',
-    extensions: ['.vestatheme', '.css'],
+    extensions: themeFileExtensions.map((ext) => `.${ext}`),
     disabled: () => busy() || !!authorThemePreview(),
     hint: () => t('prefs.appearance.drop-theme'),
-    drop: (paths) => void run(() => importDroppedThemes(paths), t('prefs.appearance.imported-success')),
+    drop: (paths) => void run(() => importDroppedThemes(paths)),
   });
 
   const helpers: Record<Paint, string> = {
@@ -631,19 +648,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
 
   return (
     <div data-vesta="appearance">
-      <input
-        ref={(element) => { picker = element; }}
-        type="file"
-        accept=".css,.vestatheme,text/css,application/json"
-        hidden
-        aria-label={t('prefs.appearance.import-file')}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          if (file) void run(() => importAuthorTheme(file), t('prefs.appearance.imported-success'));
-        }}
-      />
-
       <section data-vesta="appearance-studio" aria-label={current().name}>
         <header data-vesta="appearance-studio-head">
           <div data-vesta="appearance-title">
@@ -764,12 +768,44 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         <header data-vesta="appearance-shelf-head">
           <h3 id="appearance-shelf-title">{t('prefs.appearance.themes')}</h3>
           <Show when={authorThemesAvailable}>
-            <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />} disabled={busy()} onClick={() => picker.click()}>
+            <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />} disabled={busy() || !!authorThemePreview()} onClick={add}>
               {t('prefs.appearance.add')}
             </Button>
           </Show>
         </header>
-        <ThemeShelf busy={busy()} onAdd={() => picker.click()} />
+        <For each={packages()}>
+          {(pkg) => {
+            const remaining = () => untrack(packages).filter((candidate) => candidate !== pkg);
+            return (
+              <div data-vesta="theme-package-choices">
+                <header>
+                  <div>
+                    <h4>{t('prefs.appearance.choose-package-theme')}</h4>
+                    <span>{pkg.filename}</span>
+                  </div>
+                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setPackages(remaining())}>
+                    {t('common.cancel')}
+                  </Button>
+                </header>
+                <ul aria-label={t('prefs.appearance.choose-package-theme')}>
+                  <For each={pkg.themes}>
+                    {(theme) => (
+                      <li>
+                        <Button size="sm" variant="outline" disabled={busy() || !!authorThemePreview()} onClick={() => void run(async () => {
+                          await importVSCodeThemeChoice(theme);
+                          return remaining();
+                        })}>
+                          {theme.name}
+                        </Button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            );
+          }}
+        </For>
+        <ThemeShelf busy={busy()} onAdd={add} />
       </section>
 
       <section data-vesta="appearance-tune" data-open={tuning() ? '' : undefined}>

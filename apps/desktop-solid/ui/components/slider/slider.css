@@ -15,7 +15,7 @@
     --slider-track-size: 6px;
     --slider-thumb-size: 16px;
     --slider-track-bg: var(--vesta-color-track);
-    --slider-fill-bg: var(--vesta-color-accent);
+    --slider-fill-bg: var(--vesta-color-progress, var(--vesta-color-accent));
     --slider-thumb-bg: var(--vesta-color-thumb);
     --slider-thumb-border: var(--vesta-color-accent);
     /* Match progress: header → control gap is space-1; height is the thumb, not the track. */

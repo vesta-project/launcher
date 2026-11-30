@@ -1,0 +1,7 @@
+{
+  "include": "./shared/middle.jsonc",
+  "colors": {
+    "editor.foreground": "#f2f0ee",
+    "sideBar.background": "#292027"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  // Intentionally low contrast on body text and buttons to exercise Vesta's clamp.
+  "label": "Harbor at Night",
+  "name": "Unused fallback",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#192631",
+    "editor.foreground": "#425663",
+    "titleBar.activeBackground": "#101b25",
+    "activityBar.background": "#ff0000",
+    "sideBar.background": "#1e303e",
+    "editorWidget.background": "#223744",
+    "button.background": "#70c5b2",
+    "button.foreground": "#55ab98",
+    "button.hoverBackground": "#80dbca",
+    "focusBorder": "#93dfd4",
+    "list.activeSelectionBackground": "#2b4a59",
+    "list.activeSelectionForeground": "#4a646a",
+    "menu.background": "#213542",
+    "menu.foreground": "#536373",
+    "progressBar.background": "#A6D681",
+  },
+}

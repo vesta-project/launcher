@@ -33,6 +33,7 @@ pub mod rewrite_theme;
 pub(crate) mod author_css;
 pub mod author_theme_store;
 mod author_theme_v2;
+mod author_theme_vscode;
 pub mod author_themes;
 
 pub mod servers_pack;

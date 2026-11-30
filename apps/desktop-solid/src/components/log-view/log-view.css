@@ -12,8 +12,8 @@
  */
 @layer launcher {
   :where([data-vesta="console"]) {
-    --console-bg: var(--vesta-color-well);
-    --console-fg: var(--vesta-color-text);
+    --console-bg: var(--vesta-color-console, var(--vesta-color-well));
+    --console-fg: var(--vesta-color-console-ink, var(--vesta-color-text));
 
     display: flex;
     flex-direction: column;
@@ -132,6 +132,11 @@
     white-space: pre;
   }
 
+  :where([data-vesta="console-log"]) ::selection {
+    background-color: var(--vesta-color-console-selection, Highlight);
+    color: var(--vesta-color-console-selection-ink, HighlightText);
+  }
+
   :where([data-vesta="console-log"]:not([data-wrap]) [data-vesta="log-line"]) {
     block-size: 20px;
     overflow-y: clip;
@@ -163,7 +168,7 @@
   }
 
   :where([data-vesta="log-level"]) {
-    color: var(--vesta-color-text-muted);
+    color: var(--vesta-color-console-muted, var(--vesta-color-text-muted));
   }
 
   /* Formats without threads (Paper, Spigot, Velocity) show only the level column. */
@@ -183,11 +188,11 @@
   }
 
   :where([data-vesta="log-line"][data-level="WARN"] [data-vesta="log-level"]) {
-    color: var(--vesta-color-warning-text);
+    color: var(--vesta-color-console-warning, var(--vesta-color-warning-text));
   }
 
   :where([data-vesta="log-line"]:is([data-level="ERROR"], [data-level="FATAL"]) [data-vesta="log-level"]) {
-    color: var(--vesta-color-danger-text);
+    color: var(--vesta-color-console-error, var(--vesta-color-danger-text));
   }
 
   :where([data-vesta="log-line"][data-level="WARN"]) {
@@ -196,7 +201,7 @@
   }
 
   :where([data-vesta="log-line"][data-level="WARN"] [data-vesta="log-text"]) {
-    color: var(--vesta-color-warning-text);
+    color: var(--vesta-color-console-warning, var(--vesta-color-warning-text));
   }
 
   :where([data-vesta="log-line"][data-level="ERROR"], [data-vesta="log-line"][data-level="FATAL"]) {
@@ -208,11 +213,15 @@
       [data-vesta="log-line"][data-level="ERROR"] [data-vesta="log-text"],
       [data-vesta="log-line"][data-level="FATAL"] [data-vesta="log-text"]
     ) {
-    color: var(--vesta-color-danger-text);
+    color: var(--vesta-color-console-error, var(--vesta-color-danger-text));
   }
 
   :where([data-vesta="log-line"][data-level="DEBUG"] [data-vesta="log-text"]) {
-    color: var(--vesta-color-text-muted);
+    color: var(--vesta-color-console-muted, var(--vesta-color-text-muted));
+  }
+
+  :where([data-vesta="log-line"][data-level="INFO"] [data-vesta="log-text"]) {
+    color: var(--vesta-color-console-info, var(--console-fg));
   }
 
   /* A line the source cut short ends in a muted marker. */

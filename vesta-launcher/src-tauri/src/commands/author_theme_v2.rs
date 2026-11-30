@@ -44,6 +44,12 @@ pub struct AuthorFileV2 {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    contrast: Option<Contrast>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     shape: Option<Shape>,
     #[serde(
         default,
@@ -148,6 +154,7 @@ macro_rules! preset {
 preset!(Modes: Light, Dark, Both);
 preset!(Mode: Light, Dark);
 preset!(Finish: Glass, Frosted, Flat);
+preset!(Contrast: Clamp);
 preset!(Corners: Square, Soft, Round);
 preset!(Bevel: Flat, Soft, Classic, Pixel, None);
 preset!(Rail: Transparent, Solid, Content);
@@ -181,6 +188,12 @@ struct Shape {
         skip_serializing_if = "Option::is_none"
     )]
     border: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    focus_width: Option<u8>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -243,6 +256,22 @@ const COLOR_ROLES: &[&str] = &[
     "info-ink",
     "art-scrim",
     "rail-ink",
+    "overlay-ink",
+    "raised-ink",
+    "well-line",
+    "placeholder-ink",
+    "progress",
+    "rail-marker",
+    "badge",
+    "badge-ink",
+    "console",
+    "console-ink",
+    "console-error",
+    "console-warning",
+    "console-info",
+    "console-muted",
+    "console-selection",
+    "shadow",
 ];
 
 fn is_hex(value: &str) -> bool {
@@ -310,6 +339,12 @@ impl AuthorFileV2 {
                 if value.is_some_and(|v| !(0. ..=max).contains(&v)) {
                     return Err("Theme shape value outside supported range".into());
                 }
+            }
+            if shape
+                .focus_width
+                .is_some_and(|value| !(1..=3).contains(&value))
+            {
+                return Err("Theme focus width outside supported range".into());
             }
         }
         validate_roles(&self.roles)?;

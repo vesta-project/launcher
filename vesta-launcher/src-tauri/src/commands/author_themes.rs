@@ -1,5 +1,6 @@
 //! Native persistence and owner-bound, temporary previews for part CSS.
 use super::author_theme_store::{self as store, AppearanceSnapshot, Store};
+use super::{author_theme_v2::AuthorFileV2, author_theme_vscode as vscode};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -345,37 +346,121 @@ pub fn recover_from_args(app: Option<&tauri::AppHandle>, args: &[String]) -> Res
     Ok(())
 }
 
+#[derive(Serialize)]
+struct ThemePackageChoices {
+    filename: String,
+    themes: Vec<AuthorFileV2>,
+}
+
+#[derive(Serialize)]
+pub struct ThemeImportResult {
+    snapshot: Option<AppearanceSnapshot>,
+    applied: Option<String>,
+    packages: Vec<ThemePackageChoices>,
+}
+
+enum FileImport {
+    Vesta(String),
+    VsCode(AuthorFileV2),
+}
+
 #[tauri::command]
 pub async fn import_dropped_author_themes(
     app: tauri::AppHandle,
     paths: Vec<PathBuf>,
     expected_revision: u64,
-) -> Result<AppearanceSnapshot, String> {
+) -> Result<ThemeImportResult, String> {
     if paths.is_empty() || paths.len() > 16 {
         return Err("Drop between 1 and 16 theme files".into());
     }
     blocking(move || {
         let mut contents = Vec::with_capacity(paths.len());
+        let mut packages = Vec::new();
         for path in paths {
             let metadata =
                 std::fs::symlink_metadata(&path).map_err(|_| "Could not open theme file")?;
-            let valid_extension =
-                path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("vestatheme") || ext.eq_ignore_ascii_case("css")
+            let extension = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if !metadata.is_file() {
+                return Err("Choose a theme file".into());
+            }
+            let filename = path.file_name().unwrap_or_default().to_string_lossy();
+            match extension.as_str() {
+                "vsix" => {
+                    let themes = vscode::package_themes(store::bounded_read(
+                        &path,
+                        vscode::MAX_VSIX_INPUT,
+                    )?)?;
+                    if themes.len() == 1 {
+                        contents.extend(themes.into_iter().map(FileImport::VsCode));
+                    } else {
+                        packages.push(ThemePackageChoices {
+                            filename: filename.into_owned(),
+                            themes,
+                        });
+                    }
+                }
+                "vestatheme" | "css" | "json" | "jsonc" => {
+                    let bytes = store::bounded_read(&path, store::MAX_INPUT)?;
+                    let text = String::from_utf8(bytes).map_err(|_| "Theme file must be UTF-8")?;
+                    let vesta = matches!(extension.as_str(), "vestatheme" | "css")
+                        || serde_json::from_str::<serde_json::Value>(
+                            text.trim_start_matches('\u{feff}'),
+                        )
+                        .is_ok_and(|value| value["type"] == "vesta-theme");
+                    contents.push(if vesta {
+                        FileImport::Vesta(text)
+                    } else {
+                        FileImport::VsCode(vscode::loose_theme(&text, &filename)?)
                     });
-            if !valid_extension || !metadata.is_file() {
-                return Err("Choose a .vestatheme or .css file".into());
+                }
+                _ => return Err("Choose a Vesta, CSS or VS Code theme file".into()),
             }
-            let bytes = store::bounded_read(&path, store::MAX_INPUT)?;
-            contents.push(String::from_utf8(bytes).map_err(|_| "Theme file must be UTF-8")?);
         }
-        mutate(&app, expected_revision, |state| {
-            for file in contents {
-                state.import(&file)?;
-            }
-            Ok(())
+        let applied = contents.iter().rev().find_map(|file| match file {
+            FileImport::VsCode(theme) => Some(theme.name.clone()),
+            FileImport::Vesta(_) => None,
+        });
+        let snapshot = if contents.is_empty() {
+            None
+        } else {
+            let import = |state: &mut Store| {
+                for file in contents {
+                    match file {
+                        FileImport::Vesta(text) => state.import(&text)?,
+                        FileImport::VsCode(theme) => state.import_vscode(theme)?,
+                    }
+                }
+                Ok(())
+            };
+            Some(if applied.is_some() {
+                undoable(&app, expected_revision, |state| import(state).map(|_| None))?
+            } else {
+                mutate(&app, expected_revision, import)?
+            })
+        };
+        Ok(ThemeImportResult {
+            snapshot,
+            applied,
+            packages,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn import_vscode_theme_choice(
+    app: tauri::AppHandle,
+    theme: AuthorFileV2,
+    expected_revision: u64,
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || {
+        undoable(&app, expected_revision, |state| {
+            state.import_vscode(theme)?;
+            Ok(None)
         })
     })
     .await

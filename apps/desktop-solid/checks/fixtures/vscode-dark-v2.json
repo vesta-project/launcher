@@ -1,0 +1,28 @@
+{
+  "type": "vesta-theme",
+  "formatVersion": 2,
+  "name": "Harbor at Night",
+  "colors": {
+    "frame": "#101b25",
+    "paper": "#192631",
+    "ink": "#425663",
+    "accent": "#70c5b2"
+  },
+  "modes": "dark",
+  "defaultMode": "dark",
+  "finish": "flat",
+  "contrast": "clamp",
+  "shape": {},
+  "roles": {
+    "accent-hover": "#80dbca",
+    "card": "#223744",
+    "focus": "#93dfd4",
+    "on-accent": "#55ab98",
+    "overlay": "#213542",
+    "overlay-ink": "#536373",
+    "progress": "#a6d681",
+    "selected": "#2b4a59",
+    "selected-ink": "#4a646a",
+    "sidebar": "#1e303e"
+  }
+}

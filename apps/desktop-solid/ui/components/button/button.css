@@ -79,6 +79,7 @@
   :where([data-vesta='button'][data-tone='neutral']:not([data-variant='outline'], [data-variant='ghost'])) {
     --button-bg: var(--vesta-control-raised, var(--tone-solid));
     --button-bg-hover: var(--vesta-color-raised-hover, var(--tone-solid-hover));
+    --button-fg: var(--vesta-color-raised-ink, var(--tone-on-solid));
   }
 
   /* Variants */
