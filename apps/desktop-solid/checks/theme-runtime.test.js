@@ -14,7 +14,7 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   const byId = Object.fromEntries(
     themePresets.map((preset) => [preset.id, resolveThemeTokens(preset.values)]),
   );
-  expect(themePresets.map((preset) => preset.id)).toEqual(["vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy"]);
+  expect(themePresets.map((preset) => preset.id)).toEqual(["vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "turf"]);
   const definitions = Object.fromEntries(themePresets.map((p) => [p.id, p.definition]));
   expect(definitions.mono.hue).toBeNull();
   expect(definitions.mono.hueAdjustable).toBe(false);
@@ -145,6 +145,45 @@ test("each built-in has its own character, not a recolour of Vesta", () => {
   for (const preset of themePresets.slice(1)) expect(byId[preset.id]["--vesta-theme-background"]).not.toContain("radial-gradient(55% 50%");
   // A bevel of none still leaves every part's shadow list valid.
   expect(byId.mono["--vesta-edge-surface"]).toBe("0 0 transparent");
+});
+
+test("Turf: flat charcoal, no frame, raised buttons and a green band in a see-through titlebar", () => {
+  const turf = themePresets.find((preset) => preset.id === "turf");
+  const tokens = resolveThemeTokens(turf.values);
+  expect(turf.definition.hueAdjustable).toBe(false);
+  expect(resolveThemeTokens({ ...turf.values, hue: 10 })["--vesta-theme-accent-hue"]).toBe("142");
+  expect(turf.values).toMatchObject({ material: "flat", weight: "heavy", frameInset: 0, gradient: false });
+  expect(tokens["--vesta-theme-background"]).toBe("none");
+  expect(tokens["--vesta-frame-inset"]).toBe("0px");
+  expect(themeRail(turf.values, turf.definition)).toBe("transparent");
+  // The band is one tint of the green accent, eased in at the account tile; solid on macOS.
+  expect(tokens["--vesta-theme-titlebar-band"]).toContain(" 96px, ");
+  expect(tokens["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
+  expect(tokens["--vesta-theme-titlebar-band-solid"]).not.toContain("transparent)");
+  // Raised two-line buttons, not Sorbet's pixel edge.
+  expect(tokens["--vesta-edge-raised"]).toContain("inset -2px -2px");
+  expect(tokens["--vesta-edge-raised"]).not.toBe(resolveThemeTokens(themePresets.find((preset) => preset.id === "sorbet").values)["--vesta-edge-raised"]);
+});
+
+test("only Turf ships a style pack, and every pack rule is keyed on it", () => {
+  expect(themePresets.filter((preset) => preset.definition.stylePack).map((preset) => [preset.id, preset.definition.stylePack])).toEqual([["turf", "turf"]]);
+  const css = readFileSync(resolve(import.meta.dir, "../src/styles/packs/turf.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(css).toContain("@layer theme.pack {");
+  // Each rule's selectors (text before a block that holds declarations) start at the pack attribute.
+  // Commas inside :is() and :not() belong to one selector.
+  const topLevel = (list) => {
+    const parts = [""];
+    let depth = 0;
+    for (const char of list) {
+      depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+      if (char === "," && depth === 0) parts.push("");
+      else parts[parts.length - 1] += char;
+    }
+    return parts.map((part) => part.trim());
+  };
+  const selectors = [...css.matchAll(/([^{};]+)\{[^{}]*;[^{}]*\}/g)].flatMap((match) => topLevel(match[1]));
+  expect(selectors.length).toBeGreaterThan(20);
+  for (const selector of selectors) expect([selector, /^(html)?\[data-vesta-style-pack='turf'\]/.test(selector)]).toEqual([selector, true]);
 });
 
 test("the native presets match the built-in definitions", () => {

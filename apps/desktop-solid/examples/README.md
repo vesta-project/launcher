@@ -80,6 +80,10 @@ Set aliases where they are consumed: changing an input in a descendant does not 
 
 Use the public hooks when targeting parts. Preserve control semantics, keyboard access and workflow order. The host rejects unsupported format versions.
 
+### Style packs (built-ins today)
+
+A built-in can ship its own element styles, not only tokens. Its definition in `src/features/settings/theme-model.ts` names a pack (`stylePack: "turf"`), the runtime writes that name to `<html data-vesta-style-pack="turf">`, and the pack's rules live in `src/styles/packs/<name>.css` inside `@layer theme.pack`, each one keyed on that attribute. The layer order is `theme.generated, theme.pack, theme.author`, so a pack beats component defaults and author CSS still beats a pack. A copy of a built-in keeps its pack. Packs use the same public `data-vesta` parts and tokens as author CSS, so a later contract could let an imported theme name a pack, or ship one as its own CSS. `checks/theme-runtime.test.js` fails if a pack rule is not keyed on its attribute.
+
 ## Recovery and trust
 
 CSS validation enforces the supported syntax/resource policy. It is **not a CSS sandbox**, a guarantee of readable UI, or a theme-wide accessibility certification. A theme can hide or visually spoof controls. Only import files you trust.

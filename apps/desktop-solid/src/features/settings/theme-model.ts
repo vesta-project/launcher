@@ -133,6 +133,12 @@ export interface ThemeDefinition {
   /** Most a page panel may cover (percent); Legacy lets the wash tint its panels, as the old launcher did. */
   panelOpacity?: number;
   /**
+   * Element styles only this theme ships (src/styles/packs/<name>.css). The runtime writes the name
+   * to <html data-vesta-style-pack>; the pack's rules are keyed on it inside @layer theme.pack, so
+   * no other theme changes, and author CSS still loads after it. Turf is the first.
+   */
+  stylePack?: "turf";
+  /**
    * The theme's own controls, shown in the Fine tune drawer only while this theme (or a copy
    * of it) is applied. Vesta declares its glow here; other themes keep a fixed background.
    */
@@ -324,6 +330,31 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     weight: "heavy",
     rail: "transparent",
     panelOpacity: 80,
+  },
+  {
+    // A game launcher's workroom: flat charcoal sheets packed close, bold titles, raised
+    // buttons and a grass-green play action. No frame: the page runs to the window edge beside
+    // a see-through sidebar, and a green band along the titlebar fades in at the account tile.
+    id: "turf",
+    name: "Turf",
+    hue: 142,
+    hueAdjustable: false,
+    neutral: {
+      hue: 140,
+      chroma: { dark: 0.003, light: 0.004 },
+      lift: { dark: 0.08, light: -0.02 },
+    },
+    accentChroma: { dark: 0.15, light: 0.16 },
+    radius: 0.25,
+    spaceUnit: "3.25px",
+    background: "none",
+    material: "flat",
+    shadows: "crisp",
+    weight: "heavy",
+    rail: "transparent",
+    bevel: "classic",
+    frameInset: 0,
+    stylePack: "turf",
   },
 ];
 

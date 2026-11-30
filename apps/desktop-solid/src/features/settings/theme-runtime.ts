@@ -189,11 +189,15 @@ export function useThemeRuntime() {
         definition.id,
         theme().material,
         definition.accentChroma.dark === 0 ? "neutral" : "hue",
+        definition.stylePack,
       ];
     },
-    ([id, material, accent]) => {
+    ([id, material, accent, pack]) => {
       const root = document.documentElement;
       root.dataset.vestaTheme = id;
+      // A built-in's own element styles (src/styles/packs); copies of it keep them too.
+      if (pack) root.dataset.vestaStylePack = pack;
+      else delete root.dataset.vestaStylePack;
       root.dataset.vestaMaterial = material;
       root.dataset.vestaAccent = accent;
     },

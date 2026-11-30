@@ -11,7 +11,8 @@ use std::{
     path::Path,
 };
 
-const SCHEMA: u32 = 3;
+/// 4: built-ins saved under 3 or earlier move to their distinct defaults (migrate_presets).
+const SCHEMA: u32 = 4;
 const ROLLBACK_FILE: &str = "rewrite-theme-v2.before-library.json";
 pub const DEFAULT_ID: &str = "vesta";
 pub const FILE: &str = "rewrite-theme-v2.json";
@@ -474,13 +475,15 @@ impl Store {
                     document: entry.source,
                 },
             }));
+        state.migrate_presets();
         Ok(state)
     }
 
     pub fn read(root: &Path) -> Result<Self, String> {
         if !root.join(FILE).exists() {
             let mut state = Self::fresh();
-            let theme = rewrite_theme::read_v1(root)?;
+            let mut theme = rewrite_theme::read_v1(root)?;
+            theme.migrate_preset_defaults();
             state.preferred_mode = theme.mode.clone();
             state.selected = if theme.id == "paper" {
                 DEFAULT_ID.into()
@@ -495,8 +498,14 @@ impl Store {
         let bytes = bounded_read(&root.join(FILE), MAX_STORE)?;
         let envelope: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| format!("Invalid appearance store: {e}"))?;
-        let state = match envelope["schemaVersion"].as_u64() {
+        let mut state = match envelope["schemaVersion"].as_u64() {
             Some(2) => Self::migrate(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?)?,
+            Some(3) => {
+                let mut state =
+                    serde_json::from_slice::<Self>(&bytes).map_err(|e| e.to_string())?;
+                state.migrate_presets();
+                state
+            }
             Some(version) if version == u64::from(SCHEMA) => {
                 serde_json::from_slice::<Self>(&bytes).map_err(|e| e.to_string())?
             }
@@ -504,8 +513,19 @@ impl Store {
                 return Err("Unsupported appearance store version. Original file preserved".into())
             }
         };
+        state.schema_version = SCHEMA;
         state.validate_structure()?;
         Ok(state)
+    }
+
+    /// Saved built-ins from before each had its own look keep the values people changed and take
+    /// the new defaults for the rest. Runs once: the next save writes the current schema.
+    fn migrate_presets(&mut self) {
+        for entry in &mut self.themes {
+            if let LibraryTheme::Builtin { fine_tune } = &mut entry.theme {
+                fine_tune.migrate_preset_defaults();
+            }
+        }
     }
 
     fn validate_structure(&self) -> Result<(), String> {
@@ -1400,7 +1420,99 @@ mod tests {
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&std::fs::read(path).unwrap()).unwrap()
                 ["schemaVersion"],
-            3
+            SCHEMA
+        );
+        // A v2 store predates the distinct built-ins; a retained value that is already the new
+        // default stays as it is.
+        assert_eq!(
+            serde_json::to_value(s.builtin("slate").unwrap()).unwrap()["frameInset"],
+            0.0
+        );
+    }
+
+    /// What a built-in stored before it had its own look: the shared defaults with its hue,
+    /// material, background and weight.
+    fn before_distinct(id: &str, material: &str, background: &str) -> serde_json::Value {
+        let mut theme = serde_json::to_value(Theme::default()).unwrap();
+        theme["id"] = id.into();
+        theme["hue"] = serde_json::to_value(Theme::preset(id)).unwrap()["hue"].clone();
+        theme["material"] = material.into();
+        theme["gradient"] = (background != "none").into();
+        theme["gradientType"] = if background == "linear" {
+            "linear"
+        } else {
+            "radial"
+        }
+        .into();
+        theme
+    }
+
+    #[test]
+    fn saved_builtins_take_their_distinct_defaults_but_keep_changed_values() {
+        let root = tempfile::tempdir().unwrap();
+        let slate = before_distinct("slate", "flat", "none");
+        let mono = before_distinct("mono", "flat", "none");
+        let haze = before_distinct("haze", "frosted", "radial");
+        let aurora = before_distinct("aurora", "glass", "linear");
+        // Someone tuned Sorbet: a thinner frame, the frosted finish and heavy lines.
+        let mut sorbet = before_distinct("sorbet", "glass", "linear");
+        sorbet["frameInset"] = 6.0.into();
+        sorbet["material"] = "frosted".into();
+        sorbet["bevel"] = "soft".into();
+        sorbet["mode"] = "light".into();
+        let mut vesta = serde_json::to_value(Theme::default()).unwrap();
+        vesta["frameInset"] = 4.0.into();
+        let legacy = serde_json::to_value(Theme::preset("legacy")).unwrap();
+        let themes: Vec<_> = [&slate, &mono, &haze, &aurora, &sorbet, &vesta, &legacy]
+            .into_iter()
+            .map(|theme| serde_json::json!({"id": theme["id"], "source": "builtin", "fineTune": theme}))
+            .collect();
+        let old = serde_json::to_vec(&serde_json::json!({
+            "type": "vesta-rewrite-appearance", "schemaVersion": 3, "revision": 7,
+            "selected": "sorbet", "preferredMode": "dark", "themes": themes,
+        }))
+        .unwrap();
+        let path = root.path().join(FILE);
+        std::fs::write(&path, &old).unwrap();
+        let read = |s: &Store, id: &str| serde_json::to_value(s.builtin(id).unwrap()).unwrap();
+        let preset = |id: &str| serde_json::to_value(Theme::preset(id)).unwrap();
+
+        let mut s = Store::read(root.path()).unwrap();
+        // Untouched built-ins now match their current defaults exactly.
+        for id in ["slate", "mono", "haze", "aurora"] {
+            assert_eq!(read(&s, id), preset(id), "{id}");
+        }
+        assert_eq!(read(&s, "haze")["gradientType"], "linear");
+        assert_eq!(read(&s, "haze")["gradientAngle"], 180.0);
+        // Values the person changed are kept; the rest of Sorbet moves on.
+        let tuned = read(&s, "sorbet");
+        assert_eq!(tuned["frameInset"], 6.0);
+        assert_eq!(tuned["material"], "frosted");
+        assert_eq!(tuned["bevel"], "soft");
+        assert_eq!(tuned["mode"], "light");
+        assert_eq!(tuned["weight"], "heavy");
+        assert_eq!(tuned["boardEdgeWidth"], 2.0);
+        assert_eq!(tuned["borderWidth"], 2.0);
+        // Vesta and Legacy Vesta did not change, so nothing moves.
+        assert_eq!(read(&s, "vesta"), vesta);
+        assert_eq!(read(&s, "legacy"), legacy);
+        assert_eq!(s.snapshot().built_in.id, "sorbet");
+        // Reading alone leaves the file as it was.
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+
+        // Once saved under the new schema, a value set back to the old default is the person's.
+        s.persist(root.path()).unwrap();
+        let mut saved = Store::read(root.path()).unwrap();
+        let mut entry = read(&saved, "slate");
+        entry["frameInset"] = 16.into();
+        saved.retain_builtin(serde_json::from_value(entry).unwrap());
+        saved.persist(root.path()).unwrap();
+        let again = Store::read(root.path()).unwrap();
+        assert_eq!(read(&again, "slate")["frameInset"], 16.0);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap()
+                ["schemaVersion"],
+            SCHEMA
         );
     }
 

@@ -3,6 +3,8 @@ import './styles/base.css';
 import './styles/tokens/palette.css';
 import './styles/tokens/semantic.css';
 import './styles/tokens/brand.css';
+// Built-in style packs, each keyed on data-vesta-style-pack (theme-model.ts stylePack).
+import './styles/packs/turf.css';
 import { ToastRegion } from '@vesta/ui';
 import { startDesktop } from './platform/desktop';
 import { Shell } from './app/shell';

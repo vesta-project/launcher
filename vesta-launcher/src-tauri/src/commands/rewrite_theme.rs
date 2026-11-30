@@ -70,7 +70,7 @@ impl Default for Theme {
 }
 impl Theme {
     pub(super) const BUILT_INS: &[&str] = &[
-        "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy",
+        "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "turf",
     ];
 
     /// Each built-in's starting values, the same as presetValues(themeDefinitions) in the
@@ -86,7 +86,78 @@ impl Theme {
         ("haze", 235., "frosted", "linear", 180., "regular", 24., 0., 1., 45., 40.),
         ("sorbet", 330., "flat", "linear", 135., "heavy", 20., 2., 2., 20., 60.),
         ("legacy", 187., "glass", "linear", 135., "heavy", 16., 0., 1., 20., 60.),
+        ("turf", 142., "flat", "none", 135., "heavy", 0., 0., 1., 20., 60.),
     ];
+
+    /// What each built-in stored by default before the built-ins got their own frame, page edge,
+    /// lines, weight, grain and translucency (commit 1941a77e). Columns: id, material, background,
+    /// gradient angle, weight; everything else was the shared default. Vesta and Legacy Vesta did
+    /// not change, and Turf came later.
+    const PRESETS_BEFORE_DISTINCT: &[(&str, &str, &str, f64, &str)] = &[
+        ("slate", "flat", "none", 135., "regular"),
+        ("mono", "flat", "none", 135., "regular"),
+        ("aurora", "glass", "linear", 135., "regular"),
+        ("haze", "frosted", "radial", 135., "regular"),
+        ("sorbet", "glass", "linear", 135., "regular"),
+    ];
+
+    /// A built-in saved before PRESETS_BEFORE_DISTINCT gave way to PRESETS moves to its current
+    /// defaults wherever a value still equals what the theme stored then, so people who picked it
+    /// see the new look without pressing Reset. A value they changed themselves is kept.
+    pub(super) fn migrate_preset_defaults(&mut self) {
+        let Some(&(_, material, background, angle, weight)) = Self::PRESETS_BEFORE_DISTINCT
+            .iter()
+            .find(|row| row.0 == self.id)
+        else {
+            return;
+        };
+        let new = Self::preset(&self.id);
+        let old = Self {
+            material: material.into(),
+            gradient: background != "none",
+            gradient_type: if background == "linear" {
+                "linear"
+            } else {
+                "radial"
+            }
+            .into(),
+            gradient_angle: angle,
+            weight: weight.into(),
+            ..Self::default()
+        };
+        if self.material == old.material {
+            self.material.clone_from(&new.material);
+        }
+        if self.gradient == old.gradient {
+            self.gradient = new.gradient;
+        }
+        if self.gradient_type == old.gradient_type {
+            self.gradient_type.clone_from(&new.gradient_type);
+        }
+        if self.weight == old.weight {
+            self.weight.clone_from(&new.weight);
+        }
+        for (value, before, now) in [
+            (
+                &mut self.gradient_angle,
+                old.gradient_angle,
+                new.gradient_angle,
+            ),
+            (&mut self.frame_inset, old.frame_inset, new.frame_inset),
+            (
+                &mut self.board_edge_width,
+                old.board_edge_width,
+                new.board_edge_width,
+            ),
+            (&mut self.border_width, old.border_width, new.border_width),
+            (&mut self.grain, old.grain, new.grain),
+            (&mut self.translucency, old.translucency, new.translucency),
+        ] {
+            if *value == before {
+                *value = now;
+            }
+        }
+    }
 
     // Presets without a retained fine tune use the same defaults as themeDefinitions.
     pub(super) fn preset(id: &str) -> Self {
@@ -121,7 +192,7 @@ impl Theme {
     pub(crate) fn validate(&self) -> Result<(), String> {
         // Retain readable Paper documents from the earlier rewrite preset catalog.
         if ![
-            "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "paper",
+            "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "turf", "paper",
         ]
         .contains(&self.id.as_str())
             || !["system", "light", "dark"].contains(&self.mode.as_str())
