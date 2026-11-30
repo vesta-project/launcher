@@ -1,6 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { BreadcrumbItem, Breadcrumbs, Button, IconButton, Menu, MenuItem, MenuSeparator } from '@vesta/ui';
-import { For, Show } from 'solid-js';
+import { For, Show, onCleanup } from 'solid-js';
 import { Icon } from '../components/icon';
 import { AccountMenu } from '../features/accounts/account-menu';
 import { projectPath } from '../features/browse/browse-model';
@@ -258,9 +258,32 @@ export function WindowControls() {
  * blocks it for everything inside.
  */
 export function Titlebar() {
+  // The breadcrumb is centred on the window and kept clear of both sides: publish how far the
+  // wider side reaches in from its window edge (titlebar.css insets the breadcrumb by that).
+  let header: HTMLElement | undefined;
+  let start: HTMLElement | undefined;
+  let end: HTMLElement | undefined;
+  const measure = () => {
+    if (!header || !start || !end) return;
+    const frame = (header.closest('[data-vesta="shell"]') ?? document.documentElement).getBoundingClientRect();
+    const left = start.getBoundingClientRect();
+    const right = end.getBoundingClientRect();
+    const rtl = getComputedStyle(header).direction === 'rtl';
+    const startReach = rtl ? frame.right - left.left : left.right - frame.left;
+    const endReach = rtl ? right.right - frame.left : frame.right - right.left;
+    header.style.setProperty('--titlebar-room', `${Math.ceil(Math.max(startReach, endReach, 0))}px`);
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+  onCleanup(() => observer?.disconnect());
+  const watch = (element: HTMLElement) => observer?.observe(element);
   return (
-    <header data-vesta="titlebar" data-platform={platform} data-tauri-drag-region="deep">
-      <div data-vesta="titlebar-start">
+    <header
+      ref={(element) => { header = element; watch(element); }}
+      data-vesta="titlebar"
+      data-platform={platform}
+      data-tauri-drag-region="deep"
+    >
+      <div ref={(element) => { start = element; watch(element); }} data-vesta="titlebar-start">
         <Show when={canGoBack() || location().back}>
           <IconButton
             variant="ghost"
@@ -315,7 +338,7 @@ export function Titlebar() {
         </Breadcrumbs>
       </div>
 
-      <div data-vesta="titlebar-end">
+      <div ref={(element) => { end = element; watch(element); }} data-vesta="titlebar-end">
         <StatusPill />
         <UpdateControl />
         <InboxControl />

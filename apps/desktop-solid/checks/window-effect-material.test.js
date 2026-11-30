@@ -55,7 +55,8 @@ test("reveal CSS: no extra titlebar/rail fill, translucent card fields, author t
   const board = read("../src/components/board.css");
   const runtime = readFileSync(new URL("../src/features/settings/theme-runtime.css", import.meta.url), "utf8");
   const reveal = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])";
-  expect(shell).toContain(`${reveal}\n    [data-vesta='titlebar'] {\n    background: transparent;`);
+  // A see-through sidebar's titlebar band stays over the effect; without one the titlebar is clear.
+  expect(shell).toContain(`${reveal}\n    [data-vesta='titlebar'] {\n    background: var(--shell-titlebar-band, transparent);`);
   expect(shell).toContain(`${reveal}\n    [data-vesta='rail'] {\n    --rail-bg: transparent;`);
   expect(board).toContain(`${reveal}\n    :where([data-vesta='board'][data-showcase])`);
   // Without an effect only see-through presets thin the field (the token is 100% otherwise).

@@ -53,6 +53,12 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const transparent = resolveRoles(dark, {}, {}, 'dark');
   expect(transparent.roles).toMatchObject({ rail: 'transparent', titlebar: 'transparent', 'rail-edge': 'transparent', board: '#222222c2' });
   expect(transparent.tokens['--vesta-rail-fillet']).toBe('""');
+  // A see-through sidebar marks the titlebar with one tint, faded in on Windows and Linux.
+  expect(transparent.tokens['--vesta-theme-titlebar-band']).toStartWith('linear-gradient(90deg, transparent 0, #');
+  expect(transparent.tokens['--vesta-theme-titlebar-band-solid']).toMatch(/^#[0-9a-f]{6}$/);
+  // A solid sidebar, or a theme that paints its own titlebar, has no band.
+  expect(resolveRoles(dark, { rail: 'solid' }, {}, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
+  expect(resolveRoles(dark, {}, { titlebar: '#123456' }, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'frosted' }, { 'rail-edge': '#aaa' }, 'dark');
   expect(solid.roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame, 'rail-edge': '#aaa', board: '#222222e0' });
   const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, { titlebar: '#123' }, 'dark');

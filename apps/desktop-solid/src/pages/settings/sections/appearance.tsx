@@ -23,6 +23,8 @@ import { themeModes, type Scheme, type ThemeColors, type ThemeModes, type ThemeR
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
 import { supportedWindowEffects } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
+import { settleStop, type ThemeBackground } from '../../../features/settings/theme-gradient';
+import { GradientBuilder } from './gradient-builder';
 import './appearance.css';
 
 type Source = AuthorTheme['source'] | 'builtin';
@@ -50,7 +52,7 @@ const cornerChoices = ['square', 'soft', 'round'] as const;
 const bevels = ['flat', 'soft', 'classic', 'pixel'] as const;
 /** Sidebar and titlebar styles a v2 recipe can carry. Built-ins also have Default and Titlebar only. */
 const rails = ['solid', 'transparent', 'content'] as const;
-const builtInRails = ['auto', 'solid', 'transparent', 'titlebar', 'content'] as const;
+const builtInRails = ['auto', 'solid', 'transparent', 'content'] as const;
 const textures = ['none', 'grain', 'tiles'] as const;
 
 const swatches: Record<Paint, string[]> = {
@@ -171,10 +173,34 @@ function coloursOf(recipe: ThemeRecipe, scheme: Scheme): ThemeColors {
 function withColour(recipe: ThemeRecipe, paint: Paint, hex: string, scheme: Scheme): ThemeRecipe {
   const key = variantKey(recipe, scheme);
   const variant = recipe[key];
-  if (variant?.colors && paint in variant.colors) {
-    return { ...recipe, [key]: { ...variant, colors: { ...variant.colors, [paint]: hex } } };
+  const painted: ThemeRecipe = variant?.colors && paint in variant.colors
+    ? { ...recipe, [key]: { ...variant, colors: { ...variant.colors, [paint]: hex } } }
+    : { ...recipe, colors: { ...recipe.colors, [paint]: hex } };
+  // A new frame colour carries the gradient with it, so its colours stay readable on it.
+  const background = backgroundOf(painted, scheme);
+  return paint === 'frame' && background
+    ? withBackground(painted, { ...background, stops: background.stops.map((stop) => settleStop(stop, hex)) }, scheme)
+    : painted;
+}
+
+/** The gradient for a colour mode: the mode's own one, else the theme's. */
+function backgroundOf(recipe: ThemeRecipe, scheme: Scheme): ThemeBackground | undefined {
+  return recipe[variantKey(recipe, scheme)]?.background ?? recipe.background;
+}
+
+/**
+ * Set or clear the gradient for a colour mode. A theme-wide gradient stays theme-wide. A new one
+ * belongs to the mode being painted, since it is settled against that mode's frame.
+ */
+function withBackground(recipe: ThemeRecipe, background: ThemeBackground | undefined, scheme: Scheme): ThemeRecipe {
+  const key = variantKey(recipe, scheme);
+  const variant = recipe[key];
+  if (recipe.background && !variant?.background) {
+    const { background: _old, ...rest } = recipe;
+    return background ? { ...rest, background } : rest;
   }
-  return { ...recipe, colors: { ...recipe.colors, [paint]: hex } };
+  const { background: _old, ...own } = variant ?? {};
+  return { ...recipe, [key]: background ? { ...own, background } : own };
 }
 
 /* Plain stroke-2 glyphs for the finish and corner choices. */
@@ -545,7 +571,11 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const boardEdge = () => (inPlace() && !draft() ? values().boardEdgeWidth : recipe().shape?.boardEdgeWidth ?? 1);
   const lines = () => (inPlace() && !draft() ? values().borderWidth : recipe().shape?.border ?? 1);
   const bevel = () => (inPlace() && !draft() ? values().bevel : recipe().shape?.bevel ?? 'soft');
-  const rail = () => (inPlace() && !draft() ? values().rail : recipe().shape?.rail ?? 'transparent');
+  // "titlebar" was its own choice for one build. It is now part of See-through.
+  const rail = () => {
+    const value = inPlace() && !draft() ? values().rail : recipe().shape?.rail ?? 'transparent';
+    return value === 'titlebar' ? 'transparent' : value;
+  };
   const texture = () => recipe().roles?.['frame-pattern'] ?? 'none';
 
   const run = async (operation: () => Promise<unknown>, success?: string) => {
@@ -694,6 +724,18 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
             </div>
           </div>
         </div>
+
+        {/* Hand-made themes can have a gradient background. Built-ins and imports get a
+            "My ..." copy first, like any paint. */}
+        <Show when={authorThemesAvailable}>
+          <GradientBuilder
+            background={backgroundOf(recipe(), scheme())}
+            frame={colours().frame}
+            accent={colours().accent}
+            disabled={!canPaint()}
+            onChange={(next, commit) => edit((recipe) => withBackground(recipe, next, untrack(scheme)), commit)}
+          />
+        </Show>
       </section>
 
       <section data-vesta="appearance-shelf" aria-labelledby="appearance-shelf-title">

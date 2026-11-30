@@ -26,26 +26,33 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // The old launcher's exact wash: deep teal through slate to magenta-purple, and a see-through frame.
   expect(byId.legacy["--vesta-theme-background"]).toContain("#4f2159");
   expect(byId.legacy["--vesta-theme-frame-fill"]).toBe("transparent");
-  // Vesta's default keeps its own chrome: the titlebar and sidebar draw the chrome colour over
-  // its glow spots, with no titlebar band and no sheet edge. The band is a Fine tune choice.
+  // Vesta's default keeps its own chrome: the titlebar and sidebar are one solid frame over its
+  // glow spots, with no titlebar band and no sheet edge.
   expect(byId.vesta["--vesta-theme-frame-fill"]).toBeUndefined();
   expect(byId.vesta["--vesta-theme-titlebar-band"]).toBeUndefined();
   expect(byId.vesta["--vesta-board-edge-width"]).toBeUndefined();
   expect(byId.vesta["--vesta-theme-background"].startsWith("radial-gradient(")).toBe(true);
   const solidVesta = resolveThemeTokens({ ...themePresets[0].values, rail: "solid" });
   expect(solidVesta["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
-  // Titlebar only: the background's colours as one band, faded in at the account tile on
-  // Windows and Linux, solid on macOS. The sidebar and the page background are unchanged.
-  const band = resolveThemeTokens({ ...themePresets[0].values, rail: "titlebar" });
+  expect(solidVesta["--vesta-theme-titlebar-band"]).toBeUndefined();
+  // The titlebar follows the sidebar: a see-through sidebar gets the band, faded in at the
+  // account tile on Windows and Linux, solid on macOS. The page background is unchanged.
+  const band = resolveThemeTokens({ ...themePresets[0].values, rail: "transparent" });
   expect(band["--vesta-theme-titlebar-band"]).toStartWith("linear-gradient(90deg, transparent 0, color-mix(in oklab, var(--vesta-color-canvas)");
   expect(band["--vesta-theme-titlebar-band-solid"]).not.toContain("transparent");
-  expect(band["--vesta-theme-frame-fill"]).toBeUndefined();
+  expect(band["--vesta-theme-frame-fill"]).toBe("transparent");
   expect(band["--vesta-theme-background"]).toBe(byId.vesta["--vesta-theme-background"]);
-  // Themes with no background, or the glow off, carry their accent instead.
-  expect(resolveThemeTokens({ ...themePresets[1].values, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
-  expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
-  // Legacy's exact wash colours stay recognisable in the band.
-  expect(resolveThemeTokens({ ...themePresets[6].values, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("#1f5e5b");
+  // The one-build "titlebar" choice reads as see-through.
+  expect(resolveThemeTokens({ ...themePresets[0].values, rail: "titlebar" })).toEqual(band);
+  // Legacy is see-through by default, so its band carries the exact wash colours. Flat Legacy
+  // has a solid frame and no band.
+  expect(byId.legacy["--vesta-theme-titlebar-band"]).toContain("#1f5e5b");
+  expect(resolveThemeTokens({ ...themePresets[6].values, material: "flat" })["--vesta-theme-titlebar-band"]).toBeUndefined();
+  expect(resolveThemeTokens({ ...themePresets[6].values, rail: "solid" })["--vesta-theme-titlebar-band"]).toBeUndefined();
+  // A flat background (none, or the glow off) gives one tint of the accent.
+  const flatBand = resolveThemeTokens({ ...themePresets[1].values, rail: "transparent" })["--vesta-theme-titlebar-band"];
+  expect(flatBand.match(/var\(--vesta-accent-9\) min\(100%, calc\(30%/g)).toHaveLength(2);
+  expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false, rail: "transparent" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
   expect(byId.legacy["--vesta-theme-accent-hue"]).toBe("187");
   expect(presetUpdates(definitions.legacy)).toMatchObject({
     theme_id: "legacy",

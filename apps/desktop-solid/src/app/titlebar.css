@@ -5,7 +5,8 @@
  * window controls (see status/status-pill.css and status/titlebar-status.css).
  * States: data-platform (macos | windows | linux | web)
  * Drag: the header is the drag region (deep); only interactive elements opt out.
- * Knobs: --titlebar-height, --titlebar-inset-start (room for macOS traffic lights)
+ * Knobs: --titlebar-height, --titlebar-inset-start (room for macOS traffic lights),
+ *        --titlebar-room (set by titlebar.tsx: how far the widest side reaches in from its window edge)
  */
 @layer launcher {
   :where([data-vesta='titlebar']) {
@@ -14,14 +15,15 @@
     --titlebar-inset-start: 10px;
     --titlebar-inset-end: 10px;
 
-    /* Back and destination on the left, the breadcrumb centred, actions on the right. */
+    /* Back and destination on the left, actions on the right. The breadcrumb is not in the grid:
+       it is centred on the whole window (see titlebar-center). */
     display: grid;
     flex: none;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--vesta-space-2);
     block-size: var(--titlebar-height);
-    /* Side padding lives in the start and end cells, so the middle column is centred on the window. */
+    /* Side padding lives in the start and end cells. */
     padding-inline: 0;
     /* No border: titlebar and rail are one frame; the content sheet's edge is the separation. */
     background: color-mix(in oklab, var(--vesta-color-surface) 80%, transparent);
@@ -50,15 +52,26 @@
     min-inline-size: 0;
   }
 
+  /*
+   * The breadcrumb is centred on the window, not on the space after the sidebar: it is placed
+   * against the shell (the titlebar itself is not positioned) and inset from both window edges
+   * by the same amount, the reach of the wider side. It truncates before it touches either side.
+   */
   :where([data-vesta='titlebar-center']) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: calc(var(--titlebar-room, 50%) + var(--vesta-space-3));
+    block-size: var(--titlebar-height);
     justify-content: center;
   }
 
   :where([data-vesta='titlebar-start']) {
+    grid-column: 1;
     padding-inline-start: var(--titlebar-inset-start);
   }
 
   :where([data-vesta='titlebar-end']) {
+    grid-column: 3;
     justify-content: flex-end;
     padding-inline-end: var(--titlebar-inset-end);
   }
@@ -71,7 +84,29 @@
 
   .titlebar-breadcrumb {
     min-inline-size: 0;
+    max-inline-size: 100%;
+    /* Last guard: never reach past the box, whatever the window does. */
+    overflow-x: clip;
+    overflow-clip-margin: 4px;
     font-size: var(--vesta-text-sm);
+  }
+
+  /* One line. Earlier crumbs keep their size (a long name is capped), the current page shrinks
+     to an ellipsis. */
+  .titlebar-breadcrumb :where([data-vesta='breadcrumb-list']) {
+    flex-wrap: nowrap;
+    min-inline-size: 0;
+  }
+
+  .titlebar-breadcrumb :where([data-vesta='breadcrumb-item']) {
+    flex: none;
+    max-inline-size: 14em;
+  }
+
+  .titlebar-breadcrumb :where([data-vesta='breadcrumb-item']:last-child) {
+    flex: 0 1 auto;
+    min-inline-size: 2em;
+    max-inline-size: none;
   }
 
   /* The current crumb is a role=link span, which Tauri treats as interactive; it only names

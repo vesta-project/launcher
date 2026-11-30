@@ -127,3 +127,43 @@ export function composite(foreground: string, background: string, opacity: numbe
     Math.round(value * opacity + back[i] * (1 - opacity)).toString(16).padStart(2, '0'),
   ).join('');
 }
+
+/** OKLCH lightness (0..1), chroma and hue (degrees) of a hex colour. */
+export function toOklch(color: string): [number, number, number] {
+  const [lightness, a, b] = lab(color);
+  const chroma = Math.hypot(a, b);
+  const hue = chroma < 1e-4 ? 0 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  return [lightness, chroma, hue];
+}
+
+/**
+ * The hex colour for an OKLCH value. Out-of-gamut values keep their lightness and hue and lose
+ * chroma until they fit, so a hue change never jumps in brightness.
+ */
+export function fromOklch([lightness, chroma, hue]: readonly [number, number, number]): string {
+  const l = Math.min(1, Math.max(0, lightness));
+  const radians = (hue * Math.PI) / 180;
+  const inGamut = (c: number) => {
+    const a = c * Math.cos(radians), b = c * Math.sin(radians);
+    const lms = [
+      (l + 0.3963377774 * a + 0.2158037573 * b) ** 3,
+      (l - 0.1055613458 * a - 0.0638541728 * b) ** 3,
+      (l - 0.0894841775 * a - 1.291485548 * b) ** 3,
+    ] as const;
+    const channels = [
+      4.0767416621 * lms[0] - 3.3077115913 * lms[1] + 0.2309699292 * lms[2],
+      -1.2684380046 * lms[0] + 2.6097574011 * lms[1] - 0.3413193965 * lms[2],
+      -0.0041960863 * lms[0] - 0.7034186147 * lms[1] + 1.707614701 * lms[2],
+    ];
+    return channels.every((channel) => channel >= -1e-4 && channel <= 1 + 1e-4);
+  };
+  let low = 0, high = Math.max(0, chroma);
+  if (!inGamut(high)) {
+    for (let step = 0; step < 24; step++) {
+      const middle = (low + high) / 2;
+      if (inGamut(middle)) low = middle; else high = middle;
+    }
+    high = low;
+  }
+  return hex([l, high * Math.cos(radians), high * Math.sin(radians)]);
+}

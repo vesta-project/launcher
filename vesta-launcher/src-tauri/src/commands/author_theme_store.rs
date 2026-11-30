@@ -1120,6 +1120,31 @@ mod tests {
                 serde_json::json!({"edge-raised":"inset 0 0 2px #000"}),
             ),
             ("light", serde_json::json!({"colors":{"frame":"#1234"}})),
+            ("background", serde_json::json!({"stops":["#123"]})),
+            (
+                "background",
+                serde_json::json!({"stops":["#123","#456","#789","#abc"]}),
+            ),
+            (
+                "background",
+                serde_json::json!({"stops":["#123","url(x.png)"]}),
+            ),
+            (
+                "background",
+                serde_json::json!({"stops":["#123","#456"],"angle":400}),
+            ),
+            (
+                "background",
+                serde_json::json!({"stops":["#123","#456"],"harmony":"rainbow"}),
+            ),
+            (
+                "background",
+                serde_json::json!({"stops":["#123","#456"],"image":"x.png"}),
+            ),
+            (
+                "light",
+                serde_json::json!({"background":{"stops":["#123"]}}),
+            ),
             (
                 "fonts",
                 serde_json::json!({"ui":"https://example.invalid/font"}),
@@ -1150,6 +1175,20 @@ mod tests {
             assert!(store.import(&input.to_string()).is_err());
         }
         assert!(store.themes.is_empty());
+    }
+    #[test]
+    fn v2_background_round_trips_at_the_top_and_in_a_variant() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let mut input: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+        ))
+        .unwrap();
+        input["background"] = serde_json::json!({"stops":["#1b2a33","#24364a","#2d2a44"],"angle":112.5,"harmony":"close"});
+        input["light"] = serde_json::json!({"background":{"stops":["#dfe8ee","#e4e0f0"]}});
+        store.import(&input.to_string()).unwrap();
+        let entry = store.themes.last().unwrap();
+        assert_eq!(serde_json::to_value(entry.file().unwrap()).unwrap(), input);
     }
     #[test]
     fn classic_stylesheet_form_imports_like_the_envelope() {

@@ -1,4 +1,5 @@
 import { clampContrast, composite, fullHex, mix, onColor } from './theme-colors';
+import { backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
 
 export type Scheme = 'light' | 'dark';
 export type ThemeModes = Scheme | 'both';
@@ -42,6 +43,7 @@ export type RoleOverrides = Partial<Record<ColorRole, string>> & {
 export interface ThemeVariant {
   colors?: Partial<ThemeColors>;
   roles?: RoleOverrides;
+  background?: ThemeBackground;
 }
 
 export interface ThemeRecipe {
@@ -54,6 +56,8 @@ export interface ThemeRecipe {
   dark?: ThemeVariant;
   roles?: RoleOverrides;
   fonts?: { ui: 'system' | 'tahoma' };
+  /** A hand-made gradient behind the frame (theme-gradient.ts). A variant's own one wins. */
+  background?: ThemeBackground;
 }
 
 /** Also used by theme lists to choose each theme's initial preview scheme. */
@@ -70,6 +74,7 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
     { ...recipe.shape, finish: recipe.finish },
     { ...recipe.roles, ...variant?.roles },
     modes === 'both' ? scheme : modes,
+    variant?.background ?? recipe.background,
   );
   if (recipe.fonts?.ui === 'tahoma') {
     result.tokens['--vesta-font-sans'] = 'Tahoma, "MS Sans Serif", Arial, sans-serif';
@@ -101,7 +106,7 @@ function bevelEdges(bevel: Bevel, raised: string, line: string, border: number):
 }
 
 /** Derive concrete roles and the CSS token aliases used by the current UI. */
-export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme) {
+export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme, background?: ThemeBackground) {
   const color = (key: ColorRole, fallback: string) => overrides[key] ?? fallback;
   const deep = scheme === 'dark' ? '#000000' : '#ffffff';
   const finish = shape.finish ?? 'glass';
@@ -113,6 +118,10 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
   const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
   const boardSurface = composite(board, frame, boardAlpha / 255);
+  // A hand-made gradient sits behind the frame; text is checked against every stop as well.
+  const gradient = cleanBackground(background);
+  const stops = gradient?.stops ?? [];
+  const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
   const card = color('card', mix(paper, sourceInk, 0.04));
   const raised = color('raised', mix(paper, sourceInk, 0.09));
   const raisedHover = color('raised-hover', mix(paper, sourceInk, 0.14));
@@ -120,7 +129,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const sidebar = color('sidebar', mix(paper, frame, 0.55));
   const overlay = color('overlay', mix(raised, accent, 0.08));
   const tooltip = color('tooltip', mix(raised, accent, 0.14));
-  const textSurfaces = [paper, card, boardSurface, sidebar, raised, raisedHover, well];
+  const textSurfaces = [paper, card, boardSurface, ...boardOverStops, sidebar, raised, raisedHover, well];
   const ink = color('ink', clampContrast(sourceInk, 4.5, ...textSurfaces));
   const line = color('line', clampContrast(mix(paper, sourceInk, 0.12), 1.4, paper));
   const lineStrong = color('line-strong', clampContrast(mix(paper, sourceInk, 0.24), 1.4, paper));
@@ -131,9 +140,17 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const titlebar = color('titlebar', railStyle === 'transparent' ? 'transparent' : frame);
   const rail = color('rail', railStyle === 'content' ? boardPaint : titlebar);
   const splitFrame = fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
-  const frameInk = color('frame-ink', clampContrast(ink, 4.5, titlebar === 'transparent' ? frame : titlebar));
-  const railSurface = rail === 'transparent' ? frame : rail === boardPaint ? boardSurface : rail;
-  const railInk = color('rail-ink', clampContrast(frameInk, 4.5, railSurface));
+  // A see-through sidebar leaves nothing solid around the content, so the titlebar gets a band,
+  // faded in from the account tile (shell.css). With a gradient it carries the gradient's colours,
+  // lifted a little toward the ink so it reads as its own bar. Without one it is one tint of the
+  // accent. A theme that paints its own titlebar keeps it.
+  const band = railStyle === 'transparent' && !overrides.titlebar
+    ? (stops.length ? [mix(stops[0]!, sourceInk, 0.12), mix(stops[stops.length - 1]!, sourceInk, 0.12)] : [mix(frame, accent, 0.16)])
+    : [];
+  const frameSurfaces = titlebar === 'transparent' ? [frame, ...stops, ...band] : [titlebar];
+  const frameInk = color('frame-ink', clampContrast(ink, 4.5, ...frameSurfaces));
+  const railSurfaces = rail === 'transparent' ? [frame, ...stops] : rail === boardPaint ? [boardSurface, ...boardOverStops] : [rail];
+  const railInk = color('rail-ink', clampContrast(frameInk, 4.5, ...railSurfaces));
   const pattern = overrides['frame-pattern'] ?? 'none';
   const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
   const border = shape.border ?? 1;
@@ -214,6 +231,11 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-switch-track': roles.track,
     '--vesta-switch-thumb': roles.thumb,
     '--vesta-art-backdrop-opacity': artBackdrop === 'off' ? '0' : '0.55',
+    ...(gradient ? { '--vesta-theme-background': backgroundImage(gradient) } : {}),
+    ...(band.length ? {
+      '--vesta-theme-titlebar-band': `linear-gradient(90deg, transparent 0, ${band[0]} 160px, ${band.at(-1)} 100%)`,
+      '--vesta-theme-titlebar-band-solid': band.length > 1 ? `linear-gradient(90deg, ${band[0]}, ${band[1]})` : band[0]!,
+    } : {}),
   };
   for (const tone of ['danger', 'warning', 'success', 'info'] as const) {
     const ink = roles[`${tone}-ink`];

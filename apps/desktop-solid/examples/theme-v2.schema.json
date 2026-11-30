@@ -33,6 +33,7 @@
       "required": ["ui"],
       "properties": { "ui": { "enum": ["system", "tahoma"] } }
     },
+    "background": { "$ref": "#/$defs/background" },
     "css": { "type": "string", "minLength": 1, "maxLength": 131072 }
   },
   "allOf": [
@@ -74,7 +75,19 @@
       "additionalProperties": false,
       "properties": {
         "colors": { "$ref": "#/$defs/colors" },
-        "roles": { "$ref": "#/$defs/roles" }
+        "roles": { "$ref": "#/$defs/roles" },
+        "background": { "$ref": "#/$defs/background" }
+      }
+    },
+    "background": {
+      "description": "A hand-made gradient behind the frame: two or three colours, in order across the window.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stops"],
+      "properties": {
+        "stops": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "$ref": "#/$defs/hex" } },
+        "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Degrees, like CSS linear-gradient. Default 135." },
+        "harmony": { "enum": ["free", "close", "opposite", "spread"], "description": "How the Appearance page keeps the later colours following the first." }
       }
     },
     "roles": {

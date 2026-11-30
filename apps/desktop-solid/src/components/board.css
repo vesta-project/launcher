@@ -26,7 +26,12 @@
        with no gutter at all. */
     border: var(--vesta-board-edge-width) solid;
     border-color: var(--vesta-color-board-edge);
-    border-radius: var(--board-radius);
+    /* The inner corner, where the sidebar meets the titlebar, always follows the theme radius.
+       The other three sit against the window edges once the frame is 0px thick, so they turn
+       square there (any gutter at all, even 1px, keeps them round). */
+    --board-outer-radius: min(var(--board-radius), calc(var(--board-inset, 16px) * 1000));
+    border-radius: var(--board-outer-radius);
+    border-start-start-radius: var(--board-radius);
     background: var(--board-bg);
     box-shadow: var(--vesta-edge-highlight, inset 0 0 0 0 transparent);
     scrollbar-width: thin;

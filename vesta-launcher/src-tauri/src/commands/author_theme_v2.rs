@@ -70,6 +70,12 @@ pub struct AuthorFileV2 {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    background: Option<Background>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub css: Option<String>,
 }
 
@@ -89,6 +95,47 @@ struct Variant {
     colors: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     roles: Roles,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    background: Option<Background>,
+}
+
+/// A hand-made gradient behind the frame: two or three hex stops, an angle and how the stops
+/// were picked (the Appearance page re-derives followers from the first stop).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Background {
+    stops: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    angle: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    harmony: Option<Harmony>,
+}
+
+impl Background {
+    fn validate(&self) -> Result<(), String> {
+        if !(2..=3).contains(&self.stops.len()) || !self.stops.iter().all(|stop| is_hex(stop)) {
+            return Err("Theme background needs two or three #RGB or #RRGGBB stops".into());
+        }
+        if self
+            .angle
+            .is_some_and(|angle| !angle.is_finite() || !(0. ..=360.).contains(&angle))
+        {
+            return Err("Theme background angle outside supported range".into());
+        }
+        Ok(())
+    }
 }
 
 macro_rules! preset {
@@ -105,6 +152,7 @@ preset!(Corners: Square, Soft, Round);
 preset!(Bevel: Flat, Soft, Classic, Pixel, None);
 preset!(Rail: Transparent, Solid, Content);
 preset!(Font: System, Tahoma);
+preset!(Harmony: Free, Close, Opposite, Spread);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -265,7 +313,13 @@ impl AuthorFileV2 {
             }
         }
         validate_roles(&self.roles)?;
+        if let Some(background) = &self.background {
+            background.validate()?;
+        }
         for variant in [&self.light, &self.dark].into_iter().flatten() {
+            if let Some(background) = &variant.background {
+                background.validate()?;
+            }
             for (key, value) in &variant.colors {
                 if !["frame", "paper", "ink", "accent"].contains(&key.as_str()) || !is_hex(value) {
                     return Err(format!("Invalid variant color: {key}"));

@@ -60,10 +60,10 @@
 
   /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
   /*
-   * "Titlebar only" (Fine tune): the theme's background colours run through the titlebar as one
-   * solid band. Windows and Linux fade it in from the account tile; on macOS the band is solid
-   * across the full row. Unset for every other style, so each rule below falls back to its own
-   * fill, and set, it also wins over the effect reveal, which would clear the titlebar.
+   * The titlebar follows the sidebar. A see-through sidebar leaves nothing solid around the
+   * content, so its titlebar carries a band of the background's colours: faded in from the
+   * account tile on Windows and Linux, solid across the row on macOS. Unset otherwise, so each
+   * rule below falls back to its own fill. When set it also wins over the effect reveal.
    */
   :where([data-vesta='shell']) {
     --shell-titlebar-band: var(--vesta-theme-titlebar-band);

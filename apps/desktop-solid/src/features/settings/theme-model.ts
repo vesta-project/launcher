@@ -502,15 +502,24 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
     ...fineTuneTokens(theme, def),
-    ...(theme.rail === "titlebar" ? titlebarBand(def, theme.gradient ? colors : undefined) : {}),
+    ...(seeThroughRail(theme, def) ? titlebarBand(def, theme.gradient && def.background !== "none" ? colors : undefined) : {}),
   };
 }
 
 /**
- * "Titlebar only": the theme's background colours run through the titlebar as one solid band,
- * as in the first launcher. Windows and Linux fade it in from the account tile at the top left;
- * macOS keeps it solid across the full row (shell.css picks the variant). The sidebar keeps the
- * theme's own look. Themes without a background use their accent.
+ * Whether the sidebar (and so the titlebar) is see-through: chosen in Fine tune, or the theme's
+ * own default (Legacy). "titlebar" was a separate choice for one build and now reads as this.
+ */
+export function seeThroughRail(theme: Pick<ThemeValues, "rail" | "material">, def: ThemeDefinition): boolean {
+  if (theme.rail === "transparent" || theme.rail === "titlebar") return true;
+  return theme.rail === "auto" && !!def.seeThrough && theme.material !== "flat";
+}
+
+/**
+ * The titlebar of a see-through sidebar: with nothing solid around the content, a band of the
+ * background's colours separates the titlebar, as in the first launcher. Windows and Linux fade
+ * it in from the account tile at the top left; macOS keeps it solid across the row (shell.css
+ * picks the variant). A flat background gives one tint of the accent.
  */
 function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | undefined): Record<string, string> {
   const exact = !!(colors && def.gradientColors);
@@ -518,7 +527,10 @@ function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | u
   const end = colors?.[1] ?? "var(--vesta-accent-9)";
   const tint = (color: string, strength: number) =>
     `color-mix(in oklab, var(--vesta-color-canvas), ${color} min(100%, calc(${strength}% * var(--vesta-bg-strength, 1))))`;
-  const [from, to] = exact ? [tint(start, 80), tint(end, 70)] : [tint(start, 42), tint(end, 28)];
+  // Exact wash colours (Legacy) are the background itself, so the band lifts them a little toward
+  // the text colour to read as its own bar.
+  const lift = (color: string) => `color-mix(in oklab, ${color}, var(--vesta-color-text) 12%)`;
+  const [from, to] = exact ? [lift(start), lift(end)] : colors ? [tint(start, 42), tint(end, 28)] : [tint(start, 30), tint(end, 30)];
   return {
     "--vesta-theme-titlebar-band": `linear-gradient(90deg, transparent 0, ${from} 160px, ${to} 100%)`,
     "--vesta-theme-titlebar-band-solid": `linear-gradient(90deg, ${from}, ${to})`,
@@ -544,8 +556,8 @@ export function radiusTokens(radius: number): Record<string, string> {
 export const cornerRadius = { square: 0, soft: 1, round: 1.5 } as const;
 
 /**
- * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail ("titlebar" is added by
- * the resolver, see titlebarBand). "auto" leaves the preset's look alone. Bevels are written
+ * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail (a see-through rail also
+ * gets the titlebar band, see titlebarBand). "auto" leaves the preset's look alone. Bevels are written
  * with role tokens so they follow the colour mode.
  *
  * The sheet edge is only written when it is on: built-ins are edge-free by default (board.css)
@@ -580,7 +592,7 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
     tokens["--vesta-edge-raised"] = tokens["--vesta-control-edge-raised"] = edge[0];
     tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = tokens["--vesta-edge-selected"] = edge[1];
   }
-  if (theme.rail === "transparent") tokens["--vesta-theme-frame-fill"] = "transparent";
+  if (theme.rail === "transparent" || theme.rail === "titlebar") tokens["--vesta-theme-frame-fill"] = "transparent";
   if (theme.rail === "solid") tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
   if (theme.rail === "content") {
     tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
