@@ -51,7 +51,9 @@ test('role overrides win and dependent aliases follow them', () => {
 });
 
 test('finish and rail settings resolve independently of the content edge', () => {
-  const transparent = resolveRoles(dark, {}, {}, 'dark');
+  // A file with no sidebar setting gets Vesta's solid frame; see-through is a choice.
+  expect(resolveRoles(dark, {}, {}, 'dark').roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame });
+  const transparent = resolveRoles(dark, { rail: 'transparent' }, {}, 'dark');
   expect(transparent.roles).toMatchObject({ rail: 'transparent', titlebar: 'transparent', 'rail-edge': 'transparent', board: '#222222c2' });
   expect(transparent.tokens['--vesta-rail-fillet']).toBe('""');
   // A see-through sidebar marks the titlebar with one tint, mostly solid: it only eases in beside
@@ -63,7 +65,7 @@ test('finish and rail settings resolve independently of the content edge', () =>
   expect(transparent.tokens['--vesta-theme-titlebar-band-solid']).toMatch(/^#[0-9a-f]{6}$/);
   // A solid sidebar, or a theme that paints its own titlebar, has no band.
   expect(resolveRoles(dark, { rail: 'solid' }, {}, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
-  expect(resolveRoles(dark, {}, { titlebar: '#123456' }, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
+  expect(resolveRoles(dark, { rail: 'transparent' }, { titlebar: '#123456' }, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'frosted' }, { 'rail-edge': '#aaa' }, 'dark');
   expect(solid.roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame, 'rail-edge': '#aaa', board: '#222222e0' });
   // A solid frame is one bar with a hairline round its inner edge, and the gutter steps away from
@@ -88,8 +90,8 @@ test('bevels provide distinct raised and sunken edges and can be disabled', () =
   const roles = ['flat', 'soft', 'classic', 'pixel', 'none'].map((bevel) => resolveRoles(dark, { bevel }, {}, 'dark').roles);
   expect(new Set(roles.map((role) => role['edge-raised'])).size).toBe(5);
   expect(new Set(roles.map((role) => role['edge-sunken'])).size).toBe(5);
-  expect(roles.at(-1)['edge-raised']).toBe('none');
-  expect(roles.at(-1)['edge-sunken']).toBe('none');
+  expect(roles.at(-1)['edge-raised']).toBe('0 0 transparent');
+  expect(roles.at(-1)['edge-sunken']).toBe('0 0 transparent');
 });
 
 test('every bevel is its own material on surfaces too, and selection is never a hard ring', () => {

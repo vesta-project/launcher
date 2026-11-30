@@ -4,7 +4,10 @@ import {
   defaultTheme,
   presetUpdates,
   resolveThemeTokens,
+  themeRail,
 } from "../src/features/settings/theme-model";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { SettingsWriteQueue } from "../src/features/settings/write-queue";
 
 test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
@@ -83,12 +86,12 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
 });
 
 test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to tokens", () => {
-  const base = themePresets.find((preset) => preset.id === "slate").values;
+  const base = themePresets.find((preset) => preset.id === "vesta").values;
   const auto = resolveThemeTokens(base);
   expect(auto["--vesta-frame-inset"]).toBe("16px");
-  // Built-ins are edge-free unless the fine tune turns the edge on (board.css owns the 0px).
+  // Vesta is edge-free unless the fine tune turns the edge on (board.css owns the 0px).
   expect(auto["--vesta-board-edge-width"]).toBeUndefined();
-  expect(auto["--vesta-radius-factor"]).toBe("0.4");
+  expect(auto["--vesta-radius-factor"]).toBe("1");
   expect(auto["--vesta-edge-raised"]).toBeUndefined();
   const tuned = resolveThemeTokens({ ...base, frameInset: 0, boardEdgeWidth: 3, corners: "round", bevel: "classic", rail: "content" });
   expect(tuned["--vesta-frame-inset"]).toBe("0px");
@@ -102,6 +105,58 @@ test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to t
   expect(resolveThemeTokens({ ...base, frameInset: 99 })["--vesta-frame-inset"]).toBe("32px");
   expect(resolveThemeTokens({ ...base, frameInset: undefined })["--vesta-frame-inset"]).toBe("16px");
   expect(resolveThemeTokens({ ...base, corners: "square" })["--vesta-radius-full"]).toBe("0px");
+});
+
+test("each built-in has its own character, not a recolour of Vesta", () => {
+  const byId = Object.fromEntries(themePresets.map((preset) => [preset.id, resolveThemeTokens(preset.values)]));
+  const look = (id) => {
+    const preset = themePresets.find((item) => item.id === id);
+    const tokens = byId[id];
+    return JSON.stringify({
+      rail: themeRail(preset.values, preset.definition),
+      bevel: tokens["--vesta-edge-raised"] ?? "none",
+      finish: preset.values.material,
+      frame: tokens["--vesta-frame-inset"],
+      edge: tokens["--vesta-board-edge-width"] ?? "0px",
+      corners: tokens["--vesta-radius-factor"],
+      lines: tokens["--vesta-border-width"],
+      weight: preset.values.weight,
+      background: preset.definition.background,
+      mode: preset.defaultMode,
+    });
+  };
+  const looks = themePresets.map((preset) => look(preset.id));
+  expect(new Set(looks).size).toBe(looks.length);
+  // Every pair differs in at least three structural traits, so none is a recolour of another.
+  const traits = (id) => Object.entries(JSON.parse(look(id)));
+  for (const a of themePresets) for (const b of themePresets) {
+    if (a.id >= b.id) continue;
+    const other = Object.fromEntries(traits(b.id));
+    expect([a.id, b.id, traits(a.id).filter(([key, value]) => other[key] !== value).length >= 3]).toEqual([a.id, b.id, true]);
+  }
+  // Default keeps the theme's own sidebar and bevel; an explicit choice still wins.
+  const slate = themePresets.find((preset) => preset.id === "slate");
+  expect(byId.slate["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
+  expect(byId.slate["--vesta-edge-raised"]).toContain("inset 0 0 0 1px");
+  expect(resolveThemeTokens({ ...slate.values, rail: "solid", bevel: "soft" })["--vesta-color-rail"]).toBeUndefined();
+  expect(byId.aurora["--vesta-theme-titlebar-band"]).toContain("linear-gradient(90deg");
+  expect(byId.haze["--vesta-theme-background"]).toContain("linear-gradient(180deg");
+  // No built-in but Vesta has the glow spots.
+  for (const preset of themePresets.slice(1)) expect(byId[preset.id]["--vesta-theme-background"]).not.toContain("radial-gradient(55% 50%");
+  // A bevel of none still leaves every part's shadow list valid.
+  expect(byId.mono["--vesta-edge-surface"]).toBe("0 0 transparent");
+});
+
+test("the native presets match the built-in definitions", () => {
+  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const rows = [...source.matchAll(/\("(\w+)", ([\d.]+), "(\w+)", "(\w+)", ([\d.]+), "(\w+)", ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)/g)];
+  expect(rows.map((row) => row[1])).toEqual(themePresets.map((preset) => preset.id));
+  for (const [, id, hue, material, background, angle, weight, inset, edge, border, grain, translucency] of rows) {
+    const values = themePresets.find((preset) => preset.id === id).values;
+    expect({ id, hue: Number(hue), material, gradient: background !== "none", gradientType: background === "linear" ? "linear" : "radial", gradientAngle: Number(angle), weight, frameInset: Number(inset), boardEdgeWidth: Number(edge), borderWidth: Number(border), grain: Number(grain), translucency: Number(translucency) })
+      .toEqual({ id, hue: values.hue, material: values.material, gradient: values.gradient, gradientType: values.gradientType, gradientAngle: values.gradientAngle, weight: values.weight, frameInset: values.frameInset, boardEdgeWidth: values.boardEdgeWidth, borderWidth: values.borderWidth, grain: values.grain, translucency: values.translucency });
+    expect([values.corners, values.bevel, values.rail]).toEqual(["auto", "auto", "auto"]);
+  }
 });
 
 test("theme extras: only Vesta declares its glow, over real theme settings", () => {

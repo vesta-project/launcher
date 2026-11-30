@@ -73,17 +73,29 @@ impl Theme {
         "vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy",
     ];
 
+    /// Each built-in's starting values, the same as presetValues(themeDefinitions) in the
+    /// frontend (checks/theme-runtime.test.js reads this table and compares). Columns: id, hue,
+    /// material, background, gradient angle, weight, frame inset, page edge, line weight, grain,
+    /// translucency. Corners, bevel and sidebar stay "auto": the theme's own, resolved there.
+    #[rustfmt::skip]
+    const PRESETS: &[(&str, f64, &str, &str, f64, &str, f64, f64, f64, f64, f64)] = &[
+        ("vesta", 207., "glass", "radial", 135., "regular", 16., 0., 1., 20., 60.),
+        ("slate", 220., "flat", "none", 135., "regular", 0., 1., 1., 20., 60.),
+        ("mono", 207., "flat", "none", 135., "regular", 12., 2., 2., 20., 60.),
+        ("aurora", 285., "glass", "linear", 135., "light", 28., 0., 1., 10., 75.),
+        ("haze", 235., "frosted", "linear", 180., "regular", 24., 0., 1., 45., 40.),
+        ("sorbet", 330., "flat", "linear", 135., "heavy", 20., 2., 2., 20., 60.),
+        ("legacy", 187., "glass", "linear", 135., "heavy", 16., 0., 1., 20., 60.),
+    ];
+
     // Presets without a retained fine tune use the same defaults as themeDefinitions.
     pub(super) fn preset(id: &str) -> Self {
-        let (hue, material, background, weight) = match id {
-            "slate" => (220., "flat", "none", "regular"),
-            "mono" => (207., "flat", "none", "regular"),
-            "aurora" => (285., "glass", "linear", "regular"),
-            "haze" => (235., "frosted", "radial", "regular"),
-            "sorbet" => (330., "glass", "linear", "regular"),
-            "legacy" => (187., "glass", "linear", "heavy"),
-            _ => (207., "glass", "radial", "regular"),
-        };
+        let (_, hue, material, background, angle, weight, inset, edge, border, grain, translucency) =
+            Self::PRESETS
+                .iter()
+                .find(|preset| preset.0 == id)
+                .copied()
+                .unwrap_or(Self::PRESETS[0]);
         Self {
             id: id.into(),
             hue,
@@ -95,7 +107,13 @@ impl Theme {
                 "radial"
             }
             .into(),
+            gradient_angle: angle,
             weight: weight.into(),
+            frame_inset: inset,
+            board_edge_width: edge,
+            border_width: border,
+            grain,
+            translucency,
             ..Self::default()
         }
     }

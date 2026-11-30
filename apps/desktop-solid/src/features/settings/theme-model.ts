@@ -109,12 +109,27 @@ export interface ThemeDefinition {
   /** The weight the preset starts with (Legacy is heavy); people can change it in Appearance. */
   weight?: Weight;
   /**
-   * The old launcher's look: the titlebar and rail draw nothing of their own and the library
-   * and server card fields keep only a share of the panel tint, so the background gradient is
-   * the frame and shows behind the cards. Other presets keep solid chrome and boards, which
-   * reads better than a see-through field next to a tinted rail.
+   * The theme's own sidebar and titlebar style, which the Default choice in Fine tune keeps.
+   *   solid        (unset) one solid L frame round the page with a quiet hairline (Vesta)
+   *   transparent  the old launcher's look: the titlebar and rail draw nothing of their own, the
+   *                titlebar carries a band of the background, and the library and server card
+   *                fields keep only a share of the panel tint, so the background shows behind them
+   *   content      the sidebar is painted like the page, under a solid titlebar
    */
-  seeThrough?: boolean;
+  rail?: "transparent" | "content";
+  /** The theme's own bevel, which the Default choice keeps. Unset draws no edges (Vesta). */
+  bevel?: "flat" | "soft" | "classic" | "pixel" | "none";
+  /** Frame thickness round the page (px, 0 to 32) the preset starts with. Default 16. */
+  frameInset?: number;
+  /** Page edge width (px, 0 to 3) the preset starts with. Default 0. */
+  boardEdge?: number;
+  /** Line weight (px) the preset starts with. Default 1. */
+  borderWidth?: number;
+  /** Grain and translucency the preset starts with. Defaults 20 and 60. */
+  grain?: number;
+  translucency?: number;
+  /** The colour mode its shelf tile shows. Applying a theme never changes the colour mode. */
+  defaultMode?: Scheme;
   /** Most a page panel may cover (percent); Legacy lets the wash tint its panels, as the old launcher did. */
   panelOpacity?: number;
   /**
@@ -167,6 +182,8 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     }],
   },
   {
+    // A tidy workbench: one flat sheet from edge to edge, every part drawn in a fine hairline.
+    // The sidebar is painted like the page under a solid titlebar, with no frame round the page.
     id: "slate",
     name: "Slate",
     hue: 220,
@@ -178,21 +195,33 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "none",
     material: "flat",
     shadows: "crisp",
+    rail: "content",
+    bevel: "flat",
+    frameInset: 0,
+    boardEdge: 1,
   },
   {
+    // Ink on paper: no colour, square corners and bold ruled lines round a light page.
     id: "mono",
     name: "Mono",
     hue: null,
     hueAdjustable: false,
     neutral: { hue: 0, chroma: { dark: 0, light: 0 } },
     accentChroma: { dark: 0, light: 0 },
-    radius: 0.75,
+    radius: 0,
     spaceUnit: "4px",
     background: "none",
     material: "flat",
-    shadows: "crisp",
+    shadows: "none",
+    bevel: "none",
+    frameInset: 12,
+    boardEdge: 2,
+    borderWidth: 2,
+    defaultMode: "light",
   },
   {
+    // Northern lights behind clear glass: a vivid sky fills a wide see-through frame and runs
+    // across the titlebar, with a light, airy page floating in it.
     id: "aurora",
     name: "Aurora",
     hue: 285,
@@ -205,9 +234,16 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     material: "glass",
     shadows: "soft",
     fixedHues: [165, 285, 330],
+    backgroundStrengths: [34, 30, 30],
+    weight: "light",
+    rail: "transparent",
+    frameInset: 28,
+    translucency: 75,
+    grain: 10,
   },
   {
-    // Softer, lighter dark: mid-tone surfaces (canvas ~L0.28) and low chroma.
+    // Soft and pillowy: milky frosted panels with moulded edges in a wide misty frame, on
+    // mid-tone surfaces rather than near black.
     id: "haze",
     name: "Haze",
     hue: 235,
@@ -218,14 +254,22 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
       lift: { dark: 0.12, light: 0 },
     },
     accentChroma: { dark: 0.09, light: 0.12 },
-    radius: 1,
+    radius: 1.5,
     spaceUnit: "4px",
-    background: "spots",
+    // A quiet mist from the top, not Vesta's glow.
+    background: "gradient",
+    gradientAngle: 180,
+    backgroundStrengths: [14, 10, 12],
     material: "frosted",
     shadows: "soft",
+    bevel: "soft",
+    frameInset: 24,
+    translucency: 40,
+    grain: 45,
   },
   {
-    // Colourful light: surfaces clearly tinted by the hue in light mode, saturated accents.
+    // Candy-bright and chunky: thick outlines, hard drop shadows and round corners on a
+    // tinted light page.
     id: "sorbet",
     name: "Sorbet",
     hue: 330,
@@ -240,8 +284,14 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     radius: 1.25,
     spaceUnit: "4px",
     background: "gradient",
-    material: "glass",
-    shadows: "soft",
+    material: "flat",
+    shadows: "crisp",
+    weight: "heavy",
+    bevel: "pixel",
+    frameInset: 20,
+    boardEdge: 2,
+    borderWidth: 2,
+    defaultMode: "light",
   },
   {
     id: "legacy",
@@ -272,7 +322,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // Teal only owns the top-left corner; purple has the far half, as in the old launcher.
     gradientStops: [0, 25, 55],
     weight: "heavy",
-    seeThrough: true,
+    rail: "transparent",
     panelOpacity: 80,
   },
 ];
@@ -301,6 +351,11 @@ function presetValues(definition: ThemeDefinition): ThemeValues {
     gradientType: definition.background === "gradient" ? "linear" : "radial",
     gradientAngle: definition.gradientAngle ?? defaultTheme.gradientAngle,
     weight: definition.weight ?? defaultTheme.weight,
+    frameInset: definition.frameInset ?? defaultTheme.frameInset,
+    boardEdgeWidth: definition.boardEdge ?? defaultTheme.boardEdgeWidth,
+    borderWidth: definition.borderWidth ?? defaultTheme.borderWidth,
+    grain: definition.grain ?? defaultTheme.grain,
+    translucency: definition.translucency ?? defaultTheme.translucency,
   };
 }
 
@@ -337,7 +392,7 @@ export const themePresets: {
   values: ThemeValues;
 }[] = themeDefinitions.map((definition) => ({
   modes: 'both',
-  defaultMode: 'dark',
+  defaultMode: definition.defaultMode ?? 'dark',
   id: definition.id,
   name: definition.name,
   definition,
@@ -481,11 +536,11 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     // See-through presets: the titlebar and rail draw no fill (a light frost under frosted). The
     // finish only treats surfaces, so a flat Legacy keeps its see-through layout. Only the frame:
     // instance and server pages keep the chrome colour.
-    ...(def.seeThrough
+    ...(def.rail === "transparent"
       ? { "--vesta-theme-frame-fill": frosted ? "color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent)" : "transparent" }
       : {}),
     // The card fields' tint with no window effect: a see-through share for see-through presets.
-    "--vesta-theme-field-scale": pct(def.seeThrough && !flat ? libraryScale : 100),
+    "--vesta-theme-field-scale": pct(def.rail === "transparent" && !flat ? libraryScale : 100),
     "--vesta-theme-panel-opacity": pct(def.panelOpacity !== undefined && !flat ? Math.min(panel, def.panelOpacity) : panel),
     "--vesta-theme-overlay-opacity": pct(overlay),
     "--vesta-theme-overlay-blur": flat
@@ -505,18 +560,24 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     ...fineTuneTokens(theme, def),
     ...(seeThroughRail(theme, def)
       ? { ...titlebarBand(def, theme.gradient && def.background !== "none" ? colors : undefined), "--vesta-titlebar-edge": frameEdge }
-      : theme.rail === "content" ? {} : { "--vesta-frame-edge": frameEdge }),
+      : themeRail(theme, def) === "content" ? {} : { "--vesta-frame-edge": frameEdge }),
   };
 }
 
 /**
- * Whether the sidebar (and so the titlebar) is see-through: chosen in Fine tune, or the theme's
- * own default (Legacy). "titlebar" was a separate choice for one build and now reads as this.
- * The finish never changes it: finish is how surfaces are made, the sidebar style is layout.
+ * The sidebar style in effect: chosen in Fine tune, or the theme's own (Default). "titlebar" was
+ * a separate choice for one build and now reads as see-through. The finish never changes it:
+ * finish is how surfaces are made, the sidebar style is layout.
  */
+export function themeRail(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): "solid" | "transparent" | "content" {
+  if (theme.rail === "transparent" || theme.rail === "titlebar") return "transparent";
+  if (theme.rail === "solid" || theme.rail === "content") return theme.rail;
+  return def.rail ?? "solid";
+}
+
+/** Whether the sidebar (and so the titlebar) is see-through. */
 export function seeThroughRail(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): boolean {
-  if (theme.rail === "transparent" || theme.rail === "titlebar") return true;
-  return theme.rail === "auto" && !!def.seeThrough;
+  return themeRail(theme, def) === "transparent";
 }
 
 /** The quiet hairline where the frame meets the page (board.css, shell.css). */
@@ -586,8 +647,9 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
   // The same four materials as v2 themes (theme-roles.ts bevelEdges): raised, sunken, surface, selected.
   const classicSunken = `inset 1px 1px ${tone("black", 24)}, inset -1px -1px ${tone("white", 70)}, inset 2px 2px ${tone("black", 40)}, inset -2px -2px ${tone("white", 25)}`;
   const edges: Record<string, [string, string, string, string]> = {
-    none: ["none", "none", "none", "none"],
-    flat: [stroke, stroke, stroke, "none"],
+    // A shadow that draws nothing, not "none", so parts can list it with their own shadows.
+    none: ["0 0 transparent", "0 0 transparent", "0 0 transparent", "0 0 transparent"],
+    flat: [stroke, stroke, stroke, "0 0 transparent"],
     soft: [
       "inset 0 1px oklch(1 0 0 / 0.16), 0 1px 2px oklch(0 0 0 / 0.32), 0 4px 10px -2px oklch(0 0 0 / 0.4)",
       "inset 0 2px 5px oklch(0 0 0 / 0.65), inset 0 -1px oklch(1 0 0 / 0.2)",
@@ -607,7 +669,8 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
       "inset 0 3px oklch(0 0 0 / 0.33)",
     ],
   };
-  const edge = edges[theme.bevel];
+  // Default keeps the theme's own bevel; Vesta has none, so it writes no edges at all.
+  const edge = edges[theme.bevel === "auto" ? def.bevel ?? "auto" : theme.bevel];
   if (edge) {
     tokens["--vesta-edge-raised"] = tokens["--vesta-control-edge-raised"] = edge[0];
     tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = edge[1];
@@ -616,7 +679,7 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
   }
   if (theme.rail === "transparent" || theme.rail === "titlebar") tokens["--vesta-theme-frame-fill"] = "transparent";
   if (theme.rail === "solid") tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
-  if (theme.rail === "content") {
+  if (themeRail(theme, def) === "content") {
     tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";
     tokens["--vesta-color-rail"] = "var(--vesta-color-panel)";
     tokens["--vesta-rail-fillet"] = "none";

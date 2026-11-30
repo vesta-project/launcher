@@ -103,8 +103,9 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
 export function bevelEdges(bevel: Bevel, raised: string, line: string, border: number, strong = line): [string, string, string, string] {
   const stroke = `inset 0 0 0 ${Math.min(border, 1)}px ${line}`;
   switch (bevel) {
-    case 'none': return ['none', 'none', 'none', 'none'];
-    case 'flat': return [stroke, stroke, stroke, 'none'];
+    // Draws nothing, but stays a valid entry in a part's own shadow list (unlike 'none').
+    case 'none': return ['0 0 transparent', '0 0 transparent', '0 0 transparent', '0 0 transparent'];
+    case 'flat': return [stroke, stroke, stroke, '0 0 transparent'];
     case 'soft': return [
       'inset 0 1px #ffffff29, 0 1px 2px #00000052, 0 4px 10px -2px #00000066',
       'inset 0 2px 5px #000000a6, inset 0 -1px #ffffff33',
@@ -156,7 +157,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const board = color('board', paper);
   const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
   const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
-  const railStyle = shape.rail ?? 'transparent';
+  const railStyle = shape.rail ?? 'solid';
   // A hand-made gradient sits behind the frame; text is checked against every stop as well.
   const gradient = cleanBackground(background);
   // With a solid sidebar the gutter round the page steps away from the frame (gutterOf).

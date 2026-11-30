@@ -17,7 +17,7 @@ import { builtinValues, customThemes, type AuthorTheme } from '../../../features
 import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelection, updateSetting } from '../../../features/settings/config';
 import { portableTheme } from '../../../features/settings/theme-export';
 import {
-  cornerRadius, presetUpdates, resolveThemeTokens, seeThroughRail, themeDefinition, themeFields, themePresets, type ThemeExtra, type ThemeValues,
+  cornerRadius, presetUpdates, resolveThemeTokens, themeDefinition, themeFields, themePresets, themeRail, type ThemeExtra, type ThemeValues,
 } from '../../../features/settings/theme-model';
 import { themeModes, type Scheme, type ThemeColors, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
@@ -156,9 +156,7 @@ function sourceLabel(theme: ShelfTheme): string {
 function recipeFromValues(values: ThemeValues, name: string): ThemeRecipe {
   const { type: _type, formatVersion: _version, name: _name, ...recipe } = portableTheme(values, name, false);
   // "Default" is the theme's own sidebar: a copy keeps what it looked like (Vesta's is solid).
-  const rail = values.rail === 'auto' || values.rail === 'titlebar'
-    ? (seeThroughRail(values, themeDefinition(values.id)) ? 'transparent' : 'solid')
-    : values.rail;
+  const rail = themeRail(values, themeDefinition(values.id));
   return {
     ...recipe,
     shape: {
@@ -596,7 +594,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const bevel = () => (inPlace() && !draft() ? values().bevel : recipe().shape?.bevel ?? 'soft');
   // "titlebar" was its own choice for one build. It is now part of See-through.
   const rail = () => {
-    const value = inPlace() && !draft() ? values().rail : recipe().shape?.rail ?? 'transparent';
+    const value = inPlace() && !draft() ? values().rail : recipe().shape?.rail ?? 'solid';
     return value === 'titlebar' ? 'transparent' : value;
   };
   const texture = () => recipe().roles?.['frame-pattern'] ?? 'none';

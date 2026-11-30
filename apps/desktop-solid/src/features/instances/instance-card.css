@@ -16,7 +16,8 @@
  *          play: data-variant (launch | kill | resume | crash | busy)
  * Knobs:   --instance-card-size, --instance-card-radius, --instance-card-tone,
  *          --instance-card-tone-glow, --instance-card-tone-deep,
- *          --instance-card-play-bg, --instance-card-play-hover
+ *          --instance-card-play-bg, --instance-card-play-hover, --instance-card-bevel,
+ *          --instance-card-rim
  */
 @layer launcher {
   :where([data-vesta='instance-card']) {
@@ -37,6 +38,9 @@
     --instance-card-play-bg: color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent);
     --instance-card-play-hover: color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
     --instance-card-play-active: color-mix(in oklab, var(--vesta-color-media-text) 14%, transparent);
+    /* Bevel and finish edges: the theme's surface edge, and the frosted rim. */
+    --instance-card-bevel: var(--vesta-edge-surface, 0 0 transparent);
+    --instance-card-rim: 0 0 transparent;
 
     /* Neutral tint: white glow over black. States below retune these. */
     --instance-card-tone: var(--vesta-color-media-text);
@@ -57,7 +61,7 @@
     background: var(--vesta-color-panel);
     backdrop-filter: var(--vesta-theme-overlay-blur, none);
     -webkit-backdrop-filter: var(--vesta-theme-overlay-blur, none);
-    box-shadow: var(--vesta-shadow-md);
+    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
     color: var(--instance-card-text);
     text-shadow: var(--instance-card-text-shadow);
     user-select: none;
@@ -90,7 +94,11 @@
     transition: transform var(--vesta-duration-slow) var(--vesta-ease-standard);
   }
 
-  /* Glass sheen above the art. */
+  /*
+   * Glass sheen above the art. It also carries the bevel's inset edges, which the art would cover
+   * on the card itself; the card keeps the outer ones, which this layer's clip would cut, so each
+   * part of the bevel draws once. A theme with no bevel draws nothing extra.
+   */
   :where([data-vesta='instance-card'])::before {
     content: '';
     position: absolute;
@@ -98,7 +106,35 @@
     z-index: 1;
     border-radius: inherit;
     background: linear-gradient(160deg, color-mix(in oklab, var(--vesta-color-media-text) 6%, transparent) 0%, transparent 40%);
+    box-shadow: var(--instance-card-bevel), var(--instance-card-rim);
     pointer-events: none;
+  }
+
+  /*
+   * Finish. Glass is the clear sheen above. Frosted: a soft light rim and a frosted plate behind
+   * the name, fading up into the art. Flat: no sheen, no blur, the art as it is.
+   */
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card']) {
+    --instance-card-rim: var(--vesta-edge-highlight, 0 0 transparent);
+  }
+
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card'])::before {
+    background: linear-gradient(var(--vesta-finish-veil, transparent), transparent 45%);
+  }
+
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    backdrop-filter: blur(10px) saturate(1.15);
+    -webkit-backdrop-filter: blur(10px) saturate(1.15);
+    mask-image: linear-gradient(to bottom, transparent, black var(--vesta-space-6));
+    pointer-events: none;
+  }
+
+  :where(:root[data-vesta-material='flat'] [data-vesta='instance-card'])::before {
+    background: none;
   }
 
   :where([data-vesta='instance-card'] > *) {
@@ -113,7 +149,7 @@
 
   @media (hover: hover) {
     :where([data-vesta='instance-card']:hover) {
-      box-shadow: var(--vesta-shadow-md);
+      box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
     }
 
     :where([data-vesta='instance-card']:hover)::after {
@@ -123,7 +159,7 @@
 
   :where([data-vesta='instance-card'][data-leaving]) {
     transform: scale(1);
-    box-shadow: var(--vesta-shadow-md);
+    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
   }
 
   :where([data-vesta='instance-card'][data-leaving])::after {
@@ -429,7 +465,7 @@
     --instance-card-tag-border: var(--vesta-color-border-strong);
     --instance-card-edge: var(--vesta-color-border-strong);
     --instance-card-tone-deep: var(--instance-card-light-surface);
-    box-shadow: var(--vesta-shadow-md);
+    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
   }
 
   :where([data-vesta-scheme='light'] [data-vesta='instance-card'][data-tone='neutral']) {
@@ -484,14 +520,14 @@
   }
 
   :where([data-vesta-scheme='light'] [data-vesta='instance-card']:hover) {
-    box-shadow: var(--vesta-shadow-md);
+    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
   }
 
   /* ---- File drop: the card catches the files. The ring and pill are drawn by drop.css on
      the [data-vesta=drop-decor] child; the card itself lifts, shakes or squashes. ---- */
   :where([data-vesta='instance-card'][data-drop-target='active']) {
     border-color: var(--vesta-color-accent);
-    box-shadow: var(--vesta-shadow-md);
+    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
     transform: translateY(-4px) scale(1.03);
   }
 

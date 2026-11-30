@@ -58,8 +58,8 @@ export function portableTheme(base: ThemeValues, name: string, fixedMode: boolea
     shape: {
       border: Math.min(base.borderWidth, 3),
       corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',
-      bevel: definition.shadows === 'crisp' ? 'flat' : 'soft',
-      rail: definition.seeThrough ? 'transparent' : 'solid',
+      bevel: definition.bevel ?? (definition.shadows === 'crisp' ? 'flat' : 'soft'),
+      rail: definition.rail ?? 'solid',
     },
     ...(base.material === 'frosted' && base.grain > 0 ? { roles: { 'frame-pattern': 'grain' } } : {}),
   };
