@@ -7,17 +7,32 @@ const roles = {
   frame: 'canvas', paper: 'surface', ink: 'text', accent: 'accent',
 } as const;
 
+let probe: HTMLSpanElement | undefined;
+
+/**
+ * One hidden probe, kept in the document. Re-styling it only restyles itself; adding and removing
+ * a fresh element under <body> on every read invalidated far more of the page.
+ */
+function themeProbe(): HTMLSpanElement {
+  if (!probe?.isConnected) {
+    probe = document.createElement('span');
+    probe.hidden = true;
+    probe.dataset.vestaThemeProbe = '';
+    document.body.append(probe);
+  }
+  return probe;
+}
+
 /** Convert the current built-in or legacy base palette to the public v2 color roles. */
 export function portableTheme(base: ThemeValues, name: string, fixedMode: boolean): PortableTheme {
-  const sample = document.createElement('span');
-  sample.hidden = true;
-  sample.dataset.vestaAccent = themeDefinition(base.id).accentChroma.dark === 0 ? 'neutral' : 'hue';
-  for (const [key, value] of Object.entries(resolveThemeTokens(base))) sample.style.setProperty(key, value);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Theme colors could not be exported.');
-  document.body.append(sample);
+  const sample = themeProbe();
+  sample.removeAttribute('style');
+  sample.dataset.vestaAccent = themeDefinition(base.id).accentChroma.dark === 0 ? 'neutral' : 'hue';
+  for (const [key, value] of Object.entries(resolveThemeTokens(base))) sample.style.setProperty(key, value);
 
   const read = (mode: 'light' | 'dark'): ThemeColors => {
     sample.dataset.vestaScheme = mode;
@@ -31,25 +46,21 @@ export function portableTheme(base: ThemeValues, name: string, fixedMode: boolea
     })) as unknown as ThemeColors;
   };
 
-  try {
-    const defaultMode = base.mode === 'light' ? 'light' : 'dark';
-    const modes = fixedMode && base.mode !== 'system' ? defaultMode : 'both';
-    const variant: ThemeVariant = { colors: read('light') };
-    const definition = themeDefinition(base.id);
-    return {
-      type: 'vesta-theme', formatVersion: 2, name, modes, defaultMode,
-      colors: read(modes === 'light' ? 'light' : 'dark'),
-      ...(modes === 'both' ? { light: variant } : {}),
-      finish: base.material as Finish,
-      shape: {
-        border: Math.min(base.borderWidth, 3),
-        corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',
-        bevel: definition.shadows === 'crisp' ? 'flat' : 'soft',
-        rail: definition.seeThrough ? 'transparent' : 'solid',
-      },
-      ...(base.material === 'frosted' && base.grain > 0 ? { roles: { 'frame-pattern': 'grain' } } : {}),
-    };
-  } finally {
-    sample.remove();
-  }
+  const defaultMode = base.mode === 'light' ? 'light' : 'dark';
+  const modes = fixedMode && base.mode !== 'system' ? defaultMode : 'both';
+  const variant: ThemeVariant = { colors: read('light') };
+  const definition = themeDefinition(base.id);
+  return {
+    type: 'vesta-theme', formatVersion: 2, name, modes, defaultMode,
+    colors: read(modes === 'light' ? 'light' : 'dark'),
+    ...(modes === 'both' ? { light: variant } : {}),
+    finish: base.material as Finish,
+    shape: {
+      border: Math.min(base.borderWidth, 3),
+      corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',
+      bevel: definition.shadows === 'crisp' ? 'flat' : 'soft',
+      rail: definition.seeThrough ? 'transparent' : 'solid',
+    },
+    ...(base.material === 'frosted' && base.grain > 0 ? { roles: { 'frame-pattern': 'grain' } } : {}),
+  };
 }

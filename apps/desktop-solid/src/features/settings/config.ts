@@ -65,7 +65,7 @@ export interface LauncherConfig {
   theme_weight: "light" | "regular" | "heavy";
   theme_corners: "auto" | "square" | "soft" | "round";
   theme_bevel: "auto" | "flat" | "soft" | "classic" | "pixel" | "none";
-  theme_rail: "auto" | "transparent" | "solid" | "content";
+  theme_rail: "auto" | "solid" | "transparent" | "titlebar" | "content";
   theme_frame_inset: number;
   theme_board_edge: number;
 
@@ -131,7 +131,7 @@ export const configDefaults: LauncherConfig = {
   theme_bevel: "auto",
   theme_rail: "auto",
   theme_frame_inset: 16,
-  theme_board_edge: 1,
+  theme_board_edge: 0,
 
   default_width: 854,
   default_height: 480,

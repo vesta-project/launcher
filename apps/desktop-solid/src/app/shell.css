@@ -30,14 +30,6 @@
     background: var(--vesta-theme-background, none), var(--vesta-color-canvas-fill, var(--vesta-color-canvas));
   }
 
-  /* Vesta's frame colour fades out around the account tile at the top left (not on macOS,
-     where the titlebar is solid and the traffic lights own that corner). */
-  :where([data-vesta='shell']:not([data-platform='macos'])) {
-    background:
-      var(--vesta-theme-frame-fade, none), var(--vesta-theme-background, none),
-      var(--vesta-color-canvas-fill, var(--vesta-color-canvas));
-  }
-
   /*
    * Grain is texture, not tint: one static noise layer blended over the canvas (the token is 0 for
    * flat material). It sits behind content inside the shell's isolated group.
@@ -67,13 +59,22 @@
   }
 
   /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
-  [data-vesta='titlebar'] {
-    background: var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+  /*
+   * "Titlebar only" (Fine tune): the theme's background colours run through the titlebar as one
+   * solid band. Windows and Linux fade it in from the account tile; on macOS the band is solid
+   * across the full row. Unset for every other style, so each rule below falls back to its own
+   * fill, and set, it also wins over the effect reveal, which would clear the titlebar.
+   */
+  :where([data-vesta='shell']) {
+    --shell-titlebar-band: var(--vesta-theme-titlebar-band);
   }
 
-  /* macOS: a theme's solid titlebar colour, when it has one (Vesta). */
-  [data-vesta='shell'][data-platform='macos'] > [data-vesta='titlebar'] {
-    background: var(--vesta-theme-titlebar-solid, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+  :where([data-vesta='shell'][data-platform='macos']) {
+    --shell-titlebar-band: var(--vesta-theme-titlebar-band-solid);
+  }
+
+  [data-vesta='titlebar'] {
+    background: var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
   }
 
   [data-vesta='rail'] {
@@ -87,7 +88,7 @@
    */
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
     [data-vesta='titlebar'] {
-    background: transparent;
+    background: var(--shell-titlebar-band, transparent);
   }
 
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
@@ -98,7 +99,7 @@
   /* Frosted keeps a light frost on the titlebar and rail over the effect, where glass is clear. */
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])
     [data-vesta='titlebar'] {
-    background: color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent);
+    background: var(--shell-titlebar-band, color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent));
   }
 
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])

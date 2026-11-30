@@ -7,7 +7,7 @@ import {
   builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance, MAX_THEME_FILE_BYTES,
   type AppearanceSnapshot, type AuthorThemePreview,
 } from './author-theme-model';
-import { themePresets } from './theme-model';
+import { themePresets, type ThemeValues } from './theme-model';
 import { portableTheme } from './theme-export';
 import type { ThemeRecipe } from './theme-roles';
 
@@ -16,6 +16,34 @@ export const [appearanceSnapshot, setAppearanceSnapshot] = createSignal<Appearan
 export const [authorThemePreview, setAuthorThemePreview] = createSignal<AuthorThemePreview | undefined>(undefined, { name: 'authorThemePreview' });
 export const [authorThemesReady, setAuthorThemesReady] = createSignal(false, { name: 'authorThemesReady' });
 export const [authorThemesError, setAuthorThemesError] = createSignal<string | undefined>(undefined, { name: 'authorThemesError' });
+
+/**
+ * A theme chosen on the shelf, painted at once while the store saves it. It only applies on top
+ * of the snapshot it was chosen from: the saved snapshot (a newer revision) replaces it, and a
+ * failed save clears it, so the old theme comes back.
+ */
+const [pendingTheme, setPendingTheme] = createSignal<{ id: string; revision: number; builtIn: ThemeValues } | undefined>(undefined, { name: 'pendingTheme' });
+
+/** What the launcher shows: the saved appearance, with a theme that is still saving on top. */
+export function shownAppearance(): AppearanceSnapshot | undefined {
+  const snapshot = appearanceSnapshot();
+  const pending = pendingTheme();
+  if (!snapshot || !pending || pending.revision !== snapshot.revision) return snapshot;
+  return { ...snapshot, selected: pending.id, builtIn: pending.builtIn };
+}
+
+/**
+ * Show a theme before it is saved. CSS themes are skipped: they go through the Keep preview.
+ * Returns a function that drops the pending look (after the save, or when it fails).
+ */
+export function showThemeNow(id: string): () => void {
+  const snapshot = untrack(appearanceSnapshot);
+  const entry = customThemes(snapshot).find((theme) => theme.id === id);
+  if (!snapshot || entry?.css || (!entry && !themePresets.some((preset) => preset.id === id))) return () => {};
+  const pending = { id, revision: snapshot.revision, builtIn: entry?.base ?? builtinValues(snapshot, id) };
+  setPendingTheme(pending);
+  return () => { if (untrack(pendingTheme) === pending) setPendingTheme(undefined); };
+}
 let request = 0;
 let previewRequest = 0;
 let previewToast: number | undefined;

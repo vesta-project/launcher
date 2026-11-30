@@ -3,7 +3,7 @@ import {
   Menu, MenuItem, MenuSeparator, mergeElementProps, SegmentedControl, Select, Slider, Switch, TextField, toast,
 } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
-import { For, Show, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 
 import { preferredScheme } from '../../../app/preferences';
 import { Icon } from '../../../components/icon';
@@ -11,12 +11,13 @@ import { useNativeDropZone } from '../../../features/file-drop/zone';
 import {
   appearanceSnapshot, authorThemePreview, authorThemesAvailable, duplicateTheme, exportTheme,
   importAuthorTheme, importDroppedThemes, paintTheme, removeAuthorTheme, renameAuthorTheme, selectTheme,
+  showThemeNow, shownAppearance,
 } from '../../../features/settings/author-themes';
 import { builtinValues, customThemes, type AuthorTheme } from '../../../features/settings/author-theme-model';
-import { drainSettings, flushSettings, refreshConfig, setting, updateSetting } from '../../../features/settings/config';
+import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelection, updateSetting } from '../../../features/settings/config';
 import { portableTheme } from '../../../features/settings/theme-export';
 import {
-  cornerRadius, presetUpdates, resolveThemeTokens, themeDefinition, themePresets, type ThemeValues,
+  cornerRadius, presetUpdates, resolveThemeTokens, themeDefinition, themeFields, themePresets, type ThemeExtra, type ThemeValues,
 } from '../../../features/settings/theme-model';
 import { themeModes, type Scheme, type ThemeColors, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
@@ -47,7 +48,9 @@ type Paint = (typeof paints)[number];
 const finishes = ['glass', 'frosted', 'flat'] as const;
 const cornerChoices = ['square', 'soft', 'round'] as const;
 const bevels = ['flat', 'soft', 'classic', 'pixel'] as const;
-const rails = ['transparent', 'solid', 'content'] as const;
+/** Sidebar and titlebar styles a v2 recipe can carry. Built-ins also have Default and Titlebar only. */
+const rails = ['solid', 'transparent', 'content'] as const;
+const builtInRails = ['auto', 'solid', 'transparent', 'titlebar', 'content'] as const;
 const textures = ['none', 'grain', 'tiles'] as const;
 
 const swatches: Record<Paint, string[]> = {
@@ -58,7 +61,7 @@ const swatches: Record<Paint, string[]> = {
 };
 
 const selectedId = () =>
-  authorThemePreview()?.candidate.selected ?? appearanceSnapshot()?.selected ?? setting('theme_id');
+  authorThemePreview()?.candidate.selected ?? shownAppearance()?.selected ?? setting('theme_id');
 
 function shelfThemes(builtInOnly = false): ShelfTheme[] {
   const builtIns: ShelfTheme[] = themePresets.map((preset) => ({ id: preset.id, name: preset.name, source: 'builtin' }));
@@ -81,8 +84,9 @@ const tunable = (entry: AuthorTheme | undefined) =>
  */
 const previewBase: Record<string, string> = {
   '--vesta-theme-frame-fill': 'initial',
-  '--vesta-theme-frame-fade': 'initial',
-  '--vesta-theme-titlebar-solid': 'initial',
+  '--vesta-theme-titlebar-band': 'initial',
+  '--vesta-theme-titlebar-band-solid': 'initial',
+  '--vesta-board-edge-width': '0px',
   '--vesta-color-titlebar': 'initial',
   '--vesta-color-rail': 'initial',
   '--vesta-color-rail-edge': 'initial',
@@ -97,6 +101,15 @@ function previewTokens(tokens: Record<string, string>): Record<string, string> {
   return { ...previewBase, ...tokens };
 }
 
+/**
+ * The built-in values on screen. A theme that is still saving shows its values before the
+ * settings catch up, so the studio and the chosen tile change in the same frame as the app.
+ */
+function shownValues(): ThemeValues {
+  const shown = shownAppearance();
+  return shown && shown.selected !== themeConfigSelection() ? shown.builtIn : themeFromSettings();
+}
+
 /** A theme's look in its own default mode, for the shelf. The applied theme shows live values. */
 function previewOf(theme: ShelfTheme, live: boolean): Preview {
   const entry = theme.entry;
@@ -104,7 +117,7 @@ function previewOf(theme: ShelfTheme, live: boolean): Preview {
     const { defaultMode } = themeModes(entry.recipe);
     return { tokens: previewTokens(recipeTokens(entry.recipe, defaultMode)), scheme: defaultMode, material: entry.recipe.finish ?? 'glass', neutral: false };
   }
-  const values = live && tunable(entry) ? themeFromSettings() : entry?.base ?? builtinValues(appearanceSnapshot(), theme.id);
+  const values = live && tunable(entry) ? shownValues() : entry?.base ?? builtinValues(appearanceSnapshot(), theme.id);
   const preset = themePresets.find((item) => item.id === theme.id);
   return {
     tokens: previewTokens(resolveThemeTokens(values)),
@@ -112,6 +125,13 @@ function previewOf(theme: ShelfTheme, live: boolean): Preview {
     material: values.material,
     neutral: themeDefinition(values.id).accentChroma.dark === 0,
   };
+}
+
+/** Snapshots are replaced on every save; a tile only restyles when its own look changed. */
+function samePreview(a: Preview, b: Preview): boolean {
+  if (a.scheme !== b.scheme || a.material !== b.material || a.neutral !== b.neutral) return false;
+  const keys = Object.keys(a.tokens);
+  return keys.length === Object.keys(b.tokens).length && keys.every((key) => a.tokens[key] === b.tokens[key]);
 }
 
 function sourceLabel(theme: ShelfTheme): string {
@@ -248,11 +268,16 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
   const [name, setName] = createSignal('', { name: 'themeRenameValue' });
   const [choosing, setChoosing] = createSignal(false, { name: 'themeChoosing' });
   const blocked = () => choosing() || !!props.busy || !!authorThemePreview();
+  // Tiles stay enabled while a choice saves (choose() ignores the click): toggling every tile
+  // would restyle all the previews a second time, after the new theme is already painted.
+  const locked = () => !!props.busy || !!authorThemePreview();
   const themes = createMemo(() => shelfThemes(props.builtInOnly || !authorThemesAvailable), { name: 'shelfThemes' });
 
   const choose = async (id: string) => {
     if (blocked() || id === selectedId()) return;
     setChoosing(true);
+    // Paint the theme first, then save it. A failed save drops the pending look.
+    const settle = authorThemesAvailable ? showThemeNow(id) : undefined;
     try {
       if (authorThemesAvailable) {
         await drainSettings();
@@ -265,7 +290,7 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
         flushSettings();
       }
     } catch (reason) { report(reason); }
-    finally { setChoosing(false); }
+    finally { settle?.(); setChoosing(false); }
   };
   const act = (operation: () => Promise<unknown>) => () => void operation().catch(report);
   const saveName = async () => {
@@ -298,7 +323,7 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
         <For each={themes()} keyed={(theme) => theme.id}>
           {(theme) => {
             const selected = () => !authorThemePreview() && selectedId() === theme().id;
-            const preview = createMemo(() => previewOf(theme(), selected()), { name: 'shelfTilePreview' });
+            const preview = createMemo(() => previewOf(theme(), selected()), { name: 'shelfTilePreview', equals: samePreview });
             const menus = () => !props.builtInOnly && authorThemesAvailable;
             const tile = (contextProps?: Record<string, unknown>) => (
               <button
@@ -307,7 +332,7 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
                 data-vesta="prefs-theme"
                 data-theme={theme().id}
                 aria-pressed={selected() ? 'true' : 'false'}
-                disabled={blocked() && !selected()}
+                disabled={locked() && !selected()}
                 onClick={() => void choose(theme().id)}
               >
                 <span data-vesta="prefs-theme-frame">
@@ -394,6 +419,44 @@ function Knob(props: { label: string; value?: string; wide?: boolean; children: 
   );
 }
 
+/**
+ * A control a theme declares for itself (ThemeDefinition.extras): an optional switch and an
+ * optional slider over built-in theme settings. Shown only while that theme is applied.
+ */
+function ExtraKnob(props: { extra: ThemeExtra; values: () => ThemeValues }) {
+  const read = <K extends keyof typeof themeFields>(key: K) => props.values()[themeFields[key]];
+  const on = () => (props.extra.toggle ? !!read(props.extra.toggle) : true);
+  const slider = () => props.extra.slider;
+  const label = () => t(props.extra.label as never);
+  return (
+    <Knob label={label()} value={on() && slider() ? `${read(slider()!.key)}${slider()!.unit}` : undefined}>
+      <div data-vesta="appearance-knob-row">
+        <Show when={props.extra.toggle}>
+          {(key) => (
+            <Switch size="sm" aria-label={label()} checked={!!read(key())} onChange={(value) => updateSetting(key(), value)} />
+          )}
+        </Show>
+        <Show when={slider()}>
+          {(control) => (
+            <Slider
+              showValue={false}
+              size="sm"
+              aria-label={t(control().label as never)}
+              min={control().min}
+              max={control().max}
+              step={control().step}
+              disabled={!on()}
+              value={[Number(read(control().key))]}
+              onChange={([value]) => updateSetting(control().key, value!)}
+              onChangeEnd={flushSettings}
+            />
+          )}
+        </Show>
+      </div>
+    </Knob>
+  );
+}
+
 export function AppearanceSettings(props: { dropElement: () => HTMLElement | undefined }) {
   let picker!: HTMLInputElement;
   let disposed = false;
@@ -410,8 +473,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   }, { name: 'studioTheme' });
   const entry = () => current().entry;
   const inPlace = () => tunable(entry());
-  const values = () => themeFromSettings();
-  const definition = () => themeDefinition(setting('theme_id'));
+  const values = shownValues;
+  const definition = () => themeDefinition(values().id);
   const modes = createMemo<ThemeModes>(() => {
     const recipe = entry()?.recipe;
     if (recipe) return themeModes(recipe).modes;
@@ -419,12 +482,27 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     return entry()?.css && (mode === 'light' || mode === 'dark') ? mode : 'both';
   }, { name: 'studioModes' });
   const scheme = (): Scheme => (modes() === 'both' ? preferredScheme() : (modes() as Scheme));
-  // The applied theme as a v2 recipe. Built-ins are read through the same export path.
-  const baseRecipe = createMemo<ThemeRecipe>(() => {
-    const own = entry()?.recipe;
-    if (own) return own;
-    return recipeFromValues(inPlace() ? values() : entry()!.base!, current().name);
-  }, { name: 'studioRecipe' });
+  // The applied theme as a v2 recipe. Built-ins are read through the same export path, which
+  // reads colours from a styled probe. Reading while a new theme is still unstyled forces a
+  // style pass over the whole page, so after a switch the read waits until the theme has been
+  // painted, and it only runs when the values really changed (snapshots are replaced on save).
+  const recipeSource = createMemo(
+    () => ({ values: inPlace() ? values() : entry()?.base, name: current().name }),
+    { name: 'studioRecipeSource', equals: (a, b) => a.name === b.name && JSON.stringify(a.values) === JSON.stringify(b.values) },
+  );
+  const readSource = (source: { values?: ThemeValues; name: string }) =>
+    source.values ? recipeFromValues(source.values, source.name) : undefined;
+  const [readRecipe, setReadRecipe] = createSignal(untrack(() => readSource(recipeSource())), { name: 'studioReadRecipe' });
+  let firstRead = true;
+  createEffect(recipeSource, (source) => {
+    if (firstRead) { firstRead = false; return; }
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => setReadRecipe(readSource(source))); });
+    return () => cancelAnimationFrame(frame);
+  }, { name: 'studioReadColours' });
+  const baseRecipe = createMemo<ThemeRecipe>(
+    () => entry()?.recipe ?? readRecipe() ?? recipeFromValues(values(), current().name),
+    { name: 'studioRecipe' },
+  );
   const recipe = () => draft() ?? baseRecipe();
   const colours = () => coloursOf(recipe(), scheme());
   const canPaint = () => authorThemesAvailable && !authorThemePreview() && !busy();
@@ -453,21 +531,21 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   }, { name: 'stageDraftPreview' });
 
   // Values each control shows, from the fine tune or the recipe.
-  const finish = () => (inPlace() && !draft() ? setting('theme_style') : recipe().finish ?? 'glass');
+  const finish = () => (inPlace() && !draft() ? values().material : recipe().finish ?? 'glass');
   const corners = () => {
     if (inPlace() && !draft()) {
-      const own = setting('theme_corners');
+      const own = values().corners;
       if (own !== 'auto') return own;
       const radius = definition().radius;
       return radius < 0.5 ? 'square' : radius > 1 ? 'round' : 'soft';
     }
     return recipe().shape?.corners ?? 'soft';
   };
-  const frameInset = () => (inPlace() && !draft() ? setting('theme_frame_inset') : recipe().shape?.frameInset ?? 16);
-  const boardEdge = () => (inPlace() && !draft() ? setting('theme_board_edge') : recipe().shape?.boardEdgeWidth ?? 1);
-  const lines = () => (inPlace() && !draft() ? setting('theme_border_width') : recipe().shape?.border ?? 1);
-  const bevel = () => (inPlace() && !draft() ? setting('theme_bevel') : recipe().shape?.bevel ?? 'soft');
-  const rail = () => (inPlace() && !draft() ? setting('theme_rail') : recipe().shape?.rail ?? 'transparent');
+  const frameInset = () => (inPlace() && !draft() ? values().frameInset : recipe().shape?.frameInset ?? 16);
+  const boardEdge = () => (inPlace() && !draft() ? values().boardEdgeWidth : recipe().shape?.boardEdgeWidth ?? 1);
+  const lines = () => (inPlace() && !draft() ? values().borderWidth : recipe().shape?.border ?? 1);
+  const bevel = () => (inPlace() && !draft() ? values().bevel : recipe().shape?.bevel ?? 'soft');
+  const rail = () => (inPlace() && !draft() ? values().rail : recipe().shape?.rail ?? 'transparent');
   const texture = () => recipe().roles?.['frame-pattern'] ?? 'none';
 
   const run = async (operation: () => Promise<unknown>, success?: string) => {
@@ -688,11 +766,12 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                 disabled={!inPlace() && !canPaint()}
                 value={rail()}
                 onChange={(value) => inPlace() && !draft() ? updateSetting('theme_rail', value as never) : shape({ rail: value as (typeof rails)[number] })}
-                options={[
-                  ...(inPlace() && !draft() ? [{ value: 'auto', label: t('prefs.appearance.default-choice') }] : []),
-                  ...rails.map((value) => ({ value, label: t(`prefs.appearance.rail-${value}`) })),
-                ]}
+                options={(inPlace() && !draft() ? builtInRails : rails).map((value) => ({
+                  value,
+                  label: t(value === 'auto' ? 'prefs.appearance.default-choice' : `prefs.appearance.rail-${value}`),
+                }))}
               />
+              <span data-vesta="appearance-knob-hint">{t(`prefs.appearance.rail-${rail() as (typeof builtInRails)[number]}-hint`)}</span>
             </Knob>
             <Knob label={t('prefs.appearance.bevel')} wide>
               <SegmentedControl
@@ -721,8 +800,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                 />
               </Knob>
             }>
-              <Show when={setting('theme_style') !== 'flat'}>
-                <Knob label={t('prefs.appearance.translucency')} value={`${setting('theme_translucency')}%`}>
+              <Show when={values().material !== 'flat'}>
+                <Knob label={t('prefs.appearance.translucency')} value={`${values().translucency}%`}>
                   <Slider
                     showValue={false}
                     size="sm"
@@ -730,12 +809,12 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                     min={0}
                     max={100}
                     step={1}
-                    value={[setting('theme_translucency')]}
+                    value={[values().translucency]}
                     onChange={([value]) => updateSetting('theme_translucency', value!)}
                     onChangeEnd={flushSettings}
                   />
                 </Knob>
-                <Knob label={t('prefs.appearance.grain')} value={`${setting('theme_grain')}%`}>
+                <Knob label={t('prefs.appearance.grain')} value={`${values().grain}%`}>
                   <Slider
                     showValue={false}
                     size="sm"
@@ -743,7 +822,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                     min={0}
                     max={100}
                     step={1}
-                    value={[setting('theme_grain')]}
+                    value={[values().grain]}
                     onChange={([value]) => updateSetting('theme_grain', value!)}
                     onChangeEnd={flushSettings}
                   />
@@ -754,35 +833,15 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                   size="sm"
                   fill
                   aria-label={t('prefs.appearance.weight')}
-                  value={setting('theme_weight')}
+                  value={values().weight}
                   onChange={(value) => updateSetting('theme_weight', value as never)}
                   options={(['light', 'regular', 'heavy'] as const).map((value) => ({ value, label: t(`prefs.appearance.weight-${value}`) }))}
                 />
               </Knob>
-              <Show when={definition().background !== 'none'}>
-                <Knob label={t('prefs.appearance.gradient')} value={setting('theme_gradient_enabled') ? `${setting('theme_gradient_angle')}°` : undefined}>
-                  <div data-vesta="appearance-knob-row">
-                    <Switch
-                      size="sm"
-                      aria-label={t('prefs.appearance.gradient')}
-                      checked={setting('theme_gradient_enabled')}
-                      onChange={(value) => updateSetting('theme_gradient_enabled', value)}
-                    />
-                    <Slider
-                      showValue={false}
-                      size="sm"
-                      aria-label={t('prefs.appearance.rotation')}
-                      min={0}
-                      max={360}
-                      step={1}
-                      disabled={!setting('theme_gradient_enabled')}
-                      value={[setting('theme_gradient_angle')]}
-                      onChange={([value]) => updateSetting('theme_gradient_angle', value!)}
-                      onChangeEnd={flushSettings}
-                    />
-                  </div>
-                </Knob>
-              </Show>
+              {/* The theme's own controls (Vesta's glow), declared in its definition. */}
+              <For each={definition().extras ?? []}>
+                {(extra) => <ExtraKnob extra={extra} values={values} />}
+              </For>
             </Show>
             <Knob label={t('prefs.appearance.border')} value={`${lines()}px`}>
               <Slider

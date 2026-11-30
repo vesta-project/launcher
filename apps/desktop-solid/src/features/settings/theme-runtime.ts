@@ -1,6 +1,6 @@
 import { createEffect, createMemo, onCleanup } from "solid-js";
 import { preferredScheme, setThemeSchemeOverride, type SchemePreference } from '../../app/preferences';
-import { appearanceSnapshot, authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, useAuthorThemeSync } from './author-themes';
+import { authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, shownAppearance, useAuthorThemeSync } from './author-themes';
 import { generatedThemeStyles, selectedAuthorTheme } from './author-theme-model';
 import { setting, themeConfigSelection } from "./config";
 import {
@@ -103,7 +103,7 @@ export function useThemeRuntime() {
   author.dataset.vestaThemeStyles = 'author';
   document.head.append(grainSheet, generated, author);
   const activeAuthor = createMemo(() => {
-    const snapshot = authorThemePreview()?.candidate ?? appearanceSnapshot();
+    const snapshot = authorThemePreview()?.candidate ?? shownAppearance();
     return selectedAuthorTheme(snapshot);
   }, {
     name: 'activeAuthorTheme',
@@ -117,7 +117,7 @@ export function useThemeRuntime() {
     if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
     const entry = activeAuthor();
     if (entry?.css && entry.base) return entry.base;
-    const snapshot = appearanceSnapshot();
+    const snapshot = shownAppearance();
     if (snapshot && (snapshot.failedTheme || snapshot.selected !== themeConfigSelection())) return snapshot.builtIn;
     if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
     return themeFromSettings();

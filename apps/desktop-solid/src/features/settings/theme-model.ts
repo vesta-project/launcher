@@ -38,7 +38,7 @@ export const defaultTheme = {
   bevel: "auto",
   rail: "auto",
   frameInset: 16,
-  boardEdgeWidth: 1,
+  boardEdgeWidth: 0,
 } as const;
 
 export function themeSettings(theme: Record<string, unknown>): Record<string, unknown> {
@@ -117,7 +117,34 @@ export interface ThemeDefinition {
   seeThrough?: boolean;
   /** Most a page panel may cover (percent); Legacy lets the wash tint its panels, as the old launcher did. */
   panelOpacity?: number;
+  /**
+   * The theme's own controls, shown in the Fine tune drawer only while this theme (or a copy
+   * of it) is applied. Vesta declares its glow here; other themes keep a fixed background.
+   */
+  extras?: readonly ThemeExtra[];
 }
+
+/** A theme setting the theme itself offers to tune. Keys are built-in theme settings. */
+export interface ThemeExtra {
+  id: string;
+  /** Localisation id of the control's label. */
+  label: string;
+  /** An on/off switch for the whole extra. */
+  toggle?: ThemeSettingKey<boolean>;
+  /** A slider; it is disabled while the toggle is off. */
+  slider?: {
+    key: ThemeSettingKey<number>;
+    label: string;
+    min: number;
+    max: number;
+    step: number;
+    unit: "°" | "%" | "px";
+  };
+}
+
+type ThemeSettingKey<T> = {
+  [K in keyof typeof themeFields]: (typeof defaultTheme)[(typeof themeFields)[K]] extends T ? K : never;
+}[keyof typeof themeFields];
 
 export const themeDefinitions: readonly ThemeDefinition[] = [
   {
@@ -132,6 +159,12 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "spots",
     material: "glass",
     shadows: "soft",
+    extras: [{
+      id: "glow",
+      label: "prefs.appearance.gradient",
+      toggle: "theme_gradient_enabled",
+      slider: { key: "theme_gradient_angle", label: "prefs.appearance.rotation", min: 0, max: 360, step: 1, unit: "°" },
+    }],
   },
   {
     id: "slate",
@@ -428,17 +461,6 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
           ]
         : ["none", "none", "0 4px 12px oklch(0 0 0 / 0.18)"];
 
-  // Vesta's frame: the background's colour runs up through the rail into the titlebar, so the
-  // two read as one solid bar around the board, as in the first launcher. Windows and Linux fade
-  // it out around the account tile at the top left (shell.css); macOS keeps a solid titlebar.
-  const vestaFrame = def.id === "vesta" && theme.gradient && theme.rail === "auto"
-    ? {
-        glow: `linear-gradient(180deg, ${mix(`oklch(0.6 0.12 ${hue})`, 40)} 0, ${mix(`oklch(0.56 0.1 ${hue})`, 18)} 38%, ${mix(colors[1], 22)} 100%)`,
-        fade: "radial-gradient(180px 120px at 0 0, var(--vesta-color-canvas) 30%, transparent)",
-        solid: `color-mix(in oklab, var(--vesta-color-canvas), oklch(0.6 0.12 ${hue}) calc(36% * var(--vesta-bg-strength, 1)))`,
-      }
-    : undefined;
-
   return {
     "--vesta-theme-accent-hue": String(hue),
     "--vesta-neutral-hue": String(neutralHue),
@@ -475,16 +497,31 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-grain-opacity": flat
       ? "0"
       : String(Math.round(clamp(theme.grain, 0, 100) * 8) / 10000),
-    "--vesta-theme-background": vestaFrame ? `${vestaFrame.glow}, ${background}` : background,
+    "--vesta-theme-background": background,
     "--vesta-theme-shadow-sm": shadows[0]!,
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
-    ...(vestaFrame ? {
-      "--vesta-theme-frame-fill": "transparent",
-      "--vesta-theme-frame-fade": vestaFrame.fade,
-      "--vesta-theme-titlebar-solid": vestaFrame.solid,
-    } : {}),
     ...fineTuneTokens(theme, def),
+    ...(theme.rail === "titlebar" ? titlebarBand(def, theme.gradient ? colors : undefined) : {}),
+  };
+}
+
+/**
+ * "Titlebar only": the theme's background colours run through the titlebar as one solid band,
+ * as in the first launcher. Windows and Linux fade it in from the account tile at the top left;
+ * macOS keeps it solid across the full row (shell.css picks the variant). The sidebar keeps the
+ * theme's own look. Themes without a background use their accent.
+ */
+function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | undefined): Record<string, string> {
+  const exact = !!(colors && def.gradientColors);
+  const start = colors?.[0] ?? "var(--vesta-accent-9)";
+  const end = colors?.[1] ?? "var(--vesta-accent-9)";
+  const tint = (color: string, strength: number) =>
+    `color-mix(in oklab, var(--vesta-color-canvas), ${color} min(100%, calc(${strength}% * var(--vesta-bg-strength, 1))))`;
+  const [from, to] = exact ? [tint(start, 80), tint(end, 70)] : [tint(start, 42), tint(end, 28)];
+  return {
+    "--vesta-theme-titlebar-band": `linear-gradient(90deg, transparent 0, ${from} 160px, ${to} 100%)`,
+    "--vesta-theme-titlebar-band-solid": `linear-gradient(90deg, ${from}, ${to})`,
   };
 }
 
@@ -507,13 +544,18 @@ export function radiusTokens(radius: number): Record<string, string> {
 export const cornerRadius = { square: 0, soft: 1, round: 1.5 } as const;
 
 /**
- * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail. "auto" leaves the
- * preset's look alone. Bevels are written with role tokens so they follow the colour mode.
+ * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail ("titlebar" is added by
+ * the resolver, see titlebarBand). "auto" leaves the preset's look alone. Bevels are written
+ * with role tokens so they follow the colour mode.
+ *
+ * The sheet edge is only written when it is on: built-ins are edge-free by default (board.css)
+ * and a CSS theme's own 1px default must survive its base values.
  */
 function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string, string> {
+  const edgeWidth = clamp(finiteOr(theme.boardEdgeWidth, 0), 0, 3);
   const tokens: Record<string, string> = {
     "--vesta-frame-inset": `${clamp(finiteOr(theme.frameInset, 16), 0, 32)}px`,
-    "--vesta-board-edge-width": `${clamp(finiteOr(theme.boardEdgeWidth, 1), 0, 3)}px`,
+    ...(edgeWidth > 0 ? { "--vesta-board-edge-width": `${edgeWidth}px` } : {}),
     ...radiusTokens(theme.corners in cornerRadius ? cornerRadius[theme.corners as keyof typeof cornerRadius] : def.radius),
   };
   const line = "var(--vesta-color-border)";

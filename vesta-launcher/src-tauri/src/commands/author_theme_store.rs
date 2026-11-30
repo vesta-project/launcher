@@ -1447,6 +1447,13 @@ mod tests {
         theme.validate().unwrap();
         let mut value = serde_json::to_value(&theme).unwrap();
         assert_eq!(value["frameInset"], 16.0);
+        // Built-ins are edge-free unless the fine tune turns the sheet edge on.
+        assert_eq!(value["boardEdgeWidth"], 0.0);
+        value["rail"] = "titlebar".into();
+        serde_json::from_value::<Theme>(value.clone())
+            .unwrap()
+            .validate()
+            .unwrap();
         value["frameInset"] = 40.into();
         assert!(serde_json::from_value::<Theme>(value.clone())
             .unwrap()

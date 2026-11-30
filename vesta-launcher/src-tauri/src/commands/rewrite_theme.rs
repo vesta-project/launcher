@@ -43,7 +43,7 @@ fn default_frame_inset() -> f64 {
     16.0
 }
 fn default_board_edge_width() -> f64 {
-    1.0
+    0.0
 }
 impl Default for Theme {
     fn default() -> Self {
@@ -114,7 +114,8 @@ impl Theme {
             || !["light", "regular", "heavy"].contains(&self.weight.as_str())
             || !["auto", "square", "soft", "round"].contains(&self.corners.as_str())
             || !["auto", "flat", "soft", "classic", "pixel", "none"].contains(&self.bevel.as_str())
-            || !["auto", "transparent", "solid", "content"].contains(&self.rail.as_str())
+            || !["auto", "transparent", "solid", "titlebar", "content"]
+                .contains(&self.rail.as_str())
         {
             return Err("Unsupported rewrite theme value".into());
         }

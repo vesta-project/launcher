@@ -370,6 +370,12 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* What the chosen option does, in one short line under the control. */
+  :where([data-vesta='appearance-knob-hint']) {
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+
   :where([data-vesta='appearance-knob-row']) {
     display: flex;
     align-items: center;
@@ -404,13 +410,12 @@
     block-size: 600px;
     transform: scale(var(--mini-scale, 0.2));
     transform-origin: 0 0;
-    background:
-      var(--vesta-theme-frame-fade, none), var(--vesta-theme-background, none), var(--vesta-color-canvas);
+    background: var(--vesta-theme-background, none), var(--vesta-color-canvas);
     color: var(--vesta-color-text);
   }
 
-  :where([data-part='window']) i,
-  :where([data-part='window']) b {
+  /* No specificity: each part below sets its own display (the Play button centres its label). */
+  :where([data-part='window'] i, [data-part='window'] b) {
     display: block;
   }
 
@@ -418,7 +423,7 @@
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
-    background: var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+    background: var(--vesta-theme-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
   }
 
   :where([data-part='titlebar']) > i {
@@ -485,9 +490,12 @@
     background: var(--vesta-color-text);
   }
 
+  /* The Play button: an accent button with a play glyph and a label bar, centred together. */
   :where([data-part='play']) {
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
     inline-size: 132px;
     block-size: 40px;
     border-radius: var(--vesta-radius-control);
@@ -495,8 +503,17 @@
     box-shadow: var(--vesta-edge-raised, 0 0 transparent);
   }
 
+  :where([data-part='play'])::before {
+    content: '';
+    flex: none;
+    inline-size: 12px;
+    block-size: 14px;
+    background: var(--vesta-color-on-accent);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+
   :where([data-part='play']) > i {
-    inline-size: 56px;
+    inline-size: 52px;
     block-size: 10px;
     border-radius: 5px;
     background: var(--vesta-color-on-accent);

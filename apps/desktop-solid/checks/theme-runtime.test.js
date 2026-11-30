@@ -26,17 +26,26 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // The old launcher's exact wash: deep teal through slate to magenta-purple, and a see-through frame.
   expect(byId.legacy["--vesta-theme-background"]).toContain("#4f2159");
   expect(byId.legacy["--vesta-theme-frame-fill"]).toBe("transparent");
-  // Vesta's frame carries its glow up into the titlebar as one bar: no chrome layer over it, a
-  // fade around the account tile (not on macOS) and a solid titlebar colour for macOS.
-  expect(byId.vesta["--vesta-theme-frame-fill"]).toBe("transparent");
-  expect(byId.vesta["--vesta-theme-frame-fade"]).toContain("radial-gradient");
-  expect(byId.vesta["--vesta-theme-titlebar-solid"]).toContain("var(--vesta-color-canvas)");
-  expect(byId.vesta["--vesta-theme-background"].startsWith("linear-gradient(180deg")).toBe(true);
-  expect(byId.slate["--vesta-theme-frame-fade"]).toBeUndefined();
+  // Vesta's default keeps its own chrome: the titlebar and sidebar draw the chrome colour over
+  // its glow spots, with no titlebar band and no sheet edge. The band is a Fine tune choice.
+  expect(byId.vesta["--vesta-theme-frame-fill"]).toBeUndefined();
+  expect(byId.vesta["--vesta-theme-titlebar-band"]).toBeUndefined();
+  expect(byId.vesta["--vesta-board-edge-width"]).toBeUndefined();
+  expect(byId.vesta["--vesta-theme-background"].startsWith("radial-gradient(")).toBe(true);
   const solidVesta = resolveThemeTokens({ ...themePresets[0].values, rail: "solid" });
   expect(solidVesta["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
-  expect(solidVesta["--vesta-theme-frame-fade"]).toBeUndefined();
-  expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false })["--vesta-theme-frame-fill"]).toBeUndefined();
+  // Titlebar only: the background's colours as one band, faded in at the account tile on
+  // Windows and Linux, solid on macOS. The sidebar and the page background are unchanged.
+  const band = resolveThemeTokens({ ...themePresets[0].values, rail: "titlebar" });
+  expect(band["--vesta-theme-titlebar-band"]).toStartWith("linear-gradient(90deg, transparent 0, color-mix(in oklab, var(--vesta-color-canvas)");
+  expect(band["--vesta-theme-titlebar-band-solid"]).not.toContain("transparent");
+  expect(band["--vesta-theme-frame-fill"]).toBeUndefined();
+  expect(band["--vesta-theme-background"]).toBe(byId.vesta["--vesta-theme-background"]);
+  // Themes with no background, or the glow off, carry their accent instead.
+  expect(resolveThemeTokens({ ...themePresets[1].values, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
+  expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
+  // Legacy's exact wash colours stay recognisable in the band.
+  expect(resolveThemeTokens({ ...themePresets[6].values, rail: "titlebar" })["--vesta-theme-titlebar-band"]).toContain("#1f5e5b");
   expect(byId.legacy["--vesta-theme-accent-hue"]).toBe("187");
   expect(presetUpdates(definitions.legacy)).toMatchObject({
     theme_id: "legacy",
@@ -62,7 +71,8 @@ test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to t
   const base = themePresets.find((preset) => preset.id === "slate").values;
   const auto = resolveThemeTokens(base);
   expect(auto["--vesta-frame-inset"]).toBe("16px");
-  expect(auto["--vesta-board-edge-width"]).toBe("1px");
+  // Built-ins are edge-free unless the fine tune turns the edge on (board.css owns the 0px).
+  expect(auto["--vesta-board-edge-width"]).toBeUndefined();
   expect(auto["--vesta-radius-factor"]).toBe("0.4");
   expect(auto["--vesta-edge-raised"]).toBeUndefined();
   const tuned = resolveThemeTokens({ ...base, frameInset: 0, boardEdgeWidth: 3, corners: "round", bevel: "classic", rail: "content" });
@@ -77,6 +87,14 @@ test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to t
   expect(resolveThemeTokens({ ...base, frameInset: 99 })["--vesta-frame-inset"]).toBe("32px");
   expect(resolveThemeTokens({ ...base, frameInset: undefined })["--vesta-frame-inset"]).toBe("16px");
   expect(resolveThemeTokens({ ...base, corners: "square" })["--vesta-radius-full"]).toBe("0px");
+});
+
+test("theme extras: only Vesta declares its glow, over real theme settings", () => {
+  const withExtras = themePresets.filter((preset) => preset.definition.extras?.length);
+  expect(withExtras.map((preset) => preset.id)).toEqual(["vesta"]);
+  const [glow] = withExtras[0].definition.extras;
+  expect(glow).toMatchObject({ id: "glow", toggle: "theme_gradient_enabled", slider: { key: "theme_gradient_angle", min: 0, max: 360 } });
+  for (const key of [glow.toggle, glow.slider.key]) expect(Object.keys(presetUpdates(withExtras[0].definition))).toContain(key);
 });
 
 test("materials resolve to structurally different tokens", () => {
