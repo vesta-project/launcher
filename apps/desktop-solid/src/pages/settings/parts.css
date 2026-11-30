@@ -17,7 +17,10 @@
     flex: none;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
-    background: var(--prefs-card-bg);
+    /* A surface: the finish's veil and edge, and the bevel's surface edge (cards lift, sink or
+       outline with it). */
+    background: var(--vesta-finish-sheen, none), linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--prefs-card-bg);
+    box-shadow: var(--vesta-edge-surface, 0 0 transparent), var(--vesta-edge-highlight, 0 0 transparent);
   }
 
   :where([data-vesta='prefs-card'][data-danger]) {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Real theme sync/runtime and desktop presentation; only native IPC and DOM are substituted.
-async function harness() {
+async function harness(realConfig = false) {
   const app = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
   const directory = await mkdtemp(join(tmpdir(), 'vesta-theme-startup-'));
   try {
@@ -17,6 +17,7 @@ async function harness() {
       export {refreshAuthorThemes, authorThemesReady} from '${app}src/features/settings/author-themes';
       export {setPreferredScheme} from '${app}src/app/preferences';
       export {defaultTheme} from '${app}src/features/settings/theme-model';
+      ${realConfig ? `export {updateSetting, setting, refreshConfig, drainSettings} from '${app}src/features/settings/config';` : ''}
       export {probe} from 'probe';
       export {flush};
       export function mount() { return createRoot(dispose => {
@@ -32,12 +33,24 @@ async function harness() {
       build.onResolve({filter:/preferences(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/app/preferences.ts', import.meta.url))}));
       build.onResolve({filter: /^@vesta\/ui$/}, () => ({path:'toast',namespace:'stub'}));
       build.onResolve({filter: /^probe$/}, () => ({path:'probe',namespace:'stub'}));
+      build.onResolve({filter: /theme-preview-prompt\.css\?raw$/}, () => ({path:'prompt-css',namespace:'stub'}));
+      build.onLoad({filter: /^prompt-css$/,namespace:'stub'}, () => ({loader:'js',contents:'export default "";'}));
       build.onLoad({filter:/^toast$/,namespace:'stub'}, () => ({loader:'js',contents:`import {probe} from 'probe'; export const toast={show(options){probe.toasts.push(options);return probe.toasts.length;},dismiss(){},update(){}};`}));
-      build.onLoad({filter:/localization[\\/]index\.ts$/}, () => ({loader:'js',contents:'export const t = (id, args) => id + (args?.name ? " " + args.name : "");'}));
+      build.onLoad({filter:/localization[\\/]index\.ts$/}, () => ({loader:'js',contents:'export const t = (id, args) => id + (args?.name ? " " + args.name : ""); export const setLocale = () => {};'}));
       build.onLoad({filter:/.*/,namespace:'stub'}, () => ({loader:'js',contents:`export const probe={reads:[],calls:[],scheme:undefined,toasts:[]};`}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]core\.(js|ts)$/}, () => ({loader:'js',contents:`
         import {probe} from 'probe'; export const isTauri=()=>true;
-        export const invoke=(command,args)=>{probe.calls.push(command);if(command==='present_window_when_ready')probe.presented={author:document.documentElement.dataset.vestaAuthorTheme,scheme:probe.scheme};return command==='get_author_theme_state' ? new Promise((resolve,reject)=>probe.reads.push({resolve,reject})) : Promise.resolve();};
+        export const invoke=async (command,args)=>{
+          probe.calls.push(command);
+          if (command==='present_window_when_ready') probe.presented={author:document.documentElement.dataset.vestaAuthorTheme,scheme:probe.scheme};
+          if (command==='get_author_theme_state') return probe.saved ?? new Promise((resolve,reject)=>probe.reads.push({resolve,reject}));
+          if (command==='get_config') return {setup_completed:true};
+          if (command==='update_rewrite_theme') {
+            if (args.expectedRevision!==probe.saved.revision) throw Error('Revision conflict');
+            probe.saved = {...probe.saved, revision:probe.saved.revision+1, builtIn:{...probe.saved.builtIn,...args.updates}};
+            return probe.saved;
+          }
+        };
       `}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]event\.(js|ts)$/}, () => ({loader:'js',contents:`export const listen=async()=>()=>{};`}));
       build.onLoad({filter:/@tauri-apps[\\/]api[\\/]window\.(js|ts)$/}, () => ({loader:'js',contents:`export const getCurrentWindow=()=>({label:'main'});`}));
@@ -46,9 +59,10 @@ async function harness() {
         import {createSignal} from '${app}node_modules/solid-js/dist/solid.dev.js';
         import {probe} from 'probe';
         export const [preferredScheme, setPreferredScheme] = createSignal('dark');
+        export const setScheme = preference => setPreferredScheme(preference === 'system' ? 'dark' : preference);
         export const setThemeSchemeOverride = value => { probe.scheme = value; };
       `}));
-      build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];export const themeConfigSelection=()=>undefined;`}));
+      if (!realConfig) build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];export const themeConfigSelection=()=>undefined;`}));
       build.onLoad({filter:/\.css$/}, () => ({loader:'js',contents:''}));
     }}] });
     if (!built.success) throw new Error(built.logs.join('\n'));
@@ -159,5 +173,32 @@ test('startup applies fixed v2 modes and both-mode recipes track the launcher pr
     runtime.setPreferredScheme('light');
     await tick(runtime);
     expect(generated()).toContain('--vesta-color-frame: #fed;');
+  } finally { mounted?.dispose(); environment.restore(); }
+});
+
+test('a painted theme retains Light, Dark and System across settings saves and refreshes', async () => {
+  const environment = dom(), runtime = await harness(true);
+  const recipe = {
+    modes: 'both', colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
+    light: { colors: { frame: '#fed', paper: '#fff', ink: '#222' } },
+  };
+  runtime.probe.saved = {
+    ...snapshot(runtime, 'custom'),
+    themes: [{ source: 'remix', id: 'custom', name: 'My Vesta', contractVersion: 2, css: '', recipe }],
+  };
+  let mounted;
+  try {
+    mounted = runtime.mount();
+    await runtime.refreshConfig(true);
+    await mounted.ready;
+    for (const [mode, frame] of [['light', '#fed'], ['dark', '#123'], ['system', '#123']]) {
+      runtime.updateSetting('theme', mode);
+      await runtime.drainSettings();
+      await runtime.refreshConfig(true);
+      await tick(runtime);
+      expect(runtime.setting('theme')).toBe(mode);
+      expect(runtime.probe.saved).toMatchObject({ selected: 'custom', builtIn: { mode }, themes: [{ recipe }] });
+      expect(environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent).toContain(`--vesta-color-frame: ${frame};`);
+    }
   } finally { mounted?.dispose(); environment.restore(); }
 });

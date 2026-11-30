@@ -94,3 +94,33 @@ test("a variant's own gradient wins for its colour mode", () => {
   expect(resolveThemeRecipe(recipe, "dark").tokens["--vesta-theme-background"]).toBe("linear-gradient(45deg, #1a2630, #241c30)");
   expect(resolveThemeRecipe(recipe, "light").tokens["--vesta-theme-background"]).toBe("linear-gradient(135deg, #dde6ec, #e6e0ee)");
 });
+
+test("one gradient adapts to both colour modes, keeping each colour's hue and place", () => {
+  const stops = [settleStop("#2a6a8a", dark.frame), settleStop("#6a2a8a", dark.frame)];
+  const recipe = { modes: "both", colors: dark, light: { colors: light }, background: { stops, angle: 90 } };
+  const shown = (scheme) => resolveThemeRecipe(recipe, scheme).tokens["--vesta-theme-background"].match(/#[0-9a-f]{6}/g);
+  // In the mode it was picked in it stays as picked.
+  expect(shown("dark")).toEqual(stops);
+  // In the other mode each colour sits beside the light frame instead (a little darker than it),
+  // with its own hue, and the two stay apart.
+  const pale = shown("light");
+  const frame = toOklch(light.frame)[0];
+  for (const [index, stop] of pale.entries()) {
+    expect(toOklch(stop)[0]).toBeLessThanOrEqual(frame + 0.001);
+    expect(toOklch(stop)[0]).toBeGreaterThanOrEqual(frame - 0.121);
+    expect(hueGap(stop, stops[index])).toBeLessThan(6);
+  }
+  expect(hueGap(pale[0], pale[1])).toBeGreaterThan(30);
+  // Picked in light mode, it adapts back the same way.
+  const back = resolveThemeRecipe({ ...recipe, background: { stops: pale, angle: 90 } }, "dark").tokens["--vesta-theme-background"].match(/#[0-9a-f]{6}/g);
+  for (const [index, stop] of back.entries()) expect(Math.abs(toOklch(stop)[0] - toOklch(stops[index])[0])).toBeLessThan(0.02);
+  // Text on the sidebar keeps its contrast on the adapted colours.
+  const { roles } = resolveThemeRecipe(recipe, "light");
+  for (const stop of pale) expect(contrast(roles["frame-ink"], stop)).toBeGreaterThanOrEqual(4.5);
+});
+
+test("a theme with one frame for both modes keeps one gradient look", () => {
+  const stops = [settleStop("#2a6a8a", dark.frame), settleStop("#6a2a8a", dark.frame)];
+  const recipe = { modes: "both", colors: dark, background: { stops, angle: 90 } };
+  expect(resolveThemeRecipe(recipe, "light").tokens["--vesta-theme-background"]).toBe(resolveThemeRecipe(recipe, "dark").tokens["--vesta-theme-background"]);
+});

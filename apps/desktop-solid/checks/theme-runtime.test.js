@@ -38,20 +38,28 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // The titlebar follows the sidebar: a see-through sidebar gets the band, faded in at the
   // account tile on Windows and Linux, solid on macOS. The page background is unchanged.
   const band = resolveThemeTokens({ ...themePresets[0].values, rail: "transparent" });
-  expect(band["--vesta-theme-titlebar-band"]).toStartWith("linear-gradient(90deg, transparent 0, color-mix(in oklab, var(--vesta-color-canvas)");
+  expect(band["--vesta-theme-titlebar-band"]).toStartWith("linear-gradient(90deg, color-mix(in oklab, color-mix(in oklab, var(--vesta-color-canvas)");
+  expect(band["--vesta-theme-titlebar-band"]).toContain(" 96px, ");
+  // The band has a hairline under it; a solid frame has one round its inner edge instead.
+  expect(band["--vesta-titlebar-edge"]).toContain("var(--vesta-color-text)");
+  expect(band["--vesta-frame-edge"]).toBeUndefined();
+  expect(byId.vesta["--vesta-frame-edge"]).toContain("var(--vesta-color-text)");
+  expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content" })["--vesta-frame-edge"]).toBeUndefined();
   expect(band["--vesta-theme-titlebar-band-solid"]).not.toContain("transparent");
   expect(band["--vesta-theme-frame-fill"]).toBe("transparent");
   expect(band["--vesta-theme-background"]).toBe(byId.vesta["--vesta-theme-background"]);
   // The one-build "titlebar" choice reads as see-through.
   expect(resolveThemeTokens({ ...themePresets[0].values, rail: "titlebar" })).toEqual(band);
-  // Legacy is see-through by default, so its band carries the exact wash colours. Flat Legacy
-  // has a solid frame and no band.
+  // Legacy is see-through by default, so its band carries the exact wash colours. The finish only
+  // treats surfaces: flat Legacy keeps the see-through sidebar and its band.
   expect(byId.legacy["--vesta-theme-titlebar-band"]).toContain("#1f5e5b");
-  expect(resolveThemeTokens({ ...themePresets[6].values, material: "flat" })["--vesta-theme-titlebar-band"]).toBeUndefined();
+  const flatLegacy = resolveThemeTokens({ ...themePresets[6].values, material: "flat" });
+  expect(flatLegacy["--vesta-theme-titlebar-band"]).toBe(byId.legacy["--vesta-theme-titlebar-band"]);
+  expect(flatLegacy["--vesta-theme-frame-fill"]).toBe("transparent");
   expect(resolveThemeTokens({ ...themePresets[6].values, rail: "solid" })["--vesta-theme-titlebar-band"]).toBeUndefined();
   // A flat background (none, or the glow off) gives one tint of the accent.
   const flatBand = resolveThemeTokens({ ...themePresets[1].values, rail: "transparent" })["--vesta-theme-titlebar-band"];
-  expect(flatBand.match(/var\(--vesta-accent-9\) min\(100%, calc\(30%/g)).toHaveLength(2);
+  expect(flatBand.match(/var\(--vesta-accent-9\) min\(100%, calc\(30%/g)).toHaveLength(3);
   expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false, rail: "transparent" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
   expect(byId.legacy["--vesta-theme-accent-hue"]).toBe("187");
   expect(presetUpdates(definitions.legacy)).toMatchObject({

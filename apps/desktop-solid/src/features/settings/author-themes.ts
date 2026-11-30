@@ -9,6 +9,7 @@ import {
 } from './author-theme-model';
 import { themePresets, type ThemeValues } from './theme-model';
 import { portableTheme } from './theme-export';
+import { showThemePreviewPrompt } from './theme-preview-prompt';
 import type { ThemeRecipe } from './theme-roles';
 
 export const authorThemesAvailable = typeof window !== 'undefined' && isTauri();
@@ -46,9 +47,10 @@ export function showThemeNow(id: string): () => void {
 }
 let request = 0;
 let previewRequest = 0;
-let previewToast: number | undefined;
+let previewPrompt: ReturnType<typeof showThemePreviewPrompt> | undefined;
 let previewTick: ReturnType<typeof setInterval> | undefined;
 let keeping: string | undefined;
+let previewConfirmation: Promise<void> | undefined;
 let undoToast: { id: number; revision: number } | undefined;
 let reportedStartupFailure = false;
 
@@ -87,7 +89,8 @@ export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
       setAuthorThemesReady(true);
       setAuthorThemesError(undefined);
     }
-    return untrack(appearanceSnapshot)!;
+    const current = untrack(appearanceSnapshot);
+    return current && current.revision > snapshot.revision ? current : snapshot;
   } catch (error) {
     if (started === request) {
       setAuthorThemesError(String(error));
@@ -101,13 +104,12 @@ export async function refreshAuthorThemes(): Promise<AppearanceSnapshot> {
 function clearLocalPreview() {
   clearInterval(previewTick);
   setAuthorThemePreview(undefined);
-  if (previewToast !== undefined) {
-    toast.dismiss(previewToast);
-    previewToast = undefined;
-  }
+  previewPrompt?.remove();
+  previewPrompt = undefined;
 }
 
 export async function cancelAuthorThemePreview() {
+  if (previewConfirmation) await previewConfirmation;
   ++previewRequest;
   const preview = untrack(authorThemePreview);
   clearLocalPreview();
@@ -139,34 +141,22 @@ async function previewTheme(id: string, revision: number, started: number) {
     return;
   }
   setAuthorThemePreview(preview);
-  const countdown = () => {
-    const remaining = Math.max(0, preview.expiresAt - Date.now());
-    return {
-      progress: Math.min(100, remaining / 150),
-      progressLabel: t('prefs.appearance.preview-seconds', { seconds: Math.ceil(remaining / 1000) }),
-    };
-  };
-  previewToast = toast.show({
-    title: t('prefs.appearance.keep-theme'),
-    ...countdown(),
-    persistent: true,
-    dismissible: false,
-    actions: [
-      { label: t('prefs.appearance.keep'), dismiss: false, onClick: () => void keepPreview(preview) },
-      { label: t('prefs.appearance.undo'), dismiss: false, onClick: () => void cancelAuthorThemePreview().catch(operationError) },
-    ],
-    onDismiss: () => {
-      if (!keeping && untrack(authorThemePreview)?.token === preview.token)
-        void cancelAuthorThemePreview().catch(operationError);
+  previewPrompt = showThemePreviewPrompt(
+    () => {
+      previewConfirmation ??= keepPreview(preview).finally(() => { previewConfirmation = undefined; });
     },
-  });
-  previewTick = setInterval(() => {
-    if (Date.now() >= preview.expiresAt) {
+    () => void cancelAuthorThemePreview().catch(operationError),
+  );
+  const countdown = () => {
+    const remaining = preview.expiresAt - Date.now();
+    if (remaining <= 0) {
       if (!keeping) void cancelAuthorThemePreview().catch(operationError);
-    } else if (previewToast !== undefined) {
-      toast.update(previewToast, countdown());
+    } else {
+      previewPrompt?.update(remaining);
     }
-  }, 250);
+  };
+  previewTick = setInterval(countdown, 250);
+  countdown();
 }
 
 async function change(command: string, args: Record<string, unknown>, revision: number) {
@@ -205,13 +195,15 @@ function offerUndo(title: string, revision: number) {
 }
 
 export async function selectTheme(id: string) {
+  if (previewConfirmation) await previewConfirmation;
+  const replacing = !!untrack(authorThemePreview);
   const cancellation = cancelAuthorThemePreview();
   const started = previewRequest;
   await cancellation;
   const current = await refreshAuthorThemes();
   if (started !== previewRequest || (id === current.selected && !current.failedTheme)) return;
   const entry = customThemes(current).find((theme) => theme.id === id);
-  if (entry?.css) {
+  if (entry?.css || replacing) {
     await previewTheme(id, current.revision, started);
     return;
   }

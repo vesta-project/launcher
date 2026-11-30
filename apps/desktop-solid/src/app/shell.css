@@ -6,8 +6,8 @@
  * The background is the solid canvas with soft spots of the three brand colours;
  * a theme can retune the strength or the brand stops.
  *
- * The shell is a size container: below 640px the rail is hidden and the titlebar
- * shows the add and account buttons instead.
+ * The shell is a size container: below 640px the rail narrows to 52px and the frame thins. The
+ * rail stays at every width, so the titlebar keeps its breadcrumb and never shows navigation.
  */
 @layer launcher {
   :where([data-vesta='shell']) {
@@ -61,12 +61,14 @@
   /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
   /*
    * The titlebar follows the sidebar. A see-through sidebar leaves nothing solid around the
-   * content, so its titlebar carries a band of the background's colours: faded in from the
-   * account tile on Windows and Linux, solid across the row on macOS. Unset otherwise, so each
-   * rule below falls back to its own fill. When set it also wins over the effect reveal.
+   * content, so its titlebar carries a band of the background's colours: eased in beside the
+   * account tile on Windows and Linux, solid across the row on macOS, with a hairline under it
+   * (--vesta-titlebar-edge). Unset otherwise, so each rule below falls back to its own fill. When
+   * set it also wins over the effect reveal. A solid frame draws its hairline in board.css.
    */
   :where([data-vesta='shell']) {
     --shell-titlebar-band: var(--vesta-theme-titlebar-band);
+    --shell-titlebar-edge: linear-gradient(var(--vesta-titlebar-edge, transparent), var(--vesta-titlebar-edge, transparent)) 0 100% / 100% 1px no-repeat;
   }
 
   :where([data-vesta='shell'][data-platform='macos']) {
@@ -74,7 +76,7 @@
   }
 
   [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    background: var(--shell-titlebar-edge), linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
   }
 
   [data-vesta='rail'] {
@@ -88,7 +90,14 @@
    */
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
     [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-band, transparent);
+    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, transparent);
+  }
+
+  /* With the frame revealed there is no solid bar to outline, so the hairline only marks the titlebar. */
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
+    :where([data-vesta='shell']) {
+    --vesta-titlebar-edge: color-mix(in oklab, var(--vesta-color-text) 11%, transparent);
+    --vesta-frame-edge: transparent;
   }
 
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
@@ -99,7 +108,7 @@
   /* Frosted keeps a light frost on the titlebar and rail over the effect, where glass is clear. */
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])
     [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-band, color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent));
+    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent));
   }
 
   :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])

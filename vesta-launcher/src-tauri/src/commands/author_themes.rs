@@ -193,9 +193,7 @@ pub async fn begin_author_theme_preview(
         let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
         let path = root()?;
         let mut state = checked_store(&path, expected_revision)?;
-        if !state.has_css(&id)? {
-            return Err("This theme can be applied without a preview".into());
-        }
+        // A theme without CSS can replace the look already on trial.
         state.select(&id)?;
         let mut previews = PREVIEWS.lock().map_err(|e| e.to_string())?;
         if let Some(existing) = previews.get(&path) {

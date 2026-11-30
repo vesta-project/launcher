@@ -35,13 +35,39 @@
     --vesta-bg-strength: 0.625;
   }
 
-  /* Glass: a thin bright edge at the top of surfaces. */
-  :where(:root[data-vesta-material='glass']) {
+  /*
+   * Finish on the main surfaces (page sheet, settings cards, the frame), so the three read apart
+   * everywhere, not only on overlays. The Appearance previews carry data-material, so they match.
+   *   --vesta-edge-highlight  the sheet's and cards' own edge
+   *   --vesta-finish-veil     a tint laid over sheet, cards and frame (transparent for none)
+   *   --vesta-finish-sheen    light caught across the top of cards (an image, none for none)
+   * Glass: clear. A thin bright edge at the top of surfaces and a sheen down cards, nothing laid over.
+   */
+  :where(:root, [data-material]) {
+    --vesta-finish-veil: transparent;
+    --vesta-finish-sheen: none;
+  }
+  :where(:root[data-vesta-material='glass'], [data-material='glass']) {
     --vesta-edge-highlight: inset 0 1px 0 color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
+    --vesta-finish-sheen: linear-gradient(180deg, color-mix(in oklab, white 6%, transparent), transparent 55%);
   }
   /* Light glass: the edge is a white sheen; the text colour is dark there and drew a black line. */
-  :where(:root[data-vesta-material='glass'][data-vesta-scheme='light']) {
+  :where(:root[data-vesta-material='glass'][data-vesta-scheme='light'], [data-material='glass'][data-vesta-scheme='light']) {
     --vesta-edge-highlight: inset 0 1px 0 color-mix(in oklab, white 70%, transparent);
+    --vesta-finish-sheen: linear-gradient(180deg, color-mix(in oklab, white 55%, transparent), transparent 55%);
+  }
+  /* Frosted: milky. A pale veil over every surface and a soft light rim all round, no top sheen. */
+  :where(:root[data-vesta-material='frosted'], [data-material='frosted']) {
+    --vesta-finish-veil: color-mix(in oklab, white 5%, transparent);
+    --vesta-edge-highlight: inset 0 0 0 1px color-mix(in oklab, white 7%, transparent), inset 0 0 18px color-mix(in oklab, white 3%, transparent);
+  }
+  :where(:root[data-vesta-material='frosted'][data-vesta-scheme='light'], [data-material='frosted'][data-vesta-scheme='light']) {
+    --vesta-finish-veil: color-mix(in oklab, white 34%, transparent);
+    --vesta-edge-highlight: inset 0 0 0 1px color-mix(in oklab, white 75%, transparent), inset 0 0 18px color-mix(in oklab, white 40%, transparent);
+  }
+  /* Flat: no edge and nothing laid over; surfaces are opaque (theme-model.ts) and carry no grain. */
+  :where(:root[data-vesta-material='flat'], [data-material='flat']) {
+    --vesta-edge-highlight: inset 0 0 0 0 transparent;
   }
 
   :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {

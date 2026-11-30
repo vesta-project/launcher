@@ -49,6 +49,46 @@ export function settleStop(color: string, frame: string): string {
   ]);
 }
 
+/** How far a settled stop may sit from the frame, on a dark or a light frame (see settleStop). */
+const reach = { dark: 0.16, light: 0.12 } as const;
+const side = (frame: string): 'dark' | 'light' => (toOklch(frame)[0] < 0.55 ? 'dark' : 'light');
+
+/**
+ * One gradient for both colour modes, the way the theme's other colours adapt. The stops are kept
+ * as seen in the mode they were picked in. For the other mode each stop keeps its hue and its
+ * place in the band beside the frame (how far it sits from the frame), measured against that
+ * mode's frame: a stop a little lighter than a dark frame becomes one a little darker than a light
+ * frame. Which mode the stops belong to is read from the stops themselves (the nearer band), so
+ * files from before this change load as they were. A theme with one frame for both modes keeps
+ * one look.
+ */
+export function adaptBackground(
+  background: ThemeBackground,
+  frames: { light: string; dark: string },
+  scheme: 'light' | 'dark',
+): ThemeBackground {
+  const lightness = background.stops.map((stop) => toOklch(fullHex(stop))[0]);
+  const average = lightness.reduce((sum, value) => sum + value, 0) / Math.max(1, lightness.length);
+  const distance = (mode: 'light' | 'dark') => {
+    const frame = toOklch(frames[mode])[0];
+    const [low, high] = side(frames[mode]) === 'dark' ? [frame, frame + reach.dark] : [frame - reach.light, frame];
+    return average < low ? low - average : average > high ? average - high : 0;
+  };
+  const source = distance(scheme) <= distance(scheme === 'dark' ? 'light' : 'dark') ? scheme : scheme === 'dark' ? 'light' : 'dark';
+  const from = side(frames[source]);
+  const to = side(frames[scheme]);
+  if (from === to) return { ...background, stops: background.stops.map((stop) => settleStop(stop, frames[scheme])) };
+  const sourceLightness = toOklch(frames[source])[0];
+  const target = toOklch(frames[scheme])[0];
+  const stops = background.stops.map((stop, index) => {
+    const [, chroma, hue] = toOklch(fullHex(stop));
+    const place = Math.min(1, Math.max(0, Math.abs(lightness[index]! - sourceLightness) / reach[from]));
+    const moved = to === 'dark' ? target + place * reach.dark : target - place * reach.light;
+    return settleStop(fromOklch([moved, chroma, hue]), frames[scheme]);
+  });
+  return { ...background, stops };
+}
+
 /**
  * The stops for a harmony: the first stop leads and the others follow its lightness and chroma
  * at their hue offsets. Every stop is settled against the frame.

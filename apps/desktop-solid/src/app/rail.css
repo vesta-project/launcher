@@ -1,6 +1,6 @@
 /*
- * Rail: persistent navigation, 64px wide. Hidden in narrow windows, where the
- * titlebar carries the account and add buttons instead (see shell.css).
+ * Rail: persistent navigation, 64px wide (52px in narrow windows). It stays at every width;
+ * the titlebar never repeats its navigation (see shell.css).
  *
  * Hooks: [data-vesta=rail] -top -account -nav -button -pinned -divider -pin -bottom
  * States: rail-button / rail-pin: aria-current=page
@@ -19,16 +19,11 @@
     --rail-account-gap: var(--vesta-space-4);
     --rail-pin-gap: var(--vesta-space-3);
     --rail-bg: color-mix(in oklab, var(--vesta-color-canvas) 45%, transparent);
-    --rail-button-hover-bg: color-mix(
-      in oklab,
-      var(--vesta-color-accent) 12%,
-      transparent
-    );
-    --rail-button-active-bg: color-mix(
-      in oklab,
-      var(--vesta-color-accent) 16%,
-      transparent
-    );
+    /* Hover is a neutral wash of the rail's own text colour, so it suits any rail colour. The
+     * current page is a fill (the theme's selected role) with a soft inner rim, never a hard ring. */
+    --rail-button-hover-bg: color-mix(in oklab, var(--vesta-color-text) 9%, transparent);
+    --rail-button-active-bg: color-mix(in oklab, var(--vesta-color-accent) 20%, transparent);
+    --rail-button-active-rim: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent);
 
     display: flex;
     flex: none;
@@ -42,7 +37,8 @@
     --rail-tile-inset: calc((var(--rail-width) - var(--rail-button-size)) / 2);
 
     padding: var(--rail-account-top, var(--rail-tile-inset)) 10px 13px;
-    background: var(--rail-bg);
+    /* The finish's veil (frosted) lies over the frame; the titlebar does the same (shell.css). */
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--rail-bg);
   }
 
   :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
@@ -153,15 +149,17 @@
     color: var(--vesta-color-text);
   }
 
+  /* The fill marks the page, edge to edge of the tile (the transparent border only sizes it), and
+   * the rim sits on the tile's edge. A bevelled theme adds its selected edge (pressed in) under it. */
   :where([data-vesta="rail-button"][aria-current="page"]) {
-    border-color: var(--vesta-color-selected-border, color-mix(
-      in oklab,
-      var(--vesta-color-accent) 40%,
-      transparent
-    ));
+    border-width: 0;
     background: var(--vesta-color-selected, var(--rail-button-active-bg));
-    box-shadow: var(--vesta-edge-selected, none);
+    box-shadow: var(--rail-button-active-rim), var(--vesta-edge-selected, 0 0 transparent);
     color: var(--vesta-color-selected-text, var(--vesta-color-accent-text));
+  }
+
+  :where([data-vesta="rail-button"][aria-current="page"]:hover) {
+    background: color-mix(in oklab, var(--vesta-color-selected, var(--rail-button-active-bg)), var(--vesta-color-text) 6%);
   }
 
   /* Pinned instances: art thumbnails. Hover and current page show a ring; nothing scales. */

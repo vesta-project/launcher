@@ -436,6 +436,11 @@
     --instance-card-tone: var(--vesta-color-accent);
   }
 
+  :where([data-vesta-scheme='light'] [data-vesta='instance-card-overlay'][data-tone='warning'],
+    [data-vesta-scheme='light'] [data-vesta='instance-card-overlay'][data-tone='danger']) {
+    text-shadow: none;
+  }
+
   :where([data-vesta-scheme='light'] [data-vesta='instance-card'][data-status='crashed']) {
     --instance-card-scrim-base: color-mix(in oklab, var(--vesta-color-danger) 42%, transparent);
     --instance-card-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-danger) 18%, color-mix(in oklab, var(--vesta-color-media-shade) 74%, transparent));

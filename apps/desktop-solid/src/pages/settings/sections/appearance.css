@@ -15,6 +15,11 @@
     max-inline-size: 1180px;
   }
 
+  /* Keep the pane's query width when opening Fine tune adds a scrollbar. */
+  :where([data-vesta='prefs-scroll']:has(> [data-section='appearance'])) {
+    scrollbar-gutter: stable;
+  }
+
   :where([data-vesta='appearance']) {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -101,6 +106,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta='appearance-wells'] [data-vesta='colour-picker-well']) {
+    box-sizing: border-box;
+    border: 1px solid color-mix(in oklab, var(--vesta-color-text) 38%, transparent);
   }
 
   :where([data-vesta='appearance-shape']) {
@@ -260,7 +270,7 @@
     transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard);
   }
 
-  :where([data-vesta='prefs-theme-item']:hover, [data-vesta='prefs-theme-item']:focus-within) [data-vesta='prefs-theme-more'],
+  :where([data-vesta='prefs-theme-item']:hover, [data-vesta='prefs-theme-item']:has(:focus-visible)) [data-vesta='prefs-theme-more'],
   :where([data-vesta='prefs-theme-more']:has([data-expanded])) {
     opacity: 1;
   }
@@ -328,7 +338,7 @@
 
   :where([data-vesta='appearance-tune-body']) {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
     gap: var(--vesta-space-5) var(--vesta-space-6);
     padding-block: var(--vesta-space-3) var(--vesta-space-2);
     animation: appearance-tune-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
@@ -348,13 +358,11 @@
   }
 
   :where([data-vesta='appearance-knob'][data-wide]) {
-    grid-column: span 2;
+    grid-column: 1 / -1;
   }
 
-  @container pane (max-width: 620px) {
-    :where([data-vesta='appearance-knob'][data-wide]) {
-      grid-column: auto;
-    }
+  :where(.appearance-window-effect) {
+    --field-bg: var(--vesta-color-track);
   }
 
   :where([data-vesta='appearance-knob-label']) {
@@ -423,7 +431,10 @@
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
-    background: var(--vesta-theme-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    background:
+      linear-gradient(var(--vesta-titlebar-edge, transparent), var(--vesta-titlebar-edge, transparent)) 0 100% / 100% 1px no-repeat,
+      linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)),
+      var(--vesta-theme-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
   }
 
   :where([data-part='titlebar']) > i {
@@ -439,9 +450,44 @@
     flex-direction: column;
     align-items: center;
     gap: 12px;
+    position: relative;
     padding-block: 10px;
-    background: var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
     box-shadow: inset -1px 0 var(--vesta-color-rail-edge, transparent);
+  }
+
+  /*
+   * The junction, as in the shell (rail.css, board.css): where the titlebar meets the sidebar the
+   * frame curves round the page's corner, concentric with it, and the frame's hairline follows
+   * the curve. A split frame (two colours) meets with a straight seam instead.
+   */
+  :where([data-part='window']) {
+    --mini-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
+    --mini-fillet: calc(var(--vesta-radius-container) + var(--mini-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
+  }
+
+  :where([data-part='rail'])::after {
+    content: var(--vesta-rail-fillet, '');
+    position: absolute;
+    inset-block-start: 32px;
+    inset-inline-start: 100%;
+    inline-size: var(--mini-fillet);
+    block-size: var(--mini-fillet);
+    background: inherit;
+    mask-image: radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - 1.5px), CanvasText calc(var(--mini-fillet) - 0.5px));
+  }
+
+  :where([data-part='gutter']) {
+    grid-area: 2 / 2;
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+    --mini-edge: var(--vesta-frame-edge, transparent);
+    background:
+      radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - 1.25px), var(--mini-edge) calc(var(--mini-fillet) - 0.75px), var(--mini-edge) calc(var(--mini-fillet) - 0.25px), transparent var(--mini-fillet))
+        0 0 / var(--mini-fillet) var(--mini-fillet) no-repeat,
+      linear-gradient(var(--mini-edge), var(--mini-edge)) var(--mini-fillet) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--mini-edge), var(--mini-edge)) 0 var(--mini-fillet) / 1px 100% no-repeat;
   }
 
   :where([data-part='rail']) > i {
@@ -456,9 +502,16 @@
     background: var(--vesta-color-placeholder, var(--vesta-color-surface-raised));
   }
 
+  :where([data-vesta='appearance-stage-scene'] [data-part='rail'] > i[data-account]) {
+    visibility: hidden;
+  }
+
+  /* The current page: a fill and a soft rim, as in the rail (rail.css). */
   :where([data-part='rail']) > i[data-current] {
-    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 24%, transparent));
-    box-shadow: inset 0 0 0 1px var(--vesta-color-selected-border, var(--vesta-color-accent));
+    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 20%, transparent));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent),
+      var(--vesta-edge-selected, 0 0 transparent);
   }
 
   :where([data-part='board']) {
@@ -467,12 +520,15 @@
     flex-direction: column;
     gap: 26px;
     min-inline-size: 0;
-    margin: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
+    position: relative;
+    z-index: 1;
+    margin: var(--mini-inset);
     padding: 30px 34px;
     overflow: hidden;
     border: var(--vesta-board-edge-width, 1px) solid var(--vesta-color-board-edge, var(--vesta-color-border));
-    border-radius: var(--vesta-radius-xl);
-    background: var(--vesta-color-panel);
+    /* The page's radius, as in the shell (board.css), so the junction curve is concentric. */
+    border-radius: var(--vesta-radius-container);
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--vesta-color-panel);
     box-shadow: var(--vesta-edge-highlight, 0 0 transparent);
   }
 
@@ -530,7 +586,8 @@
     aspect-ratio: 4 / 3;
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
-    box-shadow: var(--vesta-theme-shadow-sm, none);
+    /* A surface, as settings cards are: the bevel's surface edge and the finish's edge. */
+    box-shadow: var(--vesta-edge-surface, 0 0 transparent), var(--vesta-edge-highlight, 0 0 transparent), var(--vesta-theme-shadow-sm, 0 0 transparent);
   }
 
   :where([data-part='card'][data-art='1']) {
@@ -546,7 +603,7 @@
   }
 
   :where([data-part='card'][data-art='3']) {
-    background: var(--vesta-color-card, var(--vesta-color-surface));
+    background: var(--vesta-finish-sheen, none), linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--vesta-color-card, var(--vesta-color-surface));
   }
 
   :where([data-part='card']) > i {

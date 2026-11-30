@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { colorRoles, resolveRoles, resolveThemeRecipe, themeModes } from '../src/features/settings/theme-roles';
+import { fullHex, toOklch } from '../src/features/settings/theme-colors';
 
 const dark = { frame: '#111', paper: '#222', ink: '#333', accent: '#777' };
 const light = { frame: '#eee', paper: '#ddd', ink: '#ccc', accent: '#777' };
@@ -53,18 +54,32 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const transparent = resolveRoles(dark, {}, {}, 'dark');
   expect(transparent.roles).toMatchObject({ rail: 'transparent', titlebar: 'transparent', 'rail-edge': 'transparent', board: '#222222c2' });
   expect(transparent.tokens['--vesta-rail-fillet']).toBe('""');
-  // A see-through sidebar marks the titlebar with one tint, faded in on Windows and Linux.
-  expect(transparent.tokens['--vesta-theme-titlebar-band']).toStartWith('linear-gradient(90deg, transparent 0, #');
+  // A see-through sidebar marks the titlebar with one tint, mostly solid: it only eases in beside
+  // the account tile on Windows and Linux. A hairline runs under it; there is no solid frame edge.
+  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/^linear-gradient\(90deg, #[0-9a-f]{6}8c 0, #[0-9a-f]{6} 96px/);
+  expect(transparent.tokens['--vesta-titlebar-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+  expect(transparent.tokens['--vesta-frame-edge']).toBe('transparent');
+  expect(transparent.tokens['--vesta-color-canvas-fill']).toBe(dark.frame);
   expect(transparent.tokens['--vesta-theme-titlebar-band-solid']).toMatch(/^#[0-9a-f]{6}$/);
   // A solid sidebar, or a theme that paints its own titlebar, has no band.
   expect(resolveRoles(dark, { rail: 'solid' }, {}, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
   expect(resolveRoles(dark, {}, { titlebar: '#123456' }, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'frosted' }, { 'rail-edge': '#aaa' }, 'dark');
   expect(solid.roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame, 'rail-edge': '#aaa', board: '#222222e0' });
+  // A solid frame is one bar with a hairline round its inner edge, and the gutter steps away from
+  // it, so it reads even when frame and page are one colour.
+  expect(solid.tokens['--vesta-frame-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+  expect(solid.tokens['--vesta-titlebar-edge']).toBe('transparent');
+  expect(solid.tokens['--vesta-color-canvas-fill']).not.toBe(fullHex(dark.frame));
+  expect(Math.abs(toOklch(solid.tokens['--vesta-color-canvas-fill'])[0] - toOklch(dark.frame)[0])).toBeCloseTo(0.04, 2);
+  const same = { frame: '#f6f8fa', paper: '#f6f8fa', ink: '#1a2228', accent: '#2f7de1' };
+  const pale = resolveRoles(same, { rail: 'solid' }, {}, 'light').tokens['--vesta-color-canvas-fill'];
+  expect(toOklch(pale)[0]).toBeLessThan(toOklch(same.frame)[0]);
   const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, { titlebar: '#123' }, 'dark');
   expect(content.roles).toMatchObject({ rail: dark.paper, titlebar: '#123', board: dark.paper });
   expect(content.tokens['--vesta-rail-fillet']).toBe('none');
   expect(content.tokens['--vesta-board-gutter-corners']).toBe('""');
+  expect(content.tokens['--vesta-frame-edge']).toBe('transparent');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
 });
@@ -75,6 +90,16 @@ test('bevels provide distinct raised and sunken edges and can be disabled', () =
   expect(new Set(roles.map((role) => role['edge-sunken'])).size).toBe(5);
   expect(roles.at(-1)['edge-raised']).toBe('none');
   expect(roles.at(-1)['edge-sunken']).toBe('none');
+});
+
+test('every bevel is its own material on surfaces too, and selection is never a hard ring', () => {
+  const tokens = ['flat', 'soft', 'classic', 'pixel'].map((bevel) => resolveRoles(dark, { bevel }, {}, 'dark').tokens);
+  expect(new Set(tokens.map((token) => token['--vesta-edge-surface'])).size).toBe(4);
+  // Flat is drawn with lines and nothing else; soft has no outline at all, only light and shadow.
+  expect(tokens[0]['--vesta-edge-raised']).not.toContain('px #0');
+  expect(tokens[1]['--vesta-edge-raised']).not.toContain('inset 0 0 0 1px #');
+  expect(tokens[1]['--vesta-edge-surface']).toContain('0 14px 30px');
+  for (const token of tokens) expect(token['--vesta-edge-selected']).not.toMatch(/0 0 0 \dpx/);
 });
 
 test('previews default to the declared mode and fixed-mode recipes ignore other schemes', () => {

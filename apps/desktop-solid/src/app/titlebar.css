@@ -1,12 +1,13 @@
 /*
  * Titlebar.
- * Hooks: [data-vesta=titlebar] -start -end -compact, the .titlebar-destination button and .titlebar-breadcrumb, [data-vesta=window-controls]
+ * Hooks: [data-vesta=titlebar] -start -center -end -compact, .titlebar-breadcrumb, [data-vesta=window-controls]
  * The end cell holds, in order: status pill slot, update control, inbox bell, compact items,
  * window controls (see status/status-pill.css and status/titlebar-status.css).
  * States: data-platform (macos | windows | linux | web)
  * Drag: the header is the drag region (deep); only interactive elements opt out.
  * Knobs: --titlebar-height, --titlebar-inset-start (room for macOS traffic lights),
- *        --titlebar-room (set by titlebar.tsx: how far the widest side reaches in from its window edge)
+ *        --titlebar-room-start, --titlebar-room-end (set by titlebar.tsx: where the breadcrumb may
+ *        start and end, measured from the window edges), --titlebar-gap (its clearance from either side)
  */
 @layer launcher {
   :where([data-vesta='titlebar']) {
@@ -14,6 +15,7 @@
     --titlebar-height: var(--shell-titlebar-height, 32px);
     --titlebar-inset-start: 10px;
     --titlebar-inset-end: 10px;
+    --titlebar-gap: 12px;
 
     /* Back and destination on the left, actions on the right. The breadcrumb is not in the grid:
        it is centred on the whole window (see titlebar-center). */
@@ -53,14 +55,16 @@
   }
 
   /*
-   * The breadcrumb is centred on the window, not on the space after the sidebar: it is placed
-   * against the shell (the titlebar itself is not positioned) and inset from both window edges
-   * by the same amount, the reach of the wider side. It truncates before it touches either side.
+   * The breadcrumb is placed against the shell (the titlebar itself is not positioned). While it
+   * fits, it is centred on the window: both insets are the reach of the wider side. When it would
+   * have to shorten there, titlebar.tsx hands it all the room between the two sides instead, and
+   * only then do crumbs shorten (an out of space model, not a size cap).
    */
   :where([data-vesta='titlebar-center']) {
     position: absolute;
     inset-block-start: 0;
-    inset-inline: calc(var(--titlebar-room, 50%) + var(--vesta-space-3));
+    inset-inline-start: calc(var(--titlebar-room-start, 50%) + var(--titlebar-gap));
+    inset-inline-end: calc(var(--titlebar-room-end, 50%) + var(--titlebar-gap));
     block-size: var(--titlebar-height);
     justify-content: center;
   }
@@ -76,12 +80,6 @@
     padding-inline-end: var(--titlebar-inset-end);
   }
 
-  /* Wide windows show a breadcrumb; narrow windows swap it for the destination menu. */
-  .titlebar-destination {
-    display: none;
-    max-inline-size: 220px;
-  }
-
   .titlebar-breadcrumb {
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -91,22 +89,23 @@
     font-size: var(--vesta-text-sm);
   }
 
-  /* One line. Earlier crumbs keep their size (a long name is capped), the current page shrinks
-     to an ellipsis. */
+  /* One line, at full length while there is room. When room runs out the earlier crumbs give way
+     first (they shrink three times as fast, a long name before a short one: titlebar.tsx sets
+     each one's floor) and the current page keeps the most. */
   .titlebar-breadcrumb :where([data-vesta='breadcrumb-list']) {
     flex-wrap: nowrap;
     min-inline-size: 0;
   }
 
   .titlebar-breadcrumb :where([data-vesta='breadcrumb-item']) {
-    flex: none;
-    max-inline-size: 14em;
+    flex: 0 3 auto;
+    min-inline-size: 3.5em;
   }
 
+  /* The current page barely shrinks until the earlier crumbs are at their floors. */
   .titlebar-breadcrumb :where([data-vesta='breadcrumb-item']:last-child) {
-    flex: 0 1 auto;
-    min-inline-size: 2em;
-    max-inline-size: none;
+    flex: 0 0.05 auto;
+    min-inline-size: 4em;
   }
 
   /* The current crumb is a role=link span, which Tauri treats as interactive; it only names
@@ -115,17 +114,8 @@
     pointer-events: none;
   }
 
-  /* Add and account only appear when the rail is hidden. */
-  @container app (max-width: 640px) {
-    .titlebar-breadcrumb {
-      display: none;
-    }
-
-    .titlebar-destination {
-      display: inline-flex;
-    }
-  }
-
+  /* The sidebar stays at every width, so the titlebar never repeats its navigation. The compact
+     add and account buttons are kept for a layout without a sidebar. */
   :where([data-vesta='titlebar-compact']) {
     display: none;
     gap: var(--vesta-space-2);

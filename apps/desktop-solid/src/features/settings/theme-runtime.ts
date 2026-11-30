@@ -117,6 +117,8 @@ export function useThemeRuntime() {
     if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
     const entry = activeAuthor();
     if (entry?.css && entry.base) return entry.base;
+    const trial = authorThemePreview();
+    if (trial) return trial.candidate.builtIn;
     const snapshot = shownAppearance();
     if (snapshot && (snapshot.failedTheme || snapshot.selected !== themeConfigSelection())) return snapshot.builtIn;
     if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
@@ -164,7 +166,7 @@ export function useThemeRuntime() {
         setThemeSchemeOverride(modes === 'both' ? undefined : modes);
         root.dataset.vestaThemeContract = '2';
       } else {
-        setThemeSchemeOverride(mode as SchemePreference);
+        setThemeSchemeOverride(entry?.css && mode === 'system' ? undefined : mode as SchemePreference);
         delete root.dataset.vestaThemeContract;
       }
     },

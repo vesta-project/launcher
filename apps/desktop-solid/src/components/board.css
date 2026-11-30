@@ -12,8 +12,30 @@
     position: absolute;
     inset: 0;
     padding: var(--board-inset);
-    /* The gutter: transparent shows the shell canvas behind it. */
-    background: var(--vesta-frame-gutter, var(--vesta-color-frame));
+    /*
+     * The frame's edge: a quiet hairline where a solid titlebar and sidebar meet the gutter, so the
+     * frame reads as one bar even when it and the page are the same colour. It runs along the top,
+     * round the junction fillet (rail.css, same radius) and down the side, on the gutter's side of
+     * the seam. Themes set --vesta-frame-edge; it is transparent when the frame is see-through or split.
+     * Under that, the gutter: transparent shows the shell canvas behind it.
+     */
+    --board-fillet: calc(var(--vesta-radius-container) + var(--board-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
+    --board-frame-edge: var(--vesta-frame-edge, transparent);
+    background:
+      radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
+        0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) var(--board-fillet) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 0 var(--board-fillet) / 1px 100% no-repeat,
+      var(--vesta-frame-gutter, var(--vesta-color-frame));
+  }
+
+  :where([dir='rtl'] [data-vesta='board-frame']) {
+    background:
+      radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
+        100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 100% var(--board-fillet) / 1px 100% no-repeat,
+      var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 
   :where([data-vesta='board']) {
@@ -32,7 +54,8 @@
     --board-outer-radius: min(var(--board-radius), calc(var(--board-inset, 16px) * 1000));
     border-radius: var(--board-outer-radius);
     border-start-start-radius: var(--board-radius);
-    background: var(--board-bg);
+    /* The finish's veil (frosted) lies over the sheet; its edge is the finish's highlight. */
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--board-bg);
     box-shadow: var(--vesta-edge-highlight, inset 0 0 0 0 transparent);
     scrollbar-width: thin;
     scrollbar-color: var(--vesta-color-border-strong) transparent;

@@ -1,6 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { BreadcrumbItem, Breadcrumbs, Button, IconButton, Menu, MenuItem, MenuSeparator } from '@vesta/ui';
-import { For, Show, onCleanup } from 'solid-js';
+import { BreadcrumbItem, Breadcrumbs, IconButton } from '@vesta/ui';
+import { For, Show, createEffect, onCleanup } from 'solid-js';
 import { Icon } from '../components/icon';
 import { AccountMenu } from '../features/accounts/account-menu';
 import { projectPath } from '../features/browse/browse-model';
@@ -47,8 +47,8 @@ const instanceTabs: Record<string, MessageId> = {
 };
 
 /**
- * Where the user is: the breadcrumb trail (wide windows), the destination label
- * (narrow windows), and what the back button returns to.
+ * Where the user is: the breadcrumb trail, a short label and icon for the place, and what the
+ * back button returns to.
  */
 function location(): {
   label: string;
@@ -208,6 +208,32 @@ function location(): {
   }
 }
 
+/**
+ * The breadcrumb's width with no crumb shortened: each label's full text, plus separators and
+ * gaps. On the way it gives every earlier crumb its floor: a short name (up to 6em) never
+ * shortens, so a long one gives way first; the current page keeps its own floor (titlebar.css).
+ */
+function naturalWidth(trail: HTMLElement): number {
+  const list = trail.querySelector<HTMLElement>('[data-vesta="breadcrumb-list"]');
+  if (!list) return 0;
+  const range = document.createRange();
+  const floor = 6 * (parseFloat(getComputedStyle(list).fontSize) || 13);
+  const items = Array.from(list.children) as HTMLElement[];
+  let width = 0;
+  for (const [index, item] of items.entries()) {
+    const label = item.querySelector<HTMLElement>('[data-vesta="breadcrumb-label"]');
+    if (!label) continue;
+    range.selectNodeContents(label);
+    // The item's own extra (separator, gaps) is whatever it shows besides the label.
+    const extra = item.getBoundingClientRect().width - label.getBoundingClientRect().width;
+    const full = range.getBoundingClientRect().width + extra;
+    if (index < items.length - 1) item.style.minInlineSize = `${Math.ceil(Math.min(full, floor + extra))}px`;
+    width += full;
+  }
+  const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+  return Math.ceil(width + gap * Math.max(0, items.length - 1));
+}
+
 /** macOS keeps its native traffic lights (overlay titlebar); other platforms draw their own. */
 export function WindowControls() {
   const win = () => getCurrentWindow();
@@ -247,9 +273,9 @@ export function WindowControls() {
 }
 
 /**
- * Compact titlebar: back (on sub-pages) and a breadcrumb of where you are. In narrow
- * windows, where the rail is hidden, the breadcrumb becomes a destination menu and the
- * add and account buttons appear. The end holds the activity status pill (growing leftward
+ * Compact titlebar: back (on sub-pages) and a breadcrumb of where you are. The sidebar stays
+ * at every width (it narrows below 640px), so the titlebar never repeats its navigation: narrow
+ * windows keep the breadcrumb and let it shorten. The end holds the activity status pill (growing leftward
  * into the free space), the launcher-update control and the notification bell.
  *
  * The whole bar drags the window: `deep` makes every descendant a drag region, and Tauri
@@ -258,24 +284,36 @@ export function WindowControls() {
  * blocks it for everything inside.
  */
 export function Titlebar() {
-  // The breadcrumb is centred on the window and kept clear of both sides: publish how far the
-  // wider side reaches in from its window edge (titlebar.css insets the breadcrumb by that).
+  // The breadcrumb sits centred on the window while it fits there. When it would have to shorten
+  // to stay centred, it takes all the room between the two sides instead, and it only shortens
+  // once that runs out too. titlebar.tsx measures, titlebar.css places it by the two insets.
   let header: HTMLElement | undefined;
   let start: HTMLElement | undefined;
   let end: HTMLElement | undefined;
+  let trail: HTMLElement | undefined;
   const measure = () => {
     if (!header || !start || !end) return;
     const frame = (header.closest('[data-vesta="shell"]') ?? document.documentElement).getBoundingClientRect();
     const left = start.getBoundingClientRect();
     const right = end.getBoundingClientRect();
     const rtl = getComputedStyle(header).direction === 'rtl';
-    const startReach = rtl ? frame.right - left.left : left.right - frame.left;
-    const endReach = rtl ? right.right - frame.left : frame.right - right.left;
-    header.style.setProperty('--titlebar-room', `${Math.ceil(Math.max(startReach, endReach, 0))}px`);
+    const startReach = Math.ceil(Math.max(0, rtl ? frame.right - left.left : left.right - frame.left));
+    const endReach = Math.ceil(Math.max(0, rtl ? right.right - frame.left : frame.right - right.left));
+    const room = Math.max(startReach, endReach);
+    const gap = parseFloat(getComputedStyle(header).getPropertyValue('--titlebar-gap')) || 12;
+    const centred = frame.width - 2 * (room + gap);
+    const fits = trail ? naturalWidth(trail) <= centred : true;
+    header.style.setProperty('--titlebar-room-start', `${fits ? room : startReach}px`);
+    header.style.setProperty('--titlebar-room-end', `${fits ? room : endReach}px`);
   };
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
   onCleanup(() => observer?.disconnect());
   const watch = (element: HTMLElement) => observer?.observe(element);
+  // A new place can need more room than the last one: measure once its crumbs are on screen.
+  createEffect(() => location().trail.map((crumb) => crumb.label).join('|'), () => {
+    const frame = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(frame);
+  }, { name: 'titlebarTrailRoom' });
   return (
     <header
       ref={(element) => { header = element; watch(element); }}
@@ -293,35 +331,10 @@ export function Titlebar() {
             onClick={() => goBack(location().back?.to ?? '/library')}
           />
         </Show>
-        <Menu
-          placement="bottom-start"
-          trigger={(menuProps) => (
-            <Button
-              {...menuProps}
-              class="titlebar-destination"
-              size="sm"
-              variant="outline"
-              icon={location().icon ? <Icon name={location().icon as string} size={14} /> : undefined}
-              iconEnd={<Icon name="icons/controls/chevron-down" size={14} />}
-            >
-              {location().label}
-            </Button>
-          )}
-        >
-          <MenuItem icon={<Icon name="icons/rail/library" size={14} />} onSelect={() => transitionTo('/library')}>
-            {t('nav.library')}
-          </MenuItem>
-          <MenuItem icon={<Icon name="icons/rail/browse" size={14} />} onSelect={() => transitionTo('/browse')}>
-            {t('nav.browse')}
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem icon={<Icon name="icons/rail/settings" size={14} />} onSelect={() => transitionTo('/settings')}>
-            {t('nav.settings')}
-          </MenuItem>
-        </Menu>
       </div>
 
       <div
+        ref={(element) => { trail = element; }}
         data-vesta="titlebar-center"
         onClick={(event) => {
           // Breadcrumb links are plain hash links; route them through the same transition as the rail.

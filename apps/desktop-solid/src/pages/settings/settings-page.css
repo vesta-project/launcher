@@ -83,7 +83,7 @@
 
   :where([data-vesta='prefs-nav-item'][aria-current='page']) {
     background: var(--vesta-color-selected, var(--vesta-color-fill));
-    box-shadow: var(--vesta-edge-selected, none);
+    box-shadow: var(--vesta-edge-selected, 0 0 transparent);
     color: var(--vesta-color-selected-text, var(--vesta-color-text));
   }
 

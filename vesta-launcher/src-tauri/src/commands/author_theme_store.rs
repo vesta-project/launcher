@@ -872,6 +872,7 @@ impl Store {
             None => self.snapshot().selected,
         };
         let builtin = Theme::BUILT_INS.contains(&id.as_str());
+        let mode_only = !selecting && updates.len() == 1 && updates.contains_key("mode");
         let theme = if builtin {
             self.builtin(&id)?
         } else {
@@ -903,6 +904,9 @@ impl Store {
         {
             self.preferred_mode = theme.mode.clone();
             copy.base = theme;
+        } else if mode_only {
+            // Recipes supply their available schemes; the store owns the user's preference.
+            self.preferred_mode = theme.mode;
         } else {
             return Err("This theme has its own appearance settings".into());
         }
@@ -1474,6 +1478,30 @@ mod tests {
         assert!(copy.css.is_some(), "part CSS travels with the paint");
         s.persist(root.path()).unwrap();
         assert!(load_snapshot(root.path()).warning.is_none());
+    }
+
+    #[test]
+    fn painted_recipe_persists_scheme_preference() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let id = store
+            .paint(DEFAULT_ID, recipe("#1aa3b8"), Some("Vesta".into()))
+            .unwrap();
+        let before = serde_json::to_value(store.entry(&id).unwrap().file().unwrap()).unwrap();
+        for mode in ["light", "dark", "system"] {
+            store
+                .update_builtin(HashMap::from([("mode".into(), serde_json::json!(mode))]))
+                .unwrap();
+            store.persist(root.path()).unwrap();
+            store = Store::read(root.path()).unwrap();
+            let snapshot = store.snapshot();
+            assert_eq!(snapshot.selected, id);
+            assert_eq!(snapshot.built_in.mode, mode);
+            assert_eq!(
+                serde_json::to_value(store.entry(&id).unwrap().file().unwrap()).unwrap(),
+                before
+            );
+        }
     }
 
     #[test]

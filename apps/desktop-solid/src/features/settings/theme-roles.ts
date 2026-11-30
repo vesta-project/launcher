@@ -1,5 +1,5 @@
-import { clampContrast, composite, fullHex, mix, onColor } from './theme-colors';
-import { backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
+import { clampContrast, composite, fromOklch, fullHex, mix, onColor, toOklch } from './theme-colors';
+import { adaptBackground, backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
 
 export type Scheme = 'light' | 'dark';
 export type ThemeModes = Scheme | 'both';
@@ -68,13 +68,21 @@ export function themeModes(recipe: ThemeRecipe): { modes: ThemeModes; defaultMod
 
 export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(recipe).defaultMode) {
   const { modes } = themeModes(recipe);
-  const variant = recipe[modes === 'both' ? scheme : modes];
+  const mode = modes === 'both' ? scheme : modes;
+  const variant = recipe[mode];
+  // A mode's own gradient (older files) is used as saved. The theme's one gradient adapts to the
+  // frame of each mode (theme-gradient.ts).
+  const shared = cleanBackground(recipe.background);
+  const frames = {
+    light: fullHex(recipe.light?.colors?.frame ?? recipe.colors.frame),
+    dark: fullHex(recipe.dark?.colors?.frame ?? recipe.colors.frame),
+  };
   const result = resolveRoles(
     { ...recipe.colors, ...variant?.colors },
     { ...recipe.shape, finish: recipe.finish },
     { ...recipe.roles, ...variant?.roles },
-    modes === 'both' ? scheme : modes,
-    variant?.background ?? recipe.background,
+    mode,
+    variant?.background ?? (shared && modes === 'both' ? adaptBackground(shared, frames, mode) : shared),
   );
   if (recipe.fonts?.ui === 'tahoma') {
     result.tokens['--vesta-font-sans'] = 'Tahoma, "MS Sans Serif", Arial, sans-serif';
@@ -82,27 +90,58 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
   return result;
 }
 
-function bevelEdges(bevel: Bevel, raised: string, line: string, border: number): [string, string] {
+/**
+ * Depth edges for a bevel, as box-shadow lists: raised faces (buttons, segmented thumb), sunken
+ * wells (fields, tracks), surfaces (cards, settings panels) and the selected item (sidebar, nav).
+ * Each bevel is its own material, not the same line with a tweak:
+ *   flat     drawn: a crisp hairline round every part, no shadow
+ *   soft     moulded: no outline, a lit top edge, soft shadows under faces and inside wells
+ *   classic  two-tone edges, light top left and dark bottom right
+ *   pixel    hard 2px outline and a solid drop under faces, no blur anywhere
+ * The selected item never gets a hard ring: a fill does that job (rail.css).
+ */
+export function bevelEdges(bevel: Bevel, raised: string, line: string, border: number, strong = line): [string, string, string, string] {
   const stroke = `inset 0 0 0 ${Math.min(border, 1)}px ${line}`;
   switch (bevel) {
-    case 'none': return ['none', 'none'];
-    case 'flat': return [stroke, stroke];
-    case 'soft': return [`${stroke}, 0 1px 2px #0003`, `${stroke}, inset 0 1px 2px #0003`];
+    case 'none': return ['none', 'none', 'none', 'none'];
+    case 'flat': return [stroke, stroke, stroke, 'none'];
+    case 'soft': return [
+      'inset 0 1px #ffffff29, 0 1px 2px #00000052, 0 4px 10px -2px #00000066',
+      'inset 0 2px 5px #000000a6, inset 0 -1px #ffffff33',
+      'inset 0 1px #ffffff1f, 0 2px 4px #00000040, 0 14px 30px -10px #00000080',
+      'inset 0 2px 4px #00000052',
+    ];
     case 'classic': {
       const highlight = mix(raised, '#fff', 0.7);
       const shadow = mix(raised, '#000', 0.4);
       const innerLight = mix(raised, '#fff', 0.25);
       const innerDark = mix(raised, '#000', 0.24);
+      const sunken = `inset 1px 1px ${innerDark}, inset -1px -1px ${highlight}, inset 2px 2px ${shadow}, inset -2px -2px ${innerLight}`;
       return [
         `inset 1px 1px ${highlight}, inset -1px -1px ${shadow}, inset 2px 2px ${innerLight}, inset -2px -2px ${innerDark}`,
-        `inset 1px 1px ${innerDark}, inset -1px -1px ${highlight}, inset 2px 2px ${shadow}, inset -2px -2px ${innerLight}`,
+        sunken,
+        `inset 1px 1px ${highlight}, inset -1px -1px ${shadow}`,
+        sunken,
       ];
     }
     case 'pixel': return [
-      `inset 0 -3px #0005, inset 0 2px #fff3, 0 0 0 2px ${line}`,
-      `inset 0 3px #0005, inset 0 -2px #fff3, 0 0 0 2px ${line}`,
+      `inset 0 -3px #0005, inset 0 2px #fff3, 0 0 0 2px ${strong}`,
+      `inset 0 3px #0006, inset 0 -2px #fff3, 0 0 0 2px ${strong}`,
+      `0 0 0 2px ${strong}, 0 4px 0 2px #0004`,
+      'inset 0 3px #0005',
     ];
   }
+}
+
+/**
+ * The gutter round the page when the sidebar is solid: one quiet step of lightness from the frame
+ * (lighter, or darker when there is no room), so the titlebar and sidebar read as a bar even when
+ * frame and page are painted the same colour. Hue and chroma stay the frame's own.
+ */
+export function gutterOf(frame: string): string {
+  const [lightness, chroma, hue] = toOklch(fullHex(frame));
+  const step = 0.04;
+  return fromOklch([lightness + step <= 0.97 ? lightness + step : lightness - step, chroma, hue]);
 }
 
 /** Derive concrete roles and the CSS token aliases used by the current UI. */
@@ -117,9 +156,12 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const board = color('board', paper);
   const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
   const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
-  const boardSurface = composite(board, frame, boardAlpha / 255);
+  const railStyle = shape.rail ?? 'transparent';
   // A hand-made gradient sits behind the frame; text is checked against every stop as well.
   const gradient = cleanBackground(background);
+  // With a solid sidebar the gutter round the page steps away from the frame (gutterOf).
+  const gutter = railStyle === 'solid' && !gradient && !overrides.titlebar && !overrides.rail ? gutterOf(frame) : frame;
+  const boardSurface = composite(board, gutter, boardAlpha / 255);
   const stops = gradient?.stops ?? [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
   const card = color('card', mix(paper, sourceInk, 0.04));
@@ -136,12 +178,11 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const selected = color('selected', mix(paper, accent, 0.22));
   const accentInk = color('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface));
   const onAccent = color('on-accent', onColor(accent));
-  const railStyle = shape.rail ?? 'transparent';
   const titlebar = color('titlebar', railStyle === 'transparent' ? 'transparent' : frame);
   const rail = color('rail', railStyle === 'content' ? boardPaint : titlebar);
   const splitFrame = fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
   // A see-through sidebar leaves nothing solid around the content, so the titlebar gets a band,
-  // faded in from the account tile (shell.css). With a gradient it carries the gradient's colours,
+  // eased in beside the account tile (shell.css). With a gradient it carries the gradient's colours,
   // lifted a little toward the ink so it reads as its own bar. Without one it is one tint of the
   // accent. A theme that paints its own titlebar keeps it.
   const band = railStyle === 'transparent' && !overrides.titlebar
@@ -154,7 +195,11 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const pattern = overrides['frame-pattern'] ?? 'none';
   const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
   const border = shape.border ?? 1;
-  const [raisedEdge, sunkenEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border);
+  const [raisedEdge, sunkenEdge, surfaceEdge, selectedEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border, lineStrong);
+  // A quiet hairline where the frame meets the page: round the inner edge of a solid sidebar and
+  // titlebar (board.css), or under a see-through sidebar's titlebar band (shell.css).
+  const edge = `${fullHex(frameInk)}1f`;
+  const solidFrame = titlebar !== 'transparent' && !splitFrame;
   const radius = shape.corners === 'square' ? 0 : shape.corners === 'round' ? 1.5 : 1;
   const danger = color('danger', '#c83935');
   const warning = color('warning', '#e5a512');
@@ -186,8 +231,8 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   } satisfies Record<ColorRole | 'frame-pattern' | 'art-backdrop' | 'edge-raised' | 'edge-sunken', string>;
   const tokens: Record<string, string> = {
     ...Object.fromEntries(colorRoles.map((key) => [`--vesta-color-${key}`, roles[key]])),
-    '--vesta-color-canvas': frame,
-    '--vesta-color-canvas-fill': frame,
+    '--vesta-color-canvas': gutter,
+    '--vesta-color-canvas-fill': gutter,
     '--vesta-color-chrome': frame,
     '--vesta-color-panel': boardPaint,
     '--vesta-color-surface': paper,
@@ -224,7 +269,10 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-radius-full': radius === 0 ? '0px' : '9999px',
     '--vesta-edge-raised': raisedEdge,
     '--vesta-edge-sunken': sunkenEdge,
-    '--vesta-edge-selected': sunkenEdge,
+    '--vesta-edge-selected': selectedEdge,
+    '--vesta-edge-surface': surfaceEdge,
+    '--vesta-frame-edge': solidFrame ? edge : 'transparent',
+    '--vesta-titlebar-edge': band.length ? edge : 'transparent',
     '--vesta-control-edge-raised': raisedEdge,
     '--vesta-control-edge-sunken': sunkenEdge,
     '--vesta-control-raised': raised,
@@ -233,7 +281,8 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-art-backdrop-opacity': artBackdrop === 'off' ? '0' : '0.55',
     ...(gradient ? { '--vesta-theme-background': backgroundImage(gradient) } : {}),
     ...(band.length ? {
-      '--vesta-theme-titlebar-band': `linear-gradient(90deg, transparent 0, ${band[0]} 160px, ${band.at(-1)} 100%)`,
+      // Mostly solid: it only eases in over the first stretch beside the account tile.
+      '--vesta-theme-titlebar-band': `linear-gradient(90deg, ${fullHex(band[0]!)}8c 0, ${band[0]} 96px, ${band.at(-1)} 100%)`,
       '--vesta-theme-titlebar-band-solid': band.length > 1 ? `linear-gradient(90deg, ${band[0]}, ${band[1]})` : band[0]!,
     } : {}),
   };

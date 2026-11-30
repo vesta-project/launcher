@@ -478,9 +478,10 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-canvas-opacity-light": pct(canvasLight),
     "--vesta-theme-library-board-scale": pct(libraryScale),
     "--vesta-theme-chrome-opacity": pct(chrome),
-    // See-through presets: the titlebar and rail draw no fill under glass and a light frost under
-    // frosted. Only the frame: instance and server pages keep the chrome colour.
-    ...(def.seeThrough && !flat
+    // See-through presets: the titlebar and rail draw no fill (a light frost under frosted). The
+    // finish only treats surfaces, so a flat Legacy keeps its see-through layout. Only the frame:
+    // instance and server pages keep the chrome colour.
+    ...(def.seeThrough
       ? { "--vesta-theme-frame-fill": frosted ? "color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent)" : "transparent" }
       : {}),
     // The card fields' tint with no window effect: a see-through share for see-through presets.
@@ -502,23 +503,29 @@ export function resolveThemeTokens(theme: ThemeValues): Record<string, string> {
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
     ...fineTuneTokens(theme, def),
-    ...(seeThroughRail(theme, def) ? titlebarBand(def, theme.gradient && def.background !== "none" ? colors : undefined) : {}),
+    ...(seeThroughRail(theme, def)
+      ? { ...titlebarBand(def, theme.gradient && def.background !== "none" ? colors : undefined), "--vesta-titlebar-edge": frameEdge }
+      : theme.rail === "content" ? {} : { "--vesta-frame-edge": frameEdge }),
   };
 }
 
 /**
  * Whether the sidebar (and so the titlebar) is see-through: chosen in Fine tune, or the theme's
  * own default (Legacy). "titlebar" was a separate choice for one build and now reads as this.
+ * The finish never changes it: finish is how surfaces are made, the sidebar style is layout.
  */
-export function seeThroughRail(theme: Pick<ThemeValues, "rail" | "material">, def: ThemeDefinition): boolean {
+export function seeThroughRail(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): boolean {
   if (theme.rail === "transparent" || theme.rail === "titlebar") return true;
-  return theme.rail === "auto" && !!def.seeThrough && theme.material !== "flat";
+  return theme.rail === "auto" && !!def.seeThrough;
 }
+
+/** The quiet hairline where the frame meets the page (board.css, shell.css). */
+const frameEdge = "color-mix(in oklab, var(--vesta-color-text) 11%, transparent)";
 
 /**
  * The titlebar of a see-through sidebar: with nothing solid around the content, a band of the
- * background's colours separates the titlebar, as in the first launcher. Windows and Linux fade
- * it in from the account tile at the top left; macOS keeps it solid across the row (shell.css
+ * background's colours separates the titlebar, as in the first launcher, with a hairline under it.
+ * Windows and Linux ease it in beside the account tile at the top left; macOS keeps it solid across the row (shell.css
  * picks the variant). A flat background gives one tint of the accent.
  */
 function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | undefined): Record<string, string> {
@@ -532,7 +539,8 @@ function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | u
   const lift = (color: string) => `color-mix(in oklab, ${color}, var(--vesta-color-text) 12%)`;
   const [from, to] = exact ? [lift(start), lift(end)] : colors ? [tint(start, 42), tint(end, 28)] : [tint(start, 30), tint(end, 30)];
   return {
-    "--vesta-theme-titlebar-band": `linear-gradient(90deg, transparent 0, ${from} 160px, ${to} 100%)`,
+    // Mostly solid: it only eases in over the first stretch beside the account tile.
+    "--vesta-theme-titlebar-band": `linear-gradient(90deg, color-mix(in oklab, ${from} 55%, transparent) 0, ${from} 96px, ${to} 100%)`,
     "--vesta-theme-titlebar-band-solid": `linear-gradient(90deg, ${from}, ${to})`,
   };
 }
@@ -571,26 +579,40 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
     ...radiusTokens(theme.corners in cornerRadius ? cornerRadius[theme.corners as keyof typeof cornerRadius] : def.radius),
   };
   const line = "var(--vesta-color-border)";
+  const strong = "var(--vesta-color-border-strong)";
   const raised = "var(--vesta-color-raised, var(--vesta-color-surface-raised))";
   const stroke = `inset 0 0 0 1px ${line}`;
   const tone = (color: string, amount: number) => `color-mix(in oklab, ${raised}, ${color} ${amount}%)`;
-  const edges: Record<string, [string, string]> = {
-    none: ["none", "none"],
-    flat: [stroke, stroke],
-    soft: [`${stroke}, 0 1px 2px oklch(0 0 0 / 0.2)`, `${stroke}, inset 0 1px 2px oklch(0 0 0 / 0.2)`],
+  // The same four materials as v2 themes (theme-roles.ts bevelEdges): raised, sunken, surface, selected.
+  const classicSunken = `inset 1px 1px ${tone("black", 24)}, inset -1px -1px ${tone("white", 70)}, inset 2px 2px ${tone("black", 40)}, inset -2px -2px ${tone("white", 25)}`;
+  const edges: Record<string, [string, string, string, string]> = {
+    none: ["none", "none", "none", "none"],
+    flat: [stroke, stroke, stroke, "none"],
+    soft: [
+      "inset 0 1px oklch(1 0 0 / 0.16), 0 1px 2px oklch(0 0 0 / 0.32), 0 4px 10px -2px oklch(0 0 0 / 0.4)",
+      "inset 0 2px 5px oklch(0 0 0 / 0.65), inset 0 -1px oklch(1 0 0 / 0.2)",
+      "inset 0 1px oklch(1 0 0 / 0.12), 0 2px 4px oklch(0 0 0 / 0.25), 0 14px 30px -10px oklch(0 0 0 / 0.5)",
+      "inset 0 2px 4px oklch(0 0 0 / 0.32)",
+    ],
     classic: [
       `inset 1px 1px ${tone("white", 70)}, inset -1px -1px ${tone("black", 40)}, inset 2px 2px ${tone("white", 25)}, inset -2px -2px ${tone("black", 24)}`,
-      `inset 1px 1px ${tone("black", 24)}, inset -1px -1px ${tone("white", 70)}, inset 2px 2px ${tone("black", 40)}, inset -2px -2px ${tone("white", 25)}`,
+      classicSunken,
+      `inset 1px 1px ${tone("white", 70)}, inset -1px -1px ${tone("black", 40)}`,
+      classicSunken,
     ],
     pixel: [
-      `inset 0 -3px oklch(0 0 0 / 0.33), inset 0 2px oklch(1 0 0 / 0.2), 0 0 0 2px ${line}`,
-      `inset 0 3px oklch(0 0 0 / 0.33), inset 0 -2px oklch(1 0 0 / 0.2), 0 0 0 2px ${line}`,
+      `inset 0 -3px oklch(0 0 0 / 0.33), inset 0 2px oklch(1 0 0 / 0.2), 0 0 0 2px ${strong}`,
+      `inset 0 3px oklch(0 0 0 / 0.4), inset 0 -2px oklch(1 0 0 / 0.2), 0 0 0 2px ${strong}`,
+      `0 0 0 2px ${strong}, 0 4px 0 2px oklch(0 0 0 / 0.27)`,
+      "inset 0 3px oklch(0 0 0 / 0.33)",
     ],
   };
   const edge = edges[theme.bevel];
   if (edge) {
     tokens["--vesta-edge-raised"] = tokens["--vesta-control-edge-raised"] = edge[0];
-    tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = tokens["--vesta-edge-selected"] = edge[1];
+    tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = edge[1];
+    tokens["--vesta-edge-surface"] = edge[2];
+    tokens["--vesta-edge-selected"] = edge[3];
   }
   if (theme.rail === "transparent" || theme.rail === "titlebar") tokens["--vesta-theme-frame-fill"] = "transparent";
   if (theme.rail === "solid") tokens["--vesta-theme-frame-fill"] = "var(--vesta-color-chrome-solid)";

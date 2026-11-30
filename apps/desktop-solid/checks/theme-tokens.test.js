@@ -6,6 +6,11 @@ const root = resolve(import.meta.dir, '..');
 // Exact colour expressions only: these encode user-selected colours, artwork,
 // or a colour-editing spectrum. No component file is exempted wholesale.
 const exceptions = {
+  'src/features/settings/theme-preview-prompt.css': {
+    reason: 'The shadow-root recovery prompt uses a fixed Vesta dark palette while author CSS is on trial.',
+    values: ['oklch(1 0 0 / 0.18)', 'oklch(0.205 0.007 260)', 'oklch(0.95 0.004 260)', 'oklch(0 0 0 / 0.45)',
+      'oklch(0.74 0.01 260)', 'oklch(0.72 0.14 250)', 'oklch(0.24 0.008 260)', 'oklch(0.45 0.13 250)'],
+  },
   'src/pages/library/library-page.css': {
     reason: 'User-selected folder hue and colour-picker swatches; not theme chrome.',
     values: ['hsl(var(--library-folder-hue, 205) 45% 50%)', 'hsl(var(--library-folder-swatch) 65% 75% / 65%)', 'hsl(var(--library-folder-swatch) 55% 55% / 75%)', 'hsl(var(--library-folder-hue) 45% 50%)'],

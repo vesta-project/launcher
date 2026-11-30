@@ -78,12 +78,13 @@
   :where([data-vesta='segmented-control']) {
     position: relative;
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: stretch;
     gap: 0;
     box-sizing: border-box;
     min-block-size: var(--segmented-height);
     max-inline-size: 100%;
-    overflow-x: auto;
+    overflow: clip;
     padding: var(--segmented-padding);
     border-radius: var(--segmented-radius);
     background: var(--segmented-track-bg);
@@ -129,11 +130,12 @@
     justify-content: center;
     gap: var(--segmented-item-gap);
     min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: calc(var(--segmented-height) - var(--segmented-padding) * 2);
     padding-inline: var(--segmented-item-padding-x);
     border-radius: calc(var(--segmented-radius) - var(--segmented-padding));
     color: var(--segmented-item-fg);
     font-weight: var(--vesta-weight-medium);
-    white-space: nowrap;
     cursor: default;
     user-select: none;
     transition: color var(--vesta-duration-fast) var(--vesta-ease-standard);
@@ -141,7 +143,6 @@
 
   :where([data-vesta='segmented-control'][data-fill] [data-vesta='segmented-item']) {
     flex: 1 1 auto;
-    min-inline-size: max-content;
   }
 
   :where([data-vesta='segmented-item']:not([data-disabled], [data-checked])):hover {
@@ -190,8 +191,8 @@
   :where([data-vesta='segmented-text']) {
     display: block;
     min-inline-size: 0;
-    overflow: clip visible;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    text-align: center;
   }
 
   /* The label is what Kobalte selects on click, so it reaches over the whole item:
