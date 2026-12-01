@@ -1,8 +1,11 @@
 name: Release
 
 concurrency:
-  group: "release-${{ github.ref }}"
-  cancel-in-progress: true
+  group: launcher-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_ATTEMPT: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
 on:
   workflow_dispatch:
@@ -124,27 +127,10 @@ jobs:
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.platform }}
     steps:
-      - name: Determine checkout ref
-        id: ref
-        shell: bash
-        run: |
-          if [ "${{ needs.bump-version.result }}" = "success" ]; then
-            REF="refs/tags/v${{ needs.bump-version.outputs.new_version }}"
-          else
-            REF="${{ github.ref }}"
-          fi
-          echo "ref=$REF" >> $GITHUB_OUTPUT
-
-          echo "::group::Target Resolution"
-          echo "Resolved Ref: $REF"
-          echo "Platform: ${{ matrix.name }}"
-          echo "Target Architecture: ${{ matrix.target }}"
-          echo "::endgroup::"
-
       - uses: actions/checkout@v4
         if: matrix.enabled
         with:
-          ref: ${{ steps.ref.outputs.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Cache Linux APT dependencies
@@ -226,351 +212,101 @@ jobs:
           bun run tauri:build --target ${{ matrix.target }}
           echo "::endgroup::"
 
-      - name: Upload to Cloudflare R2
+      - name: Stage canonical release artifacts
         if: matrix.enabled
         shell: bash
         run: |
-          echo "::group::Configuring AWS CLI for R2"
-          aws configure set aws_access_key_id ${{ secrets.R2_ACCESS_KEY_ID }}
-          aws configure set aws_secret_access_key ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          aws configure set region auto
-          aws configure set default.s3.multipart_threshold 1024MB
-          echo "::endgroup::"
-
-          VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
-
-          echo "::group::Uploading Files to Cloudflare R2"
-          # Only find strictly valid artifact extensions to upload
-          find apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/ -type f \( \
-            -name "*.msi" -o \
-            -name "*.msi.zip" -o \
-            -name "*.exe" -o \
-            -name "*.dmg" -o \
-            -name "*.deb" -o \
-            -name "*.rpm" -o \
-            -name "*.AppImage" -o \
-            -name "*.app.tar.gz" -o \
-            -name "*.sig" \
-          \) -print0 | while IFS= read -r -d '' file; do
-            filename=$(basename "$file")
-
-            is_sig=false
-            if [[ "$filename" == *.sig ]]; then
-              is_sig=true
-              base_file="${filename%.sig}"
-            else
-              base_file="$filename"
-            fi
-
-            ext="${base_file##*.}"
-            target_name=""
-
-            case "$ext" in
-              msi)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="Vesta_Launcher_${VERSION}_arm64.msi"
-                else
-                  target_name="Vesta_Launcher_${VERSION}_x64.msi"
-                fi
-                ;;
-              zip)
-                if [[ "$base_file" == *.msi.zip ]]; then
-                  if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                    target_name="Vesta_Launcher_${VERSION}_arm64.msi.zip"
-                  else
-                    target_name="Vesta_Launcher_${VERSION}_x64.msi.zip"
-                  fi
-                fi
-                ;;
-              exe)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="Vesta_Launcher_${VERSION}_arm64-setup.exe"
-                else
-                  target_name="Vesta_Launcher_${VERSION}_x64-setup.exe"
-                fi
-                ;;
-              dmg)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="Vesta_Launcher_${VERSION}_aarch64.dmg"
-                else
-                  target_name="Vesta_Launcher_${VERSION}_x64.dmg"
-                fi
-                ;;
-              deb)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="vesta-launcher_${VERSION}_arm64.deb"
-                else
-                  target_name="vesta-launcher_${VERSION}_amd64.deb"
-                fi
-                ;;
-              rpm)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="vesta-launcher-${VERSION}-1.aarch64.rpm"
-                else
-                  target_name="vesta-launcher-${VERSION}-1.x86_64.rpm"
-                fi
-                ;;
-              AppImage)
-                if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                  target_name="Vesta_Launcher_${VERSION}_aarch64.AppImage"
-                else
-                  target_name="Vesta_Launcher_${VERSION}_x86_64.AppImage"
-                fi
-                ;;
-              gz)
-                if [[ "$base_file" == *.tar.gz ]]; then
-                  if [[ "${{ matrix.target }}" == *"aarch64"* ]]; then
-                    target_name="Vesta_Launcher_${VERSION}_aarch64.app.tar.gz"
-                  else
-                    target_name="Vesta_Launcher_${VERSION}_x64.app.tar.gz"
-                  fi
-                fi
-                ;;
-            esac
-
-            if [ -n "$target_name" ]; then
-              if [ "$is_sig" = true ]; then target_name="$target_name.sig"; fi
-              echo "Uploading $filename as $target_name"
-              aws s3 cp "$file" "s3://vesta-project/launcher/releases/$VERSION/$target_name" --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
-            else
-              echo "Uploading $filename (unknown format)"
-              aws s3 cp "$file" "s3://vesta-project/launcher/releases/$VERSION/$filename" --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
-            fi
-          done
-          echo "::endgroup::"
+          version=$(jq -er '.version' apps/desktop-solid/src-tauri/tauri.conf.json)
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag does not match the rewrite version" >&2
+            exit 1
+          fi
+          target="${{ matrix.target }}"
+          bash scripts/package-release-artifacts.sh "$target" "$version" \
+            "apps/desktop-solid/.tauri-target/$target/release/bundle" release-artifacts
 
       - name: Upload build artifacts
         if: matrix.enabled
         uses: actions/upload-artifact@v4
         with:
-          name: "build-artifacts-${{ matrix.name }}"
-          # Explicitly filter ONLY the bundled files so we don't grab 200+ raw macOS .app folder contents
-          path: |
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.msi
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.msi.zip
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.exe
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.dmg
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.deb
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.rpm
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.AppImage
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.AppImage.tar.gz
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
-            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.sig
+          name: "build-artifacts-${{ env.RELEASE_ATTEMPT }}-${{ matrix.target }}"
+          path: release-artifacts/
           if-no-files-found: error
 
-  generate-manifest:
-    needs: [build, bump-version]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate R2 secrets
-        shell: bash
-        run: |
-          if [ -z "${{ secrets.R2_ACCESS_KEY_ID }}" ] || [ -z "${{ secrets.R2_SECRET_ACCESS_KEY }}" ]; then
-            echo "R2 secrets not configured, skipping manifest generation"
-            exit 0
-          fi
-
-      - name: Configure AWS for R2
-        run: |
-          aws configure set aws_access_key_id ${{ secrets.R2_ACCESS_KEY_ID }}
-          aws configure set aws_secret_access_key ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          aws configure set region auto
-
-      - name: Determine version
-        id: version
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            VERSION="${{ github.ref_name }}"
-            VERSION="${VERSION#v}"
-          elif [ "${{ needs.bump-version.result }}" = "success" ]; then
-            VERSION="${{ needs.bump-version.outputs.new_version }}"
-          else
-            VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Generate and upload latest.json
-        run: |
-          echo "::group::Generating latest.json manifest"
-          VERSION="${{ steps.version.outputs.version }}"
-          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          NOTES="Automatic release"
-
-          FILES=$(aws s3api list-objects-v2 \
-            --bucket vesta-project \
-            --prefix "launcher/releases/$VERSION/" \
-            --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com \
-            --query 'Contents[].Key' \
-            --output json | jq -r --arg prefix "launcher/releases/$VERSION/" '(. // [])[] | sub("^" + $prefix; "")')
-
-          if [ -z "$FILES" ]; then
-            echo "Error: No artifacts found in R2 for version $VERSION"
-            exit 1
-          fi
-
-          echo "::group::R2 artifacts for $VERSION"
-          printf '%s\n' "$FILES" | sed '/^$/d' | sort
-          echo "::endgroup::"
-
-          JSON_DATA="{}"
-
-          file_exists() {
-            local needle="$1"
-            printf '%s\n' "$FILES" | grep -Fxq "$needle"
-          }
-
-          read_signature() {
-            local artifact="$1"
-            local sig_file="${artifact}.sig"
-            local signature_raw
-            signature_raw=$(aws s3 cp "s3://vesta-project/launcher/releases/$VERSION/$sig_file" - --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com 2>/dev/null || true)
-
-            if [ -z "$signature_raw" ]; then
-              echo ""
-              return
-            fi
-
-            if echo "$signature_raw" | grep -q "untrusted comment"; then
-              echo "$signature_raw" | sed -n '2p'
-            else
-              echo "$signature_raw"
-            fi
-          }
-
-          add_platform() {
-            local platform="$1"
-            shift
-            local candidate
-            local signature
-
-            for candidate in "$@"; do
-              if ! file_exists "$candidate"; then
-                continue
-              fi
-
-              signature=$(read_signature "$candidate")
-              if [ -z "$signature" ]; then
-                echo "Skipping $candidate for $platform because signature is missing or empty"
-                continue
-              fi
-
-              echo "Selected $platform => $candidate"
-              JSON_DATA=$(echo "$JSON_DATA" | jq --arg plat "$platform" \
-                --arg url "https://r2.vestalauncher.com/launcher/releases/$VERSION/$candidate" \
-                --arg sig "$signature" \
-                '.[$plat] = {"url": $url, "signature": $sig}')
-              return
-            done
-
-            echo "No signed artifact found for $platform"
-          }
-
-          # Windows: default MSI, then MSI.ZIP, then setup EXE fallback.
-          add_platform "windows-x86_64" \
-            "Vesta_Launcher_${VERSION}_x64.msi" \
-            "Vesta_Launcher_${VERSION}_x64.msi.zip" \
-            "Vesta_Launcher_${VERSION}_x64-setup.exe" \
-            "Vesta Launcher_${VERSION}_x64-setup.exe"
-          add_platform "windows-aarch64" \
-            "Vesta_Launcher_${VERSION}_arm64.msi" \
-            "Vesta_Launcher_${VERSION}_arm64.msi.zip" \
-            "Vesta_Launcher_${VERSION}_arm64-setup.exe" \
-            "Vesta_Launcher_${VERSION}_aarch64-setup.exe" \
-            "Vesta Launcher_${VERSION}_arm64-setup.exe"
-
-          # Keep existing updater artifact preferences for macOS and Linux.
-          add_platform "darwin-x86_64" "Vesta_Launcher_${VERSION}_x64.app.tar.gz"
-          add_platform "darwin-aarch64" "Vesta_Launcher_${VERSION}_aarch64.app.tar.gz"
-          add_platform "linux-x86_64" "Vesta_Launcher_${VERSION}_x86_64.AppImage"
-          add_platform "linux-aarch64" "Vesta_Launcher_${VERSION}_aarch64.AppImage"
-
-          WINDOWS_EXPECTED=false
-          MACOS_EXPECTED=false
-          LINUX_EXPECTED=false
-          if [ "${{ github.event_name }}" = "push" ]; then
-            WINDOWS_EXPECTED=true
-            MACOS_EXPECTED=true
-            LINUX_EXPECTED=true
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ github.event.inputs.build_windows }}" = "true" ]; then WINDOWS_EXPECTED=true; fi
-            if [ "${{ github.event.inputs.build_macos }}" = "true" ]; then MACOS_EXPECTED=true; fi
-            if [ "${{ github.event.inputs.build_linux }}" = "true" ]; then LINUX_EXPECTED=true; fi
-          fi
-
-          require_platforms() {
-            local label="$1"
-            local expected="$2"
-            shift 2
-            [ "$expected" = "true" ] || return 0
-            local platform
-            for platform in "$@"; do
-              if ! echo "$JSON_DATA" | jq -e --arg platform "$platform" 'has($platform)' > /dev/null; then
-                echo "Error: Missing $label platform entry $platform in latest.json while $label builds are enabled"
-                echo "$JSON_DATA" | jq .
-                exit 1
-              fi
-            done
-          }
-
-          require_platforms "Windows" "$WINDOWS_EXPECTED" windows-x86_64 windows-aarch64
-          require_platforms "macOS" "$MACOS_EXPECTED" darwin-x86_64 darwin-aarch64
-          require_platforms "Linux" "$LINUX_EXPECTED" linux-x86_64 linux-aarch64
-
-          jq -n \
-            --arg v "$VERSION" \
-            --arg n "$NOTES" \
-            --arg p "$PUB_DATE" \
-            --argjson platforms "$JSON_DATA" \
-            '{version: $v, notes: $n, pub_date: $p, platforms: $platforms}' > latest.json
-
-          cat latest.json
-          echo "::endgroup::"
-
-          echo "Uploading latest.json to R2"
-          aws s3 cp latest.json s3://vesta-project/launcher/releases/ --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
-
-  create-github-release:
-    needs: [build, generate-manifest, bump-version]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.generate-manifest.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
+  publish:
+    needs: [build]
+    # An incomplete platform matrix is useful for testing, but cannot publish.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+        (github.event_name == 'push' ||
+         (inputs.build_windows && inputs.build_macos && inputs.build_linux)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Determine version
-        id: version
+      - name: Read the rewrite version
+        id: release_version
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            VERSION="${{ github.ref_name }}"
-            VERSION="${VERSION#v}"
-          elif [ "${{ needs.bump-version.result }}" = "success" ]; then
-            VERSION="${{ needs.bump-version.outputs.new_version }}"
-          else
-            VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          version=$(jq -er '.version' apps/desktop-solid/src-tauri/tauri.conf.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Download all build artifacts
+      - name: Download this attempt's build artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts/
+          pattern: "build-artifacts-${{ env.RELEASE_ATTEMPT }}-*"
+
+      - name: Validate all six signed platform releases
+        env:
+          VERSION: ${{ steps.release_version.outputs.version }}
+        shell: bash
+        run: |
+          bash scripts/collect-release-artifacts.sh artifacts "$RELEASE_ATTEMPT" release-artifacts
+          node scripts/release-manifest.mjs release-artifacts "$VERSION" "$RELEASE_ATTEMPT" > latest.json
+
+      - name: Refuse to overwrite an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release_version.outputs.version }}
+        shell: bash
+        run: |
+          tag="v$VERSION"
+          if tag_commit=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") &&
+             [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "Release tag already points to a different commit" >&2
+            exit 1
+          fi
+          release_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$tag" <<< "$release_tags"; then
+            echo "A release or draft already exists for $tag" >&2
+            exit 1
+          fi
+
+      - name: Upload attempt-specific artifacts to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          VERSION: ${{ steps.release_version.outputs.version }}
+        shell: bash
+        run: |
+          aws configure set region auto
+          aws configure set default.s3.multipart_threshold 1024MB
+          aws s3 cp release-artifacts/ \
+            "s3://vesta-project/launcher/releases/$VERSION/$RELEASE_ATTEMPT/" \
+            --recursive --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
 
       - name: Generate changelog
         id: changelog
         shell: bash
         run: |
           echo "::group::Generating Changelog"
-          CURRENT_TAG="v${{ steps.version.outputs.version }}"
+          CURRENT_TAG="v${{ steps.release_version.outputs.version }}"
           PREVIOUS_TAG=$(git tag --sort=-v:refname | head -2 | tail -1 || echo "")
 
           echo "## Changelog" > changelog.md
@@ -589,65 +325,32 @@ jobs:
 
           echo "CHANGELOG_FILE=changelog.md" >> "$GITHUB_ENV"
 
-      - name: Create or Update GitHub Release
-        id: gh_release
+      - name: Upload GitHub release as a draft
+        id: release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v${{ steps.version.outputs.version }}"
-          name: "Vesta Launcher v${{ steps.version.outputs.version }}"
+          tag_name: "v${{ steps.release_version.outputs.version }}"
+          target_commitish: ${{ github.sha }}
+          name: "Vesta Launcher v${{ steps.release_version.outputs.version }}"
           body_path: changelog.md
-          draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
+          draft: true
+          prerelease: ${{ contains(steps.release_version.outputs.version, 'alpha') || contains(steps.release_version.outputs.version, 'beta') }}
+          files: release-artifacts/*
+          overwrite_files: false
+          fail_on_unmatched_files: true
 
-      - name: Upload Release Artifacts (Clobber existing)
+      - name: Publish the complete GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+        shell: bash
+        run: gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false
+
+      - name: Publish the updater manifest
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
-          echo "::group::Preparing and Uploading Release Assets to GitHub"
-
-          # Enable extended pattern matching in bash
-          shopt -s globstar extglob nullglob
-
-          mkdir -p final_artifacts
-
-          # Collect and rename files to prevent name collisions
-          for file in artifacts/**/*.@(msi|zip|dmg|deb|AppImage|tar.gz|sig|exe|rpm); do
-            filename=$(basename "$file")
-
-            # If it's a generic name like "Vesta Launcher.app.tar.gz", we need to make it unique per platform
-            if [[ "$filename" == "Vesta Launcher.app.tar.gz"* ]]; then
-              # Extract platform from parent directory name
-              platform_dir=$(basename "$(dirname "$(dirname "$file")")")
-              case "$platform_dir" in
-                *"macOS ARM64"*) arch="aarch64" ;;
-                *"macOS x64"*) arch="x64" ;;
-                *) arch="unknown" ;;
-              esac
-              new_name="Vesta_Launcher_${{ steps.version.outputs.version }}_${arch}.app.tar.gz${filename#Vesta Launcher.app.tar.gz}"
-              cp "$file" "final_artifacts/$new_name"
-            else
-              # Replace spaces with underscores for better compatibility
-              new_name="${filename// /_}"
-              cp "$file" "final_artifacts/$new_name"
-            fi
-          done
-
-          FILES=(final_artifacts/*)
-
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "No matching artifacts found to upload!"
-            exit 1
-          fi
-
-          echo "Found ${#FILES[@]} files to upload:"
-          printf '  - %s\n' "${FILES[@]}"
-
-          # Uploading one by one to ensure reliability
-          for file in "${FILES[@]}"; do
-            echo "Uploading $file..."
-            # Using --clobber to replace existing assets of the same name if they exist
-            gh release upload "v${{ steps.version.outputs.version }}" "$file" --clobber
-          done
-
-          echo "::endgroup::"
+          aws s3 cp latest.json s3://vesta-project/launcher/releases/latest.json \
+            --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
