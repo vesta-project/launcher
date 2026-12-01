@@ -13,10 +13,24 @@ function available(file) {
 
 function readSignature(file) {
   const contents = readFileSync(join(directory, file), "utf8").trim();
-  if (contents.startsWith("untrusted comment:")) {
-    return contents.split(/\r?\n/)[1]?.trim();
+  const envelope = contents.startsWith("untrusted comment:")
+    ? contents
+    : decodeBase64(contents)?.toString("utf8");
+  const lines = envelope?.trim().split(/\r?\n/);
+  if (lines?.length !== 4
+    || !lines[0].startsWith("untrusted comment: ")
+    || !lines[2].startsWith("trusted comment: ")
+    || decodeBase64(lines[1])?.length !== 74
+    || decodeBase64(lines[3])?.length !== 64) {
+    return undefined;
   }
-  return contents.replace(/[\r\n]/g, "");
+  // Tauri decodes a base64-wrapped minisign document, including both signatures.
+  return Buffer.from(lines.join("\n") + "\n", "utf8").toString("base64");
+}
+
+function decodeBase64(value) {
+  const decoded = Buffer.from(value, "base64");
+  return decoded.toString("base64") === value ? decoded : undefined;
 }
 
 const prefix = `Vesta_Launcher_${version}`;

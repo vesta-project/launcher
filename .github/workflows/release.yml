@@ -241,6 +241,11 @@ jobs:
         (github.event_name == 'push' ||
          (inputs.build_windows && inputs.build_macos && inputs.build_linux)) }}
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release_version.outputs.version }}
+      attempt: ${{ steps.checkpoint.outputs.attempt }}
+      manifest_sha256: ${{ steps.checkpoint.outputs.manifest_sha256 }}
+      release_id: ${{ steps.release.outputs.id }}
     permissions:
       contents: write
     steps:
@@ -289,6 +294,7 @@ jobs:
           fi
 
       - name: Upload attempt-specific artifacts to Cloudflare R2
+        id: checkpoint
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -300,6 +306,11 @@ jobs:
           aws s3 cp release-artifacts/ \
             "s3://vesta-project/launcher/releases/$VERSION/$RELEASE_ATTEMPT/" \
             --recursive --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
+
+          aws s3 cp latest.json "s3://vesta-project/launcher/releases/$VERSION/$RELEASE_ATTEMPT/updater.json" \
+            --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
+          echo "attempt=$RELEASE_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=$(sha256sum latest.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog
         id: changelog
@@ -346,11 +357,25 @@ jobs:
         shell: bash
         run: gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false
 
-      - name: Publish the updater manifest
+  publish_updater_manifest:
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      # Rerun this job if updater publication fails after GitHub is public.
+      # The successful job's outputs still pin the original build attempt.
+      - name: Publish the original attempt's updater manifest
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          ATTEMPT: ${{ needs.publish.outputs.attempt }}
+          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
+          MANIFEST_SHA256: ${{ needs.publish.outputs.manifest_sha256 }}
         shell: bash
-        run: |
-          aws s3 cp latest.json s3://vesta-project/launcher/releases/latest.json \
-            --endpoint-url https://b30108be91a7d16a9ae5d6c87838cec0.r2.cloudflarestorage.com
+        run: bash scripts/publish-release-manifest.sh "$VERSION" "$ATTEMPT" "$RELEASE_ID" "$MANIFEST_SHA256"
