@@ -70,8 +70,12 @@ function run() {
   }
 
   const next = bump(current, action);
+  const currentMsi = msiVersion(parseVersion(current));
+  if (wix.version !== currentMsi.value) {
+    throw new Error("The WiX version does not match the current rewrite version");
+  }
   const msi = msiVersion(parseVersion(next));
-  if (msi.order <= msiVersion(parseVersion(current)).order) {
+  if (msi.order <= currentMsi.order) {
     throw new Error("The new release version must be higher than the current version");
   }
 
