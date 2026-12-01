@@ -173,7 +173,7 @@ jobs:
         if: matrix.enabled
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.4.4"
 
       - name: Setup Rust
         if: matrix.enabled
@@ -189,7 +189,7 @@ jobs:
           shared-key: "vesta-tauri-${{ matrix.target }}"
           workspaces: |
             . -> target
-            vesta-launcher/src-tauri -> target
+            apps/desktop-solid/src-tauri -> ../.tauri-target
             crates/piston-lib -> target
           cache-all-crates: true
 
@@ -198,8 +198,8 @@ jobs:
         shell: bash
         run: |
           echo "::group::Installing Frontend Dependencies"
-          cd vesta-launcher
-          bun install
+          cd apps/desktop-solid
+          bun install --frozen-lockfile
           echo "::endgroup::"
 
       - name: Build Tauri App
@@ -219,9 +219,9 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: ${{ contains(matrix.target, 'apple-darwin') && 'false' || 'true' }}
         run: |
           echo "::group::Building Tauri App for ${{ matrix.target }}"
-          cd vesta-launcher
+          cd apps/desktop-solid
 
-          bun run tauri build --target ${{ matrix.target }}
+          bun run tauri:build --target ${{ matrix.target }}
           echo "::endgroup::"
 
       - name: Upload to Cloudflare R2
@@ -235,11 +235,11 @@ jobs:
           aws configure set default.s3.multipart_threshold 1024MB
           echo "::endgroup::"
 
-          VERSION=$(jq -r '.version' ./vesta-launcher/src-tauri/tauri.conf.json)
+          VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
 
           echo "::group::Uploading Files to Cloudflare R2"
           # Only find strictly valid artifact extensions to upload
-          find target/${{ matrix.target }}/release/bundle/ -type f \( \
+          find apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/ -type f \( \
             -name "*.msi" -o \
             -name "*.msi.zip" -o \
             -name "*.exe" -o \
@@ -344,16 +344,16 @@ jobs:
           name: "build-artifacts-${{ matrix.name }}"
           # Explicitly filter ONLY the bundled files so we don't grab 200+ raw macOS .app folder contents
           path: |
-            target/${{ matrix.target }}/release/bundle/**/*.msi
-            target/${{ matrix.target }}/release/bundle/**/*.msi.zip
-            target/${{ matrix.target }}/release/bundle/**/*.exe
-            target/${{ matrix.target }}/release/bundle/**/*.dmg
-            target/${{ matrix.target }}/release/bundle/**/*.deb
-            target/${{ matrix.target }}/release/bundle/**/*.rpm
-            target/${{ matrix.target }}/release/bundle/**/*.AppImage
-            target/${{ matrix.target }}/release/bundle/**/*.AppImage.tar.gz
-            target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
-            target/${{ matrix.target }}/release/bundle/**/*.sig
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.msi
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.msi.zip
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.exe
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.dmg
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.deb
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.rpm
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.AppImage
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.AppImage.tar.gz
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.app.tar.gz
+            apps/desktop-solid/.tauri-target/${{ matrix.target }}/release/bundle/**/*.sig
           if-no-files-found: error
 
   generate-manifest:
@@ -389,7 +389,7 @@ jobs:
           elif [ "${{ needs.bump-version.result }}" = "success" ]; then
             VERSION="${{ needs.bump-version.outputs.new_version }}"
           else
-            VERSION=$(jq -r '.version' ./vesta-launcher/src-tauri/tauri.conf.json)
+            VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
@@ -554,7 +554,7 @@ jobs:
           elif [ "${{ needs.bump-version.result }}" = "success" ]; then
             VERSION="${{ needs.bump-version.outputs.new_version }}"
           else
-            VERSION=$(jq -r '.version' ./vesta-launcher/src-tauri/tauri.conf.json)
+            VERSION=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 

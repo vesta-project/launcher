@@ -48,7 +48,7 @@
     "os": {}
   },
   "bundle": {
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "../../../vesta-launcher/src-tauri/binaries/vesta-sandbox-exec"
     ],
