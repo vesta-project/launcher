@@ -214,6 +214,7 @@ fn collect_missing_asset_downloads(
                 urls: vec![asset_url],
                 path: asset_path,
                 sha1: Some(hash.to_string()),
+                sha512: None,
                 label: format!("assets/objects/{}/{}", hash_prefix, hash),
             });
         }

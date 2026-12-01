@@ -3,9 +3,10 @@ use crate::utils::paths::check_pack_destination;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use sha1::{Digest, Sha1};
+use sha2::Sha512;
 use std::path::Path;
 use tokio::fs::{create_dir_all, File};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 // TODO: Re-add settings imports when centralized config is restored.
 use std::time::Instant;
 
@@ -19,14 +20,78 @@ pub async fn download_to_path(
     expected_sha1: Option<&str>,
     reporter: &dyn ProgressReporter,
 ) -> Result<()> {
-    download_to_destination(client, url, path, expected_sha1, reporter, None).await
+    let expected = ExpectedHash::from_checksums(expected_sha1, None);
+    download_to_destination(client, url, path, expected, reporter, None).await
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ExpectedHash<'a> {
+    Sha1(&'a str),
+    Sha512(&'a str),
+}
+
+impl<'a> ExpectedHash<'a> {
+    pub(crate) fn from_checksums(sha1: Option<&'a str>, sha512: Option<&'a str>) -> Option<Self> {
+        sha512.map(Self::Sha512).or_else(|| sha1.map(Self::Sha1))
+    }
+
+    fn hasher(self) -> DownloadHasher {
+        match self {
+            Self::Sha1(_) => DownloadHasher::Sha1(Sha1::new()),
+            Self::Sha512(_) => DownloadHasher::Sha512(Sha512::new()),
+        }
+    }
+}
+
+enum DownloadHasher {
+    Sha1(Sha1),
+    Sha512(Sha512),
+}
+
+impl DownloadHasher {
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Sha1(hasher) => hasher.update(bytes),
+            Self::Sha512(hasher) => hasher.update(bytes),
+        }
+    }
+
+    fn verify(self, expected: ExpectedHash<'_>) -> Result<()> {
+        let (algorithm, computed, expected) = match (self, expected) {
+            (Self::Sha1(hasher), ExpectedHash::Sha1(expected)) => {
+                ("SHA1", format!("{:x}", hasher.finalize()), expected)
+            }
+            (Self::Sha512(hasher), ExpectedHash::Sha512(expected)) => {
+                ("SHA512", format!("{:x}", hasher.finalize()), expected)
+            }
+            _ => anyhow::bail!("Download checksum algorithm changed"),
+        };
+        anyhow::ensure!(
+            computed.eq_ignore_ascii_case(expected),
+            "{algorithm} mismatch"
+        );
+        Ok(())
+    }
+}
+
+async fn hash_existing(path: &Path, expected: ExpectedHash<'_>) -> std::io::Result<DownloadHasher> {
+    let mut file = File::open(path).await?;
+    let mut hasher = expected.hasher();
+    let mut buffer = [0; 8192];
+    loop {
+        let count = file.read(&mut buffer).await?;
+        if count == 0 {
+            return Ok(hasher);
+        }
+        hasher.update(&buffer[..count]);
+    }
 }
 
 pub(crate) async fn download_to_destination(
     client: &Client,
     url: &str,
     path: &Path,
-    expected_sha1: Option<&str>,
+    expected: Option<ExpectedHash<'_>>,
     reporter: &dyn ProgressReporter,
     instance_root: Option<&Path>,
 ) -> Result<()> {
@@ -48,20 +113,15 @@ pub(crate) async fn download_to_destination(
 
     // Check if file exists
     if path.exists() {
-        if let Some(expected) = expected_sha1 {
-            match tokio::fs::read(path).await {
-                Ok(bytes) => {
-                    let mut hasher = Sha1::new();
-                    hasher.update(&bytes);
-                    let computed = format!("{:x}", hasher.finalize());
-                    if computed.eq_ignore_ascii_case(expected) {
+        if let Some(expected) = expected {
+            match hash_existing(path, expected).await {
+                Ok(hasher) => {
+                    if hasher.verify(expected).is_ok() {
                         log::debug!("File exists and hash matches, skipping: {:?}", path);
                         return Ok(());
                     }
                     log::info!(
-                        "File exists but hash mismatches ({} != {}), re-downloading: {:?}",
-                        computed,
-                        expected,
+                        "File exists but checksum mismatches, re-downloading: {:?}",
                         path
                     );
                 }
@@ -69,7 +129,7 @@ pub(crate) async fn download_to_destination(
                     // On Windows, files may be locked by a running process (sharing violation).
                     // If we can't read it, we can't overwrite it either, so treat it as
                     // valid and skip rather than failing the entire install.
-                    if is_sharing_violation(&e) {
+                    if matches!(expected, ExpectedHash::Sha1(_)) && is_sharing_violation(&e) {
                         log::warn!(
                             "File is locked by another process, assuming valid and skipping: {:?}",
                             path
@@ -95,9 +155,7 @@ pub(crate) async fn download_to_destination(
 
     let mut retries = 0;
     loop {
-        match download_with_validation(client, url, path, expected_sha1, reporter, instance_root)
-            .await
-        {
+        match download_with_validation(client, url, path, expected, reporter, instance_root).await {
             Ok(()) => {
                 log::debug!("Download complete: {:?}", path);
                 return Ok(());
@@ -127,7 +185,7 @@ async fn download_with_validation(
     _client: &Client,
     url: &str,
     path: &Path,
-    expected_sha1: Option<&str>,
+    expected: Option<ExpectedHash<'_>>,
     reporter: &dyn ProgressReporter,
     instance_root: Option<&Path>,
 ) -> Result<()> {
@@ -153,7 +211,7 @@ async fn download_with_validation(
     let mut file = File::from_std(file);
     let mut downloaded: u64 = 0;
     let mut chunk_count: u64 = 0;
-    let mut hasher = Sha1::new();
+    let mut hasher = expected.map(ExpectedHash::hasher);
 
     let mut stream = response.bytes_stream();
     use futures::StreamExt;
@@ -174,7 +232,9 @@ async fn download_with_validation(
 
         let chunk = chunk_result?;
         file.write_all(&chunk).await?;
-        hasher.update(&chunk);
+        if let Some(hasher) = &mut hasher {
+            hasher.update(&chunk);
+        }
 
         downloaded += chunk.len() as u64;
         chunk_count += 1;
@@ -183,25 +243,7 @@ async fn download_with_validation(
     file.flush().await?;
     drop(file);
 
-    // Validate SHA1 if provided
-    if let Some(expected) = expected_sha1 {
-        let computed = format!("{:x}", hasher.finalize());
-        if computed.to_lowercase() != expected.to_lowercase() {
-            anyhow::bail!(
-                "SHA1 mismatch for {}: expected {}, got {}",
-                url,
-                expected,
-                computed
-            );
-        }
-        log::debug!("SHA1 validated: {}", computed);
-    }
-
-    // Atomic move into place
-    if let Some(root) = instance_root {
-        check_pack_destination(root, path)?;
-    }
-    tmp_path.persist(path)?;
+    commit_download(tmp_path, path, hasher.zip(expected), instance_root)?;
 
     let elapsed = start.elapsed();
     if downloaded > 0 {
@@ -223,6 +265,24 @@ async fn download_with_validation(
         );
     }
 
+    Ok(())
+}
+
+fn commit_download(
+    temporary: tempfile::TempPath,
+    path: &Path,
+    checksum: Option<(DownloadHasher, ExpectedHash<'_>)>,
+    instance_root: Option<&Path>,
+) -> Result<()> {
+    if let Some((hasher, expected)) = checksum {
+        hasher
+            .verify(expected)
+            .with_context(|| format!("Checking {}", path.display()))?;
+    }
+    if let Some(root) = instance_root {
+        check_pack_destination(root, path)?;
+    }
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -525,6 +585,33 @@ mod tests {
     use crate::game::installer::types::{InstallSpec, ModloaderType};
     use std::io::Write;
     use tempfile::tempdir;
+
+    #[test]
+    fn sha512_mismatch_preserves_the_previous_download() {
+        let directory = tempdir().unwrap();
+        let destination = directory.path().join("mod.jar");
+        std::fs::write(&destination, b"previous").unwrap();
+        let mut temporary = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+        let contents = b"downloaded";
+        temporary.write_all(contents).unwrap();
+        let sha1 = format!("{:x}", Sha1::digest(contents));
+        let sha512 = format!("{:x}", Sha512::digest(b"expected artifact"));
+        let expected = ExpectedHash::from_checksums(Some(&sha1), Some(&sha512)).unwrap();
+        let mut hasher = expected.hasher();
+        hasher.update(contents);
+
+        let error = commit_download(
+            temporary.into_temp_path(),
+            &destination,
+            Some((hasher, expected)),
+            Some(directory.path()),
+        )
+        .unwrap_err();
+
+        assert!(format!("{error:#}").contains("SHA512 mismatch"));
+        assert_eq!(std::fs::read(destination).unwrap(), b"previous");
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+    }
 
     #[tokio::test]
     async fn ensure_installed_client_copies_vanilla_jar() {

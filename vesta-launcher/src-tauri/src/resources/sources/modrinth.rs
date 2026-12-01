@@ -184,6 +184,7 @@ struct ModrinthFile {
 #[derive(Deserialize)]
 struct ModrinthHashes {
     sha1: String,
+    sha512: Option<String>,
 }
 
 pub struct ModrinthSource {
@@ -370,6 +371,36 @@ impl ModrinthSource {
         Self {
             client: piston_lib::client::shared_client().clone(),
         }
+    }
+
+    pub(crate) async fn resolve_modpack_artifact(
+        &self,
+        version_id: &str,
+        known_url: &str,
+    ) -> Result<piston_lib::game::installer::core::modpack_installer::ModpackResolvedModrinth> {
+        use piston_lib::game::installer::core::modpack_installer::ModpackResolvedModrinth;
+
+        let version = self.fetch_version(version_id).await?;
+        let file = if known_url.is_empty() {
+            Self::select_file(&version, None)?
+        } else {
+            version
+                .files
+                .iter()
+                .find(|file| file.url == known_url)
+                .ok_or_else(|| anyhow!("Modrinth metadata has no matching download URL"))?
+        };
+        Ok(ModpackResolvedModrinth {
+            url: file.url.clone(),
+            sha1: (!file.hashes.sha1.is_empty()).then(|| file.hashes.sha1.clone()),
+            sha512: file.hashes.sha512.clone(),
+        })
+    }
+
+    async fn fetch_version(&self, version_id: &str) -> Result<ModrinthVersion> {
+        let url = format!("{MODRINTH_API_V3}/version/{version_id}");
+        self.request_json(self.client.get(&url), "fetch version")
+            .await
     }
 
     async fn get_projects_at(&self, ids: &[String], api: &str) -> Result<Vec<ResourceProject>> {
@@ -613,7 +644,30 @@ impl ModrinthSource {
         self.request_json(self.client.get(url), "search").await
     }
 
+    fn select_file<'a>(
+        v: &'a ModrinthVersion,
+        preferred_hash: Option<&str>,
+    ) -> Result<&'a ModrinthFile> {
+        preferred_hash
+            .and_then(|hash| v.files.iter().find(|file| file.hashes.sha1 == hash))
+            .or_else(|| v.files.iter().find(|file| file.primary))
+            .or_else(|| {
+                v.files.iter().find(|file| {
+                    let url = file.url.to_lowercase();
+                    (url.ends_with(".mrpack") || url.ends_with(".jar") || url.ends_with(".zip"))
+                        && !url.ends_with(".cosign-bundle.json")
+                })
+            })
+            .or_else(|| v.files.first())
+            .ok_or_else(|| anyhow!("Modrinth version {} has no files", v.id))
+    }
+
     fn map_version(v: ModrinthVersion, preferred_hash: Option<&str>) -> Result<ResourceVersion> {
+        let selected_file = Self::select_file(&v, preferred_hash)?;
+        let download_url = selected_file.url.clone();
+        let file_name = selected_file.filename.clone();
+        let hash = selected_file.hashes.sha1.clone();
+        let file_size = selected_file.size;
         let game_versions = if v.game_versions.is_empty() {
             v.project_loader_fields
                 .get("game_versions")
@@ -635,34 +689,21 @@ impl ModrinthSource {
         } else {
             mrpack_loaders
         };
-        let selected_file = preferred_hash
-            .and_then(|hash| v.files.iter().find(|file| file.hashes.sha1 == hash))
-            .or_else(|| v.files.iter().find(|file| file.primary))
-            .or_else(|| {
-                v.files.iter().find(|file| {
-                    let url = file.url.to_lowercase();
-                    (url.ends_with(".mrpack") || url.ends_with(".jar") || url.ends_with(".zip"))
-                        && !url.ends_with(".cosign-bundle.json")
-                })
-            })
-            .or_else(|| v.files.first())
-            .ok_or_else(|| anyhow!("Modrinth version {} has no files", v.id))?;
-
         Ok(ResourceVersion {
             id: v.id,
             project_id: v.project_id,
             version_number: v.version_number,
             game_versions,
             loaders,
-            download_url: selected_file.url.clone(),
-            file_name: selected_file.filename.clone(),
+            download_url,
+            file_name,
             release_type: match v.version_type.as_str() {
                 "release" => ReleaseType::Release,
                 "beta" => ReleaseType::Beta,
                 "alpha" => ReleaseType::Alpha,
                 _ => ReleaseType::Release,
             },
-            hash: selected_file.hashes.sha1.clone(),
+            hash,
             dependencies: v
                 .dependencies
                 .into_iter()
@@ -683,7 +724,7 @@ impl ModrinthSource {
                 .collect(),
             published_at: Some(v.date_published),
             download_count: v.downloads,
-            file_size: selected_file.size,
+            file_size,
             // Modrinth files are alternatives, not companion artifacts. Keep
             // installation on the selected file represented above.
             files: Vec::new(),
@@ -1113,11 +1154,7 @@ impl ResourceSource for ModrinthSource {
     }
 
     async fn get_version(&self, _project_id: &str, version_id: &str) -> Result<ResourceVersion> {
-        let url = format!("{MODRINTH_API_V3}/version/{version_id}");
-        let v: ModrinthVersion = self
-            .request_json(self.client.get(&url), "fetch version")
-            .await?;
-        Self::map_version(v, None)
+        Self::map_version(self.fetch_version(version_id).await?, None)
     }
 
     async fn get_version_details(

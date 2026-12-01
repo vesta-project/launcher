@@ -256,6 +256,7 @@ mod tests {
                 },
                 path: path.to_string(),
                 sha1: None,
+                sha512: None,
                 size: None,
             }],
             overrides: ModpackManifestOverrides {

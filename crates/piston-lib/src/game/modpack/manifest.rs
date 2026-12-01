@@ -41,6 +41,8 @@ pub struct ModpackManifestMod {
     /// Path relative to game_dir
     pub path: String,
     pub sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha512: Option<String>,
     pub size: Option<u64>,
 }
 
@@ -124,6 +126,7 @@ impl ModpackManifest {
                         },
                         path: path.clone(),
                         sha1: hashes.get("sha1").cloned(),
+                        sha512: hashes.get("sha512").cloned(),
                         size: Some(*size),
                     }
                 }
@@ -140,6 +143,7 @@ impl ModpackManifest {
                     },
                     path: format!("mods/{}.jar", file_id), // best-effort; actual path resolved at download
                     sha1: hash.clone(),
+                    sha512: None,
                     size: None,
                 },
             })
@@ -269,10 +273,16 @@ impl ModpackManifest {
             match resolve_mod_path_on_disk(game_dir, &m.path) {
                 None => resources_to_fix.push(m.clone()),
                 Some(disk_path) => {
-                    if let Some(ref expected_sha1) = m.sha1 {
-                        match compute_file_sha1(&disk_path) {
-                            Ok(computed)
-                                if computed.to_lowercase() == expected_sha1.to_lowercase() => {}
+                    let checksum = if let Some(expected) = &m.sha512 {
+                        Some((expected, compute_file_hash::<sha2::Sha512>(&disk_path)))
+                    } else {
+                        m.sha1
+                            .as_ref()
+                            .map(|expected| (expected, compute_file_sha1(&disk_path)))
+                    };
+                    if let Some((expected, hash)) = checksum {
+                        match hash {
+                            Ok(computed) if computed.eq_ignore_ascii_case(expected) => {}
                             Ok(_) => resources_to_fix.push(m.clone()),
                             Err(e) => {
                                 log::warn!(
@@ -384,11 +394,17 @@ fn is_config_path(path: &str) -> bool {
 
 /// Compute SHA1 hash of a file (for mod diff comparison — matches modpack index).
 pub fn compute_file_sha1(path: &Path) -> Result<String, anyhow::Error> {
-    use sha1::{Digest, Sha1};
+    compute_file_hash::<sha1::Sha1>(path)
+}
+
+fn compute_file_hash<D: sha1::Digest>(path: &Path) -> Result<String, anyhow::Error>
+where
+    sha1::digest::Output<D>: std::fmt::LowerHex,
+{
     use std::io::Read;
 
     let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha1::new();
+    let mut hasher = D::new();
     let mut buffer = [0u8; 8192];
     loop {
         let bytes_read = file.read(&mut buffer)?;
@@ -432,6 +448,7 @@ mod tests {
             },
             path: path.into(),
             sha1: sha1.map(|s| s.to_string()),
+            sha512: None,
             size: None,
         }
     }

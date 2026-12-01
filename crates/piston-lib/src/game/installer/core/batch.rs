@@ -1,4 +1,4 @@
-use crate::game::installer::core::downloader::download_to_destination;
+use crate::game::installer::core::downloader::{download_to_destination, ExpectedHash};
 use crate::game::installer::try_restore_artifact;
 use crate::game::installer::types::ProgressReporter;
 use anyhow::Result;
@@ -78,6 +78,7 @@ pub struct BatchArtifact {
     pub urls: Vec<String>,
     pub path: PathBuf,
     pub sha1: Option<String>,
+    pub sha512: Option<String>,
     pub label: String,
 }
 
@@ -151,7 +152,15 @@ impl BatchDownloader {
         // Deduplicate artifacts by path to avoid concurrent writes to the same file
         let mut unique_artifacts = Vec::new();
         let mut seen_paths = std::collections::HashSet::new();
+        let mut seen_pack_paths = std::collections::HashSet::new();
         for artifact in artifacts {
+            if self.instance_root.is_some() {
+                anyhow::ensure!(
+                    seen_pack_paths.insert(artifact.path.to_string_lossy().to_lowercase()),
+                    "Duplicate modpack destination: {}",
+                    artifact.path.display()
+                );
+            }
             if seen_paths.insert(artifact.path.clone()) {
                 unique_artifacts.push(artifact);
             }
@@ -186,7 +195,10 @@ impl BatchDownloader {
 
                 // Try to restore from cache if label is provided
                 let mut restored = false;
-                if self.instance_root.is_none() && !artifact.label.is_empty() {
+                if self.instance_root.is_none()
+                    && artifact.sha512.is_none()
+                    && !artifact.label.is_empty()
+                {
                     match try_restore_artifact(&artifact.label, &artifact.path).await {
                         Ok(true) => {
                             log::debug!("Restored artifact from cache: {}", artifact.label);
@@ -220,7 +232,10 @@ impl BatchDownloader {
                             &client,
                             url,
                             &artifact.path,
-                            artifact.sha1.as_deref(),
+                            ExpectedHash::from_checksums(
+                                artifact.sha1.as_deref(),
+                                artifact.sha512.as_deref(),
+                            ),
                             &file_reporter,
                             self.instance_root.as_deref(),
                         )

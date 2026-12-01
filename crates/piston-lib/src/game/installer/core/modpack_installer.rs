@@ -27,6 +27,7 @@ pub struct ModpackResolvedCF {
 pub struct ModpackResolvedModrinth {
     pub url: String,
     pub sha1: Option<String>,
+    pub sha512: Option<String>,
 }
 
 pub trait ModpackResolver: Send + Sync {
@@ -38,11 +39,12 @@ pub trait ModpackResolver: Send + Sync {
         hash: Option<String>,
     ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedCF>>;
 
-    /// Resolve a Modrinth mod version to a download URL and sha1.
+    /// Resolve checksums for the given Modrinth file, or the primary file when its URL is absent.
     fn resolve_modrinth(
         &self,
         _project_id: &str,
         _version_id: &str,
+        _url: &str,
     ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedModrinth>> {
         Box::pin(async { Err(anyhow::anyhow!("Modrinth resolver not configured")) })
     }
@@ -101,8 +103,15 @@ impl ModpackInstaller {
         };
 
         for entry in &metadata.mods {
-            if let ModpackMod::Modrinth { path, .. } = entry {
+            if let ModpackMod::Modrinth {
+                path, urls, hashes, ..
+            } = entry
+            {
                 join_pack_destination(game_dir, path)?;
+                anyhow::ensure!(
+                    !urls.is_empty() || !hashes.contains_key("sha512"),
+                    "No download URL for checksummed modpack file: {path}"
+                );
             }
         }
         for version in std::iter::once(metadata.minecraft_version.as_str())
@@ -219,6 +228,7 @@ impl ModpackInstaller {
                                 urls: urls.clone(),
                                 path: target_path,
                                 sha1,
+                                sha512: hashes.get("sha512").cloned(),
                             });
                         }
                     }
@@ -268,6 +278,7 @@ impl ModpackInstaller {
                                     urls: vec![resolved.url],
                                     path: target_path,
                                     sha1: resolved.sha1,
+                                    sha512: None,
                                 });
                             }
                             Err(e) => {
@@ -477,7 +488,33 @@ impl ModpackInstaller {
             ));
         }
 
-        // Disk hashes first; then per-platform API only for Modrinth/CurseForge entries.
+        if manifest.source == crate::game::modpack::types::ModpackFormat::Modrinth
+            && manifest.mods.iter().any(|entry| entry.sha512.is_none())
+        {
+            let source = zip_path.clone();
+            let metadata = task::spawn_blocking(move || get_modpack_metadata(source))
+                .await
+                .context("metadata parse worker panicked")?
+                .context("Reading checksums from the original modpack")?;
+            let hashes = metadata
+                .mods
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    ModpackMod::Modrinth { path, hashes, .. } => {
+                        Some((path.replace('\\', "/"), hashes))
+                    }
+                    ModpackMod::CurseForge { .. } => None,
+                })
+                .collect::<std::collections::HashMap<_, _>>();
+            for entry in &mut manifest.mods {
+                if entry.sha512.is_none() {
+                    entry.sha512 = hashes
+                        .get(&entry.path.replace('\\', "/"))
+                        .and_then(|hashes| hashes.get("sha512").cloned());
+                }
+            }
+        }
+
         manifest.prepare_for_repair(game_dir);
         enrich_platform_mod_hashes(&mut manifest, resolver.as_deref()).await;
         for entry in &manifest.mods {
@@ -536,6 +573,11 @@ impl ModpackInstaller {
             for m in &diff.resources_to_fix {
                 match &m.source {
                     crate::game::modpack::manifest::ModSource::Modrinth { url, .. } => {
+                        anyhow::ensure!(
+                            !url.is_empty() || m.sha512.is_none(),
+                            "No download URL for checksummed modpack file: {}",
+                            m.path
+                        );
                         if !url.is_empty() {
                             let Ok(target_path) =
                                 crate::game::modpack::manifest::mod_repair_target_path(
@@ -554,6 +596,7 @@ impl ModpackInstaller {
                                 urls: vec![url.clone()],
                                 path: target_path,
                                 sha1: m.sha1.clone(),
+                                sha512: m.sha512.clone(),
                             });
                         }
                     }
@@ -627,6 +670,7 @@ impl ModpackInstaller {
                                     urls: vec![resolved_cf.url],
                                     path: target_path,
                                     sha1: resolved_cf.sha1,
+                                    sha512: None,
                                 });
                             }
                             Err(e) => {
@@ -770,16 +814,22 @@ pub async fn enrich_platform_mod_hashes(
                 version_id,
                 ref mut url,
             } => {
-                let needs_hash = m.sha1.as_ref().is_none_or(|h| h.is_empty());
+                let needs_hash = m.sha512.is_none();
                 let needs_url = url.is_empty();
                 if !needs_hash && !needs_url {
                     continue;
                 }
+                if project_id == "unknown" || version_id == "unknown" {
+                    continue;
+                }
 
-                match resolver.resolve_modrinth(project_id, version_id).await {
+                match resolver.resolve_modrinth(project_id, version_id, url).await {
                     Ok(resolved) => {
                         if needs_hash {
-                            m.sha1 = resolved.sha1.clone();
+                            m.sha512 = resolved.sha512;
+                            if m.sha1.as_ref().is_none_or(|hash| hash.is_empty()) {
+                                m.sha1 = resolved.sha1;
+                            }
                         }
                         if needs_url {
                             *url = resolved.url;

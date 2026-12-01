@@ -391,6 +391,7 @@ mod tests {
             },
             path: path.to_string(),
             sha1: Some(sha1.to_string()),
+            sha512: None,
             size: Some(1000),
         }
     }
