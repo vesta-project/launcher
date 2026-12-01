@@ -50,13 +50,15 @@ jobs:
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
 
       - id: bump
         name: Bump Version and Tag
         run: |
           echo "::group::Bumping Version"
           bun run version:bump ${{ github.event.inputs.bump }}
-          AFTER=$(jq -r '.version' ./vesta-launcher/src-tauri/tauri.conf.json)
+          AFTER=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
 
           if [ -z "$AFTER" ] || [ "$AFTER" == "null" ]; then
             echo "Error: Version bump failed - no version found in tauri.conf.json"
@@ -70,7 +72,7 @@ jobs:
           echo "::group::Committing and Tagging"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .
+          git add -- apps/desktop-solid/package.json apps/desktop-solid/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}
           git commit -m "chore: bump version to $AFTER"
           git push
           git tag "v$AFTER"
