@@ -239,7 +239,7 @@ pub(crate) async fn prepare_instance_launch(
         finalize_reporter: true,
     };
 
-    let mut active_account = match crate::auth::get_active_account() {
+    let mut active_account = match crate::auth::load_active_account() {
         Ok(Some(acc)) => acc,
         Ok(None) => {
             notify_login_required(app_handle, "No account");

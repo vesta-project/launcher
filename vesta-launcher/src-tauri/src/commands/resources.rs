@@ -1716,7 +1716,7 @@ pub async fn install_resource(
         }
     }
     // Check if we are in guest mode
-    let active_account = crate::auth::get_active_account().unwrap_or_default();
+    let active_account = crate::auth::load_active_account().unwrap_or_default();
 
     if let Some(acc) = active_account {
         if acc.account_type == ACCOUNT_TYPE_GUEST {
