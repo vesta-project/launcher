@@ -154,7 +154,7 @@ fn file_metadata(path: &Path) -> Result<(i64, i64), String> {
 
 fn validate_datapack(path: &Path) -> Result<(), String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file)
+    let mut archive = piston_lib::utils::zip::open_unprefixed_zip(file)
         .map_err(|error| format!("Datapack is not a readable ZIP: {error}"))?;
     let pack = archive
         .by_name("pack.mcmeta")

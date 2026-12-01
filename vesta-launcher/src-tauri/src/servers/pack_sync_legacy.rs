@@ -121,7 +121,7 @@ pub(super) async fn normalize(
         std::fs::write(&source, &archive).map_err(io)?;
     }
     drop(archive);
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(
+    let mut zip = piston_lib::utils::zip::open_unprefixed_zip(std::io::BufReader::new(
         std::fs::File::open(&source).map_err(io)?,
     ))
     .map_err(|_| conflict("pack_unsafe_archive"))?;
@@ -695,7 +695,8 @@ pub(super) async fn details(
             identity,
         );
         let mut zip =
-            zip::ZipArchive::new(std::fs::File::open(&source).map_err(io)?).map_err(io)?;
+            piston_lib::utils::zip::open_unprefixed_zip(std::fs::File::open(&source).map_err(io)?)
+                .map_err(io)?;
         let mut overrides = std::collections::BTreeSet::new();
         for index in 0..zip.len() {
             let file = zip.by_index(index).map_err(io)?;

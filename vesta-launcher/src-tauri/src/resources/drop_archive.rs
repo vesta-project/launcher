@@ -317,7 +317,8 @@ fn seal(path: &Path) -> Result<(), String> {
 
 fn open_archive(path: &Path) -> Result<ZipArchive<ArchiveReader>, String> {
     let file = ArchiveReader::open(path).map_err(|_| "Could not read staged archive.")?;
-    ZipArchive::new(file).map_err(|_| "File is not a supported ZIP archive.".into())
+    piston_lib::utils::zip::open_unprefixed_zip(file)
+        .map_err(|_| "File is not a supported ZIP archive.".into())
 }
 
 // zip indexes entries by decoded name, silently replacing exact duplicates.

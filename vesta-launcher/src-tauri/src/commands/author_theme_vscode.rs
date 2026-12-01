@@ -627,8 +627,8 @@ pub(super) fn package_themes(bytes: Vec<u8>) -> Result<Vec<AuthorFileV2>, String
         return Err("VS Code package exceeds 16 MiB".into());
     }
     let (count, directory_start) = directory_bounds(&bytes)?;
-    let mut zip =
-        ZipArchive::new(Cursor::new(bytes)).map_err(|_| "Could not open VS Code package")?;
+    let mut zip = piston_lib::utils::zip::open_unprefixed_zip(Cursor::new(bytes))
+        .map_err(|_| "Could not open VS Code package")?;
     if zip.len() != count || zip.central_directory_start() != directory_start {
         return Err("Invalid or duplicate entries in VS Code package".into());
     }

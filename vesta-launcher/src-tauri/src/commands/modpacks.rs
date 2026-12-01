@@ -32,7 +32,6 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{command, AppHandle, Manager, State};
 use tempfile::NamedTempFile;
-use zip::ZipArchive;
 
 const MAX_SUMMARY_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_MANIFEST_JSON_BYTES: u64 = 5 * 1024 * 1024;
@@ -190,8 +189,7 @@ fn sanitized_url_for_log(url: &str) -> String {
 }
 
 fn read_root_json_from_zip(zip_path: &Path, entry_name: &str) -> anyhow::Result<serde_json::Value> {
-    let file = File::open(zip_path)?;
-    let mut archive = ZipArchive::new(file)?;
+    let mut archive = piston_lib::game::modpack::parser::open_modpack_archive(zip_path)?;
     let mut entry = archive
         .by_name(entry_name)
         .map_err(|_| anyhow::anyhow!("Missing root {}", entry_name))?;

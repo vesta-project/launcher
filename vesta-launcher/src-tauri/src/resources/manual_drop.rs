@@ -1241,7 +1241,8 @@ fn validate_pack(source: &Path, kind: DropKind) -> Result<(), String> {
         return Err("Normalized pack must be a ZIP archive".into());
     }
     let file = File::open(source).map_err(|_| "Pack is unreadable")?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| "Pack is not a valid ZIP archive")?;
+    let mut archive = piston_lib::utils::zip::open_unprefixed_zip(file)
+        .map_err(|_| "Pack is not a valid ZIP archive")?;
     match kind {
         DropKind::DataPack | DropKind::ResourcePack => {
             if !archive

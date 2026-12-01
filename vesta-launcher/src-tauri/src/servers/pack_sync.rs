@@ -273,7 +273,10 @@ fn supported_path(path: &str) -> Result<bool> {
     // there would break the instance, not configure it.
     // TODO(security): revisit what a pack may write once the security pass happens.
     let top = parts[0].to_ascii_lowercase();
-    Ok(!(top.starts_with(".vesta") || matches!(top.as_str(), "libraries" | "versions" | "natives")))
+    Ok(
+        !(top.starts_with(".vesta")
+            || matches!(top.as_str(), "libraries" | "versions" | "natives")),
+    )
 }
 fn safe_path(path: &str) -> Result<()> {
     if !supported_path(path)? {
@@ -564,7 +567,7 @@ impl ServerManager {
             .format
             == "vestapack"
         {
-            let mut zip = zip::ZipArchive::new(Cursor::new(&archive))
+            let mut zip = piston_lib::utils::zip::open_unprefixed_zip(Cursor::new(&archive))
                 .map_err(|_| conflict("pack_unsafe_archive"))?;
             let bytes = read_member(&mut zip, "vesta.index.json", 1024 * 1024)?;
             let value: serde_json::Value =
@@ -768,8 +771,9 @@ impl ServerManager {
         let mut left_out = Vec::new();
         let mut vestapack = None;
         let index: Index = if release.format == "vestapack" {
-            let mut zip = zip::ZipArchive::new(Cursor::new(archive.as_slice()))
-                .map_err(|_| conflict("pack_unsafe_archive"))?;
+            let mut zip =
+                piston_lib::utils::zip::open_unprefixed_zip(Cursor::new(archive.as_slice()))
+                    .map_err(|_| conflict("pack_unsafe_archive"))?;
             if zip.len() > 4097 {
                 return Err(conflict("pack_too_large"));
             }
