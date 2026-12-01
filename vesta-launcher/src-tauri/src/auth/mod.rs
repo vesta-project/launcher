@@ -1320,6 +1320,10 @@ pub async fn get_player_head_path(
 ) -> Result<String, String> {
     // Normalize UUID (remove dashes)
     let normalized_uuid = player_uuid.replace("-", "");
+    if normalized_uuid.len() != 32 || !normalized_uuid.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("Invalid player UUID".into());
+    }
 
     // Look for account texture URL from local DB first to avoid a profile API call.
     let known_url = {
