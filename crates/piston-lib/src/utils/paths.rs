@@ -74,6 +74,92 @@ pub fn join_validated(root: &Path, relative_path: &str) -> Result<PathBuf> {
     Ok(joined)
 }
 
+/// Resolve a pack-controlled destination without following links inside the instance.
+pub(crate) fn join_pack_destination(root: &Path, relative_path: &str) -> Result<PathBuf> {
+    let normalized = relative_path.replace('\\', "/");
+    for part in normalized.split('/') {
+        validate_pack_component(part)?;
+    }
+
+    let target = join_validated(root, &normalized)?;
+    check_pack_destination(root, &target)?;
+    Ok(target)
+}
+
+pub(crate) fn validate_pack_component(part: &str) -> Result<()> {
+    if part == ".." {
+        bail!("Path traversal (..) is not allowed");
+    }
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let numbered_device = ["COM", "LPT"].iter().any(|prefix| {
+        stem.strip_prefix(*prefix).is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    });
+    if part.is_empty()
+        || part.ends_with(['.', ' '])
+        || part.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+        })
+        || matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || numbered_device
+    {
+        bail!("Invalid pack path component: {part}");
+    }
+    Ok(())
+}
+
+pub(crate) fn check_pack_destination(root: &Path, target: &Path) -> Result<()> {
+    let relative = target.strip_prefix(root)?;
+    anyhow::ensure!(
+        target != root,
+        "A pack destination must be inside the instance"
+    );
+    let mut current = root.to_path_buf();
+    for component in std::iter::once(None).chain(relative.components().map(Some)) {
+        if let Some(Component::Normal(part)) = component {
+            current.push(part);
+        } else if component.is_some() {
+            bail!("Invalid pack destination: {}", target.display());
+        }
+        match std::fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if metadata.file_attributes() & 0x400 != 0 {
+                        bail!(
+                            "Pack destination crosses a reparse point: {}",
+                            current.display()
+                        );
+                    }
+                }
+                if (!metadata.is_dir() && !metadata.is_file())
+                    || (current != target && !metadata.is_dir())
+                {
+                    bail!("Unsafe pack destination: {}", current.display());
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => {
+                return Err(error).with_context(|| format!("Inspecting {}", current.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

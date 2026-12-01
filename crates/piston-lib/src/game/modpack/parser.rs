@@ -1,3 +1,4 @@
+use crate::utils::paths::{check_pack_destination, join_pack_destination};
 use anyhow::{anyhow, Result};
 use std::fs::File;
 use std::io::Read;
@@ -315,15 +316,15 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
         if name.starts_with(&folder_prefix) && name != folder_prefix {
             let relative_path_str = name.strip_prefix(&folder_prefix).unwrap();
             let relative_path_str = relative_path_str.replace('\\', "/");
-            if crate::utils::paths::validate_relative_path(&relative_path_str).is_err() {
-                log::warn!(
-                    "[extract_overrides] Skipping ZIP entry with unsafe path: {}",
-                    relative_path_str
-                );
-                continue;
-            }
-            let relative_path = PathBuf::from(&relative_path_str);
-            let target_path = destination.join(&relative_path);
+            let relative_path_str = if file.is_dir() {
+                relative_path_str
+                    .strip_suffix('/')
+                    .unwrap_or(&relative_path_str)
+            } else {
+                &relative_path_str
+            };
+            let target_path = join_pack_destination(destination, relative_path_str)?;
+            let relative_path = PathBuf::from(relative_path_str);
 
             if !file.is_dir()
                 && !force_overwrite_configs
@@ -341,11 +342,15 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
             if file.is_dir() {
                 std::fs::create_dir_all(&target_path)?;
             } else {
-                if let Some(parent) = target_path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let mut outfile = File::create(&target_path)?;
-                std::io::copy(&mut file, &mut outfile)?;
+                let parent = target_path
+                    .parent()
+                    .ok_or_else(|| anyhow!("Missing override parent"))?;
+                std::fs::create_dir_all(parent)?;
+                check_pack_destination(destination, &target_path)?;
+                let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+                std::io::copy(&mut file, temporary.as_file_mut())?;
+                check_pack_destination(destination, &target_path)?;
+                temporary.persist(&target_path)?;
                 extracted.push(relative_path);
             }
         }

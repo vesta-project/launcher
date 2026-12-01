@@ -1,4 +1,5 @@
 use crate::game::installer::types::ProgressReporter;
+use crate::utils::paths::check_pack_destination;
 use anyhow::{Context, Result};
 use reqwest::Client;
 use sha1::{Digest, Sha1};
@@ -18,6 +19,25 @@ pub async fn download_to_path(
     expected_sha1: Option<&str>,
     reporter: &dyn ProgressReporter,
 ) -> Result<()> {
+    download_to_destination(client, url, path, expected_sha1, reporter, None).await
+}
+
+pub(crate) async fn download_to_destination(
+    client: &Client,
+    url: &str,
+    path: &Path,
+    expected_sha1: Option<&str>,
+    reporter: &dyn ProgressReporter,
+    instance_root: Option<&Path>,
+) -> Result<()> {
+    if let Some(root) = instance_root {
+        check_pack_destination(root, path)?;
+        anyhow::ensure!(
+            !path.is_dir(),
+            "Download destination is a directory: {}",
+            path.display()
+        );
+    }
     log::debug!("Downloading: {} -> {:?}", url, path);
 
     if reporter.is_dry_run() {
@@ -75,7 +95,9 @@ pub async fn download_to_path(
 
     let mut retries = 0;
     loop {
-        match download_with_validation(client, url, path, expected_sha1, reporter).await {
+        match download_with_validation(client, url, path, expected_sha1, reporter, instance_root)
+            .await
+        {
             Ok(()) => {
                 log::debug!("Download complete: {:?}", path);
                 return Ok(());
@@ -107,6 +129,7 @@ async fn download_with_validation(
     path: &Path,
     expected_sha1: Option<&str>,
     reporter: &dyn ProgressReporter,
+    instance_root: Option<&Path>,
 ) -> Result<()> {
     let start = Instant::now();
     let response = crate::artifact_http::get(url).await?;
@@ -120,14 +143,14 @@ async fn download_with_validation(
 
     // Write to a temporary file first, then atomically rename to the final path.
     // This prevents leaving partial files at the destination if the download fails.
-    let tmp_name = format!(
-        "{}.part",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("download")
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    let mut file = File::create(&tmp_path).await?;
+    let parent = path
+        .parent()
+        .context("Download destination has no parent")?;
+    if let Some(root) = instance_root {
+        check_pack_destination(root, path)?;
+    }
+    let (file, tmp_path) = tempfile::NamedTempFile::new_in(parent)?.into_parts();
+    let mut file = File::from_std(file);
     let mut downloaded: u64 = 0;
     let mut chunk_count: u64 = 0;
     let mut hasher = Sha1::new();
@@ -164,8 +187,6 @@ async fn download_with_validation(
     if let Some(expected) = expected_sha1 {
         let computed = format!("{:x}", hasher.finalize());
         if computed.to_lowercase() != expected.to_lowercase() {
-            // Delete invalid temp file
-            let _ = tokio::fs::remove_file(&tmp_path).await;
             anyhow::bail!(
                 "SHA1 mismatch for {}: expected {}, got {}",
                 url,
@@ -177,7 +198,10 @@ async fn download_with_validation(
     }
 
     // Atomic move into place
-    tokio::fs::rename(&tmp_path, path).await?;
+    if let Some(root) = instance_root {
+        check_pack_destination(root, path)?;
+    }
+    tmp_path.persist(path)?;
 
     let elapsed = start.elapsed();
     if downloaded > 0 {
