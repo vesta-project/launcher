@@ -161,6 +161,9 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
           {(current) => {
             const phase = () => current().phase;
             const available = () => current().available;
+            const recoveryRequired = () =>
+              current().lastOutcome?.state === 'recovery_required'
+              || current().lastError?.startsWith('update_recovery_required:');
             const outcome = () => {
               const result = current().lastOutcome;
               return result?.activeVersion === current().currentVersion ? result : undefined;
@@ -192,6 +195,11 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                       {(err) => <ServerErrorNote error={err()} />}
                     </Show>
                     <PhaseSwitch>
+                      <Match when={recoveryRequired()}>
+                        <p title={current().lastOutcome?.reason ?? current().lastError ?? undefined}>
+                          {t('vesta-server.updates.recovery-required')}
+                        </p>
+                      </Match>
                       <Match when={staging()}>
                         {(step) => {
                           const percent = () => {
@@ -250,7 +258,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                         <p>{t('vesta-server.updates.up-to-date')}</p>
                       </Match>
                     </PhaseSwitch>
-                    <Show when={phase().phase === 'idle' && !rollback() && current().lastError}>
+                    <Show when={phase().phase === 'idle' && !recoveryRequired() && !rollback() && current().lastError}>
                       {(reason) => (
                         <p data-vesta="server-muted">
                           {reason() === 'update_rollback_refused'
@@ -271,7 +279,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                         {t('vesta-server.updates.cancel')}
                       </Button>
                     </Show>
-                    <Show when={props.canManage && phase().phase === 'idle' && available()}>
+                    <Show when={props.canManage && phase().phase === 'idle' && !recoveryRequired() && available()}>
                       <Button size="sm" disabled={busy() !== null || current().lastError === 'update_rollback_refused'} onClick={() => void applyNow()}>
                         {t('vesta-server.updates.apply')}
                       </Button>
