@@ -77,6 +77,12 @@ pub struct AuthorFileV2 {
         skip_serializing_if = "Option::is_none"
     )]
     background: Option<Background>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    motion: Option<Motion>,
     /// How see-through pages are, and the frame's grain, 0 to 100.
     #[serde(
         default,
@@ -318,6 +324,80 @@ preset!(Harmony: Free, Close, Opposite, Spread);
 preset!(Pattern: None, Grain, Tiles);
 preset!(Weight: Light, Regular, Heavy);
 preset!(Mix: Own, Close, Warm, Cool, Opposite, Three);
+preset!(MotionTemplate: Classic, Brisk, Drift, Spring);
+preset!(MotionEasing: Out, Smooth, Spring);
+
+/// A template and bounded overrides as defined in motion-model.ts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Motion {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    template: Option<MotionTemplate>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    speed: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    distance: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    enter_scale: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    press_scale: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    stagger: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    lift: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    easing: Option<MotionEasing>,
+}
+
+impl Motion {
+    fn validate(&self) -> Result<(), String> {
+        for (key, value, min, max) in [
+            ("speed", self.speed, 0.75, 1.25),
+            ("distance", self.distance, 0., 12.),
+            ("enterScale", self.enter_scale, 0.9, 1.),
+            ("pressScale", self.press_scale, 0.95, 1.),
+            ("stagger", self.stagger, 0., 60.),
+            ("lift", self.lift, 0., 3.),
+        ] {
+            if value.is_some_and(|value| !(min..=max).contains(&value)) {
+                return Err(format!("Theme motion {key} outside supported range"));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// The frame: a named choice, or how strong the sidebar and titlebar are (0 to 100) and how they
 /// meet. A part left out is the theme's own. The same shape as Rail in theme-roles.ts.
@@ -656,6 +736,10 @@ fn validate_roles(roles: &Roles) -> Result<(), String> {
 }
 
 impl AuthorFileV2 {
+    pub(super) fn keep_motion(&mut self, source: Option<&Self>) {
+        self.motion = source.and_then(|file| file.motion.clone());
+    }
+
     pub(super) fn with_tweaks(mut self, tweaks: &Tweaks) -> Self {
         tweaks.bake(&mut self);
         self
@@ -750,6 +834,9 @@ impl AuthorFileV2 {
         validate_roles(&self.roles)?;
         if let Some(background) = &self.background {
             background.validate()?;
+        }
+        if let Some(motion) = &self.motion {
+            motion.validate()?;
         }
         for variant in [&self.light, &self.dark].into_iter().flatten() {
             if let Some(background) = &variant.background {

@@ -1,6 +1,7 @@
 import { Button, Select } from '@vesta/ui';
 import { forgetTrustedSites, trustedSites } from '../../../features/links/external-links';
 import { setting, updateSetting } from '../../../features/settings/config';
+import { normalizeMotionStyle, type MotionStyle } from '../../../features/settings/motion-model';
 import { SettingRow } from '../../../components/setting-row';
 import {
   getSupportedLocales,
@@ -11,6 +12,8 @@ import {
   type LocalePreference,
 } from '../../../localization';
 import { Card, ToggleRow } from '../parts';
+
+const motionStyles: readonly MotionStyle[] = ['theme', 'classic', 'brisk', 'drift', 'spring'];
 
 export function GeneralSettings() {
   const languages = () => [
@@ -40,6 +43,14 @@ export function GeneralSettings() {
           checked={setting('reduced_motion')}
           onChange={(value) => updateSetting('reduced_motion', value)}
         />
+        <SettingRow label={t('prefs.general.motion')} description={t('prefs.general.motion-description')}>
+          <Select
+            aria-label={t('prefs.general.motion')}
+            value={setting('motion_style')}
+            options={motionStyles.map((value) => ({ value, label: t(`prefs.general.motion-${value}`) }))}
+            onChange={(value) => updateSetting('motion_style', normalizeMotionStyle(value))}
+          />
+        </SettingRow>
         <ToggleRow
           label={t('prefs.general.servers-in-rail')}
           description={t('prefs.general.servers-in-rail-description')}

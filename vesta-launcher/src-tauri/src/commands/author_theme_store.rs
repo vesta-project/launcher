@@ -792,7 +792,7 @@ impl Store {
     }
 
     fn add_import(&mut self, document: AuthorFile, vscode: bool) -> Result<String, String> {
-        document.validate()?;
+        author_css::refuse_motion_tokens(&document.validate()?)?;
         if self.themes.iter().any(|entry| {
             matches!(&entry.theme,
             LibraryTheme::File { document: existing } | LibraryTheme::Vscode { document: existing }
@@ -912,6 +912,7 @@ impl Store {
         match entry.file() {
             Some(AuthorFile::V2(source)) => {
                 recipe.css.clone_from(&source.css);
+                recipe.keep_motion(Some(source));
                 recipe.locks.clone_from(&source.locks);
                 recipe.settings.clone_from(&source.settings);
                 recipe.style_pack = source.style_pack;
@@ -925,6 +926,9 @@ impl Store {
                     }
                     _ => None,
                 };
+                if matches!(file, Some(AuthorFile::V1(_))) {
+                    recipe.keep_motion(None);
+                }
                 if let Some(base) = self.builtin_base(id) {
                     Self::keep_builtin_traits(&base, &mut recipe);
                 }
@@ -982,7 +986,10 @@ impl Store {
             theme.name = name.to_owned();
         }
         theme.css = match file {
-            Some(AuthorFile::V1(file)) => Some(file.css.clone()),
+            Some(AuthorFile::V1(file)) => {
+                theme.keep_motion(None);
+                Some(file.css.clone())
+            }
             Some(AuthorFile::V2(file)) => file.css.clone(),
             None => None,
         };
@@ -1260,6 +1267,19 @@ mod tests {
             ("shape", serde_json::json!({"rail":{"titlebar":null}})),
             ("shape", serde_json::json!({"rail":{"joint":"round"}})),
             ("shape", serde_json::json!({"rail":{"gutter":1}})),
+            ("motion", serde_json::Value::Null),
+            ("motion", serde_json::json!({"template":"vesta"})),
+            ("motion", serde_json::json!({"speed":2})),
+            ("motion", serde_json::json!({"distance":-1})),
+            ("motion", serde_json::json!({"enterScale":0})),
+            ("motion", serde_json::json!({"pressScale":0.94})),
+            ("motion", serde_json::json!({"stagger":61})),
+            ("motion", serde_json::json!({"lift":4})),
+            ("motion", serde_json::json!({"lift":null})),
+            ("motion", serde_json::json!({"easing":"bounce"})),
+            ("motion", serde_json::json!({"duration":200})),
+            ("light", serde_json::json!({"motion":{}})),
+            ("dark", serde_json::json!({"motion":{}})),
             ("light", serde_json::Value::Null),
             ("roles", serde_json::json!({"unknown":"#123"})),
             (
@@ -1346,6 +1366,38 @@ mod tests {
         store.import(&input.to_string()).unwrap();
         let entry = store.themes.last().unwrap();
         assert_eq!(serde_json::to_value(entry.file().unwrap()).unwrap(), input);
+    }
+
+    #[test]
+    fn v2_motion_survives_remix_paint_and_export() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let mut input: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+        ))
+        .unwrap();
+        input["motion"] = serde_json::json!({
+            "template":"drift", "speed":1.1, "distance":12.0, "enterScale":0.95,
+            "pressScale":0.97, "stagger":45.0, "lift":3.0, "easing":"spring"
+        });
+        store.import(&input.to_string()).unwrap();
+        let original = store.themes.last().unwrap().id.clone();
+        assert_eq!(
+            serde_json::to_value(store.entry(&original).unwrap().file().unwrap()).unwrap(),
+            input
+        );
+        let copy = store.remix(&original, None).unwrap();
+        let (_, exported) = store.export(&copy, None).unwrap();
+        let exported: serde_json::Value = serde_json::from_slice(&exported).unwrap();
+        assert_eq!(exported["motion"], input["motion"]);
+
+        store.paint(&copy, recipe("#e9a23b")).unwrap();
+        store.persist(root.path()).unwrap();
+        let store = Store::read(root.path()).unwrap();
+        let (_, exported) = store.export(&copy, None).unwrap();
+        let exported: serde_json::Value = serde_json::from_slice(&exported).unwrap();
+        assert_eq!(exported["colors"]["accent"], "#e9a23b");
+        assert_eq!(exported["motion"], input["motion"]);
     }
     #[test]
     fn classic_stylesheet_form_imports_like_the_envelope() {

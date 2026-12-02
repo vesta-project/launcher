@@ -3,6 +3,7 @@ import { preferredScheme, setThemeSchemeOverride, type SchemePreference } from '
 import { authorThemePreview, authorThemesAvailable, authorThemesError, authorThemesReady, shownAppearance, startupAppearance, useAuthorThemeSync } from './author-themes';
 import { generatedThemeStyles, selectedAuthorTheme } from './author-theme-model';
 import { setting, themeConfigSelection } from "./config";
+import { motionTokens, resolveMotion } from './motion-model';
 import {
   defaultTheme,
   lockedValues,
@@ -133,8 +134,10 @@ export function useThemeRuntime() {
   createEffect(
     () => {
       const v2 = recipe();
+      const motion = setting('motion_style');
       return generatedThemeStyles({
         ...(v2 ? recipeTokens(v2, preferredScheme()) : resolveThemeTokens(theme())),
+        ...(motion === 'theme' ? {} : motionTokens(resolveMotion(undefined, motion))),
         '--vesta-accent-hue': String(theme().hue),
       });
     },

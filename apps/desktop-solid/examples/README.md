@@ -44,6 +44,30 @@ The palette paints the frame, content surfaces, text and actions. Use opaque `#R
 | `fonts.ui` | `system` (default) or the local `tahoma` stack. |
 | `css` | Optional styling through public parts and tokens. CSS is applied after the generated roles and checked by the same native validator as v1. |
 
+## Motion
+
+Set the optional top-level `motion` object in a v2 file, for example `"motion": { "template": "drift", "speed": 1.1, "lift": 0 }`. The same motion applies in light and dark mode. Omitted settings use the chosen template. If you omit the template, the file follows its built-in base or uses Classic when it has no base. VS Code imports use Classic.
+
+- **Classic** is quick, with small rises.
+- **Brisk** is faster, with less travel and no card lift.
+- **Drift** is a little slower and softer.
+- **Spring** adds a light bounce to entrances.
+
+| Key | Allowed values | Effect |
+| --- | --- | --- |
+| `template` | `classic`, `brisk`, `drift`, `spring` | Starting template |
+| `speed` | 0.75 to 1.25 | Duration multiplier. Lower values are faster. |
+| `distance` | 0 to 12 pixels | Entrance travel |
+| `enterScale` | 0.9 to 1 | Entrance starting scale |
+| `pressScale` | 0.95 to 1 | Scale while pressed |
+| `stagger` | 0 to 60 milliseconds | First gap between entrances |
+| `lift` | 0 to 3 pixels | Card hover lift |
+| `easing` | `out`, `smooth`, `spring` | Entrance curve |
+
+General settings can replace both the theme's template and its overrides. Reduced motion in Vesta or the system settings always wins.
+
+Contract 1 stylesheets follow their base and have no `motion` field. Author CSS cannot define properties starting with `--vesta-motion-`, `--vesta-duration-` or `--vesta-ease-`.
+
 ## Contract 1 files
 
 Existing v1 files continue to import. The stylesheet form starts with a `@vesta-theme` header:

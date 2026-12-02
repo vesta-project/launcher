@@ -443,6 +443,20 @@ fn system_font_list(value: &str) -> bool {
     allowed(&family)
 }
 
+/// Canonical CSS from a new import may read motion tokens but not define them.
+pub fn refuse_motion_tokens(css: &str) -> Result<(), String> {
+    for prefix in ["--vesta-motion-", "--vesta-duration-", "--vesta-ease-"] {
+        for (at, _) in css.match_indices(prefix) {
+            let rest =
+                css[at..].trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-');
+            if rest.trim_start().starts_with(':') {
+                return Err("Set motion using the v2 theme's motion field.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn canonicalize(css: &str) -> Result<String, String> {
     if css.len() > MAX_CSS {
         return Err("Author CSS exceeds 128 KiB".into());
@@ -592,6 +606,22 @@ pub fn canonicalize(css: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn author_css_cannot_define_motion_tokens() {
+        for name in [
+            "--vesta-motion-distance",
+            "--vesta-duration-normal",
+            "--vesta-ease-enter",
+        ] {
+            let css = format!("@layer theme {{ :root {{ {name}: 5s }} }}");
+            // Saved themes keep loading. Only new imports are refused.
+            let css = canonicalize(&css).unwrap();
+            assert!(refuse_motion_tokens(&css).is_err(), "{css}");
+        }
+        let used = "@layer theme { :root { --vesta-color-canvas: #ddd } }";
+        assert!(refuse_motion_tokens(&canonicalize(used).unwrap()).is_ok());
+    }
     #[test]
     fn classic_and_public_states_are_inspectable() {
         let css = "@layer theme { :root { --classic: inset 1px 1px #fff; --vesta-color-canvas: #ddd; } [data-vesta=button]:has(:focus-visible),[data-checked] { box-shadow:var(--classic); background:linear-gradient(to right,#000,#fff); content:''; } }";

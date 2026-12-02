@@ -49,6 +49,20 @@
       "properties": { "ui": { "enum": ["system", "tahoma"] } }
     },
     "background": { "$ref": "#/$defs/background" },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "template": { "enum": ["classic", "brisk", "drift", "spring"] },
+        "speed": { "type": "number", "minimum": 0.75, "maximum": 1.25 },
+        "distance": { "type": "number", "minimum": 0, "maximum": 12 },
+        "enterScale": { "type": "number", "minimum": 0.9, "maximum": 1 },
+        "pressScale": { "type": "number", "minimum": 0.95, "maximum": 1 },
+        "stagger": { "type": "number", "minimum": 0, "maximum": 60 },
+        "lift": { "type": "number", "minimum": 0, "maximum": 3 },
+        "easing": { "enum": ["out", "smooth", "spring"] }
+      }
+    },
     "translucency": { "description": "How see-through pages are. Left out, the finish decides.", "type": "number", "minimum": 0, "maximum": 100 },
     "grain": { "description": "Grain on the frame.", "type": "number", "minimum": 0, "maximum": 100 },
     "weight": { "description": "How heavy text and spacing are.", "enum": ["light", "regular", "heavy"] },

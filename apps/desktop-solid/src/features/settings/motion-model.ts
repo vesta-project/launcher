@@ -1,5 +1,6 @@
 /** Templates set token values. The preferences layer takes precedence for reduced motion. */
 export type MotionTemplate = 'classic' | 'brisk' | 'drift' | 'spring';
+export type MotionStyle = 'theme' | MotionTemplate;
 type MotionEasing = 'out' | 'smooth' | 'spring';
 
 interface MotionValues {
@@ -35,9 +36,17 @@ export const SPRING_EASE = 'linear(0, 0.056, 0.185, 0.342, 0.5, 0.643, 0.761, 0.
 export const SPRING_FALLBACK = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
 const springSupported = globalThis.CSS?.supports?.('transition-timing-function', 'linear(0, 1)') ?? false;
 
+function isMotionTemplate(value: unknown): value is MotionTemplate {
+  return typeof value === 'string' && Object.hasOwn(motionPresets, value);
+}
+
+export function normalizeMotionStyle(value: unknown): MotionStyle {
+  return isMotionTemplate(value) ? value : 'theme';
+}
+
 export function resolveMotion(spec?: MotionSpec, fallback: MotionTemplate = 'classic'): MotionValues {
   const template = spec?.template ?? fallback;
-  const name = typeof template === 'string' && Object.hasOwn(motionPresets, template) ? template : 'classic';
+  const name = isMotionTemplate(template) ? template : 'classic';
   const values = { ...motionPresets[name] };
   if (!spec) return values;
 

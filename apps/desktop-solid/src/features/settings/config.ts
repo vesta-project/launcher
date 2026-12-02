@@ -10,6 +10,7 @@ import { CacheInvalidatedError, RequestCache } from "../../platform/cache/reques
 import { persistSettings } from "./native-config";
 import { SettingsWriteQueue } from "./write-queue";
 import { setScheme, type SchemePreference } from "../../app/preferences";
+import { normalizeMotionStyle, type MotionStyle } from "./motion-model";
 
 /**
  * Application settings consumed by the existing pages. General settings use AppConfig;
@@ -19,6 +20,7 @@ import { setScheme, type SchemePreference } from "../../app/preferences";
 export interface LauncherConfig {
   language: string;
   reduced_motion: boolean;
+  motion_style: MotionStyle;
   telemetry_enabled: boolean;
   discord_presence_enabled: boolean;
   use_dedicated_gpu: boolean;
@@ -92,6 +94,7 @@ export interface LauncherConfig {
 export const configDefaults: LauncherConfig = {
   language: "system",
   reduced_motion: false,
+  motion_style: "theme",
   telemetry_enabled: true,
   discord_presence_enabled: true,
   use_dedicated_gpu: true,
@@ -195,7 +198,7 @@ function stored(): Partial<LauncherConfig> {
     } catch {
       /* New defaults remain usable when the display mirror is corrupt. */
     }
-    return { ...legacy, ...appearance };
+    return { ...legacy, motion_style: normalizeMotionStyle(legacy.motion_style), ...appearance };
   } catch {
     return {};
   }
@@ -334,7 +337,9 @@ function fromHost(value: Record<string, unknown>): Partial<LauncherConfig> {
   for (const key of Object.keys(configDefaults) as (keyof LauncherConfig)[]) {
     if (!(key in value)) continue;
     const entry = value[key];
-    if (key === "default_sandbox_extra_paths") {
+    if (key === "motion_style") {
+      result[key] = normalizeMotionStyle(entry);
+    } else if (key === "default_sandbox_extra_paths") {
       try {
         const paths = typeof entry === "string" ? JSON.parse(entry) : entry;
         if (Array.isArray(paths) && paths.every((path) => typeof path === "string"))

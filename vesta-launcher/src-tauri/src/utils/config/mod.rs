@@ -186,6 +186,12 @@ pub struct AppConfig {
     /// look). App-wide, like the effect itself; no theme stores or locks it.
     #[serde(default = "default_window_effect_strength")]
     pub theme_window_effect_strength: i32,
+    /// Personal motion style, independent of the selected theme.
+    #[serde(
+        default = "default_motion_style",
+        deserialize_with = "deserialize_motion_style"
+    )]
+    pub motion_style: String,
 }
 
 impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlite::Sqlite>
@@ -254,6 +260,7 @@ impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlit
         String,         // default_sandbox_extra_paths
         String,         // manual_mod_dependency_policy
         i32,            // theme_window_effect_strength
+        String,         // motion_style
     );
 
     fn build(row: Self::Row) -> diesel::deserialize::Result<Self> {
@@ -329,6 +336,7 @@ impl diesel::Queryable<crate::schema::config::app_config::SqlType, diesel::sqlit
             default_sandbox_extra_paths: row.57,
             manual_mod_dependency_policy: row.58,
             theme_window_effect_strength: row.59,
+            motion_style: normalize_motion_style(row.60),
         })
     }
 }
@@ -400,6 +408,7 @@ impl Default for AppConfig {
             default_sandbox_extra_paths: "[]".to_string(),
             manual_mod_dependency_policy: default_manual_mod_dependency_policy(),
             theme_window_effect_strength: default_window_effect_strength(),
+            motion_style: default_motion_style(),
         }
     }
 }
@@ -420,7 +429,32 @@ fn default_window_effect_strength() -> i32 {
     50
 }
 
+fn default_motion_style() -> String {
+    "theme".into()
+}
+
+fn valid_motion_style(value: &str) -> bool {
+    matches!(value, "theme" | "classic" | "brisk" | "drift" | "spring")
+}
+
+fn normalize_motion_style(value: String) -> String {
+    if valid_motion_style(&value) {
+        value
+    } else {
+        default_motion_style()
+    }
+}
+
+fn deserialize_motion_style<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    Ok(normalize_motion_style(String::deserialize(deserializer)?))
+}
+
 fn validate_config_field(field: &str, value: &Value) -> Result<(), String> {
+    if field == "motion_style" && !value.as_str().is_some_and(valid_motion_style) {
+        return Err("Unsupported motion_style".into());
+    }
     if field == "manual_mod_dependency_policy" {
         validate_manual_mod_dependency_policy(value.as_str().unwrap_or(""))?;
     }
@@ -1344,6 +1378,76 @@ mod tests {
         }
         assert!(
             validate_config_field("theme_window_effect_strength", &serde_json::json!(75)).is_ok()
+        );
+    }
+
+    #[test]
+    fn motion_style_migration_defaults_and_preserves_other_settings() {
+        let mut conn = database();
+        let fresh = app_config::table
+            .find(1)
+            .first::<AppConfig>(&mut conn)
+            .unwrap();
+        assert_eq!(fresh.motion_style, "theme");
+        conn.batch_execute("UPDATE app_config SET reduced_motion = 1")
+            .unwrap();
+        conn.batch_execute(include_str!(
+            "../../../migrations/config/2026-12-03-000000_motion_style/down.sql"
+        ))
+        .unwrap();
+        conn.batch_execute(include_str!(
+            "../../../migrations/config/2026-12-03-000000_motion_style/up.sql"
+        ))
+        .unwrap();
+        let mut loaded = app_config::table
+            .find(1)
+            .first::<AppConfig>(&mut conn)
+            .unwrap();
+        assert_eq!(loaded.motion_style, "theme");
+        assert!(loaded.reduced_motion);
+
+        for style in ["classic", "brisk", "drift", "spring", "theme"] {
+            assert!(validate_config_field("motion_style", &serde_json::json!(style)).is_ok());
+            loaded.motion_style = style.into();
+            diesel::update(app_config::table.find(1))
+                .set(&loaded)
+                .execute(&mut conn)
+                .unwrap();
+            assert_eq!(
+                app_config::table
+                    .find(1)
+                    .first::<AppConfig>(&mut conn)
+                    .unwrap()
+                    .motion_style,
+                style
+            );
+        }
+        conn.batch_execute("UPDATE app_config SET motion_style = 'future'")
+            .unwrap();
+        assert_eq!(
+            app_config::table
+                .find(1)
+                .first::<AppConfig>(&mut conn)
+                .unwrap()
+                .motion_style,
+            "theme"
+        );
+        assert!(validate_config_field("motion_style", &serde_json::json!("future")).is_err());
+
+        let mut json = serde_json::to_value(&loaded).unwrap();
+        json["motion_style"] = serde_json::json!("future");
+        assert_eq!(
+            serde_json::from_value::<AppConfig>(json.clone())
+                .unwrap()
+                .motion_style,
+            "theme"
+        );
+        json.as_object_mut().unwrap().remove("motion_style");
+        assert_eq!(
+            serde_json::from_value::<AppConfig>(json)
+                .unwrap()
+                .motion_style,
+            "theme"
         );
     }
 

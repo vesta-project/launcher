@@ -6,6 +6,16 @@ import { chordFromEvent } from '../src/features/settings/shortcuts';
 import { storageSnapshotFromHost } from '../src/features/settings/storage-model';
 import { persistSettings } from '../src/features/settings/native-config';
 
+test('personal motion is sent to launcher config alongside reduced motion', async () => {
+  const calls = [];
+  await persistSettings(async (command, args) => calls.push({ command, args }), {
+    motion_style: 'brisk', reduced_motion: true,
+  });
+  expect(calls).toEqual([
+    { command: 'update_config_fields', args: { updates: { motion_style: 'brisk', reduced_motion: true } } },
+  ]);
+});
+
 const snapshot = (patch = {}) => ({
   category: 'gameOptions', revision: 12, initialized: true, pending: [],
   preferences: { enabled: true, sourceInstanceId: 7, instanceIds: [7, 10], selectedKeys: null },

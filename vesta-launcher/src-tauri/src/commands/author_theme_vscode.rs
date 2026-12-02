@@ -735,7 +735,9 @@ mod tests {
         include_str!("../../../../apps/desktop-solid/checks/fixtures/vscode-dark-v2.json");
 
     fn mapped(input: &str) -> Value {
-        serde_json::to_value(loose_theme(input, "test.jsonc").unwrap()).unwrap()
+        let value = serde_json::to_value(loose_theme(input, "test.jsonc").unwrap()).unwrap();
+        assert!(value.get("motion").is_none());
+        value
     }
 
     fn archive<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<u8> {

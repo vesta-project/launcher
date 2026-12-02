@@ -1,9 +1,18 @@
 import { expect, test } from 'bun:test';
-import { motionPresets, motionTokens, resolveMotion, SPRING_EASE, SPRING_FALLBACK } from '../src/features/settings/motion-model';
+import { motionPresets, motionTokens, normalizeMotionStyle, resolveMotion, SPRING_EASE, SPRING_FALLBACK } from '../src/features/settings/motion-model';
 import { resolveRecipe, resolveThemeTokens, themePresets } from '../src/features/settings/theme-model';
 
 const colors = { frame: '#0d171c', paper: '#111d22', ink: '#e6eef0', accent: '#1aa3b8' };
 const tokensFor = (template) => motionTokens(motionPresets[template]);
+
+test('unknown or absent personal motion styles follow the theme', () => {
+  for (const value of [undefined, null, 'theme', 'future', 'constructor', {}]) {
+    expect(normalizeMotionStyle(value)).toBe('theme');
+  }
+  for (const template of Object.keys(motionPresets)) {
+    expect(normalizeMotionStyle(template)).toBe(template);
+  }
+});
 
 test('Classic is the default and motion overrides accept only supported values', () => {
   expect(resolveMotion()).toEqual(motionPresets.classic);

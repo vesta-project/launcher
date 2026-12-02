@@ -31,6 +31,10 @@ async function harness(realConfig = false) {
       // state module on Windows as well as Unix.
       build.onResolve({filter:/author-themes(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/features/settings/author-themes.ts', import.meta.url))}));
       build.onResolve({filter:/preferences(?:\.ts)?$/}, () => ({path:fileURLToPath(new URL('../src/app/preferences.ts', import.meta.url))}));
+      build.onResolve({filter:/(?:^\.\/|[/\\]settings[/\\])config(?:\.ts)?$/}, ({importer}) => {
+        if (/[/\\]settings[/\\]/.test(importer) || /[/\\]entry\.ts$/.test(importer))
+          return {path:fileURLToPath(new URL('../src/features/settings/config.ts', import.meta.url))};
+      });
       build.onResolve({filter: /^@vesta\/ui$/}, () => ({path:'toast',namespace:'stub'}));
       build.onResolve({filter: /^probe$/}, () => ({path:'probe',namespace:'stub'}));
       build.onResolve({filter: /theme-preview-prompt\.css\?raw$/}, () => ({path:'prompt-css',namespace:'stub'}));
@@ -44,7 +48,11 @@ async function harness(realConfig = false) {
           probe.calls.push(command);
           if (command==='present_window_when_ready') probe.presented={author:document.documentElement.dataset.vestaAuthorTheme,scheme:probe.scheme};
           if (command==='get_author_theme_state') return probe.saved ?? new Promise((resolve,reject)=>probe.reads.push({resolve,reject}));
-          if (command==='get_config') return {setup_completed:true};
+          if (command==='get_config') return {setup_completed:true, ...probe.config};
+          if (command==='update_config_fields') {
+            probe.config = {...probe.config, ...args.updates};
+            return;
+          }
           if (command==='update_rewrite_theme') {
             if (args.expectedRevision!==probe.saved.revision) throw Error('Revision conflict');
             probe.saved = {...probe.saved, revision:probe.saved.revision+1, builtIn:{...probe.saved.builtIn,...args.updates}};
@@ -62,7 +70,7 @@ async function harness(realConfig = false) {
         export const setScheme = preference => setPreferredScheme(preference === 'system' ? 'dark' : preference);
         export const setThemeSchemeOverride = value => { probe.scheme = value; };
       `}));
-      if (!realConfig) build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>themeSettings(defaultTheme)[key];export const themeConfigSelection=()=>undefined;`}));
+      if (!realConfig) build.onLoad({filter:/features[\\/]settings[\\/]config\.ts$/}, ({path}) => ({loader:'js',contents:`import {defaultTheme,themeSettings} from '${join(path,'../theme-model.ts').replaceAll('\\', '/')}';export const setting=key=>key==='motion_style'?'theme':themeSettings(defaultTheme)[key];export const themeConfigSelection=()=>undefined;`}));
       build.onLoad({filter:/\.css$/}, () => ({loader:'js',contents:''}));
     }}] });
     if (!built.success) throw new Error(built.logs.join('\n'));
@@ -232,5 +240,49 @@ test('a painted Turf copy retains its style pack and Light, Dark and System acro
       expect(runtime.probe.saved).toMatchObject({ selected: 'custom', builtIn: { mode }, themes: [{ recipe }] });
       expect(environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent).toContain(`--vesta-color-frame: ${frame};`);
     }
+  } finally { mounted?.dispose(); environment.restore(); }
+});
+
+test('personal motion overrides the full recipe and follows native config across themes', async () => {
+  const environment = dom(), runtime = await harness(true);
+  const recipe = {
+    colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
+    motion: { template: 'spring', distance: 11, stagger: 60, lift: 3 },
+  };
+  const custom = {
+    ...snapshot(runtime, 'custom'),
+    themes: [{ source: 'file', id: 'custom', name: 'Custom', contractVersion: 2, css: '', recipe }],
+  };
+  runtime.probe.saved = custom;
+  const generated = () => environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent;
+  let mounted;
+  try {
+    mounted = runtime.mount();
+    await mounted.ready;
+    await tick(runtime);
+    expect(runtime.setting('motion_style')).toBe('theme');
+    expect(generated()).toContain('--vesta-motion-distance: 11px;');
+
+    runtime.updateSetting('motion_style', 'brisk');
+    await runtime.drainSettings();
+    await runtime.refreshConfig(true);
+    await tick(runtime);
+    expect(runtime.probe.config.motion_style).toBe('brisk');
+    expect(generated()).toContain('--vesta-motion-speed: 0.8;');
+    expect(generated()).toContain('--vesta-motion-distance: 4px;');
+    expect(generated()).toContain('--vesta-motion-stagger: 25ms;');
+    expect(generated()).toContain('--vesta-motion-lift: 0px;');
+    expect(generated()).toContain('--vesta-ease-enter: var(--vesta-ease-out);');
+
+    runtime.probe.saved = { ...custom, revision: 2, selected: 'vesta' };
+    await runtime.refreshConfig(true);
+    await tick(runtime);
+    expect(generated()).toContain('--vesta-motion-speed: 0.8;');
+    runtime.probe.saved = { ...custom, revision: 3 };
+    runtime.probe.config.motion_style = 'future';
+    await runtime.refreshConfig(true);
+    await tick(runtime);
+    expect(runtime.setting('motion_style')).toBe('theme');
+    expect(generated()).toContain('--vesta-motion-distance: 11px;');
   } finally { mounted?.dispose(); environment.restore(); }
 });
