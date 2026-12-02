@@ -30,6 +30,7 @@ The palette paints the frame, content surfaces, text and actions. Use opaque `#R
 | `shape.boardEdgeWidth` | Board edge width in pixels, 0–3. Default 1. Set the `board-edge` role to one to four space-separated colours in CSS border order. |
 | `shape.rail` | `solid` (default) paints the titlebar and rail in the frame colour, as one frame round the page with a quiet hairline. `transparent` lets the background show through the titlebar and rail. The titlebar then gets a band, faded in from the account tile on Windows and Linux and solid on macOS: the gradient's colours when there is one, otherwise one tint of the accent. A `titlebar` role turns the band off. `content` gives the rail the board background and keeps the titlebar in the frame colour. |
 | `background` | Optional background behind the frame: `stops` (one to three hex colours, in order; one is a solid colour), `angle` (0 to 360, default 135) and `harmony` (`free`, `close`, `opposite` or `spread`, used by the Appearance page). A `light` or `dark` variant can carry its own. Text on the frame is checked against every stop. |
+| `stylePack` | Optional bundled style pack. The supported value is `turf`. |
 | `locks` | Optional list of personal tweaks the theme does not allow, because its look depends on them: `finish`, `corners`, `bevel`, `border`, `frameInset`, `boardEdgeWidth`, `rail` or `texture`. People can tweak everything else in Fine tune without making a copy; a locked control is left out there. |
 | `roles.rail`, `roles.titlebar`, `roles.rail-edge` | Override rail and titlebar paint or the 1px line on the rail's content side. Each accepts a hex colour or `transparent`. The edge defaults to transparent. `rail-ink` and `frame-ink` set rail and titlebar text respectively. |
 | `roles.frame-pattern` | `none` (default), `grain`, or `tiles`. The launcher draws the texture locally on the frame behind the chrome. |
@@ -75,15 +76,15 @@ An imported base supplies the effective colour mode without replacing the user's
 - CSS colours, gradients, geometry, system font stacks and supported resource-free value functions. Unsupported functions/syntax fail closed; this first version is deliberately narrower than the browser's CSS grammar.
 - No `!important`, imports, font definitions, resource URLs (including data/file URLs), image-set sources, author layer reordering, conditional rules, nesting or keyframes. No downloaded stylesheets, image/font bundles, archives or network assets. Escaped syntax and custom-property values are inspected too.
 
-Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 16 custom themes, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names can belong to different themes. Legacy theme formats require conversion before import.
+Limits: 256 KiB envelope, 128 KiB CSS, 128-character name and 64 custom themes, with additional host parser/store complexity budgets. Invalid imports leave the current selection unchanged. Identical names can belong to different themes. Legacy theme formats require conversion before import.
 
 Set aliases where they are consumed: changing an input in a descendant does not recompute an inherited alias. `--vesta-radius-full` is independent of the radius factor. Root author tokens override generated stylesheet declarations without `!important`; component inline measurements/overlay positioning remain owned by the application. The final `preferences` layer retains accessibility preference behavior.
 
 Use the public hooks when targeting parts. Preserve control semantics, keyboard access and workflow order. The host rejects unsupported format versions.
 
-### Style packs (built-ins today)
+### Style packs
 
-A built-in can ship its own element styles, not only tokens. Its definition in `src/features/settings/theme-model.ts` names a pack (`stylePack: "turf"`), the runtime writes that name to `<html data-vesta-style-pack="turf">`, and the pack's rules live in `src/styles/packs/<name>.css` inside `@layer theme.pack`, each one keyed on that attribute. The layer order is `theme.generated, theme.pack, theme.author`, so a pack beats component defaults and author CSS still beats a pack. A copy of a built-in keeps its pack. Packs use the same public `data-vesta` parts and tokens as author CSS, so a later contract could let an imported theme name a pack, or ship one as its own CSS. `checks/theme-runtime.test.js` fails if a pack rule is not keyed on its attribute.
+A built-in can ship its own element styles, not only tokens. Its definition in `src/features/settings/theme-model.ts` names a pack (`stylePack: "turf"`), the runtime writes that name to `<html data-vesta-style-pack="turf">`, and the pack's rules live in `src/styles/packs/<name>.css` inside `@layer theme.pack`, each one keyed on that attribute. The layer order is `theme.generated, theme.pack, theme.author`, so a pack beats component defaults and author CSS still beats a pack. A copy of a built-in keeps its pack and locks, including when exported as a v2 file. Packs use the same public `data-vesta` parts and tokens as author CSS, and a v2 file can request the bundled Turf pack with `"stylePack": "turf"`. `checks/theme-runtime.test.js` fails if a pack rule is not keyed on its attribute.
 
 ## Recovery and trust
 
@@ -101,7 +102,7 @@ The argument also works when another instance is already running. It clears cust
 
 The library lives in `rewrite-theme-v2.json` inside the rewrite launcher's config directory. This is `%APPDATA%/VestaLauncherRewrite` on Windows, `~/Library/Application Support/VestaLauncherRewrite` on macOS and `$XDG_CONFIG_HOME/VestaLauncherRewrite` (normally `~/.config/VestaLauncherRewrite`) on Linux. An isolated development profile uses its own config directory.
 
-VS Code imports save only the mapped Vesta v2 recipe. Vesta reads the original JSON, JSONC or VSIX during import and does not copy it or extract package files to disk. The library is capped at 3 MiB and 16 custom themes. A light and dark pair occupies one entry.
+VS Code imports save only the mapped Vesta v2 recipe. Vesta reads the original JSON, JSONC or VSIX during import and does not copy it or extract package files to disk. The library is capped at 3 MiB and 64 custom themes. A light and dark pair occupies one entry. Use System, Light, or Dark to choose the scheme after import.
 
 At startup the host reads the bounded store and validates the selected entry before creating the hidden webview. The document bootstrap carries the selected entry and appearance preferences. The frontend resolves its tokens on the first render, while the full library is validated and fetched over IPC. The window is presented after the theme reaches the document.
 

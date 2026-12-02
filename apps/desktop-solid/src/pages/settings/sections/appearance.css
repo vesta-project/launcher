@@ -1,9 +1,9 @@
 /*
  * Appearance: a studio you paint (stage, four paints, finish, corners), a shelf of every theme,
- * and a folded fine tune drawer. Only roles and tokens, so the page itself follows any theme.
+ * and under the studio Background, Fine tune (folded) and Window as settings sections. Only roles and tokens, so the page itself follows any theme.
  * Hooks: appearance, appearance-studio, -studio-head, -title, -stage (data-paintable,
  *        data-drafting), -stage-scene, -palette, -wells, -shape, -choice, -shelf, -shelf-head,
- *        -tune (data-open), -tune-head, -tune-toggle, -tune-body, -knob (data-wide), -knob-label,
+ *        -lower, -tune-body, -knob,
  *        -knob-row; prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
  *        prefs-theme-frame, -check, -caption, -name, -source, -more,
  *        prefs-theme-preview
@@ -25,9 +25,8 @@
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     grid-template-areas:
       'studio shelf'
-      'tune shelf'
-      'window shelf';
-    grid-template-rows: auto auto 1fr;
+      'lower shelf';
+    grid-template-rows: auto 1fr;
     align-items: start;
     gap: var(--vesta-space-6) var(--vesta-space-8, 32px);
   }
@@ -38,8 +37,7 @@
       grid-template-areas:
         'studio'
         'shelf'
-        'tune'
-        'window';
+        'lower';
       grid-template-rows: none;
     }
   }
@@ -272,6 +270,7 @@
   }
 
   :where([data-vesta='prefs-theme-source']) {
+    display: inline-flex;
     flex: none;
     inline-size: var(--vesta-size-icon-sm);
     block-size: var(--vesta-size-icon-sm);
@@ -317,8 +316,6 @@
   }
 
   :where([data-vesta='theme-package-choices'] li) {
-    display: flex;
-    gap: var(--vesta-space-1);
     max-inline-size: 100%;
   }
 
@@ -326,11 +323,6 @@
     max-inline-size: 100%;
     overflow-wrap: anywhere;
     white-space: normal;
-  }
-
-  :where([data-vesta='theme-package-choices'] li button[aria-pressed='true']) {
-    background: var(--vesta-color-selected, var(--vesta-color-accent));
-    color: var(--vesta-color-selected-text, var(--vesta-color-on-accent));
   }
 
   :where([data-vesta='prefs-theme'][aria-pressed='true'] [data-vesta='prefs-theme-name']) {
@@ -354,55 +346,27 @@
     opacity: 1;
   }
 
-  /* Fine tune drawer */
-  :where([data-vesta='appearance-tune']) {
-    grid-area: tune;
-    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
-    padding-block-start: var(--vesta-space-2);
-  }
-
-  :where([data-vesta='appearance-tune-head']) {
+  /*
+   * Under the studio: Background, Fine tune and Window as settings sections in one column, with
+   * the same title line, the same spacing and settings rows inside.
+   */
+  :where([data-vesta='appearance-lower']) {
+    grid-area: lower;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--vesta-space-3);
+    flex-direction: column;
+    gap: var(--vesta-space-6);
+    min-inline-size: 0;
+    --settings-max-width: none;
   }
 
-  :where([data-vesta='appearance-tune-toggle']) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--vesta-space-2);
-    min-block-size: var(--vesta-size-control-md);
-    padding: 0 var(--vesta-space-2) 0 0;
-    border: 0;
-    border-radius: var(--vesta-radius-control);
-    background: none;
-    color: var(--vesta-color-text);
-    font: inherit;
-    font-weight: var(--vesta-weight-semibold);
-    cursor: default;
-  }
-
-  :where([data-vesta='appearance-tune-toggle']:hover) {
-    color: var(--vesta-color-accent-text);
+  :where([data-vesta='appearance-lower'] [data-vesta='settings-section'] + [data-vesta='settings-section']) {
+    margin-block-start: 0;
   }
 
   :where([data-vesta='appearance-tune-body']) {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-    gap: var(--vesta-space-5) var(--vesta-space-6);
-    padding-block: var(--vesta-space-3) var(--vesta-space-2);
+    display: flex;
+    flex-direction: column;
     animation: appearance-tune-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
-  }
-
-  /* The window effect: the launcher's own setting, below the theme's Fine tune. */
-  :where([data-vesta='appearance-window']) {
-    grid-area: window;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-    gap: var(--vesta-space-5) var(--vesta-space-6);
-    padding-block-start: var(--vesta-space-4);
-    border-block-start: 1px solid var(--vesta-color-border);
   }
 
   @keyframes appearance-tune-in {
@@ -411,38 +375,36 @@
     }
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta='appearance-tune-body']) {
+      animation: none;
+    }
+  }
+
+  /* A row's control: sliders keep one steady width, with the value beside them. */
   :where([data-vesta='appearance-knob']) {
-    display: grid;
-    align-content: start;
-    gap: var(--vesta-space-2);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-3);
     min-inline-size: 0;
   }
 
-  :where([data-vesta='appearance-knob'][data-wide]) {
-    grid-column: 1 / -1;
+  :where([data-vesta='appearance-knob'] > [data-vesta='field']:has([data-vesta='slider-track'])) {
+    inline-size: 200px;
+  }
+
+  :where([data-vesta='appearance-knob'] output) {
+    min-inline-size: 4ch;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
   }
 
   :where(.appearance-window-effect) {
     --field-bg: var(--vesta-color-track);
-  }
-
-  :where([data-vesta='appearance-knob-label']) {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--vesta-space-2);
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-sm);
-  }
-
-  :where([data-vesta='appearance-knob-label'] output) {
-    color: var(--vesta-color-text-subtle);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* What the chosen option does, in one short line under the control. */
-  :where([data-vesta='appearance-knob-hint']) {
-    color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-xs);
+    min-inline-size: 200px;
   }
 
   :where([data-vesta='appearance-knob-row']) {
@@ -451,9 +413,8 @@
     gap: var(--vesta-space-3);
   }
 
-  :where([data-vesta='appearance-knob-row'] > :last-child) {
-    flex: 1;
-    min-inline-size: 0;
+  :where([data-vesta='appearance-knob-row'] > [data-vesta='field']) {
+    inline-size: 200px;
   }
 
   /*
@@ -492,10 +453,13 @@
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
+    /* As in the shell (shell.css): the finish never reaches the frame, and a see-through
+       sidebar's band starts clear at the sidebar and rounds off its lower corner there. */
     background:
       linear-gradient(var(--vesta-titlebar-edge, transparent), var(--vesta-titlebar-edge, transparent)) 0 100% / 100% 1px no-repeat,
-      linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)),
+      linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)),
       var(--vesta-theme-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    border-end-start-radius: calc(var(--mini-fillet) * var(--vesta-theme-titlebar-band-corner, 0));
   }
 
   :where([data-part='titlebar']) > i {
@@ -513,8 +477,11 @@
     gap: 12px;
     position: relative;
     padding-block: 10px;
-    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
-    box-shadow: inset -1px 0 var(--vesta-color-rail-edge, transparent);
+    /* The sidebar's inner hairline starts below the titlebar, as in rail.css. */
+    background:
+      linear-gradient(var(--vesta-color-rail-edge, transparent), var(--vesta-color-rail-edge, transparent)) 100% 32px / calc(1px / var(--mini-scale, 1)) 100% no-repeat,
+      linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)),
+      var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
   }
 
   /*

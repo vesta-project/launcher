@@ -198,7 +198,7 @@ export function useThemeRuntime() {
         // A locked finish is the theme's own, whatever an older save holds (Turf is flat).
         lockedValues(theme(), definition).material,
         definition.accentChroma.dark === 0 ? "neutral" : "hue",
-        definition.stylePack,
+        recipe()?.stylePack ?? definition.stylePack,
       ];
     },
     ([id, material, accent, pack]) => {

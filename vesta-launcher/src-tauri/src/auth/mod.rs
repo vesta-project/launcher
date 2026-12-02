@@ -24,7 +24,10 @@ use tokio::task;
 
 use crate::models::account::{Account, NewAccount};
 use crate::schema::account::dsl::*; // Bring table and column names into scope for queries
-use crate::utils::config::{canonical_theme_data_for_theme_id, get_app_config, update_app_config};
+use crate::utils::config::{
+    canonical_theme_data_for_theme_id, get_app_config, theme_data_for_account, update_app_config,
+    AppConfig,
+};
 use crate::utils::db::get_vesta_conn;
 
 pub const ACCOUNT_TYPE_GUEST: &str = "Guest";
@@ -653,6 +656,8 @@ async fn process_login_completion(
         .clone()
         .unwrap_or_else(|| canonical_theme_data_for_theme_id(&current_config.theme_id));
 
+    let resolved_theme_data = theme_data_for_account(&resolved_theme_data);
+
     // Set all other accounts to inactive
     diesel::update(account)
         .set(is_active.eq(false))
@@ -680,7 +685,6 @@ async fn process_login_completion(
             updated_at: Some(now_str.clone()),
             theme_id: Some(current_config.theme_id),
             theme_data: Some(resolved_theme_data.clone()),
-            theme_window_effect: current_config.theme_window_effect,
             theme_background_opacity: current_config.theme_background_opacity,
             account_type: "Microsoft".to_string(),
             ..Default::default()
@@ -720,7 +724,6 @@ async fn process_login_completion(
                 updated_at.eq(Some(now_str.clone())),
                 theme_id.eq(Some(current_config.theme_id)),
                 theme_data.eq(Some(resolved_theme_data.clone())),
-                theme_window_effect.eq(current_config.theme_window_effect),
                 theme_background_opacity.eq(current_config.theme_background_opacity),
             ))
             .execute(&mut conn)
@@ -1074,6 +1077,50 @@ async fn refresh_account_tokens_internal(
     Ok(refreshed_account)
 }
 
+fn apply_account_theme(
+    config: &mut AppConfig,
+    target_account: &Account,
+) -> HashMap<String, serde_json::Value> {
+    // Apply account theme settings to global config, falling back to canonical payloads.
+    let mut updates = std::collections::HashMap::new();
+
+    let next_theme_id = target_account
+        .theme_id
+        .clone()
+        .unwrap_or_else(|| config.theme_id.clone());
+    if config.theme_id != next_theme_id {
+        config.theme_id = next_theme_id.clone();
+        updates.insert(
+            "theme_id".to_string(),
+            serde_json::Value::String(next_theme_id.clone()),
+        );
+    }
+
+    let next_theme_data = target_account
+        .theme_data
+        .clone()
+        .unwrap_or_else(|| canonical_theme_data_for_theme_id(next_theme_id.as_str()));
+    let next_theme_data = theme_data_for_account(&next_theme_data);
+    if config.theme_data.as_deref() != Some(next_theme_data.as_str()) {
+        config.theme_data = Some(next_theme_data.clone());
+        updates.insert(
+            "theme_data".to_string(),
+            serde_json::Value::String(next_theme_data),
+        );
+    }
+
+    if config.theme_background_opacity != target_account.theme_background_opacity {
+        config.theme_background_opacity = target_account.theme_background_opacity;
+        let value = target_account
+            .theme_background_opacity
+            .map(|v| serde_json::Value::Number(v.into()))
+            .unwrap_or(serde_json::Value::Null);
+        updates.insert("theme_background_opacity".to_string(), value);
+    }
+
+    updates
+}
+
 /// Set active account by UUID
 #[tauri::command]
 pub fn set_active_account(app_handle: AppHandle, target_uuid: String) -> Result<(), String> {
@@ -1107,52 +1154,7 @@ pub fn set_active_account(app_handle: AppHandle, target_uuid: String) -> Result<
         config.setup_step = config.setup_step.max(4);
     }
 
-    // Apply account theme settings to global config, falling back to canonical payloads.
-    let mut updates = std::collections::HashMap::new();
-
-    let next_theme_id = target_account
-        .theme_id
-        .clone()
-        .unwrap_or_else(|| config.theme_id.clone());
-    if config.theme_id != next_theme_id {
-        config.theme_id = next_theme_id.clone();
-        updates.insert(
-            "theme_id".to_string(),
-            serde_json::Value::String(next_theme_id.clone()),
-        );
-    }
-
-    let next_theme_data = target_account
-        .theme_data
-        .clone()
-        .unwrap_or_else(|| canonical_theme_data_for_theme_id(next_theme_id.as_str()));
-    if config.theme_data.as_deref() != Some(next_theme_data.as_str()) {
-        config.theme_data = Some(next_theme_data.clone());
-        updates.insert(
-            "theme_data".to_string(),
-            serde_json::Value::String(next_theme_data),
-        );
-    }
-
-    if config.theme_window_effect != target_account.theme_window_effect {
-        config.theme_window_effect = target_account.theme_window_effect.clone();
-        let value = target_account
-            .theme_window_effect
-            .clone()
-            .map(serde_json::Value::String)
-            .unwrap_or(serde_json::Value::Null);
-        updates.insert("theme_window_effect".to_string(), value);
-    }
-
-    if config.theme_background_opacity != target_account.theme_background_opacity {
-        config.theme_background_opacity = target_account.theme_background_opacity;
-        let value = target_account
-            .theme_background_opacity
-            .map(|v| serde_json::Value::Number(v.into()))
-            .unwrap_or(serde_json::Value::Null);
-        updates.insert("theme_background_opacity".to_string(), value);
-    }
-
+    let updates = apply_account_theme(&mut config, &target_account);
     update_app_config(&config).map_err(|e| e.to_string())?;
 
     if target_account.account_type == "Microsoft" {
@@ -1427,6 +1429,27 @@ mod tests {
             account_type: candidate_type.to_string(),
             ..Account::default()
         }
+    }
+
+    #[test]
+    fn switching_account_keeps_the_device_window_effect_and_strength() {
+        let mut config = AppConfig {
+            theme_window_effect: Some("mica".into()),
+            theme_window_effect_strength: 80,
+            ..AppConfig::default()
+        };
+        let mut target = account_with_type("Microsoft");
+        target.theme_window_effect = Some("blur".into());
+        target.theme_data =
+            Some(r#"{"id":"vesta","windowEffect":"blur","windowEffectStrength":10}"#.into());
+
+        let updates = apply_account_theme(&mut config, &target);
+        assert_eq!(config.theme_window_effect.as_deref(), Some("mica"));
+        assert_eq!(config.theme_window_effect_strength, 80);
+        assert_eq!(updates.len(), 1);
+        let data: serde_json::Value =
+            serde_json::from_str(config.theme_data.as_deref().unwrap()).unwrap();
+        assert_eq!(data, serde_json::json!({"id": "vesta"}));
     }
 
     #[test]

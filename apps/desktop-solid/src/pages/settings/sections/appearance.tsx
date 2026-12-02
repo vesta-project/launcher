@@ -26,7 +26,8 @@ import { recipeTokens, themeFromSettings } from '../../../features/settings/them
 import { supportedWindowEffects } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
 import { adaptBackground, cleanBackground, settleStop, type ThemeBackground } from '../../../features/settings/theme-gradient';
-import { GradientBuilder } from './gradient-builder';
+import { SettingsSection, SettingRow } from '../../../components/setting-row';
+import { BackgroundDesignSwitch, GradientBuilder } from './gradient-builder';
 import './appearance.css';
 
 type Source = AuthorTheme['source'] | 'builtin';
@@ -106,6 +107,8 @@ const previewBase: Record<string, string> = {
   '--vesta-theme-frame-fill': 'initial',
   '--vesta-theme-titlebar-band': 'initial',
   '--vesta-theme-titlebar-band-solid': 'initial',
+  '--vesta-theme-titlebar-band-corner': 'initial',
+  '--vesta-frame-veil': 'initial',
   '--vesta-board-edge-width': '0px',
   '--vesta-color-titlebar': 'initial',
   '--vesta-color-rail': 'initial',
@@ -151,7 +154,7 @@ function previewOf(theme: ShelfTheme, live: boolean): Preview {
   if (entry?.recipe) {
     const recipe = applyTweaks(entry.recipe, entry.tweaks);
     const { defaultMode } = themeModes(recipe);
-    return { tokens: previewTokens(recipeTokens(recipe, defaultMode)), scheme: defaultMode, material: recipe.finish ?? 'glass', neutral: false };
+    return { tokens: previewTokens(recipeTokens(recipe, defaultMode)), scheme: defaultMode, material: recipe.finish ?? 'glass', neutral: false, pack: recipe.stylePack };
   }
   const base = entry?.base && applyBaseTweaks(entry.base, entry.tweaks, themeDefinition(entry.base.id).locks);
   const values = lockedValues(live && tunable(entry) ? shownValues() : base ?? builtinValues(appearanceSnapshot(), theme.id));
@@ -425,16 +428,15 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
                   <span data-vesta="prefs-theme-name">
                     <span>{theme().name}</span>
                     <Show when={theme().source !== 'builtin'}>
-                      <svg data-vesta="prefs-theme-source" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label={sourceLabel(theme())}>
+                      <span data-vesta="prefs-theme-source" role="img" aria-label={sourceLabel(theme())}>
                         <Show when={theme().source === 'vscode'} fallback={
-                          <Show when={theme().source === 'file'} fallback={<path d="M14 3 3 14l7 7 11-11-7-7Zm0 0 7 7M3 14h7m-3 7 7-7" />}>
-                            <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8m-8 4h8" /></>
+                          <Show when={theme().source === 'file'} fallback={<Icon name="icons/content/palette" size={14} />}>
+                            <Icon name="icons/content/file" size={14} />
                           </Show>
                         }>
-                          <path d="M9 4H8a2 2 0 0 0-2 2v3a3 3 0 0 1-3 3 3 3 0 0 1 3 3v3a2 2 0 0 0 2 2h1m6-16h1a2 2 0 0 1 2 2v3a3 3 0 0 0 3 3 3 3 0 0 0-3 3v3a2 2 0 0 1-2 2h-1" />
+                          <Icon name="icons/content/datapack" size={14} />
                         </Show>
-                      </svg>
+                      </span>
                     </Show>
                   </span>
                 </span>
@@ -488,16 +490,18 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
   );
 }
 
-/** One fine tune control: a label over its control, in the drawer's grid. */
-function Knob(props: { label: string; value?: string; wide?: boolean; children: JSX.Element }) {
+/**
+ * One Fine tune or Window control: a settings row with the label (and what the choice does) on
+ * the left and the control on the right, its value beside it when it has one.
+ */
+function Knob(props: { label: string; value?: string; hint?: string; children: JSX.Element }) {
   return (
-    <div data-vesta="appearance-knob" data-wide={props.wide ? '' : undefined}>
-      <span data-vesta="appearance-knob-label">
-        <span>{props.label}</span>
+    <SettingRow label={props.label} description={props.hint}>
+      <div data-vesta="appearance-knob">
+        {props.children}
         <Show when={props.value}><output>{props.value}</output></Show>
-      </span>
-      {props.children}
-    </div>
+      </div>
+    </SettingRow>
   );
 }
 
@@ -691,7 +695,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     const base = !draft() && !entry()?.recipe ? fileBase() : undefined;
     if (base) return { tokens: previewTokens(resolveThemeTokens(base)), scheme: scheme(), material: base.material, neutral: false };
     const next = recipe();
-    return { tokens: previewTokens(recipeTokens(next, scheme())), scheme: scheme(), material: next.finish ?? 'glass', neutral: false };
+    return { tokens: previewTokens(recipeTokens(next, scheme())), scheme: scheme(), material: next.finish ?? 'glass', neutral: false, pack: next.stylePack };
   }, { name: 'stageDraftPreview' });
 
   // Values each control shows: a built-in's own settings, a CSS theme's base, or the v2 recipe.
@@ -854,21 +858,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
             </Show>
           </div>
         </div>
-
-        {/* The background: one to three colours on a wheel. One is the frame itself. Like any
-            paint, a built-in or imported theme gets a "My ..." copy first. */}
-        <Show when={authorThemesAvailable}>
-          <GradientBuilder
-            background={backgroundOf(recipe(), scheme())}
-            frame={colours().frame}
-            accent={colours().accent}
-            disabled={!canPaint()}
-            onChange={(next, commit) => edit((recipe) => {
-              const painted = next.background === undefined ? recipe : withBackground(recipe, next.background ?? undefined);
-              return next.frame ? withColour(painted, 'frame', next.frame, untrack(scheme)) : painted;
-            }, commit)}
-          />
-        </Show>
       </section>
 
       <section data-vesta="appearance-shelf" aria-labelledby="appearance-shelf-title">
@@ -896,31 +885,18 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                 </header>
                 <ul aria-label={t('prefs.appearance.choose-package-theme')}>
                   <For each={pkg.themes}>
-                    {(theme) => {
-                      const [swapped, setSwapped] = createSignal(false, { name: 'packageVariantsSwapped' });
-                      const paired = theme.modes === 'both' && !!theme.light && !!theme.dark;
-                      const disabled = () => busy() || !!authorThemePreview();
-                      return (
-                        <li>
-                          <Button size="sm" variant="outline" disabled={disabled()} onClick={() => {
-                            const swap = swapped();
-                            void run(async () => {
-                              await importVSCodeThemeChoice(theme, swap);
-                              return remaining();
-                            });
-                          }}>
-                            {theme.name}
-                          </Button>
-                          <Show when={paired}>
-                            <Button size="sm" variant="outline" icon={<Icon name="icons/actions/swap" />}
-                              aria-label={t('prefs.appearance.swap-package-variants', { name: theme.name })}
-                              title={t('prefs.appearance.swap-package-variants', { name: theme.name })}
-                              aria-pressed={swapped() ? 'true' : 'false'} disabled={disabled()}
-                              onClick={() => setSwapped((value) => !value)} />
-                          </Show>
-                        </li>
-                      );
-                    }}
+                    {(theme) => (
+                      <li>
+                        <Button size="sm" variant="outline" disabled={busy() || !!authorThemePreview()} onClick={() => {
+                          void run(async () => {
+                            await importVSCodeThemeChoice(theme);
+                            return remaining();
+                          });
+                        }}>
+                          {theme.name}
+                        </Button>
+                      </li>
+                    )}
                   </For>
                 </ul>
               </div>
@@ -930,26 +906,49 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         <ThemeShelf busy={busy()} onAdd={add} />
       </section>
 
-      <section data-vesta="appearance-tune" data-open={tuning() ? '' : undefined}>
-        <header data-vesta="appearance-tune-head">
-          <button
-            type="button"
-            data-vesta="appearance-tune-toggle"
-            aria-expanded={tuning() ? 'true' : 'false'}
-            aria-controls="appearance-tune-body"
-            onClick={() => setTuning(!tuning())}
-          >
-            <span>{t('prefs.appearance.fine-tune')}</span>
-            <Icon name={tuning() ? 'icons/controls/chevron-up' : 'icons/controls/chevron-down'} />
-          </button>
-          <Show when={tuning() && canReset()}>
-            <Button size="sm" variant="ghost" disabled={tuneOff()} onClick={resetTweaks}>{t('prefs.appearance.reset-tuning')}</Button>
-          </Show>
-        </header>
-        {/* Personal tweaks to this theme: no copy is made, Reset clears them, and anything the
-            theme locks is left out rather than shown disabled. */}
-        <Show when={tuning()}>
-          <div id="appearance-tune-body" data-vesta="appearance-tune-body" inert={!!authorThemePreview()}>
+      {/* Under the studio, three settings groups in one column: the background, the theme's fine
+          tune (folded until asked for) and the launcher's own window effect. */}
+      <div data-vesta="appearance-lower">
+        {/* One to three colours. One is the frame itself. Like any paint, a built-in or imported
+            theme gets a "My ..." copy first. */}
+        <Show when={authorThemesAvailable}>
+          <SettingsSection title={t('prefs.appearance.background')} actions={<BackgroundDesignSwitch />}>
+            <GradientBuilder
+              background={backgroundOf(recipe(), scheme())}
+              frame={colours().frame}
+              accent={colours().accent}
+              disabled={!canPaint()}
+              onChange={(next, commit) => edit((recipe) => {
+                const painted = next.background === undefined ? recipe : withBackground(recipe, next.background ?? undefined);
+                return next.frame ? withColour(painted, 'frame', next.frame, untrack(scheme)) : painted;
+              }, commit)}
+            />
+          </SettingsSection>
+        </Show>
+
+        {/* Personal tweaks to this theme: no copy is made, Reset clears them (with Undo), and
+            anything the theme locks is left out rather than shown disabled. */}
+        <SettingsSection
+          title={t('prefs.appearance.fine-tune')}
+          open={tuning()}
+          bodyId="appearance-tune-body"
+          actions={<>
+            <Show when={tuning() && canReset()}>
+              <Button size="sm" variant="ghost" disabled={tuneOff()} onClick={resetTweaks}>{t('prefs.appearance.reset-tuning')}</Button>
+            </Show>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={tuning() ? 'true' : 'false'}
+              aria-controls="appearance-tune-body"
+              iconEnd={<Icon name={tuning() ? 'icons/controls/chevron-up' : 'icons/controls/chevron-down'} />}
+              onClick={() => setTuning(!tuning())}
+            >
+              {t(tuning() ? 'prefs.appearance.fine-tune-hide' : 'prefs.appearance.fine-tune-show')}
+            </Button>
+          </>}
+        >
+          <div data-vesta="appearance-tune-body" inert={!!authorThemePreview()}>
             <Show when={allowed('frameInset')}>
               <Knob label={t('prefs.appearance.frame-inset')} value={`${frameInset()}px`}>
                 <Slider
@@ -983,10 +982,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
               </Knob>
             </Show>
             <Show when={allowed('rail')}>
-              <Knob label={t('prefs.appearance.rail')} wide>
+              <Knob label={t('prefs.appearance.rail')} hint={t(`prefs.appearance.rail-${rail() as (typeof builtInRails)[number]}-hint`)}>
                 <SegmentedControl
                   size="sm"
-                  fill
                   aria-label={t('prefs.appearance.rail')}
                   disabled={tuneOff()}
                   value={rail()}
@@ -996,14 +994,12 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                     label: t(value === 'auto' ? 'prefs.appearance.default-choice' : `prefs.appearance.rail-${value}`),
                   }))}
                 />
-                <span data-vesta="appearance-knob-hint">{t(`prefs.appearance.rail-${rail() as (typeof builtInRails)[number]}-hint`)}</span>
               </Knob>
             </Show>
             <Show when={allowed('bevel')}>
-              <Knob label={t('prefs.appearance.bevel')} wide>
+              <Knob label={t('prefs.appearance.bevel')}>
                 <SegmentedControl
                   size="sm"
-                  fill
                   aria-label={t('prefs.appearance.bevel')}
                   disabled={tuneOff()}
                   value={bevel()}
@@ -1019,7 +1015,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
               <Knob label={t('prefs.appearance.texture')}>
                 <SegmentedControl
                   size="sm"
-                  fill
                   aria-label={t('prefs.appearance.texture')}
                   disabled={tuneOff()}
                   value={texture()}
@@ -1067,7 +1062,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                 <Knob label={t('prefs.appearance.weight')}>
                   <SegmentedControl
                     size="sm"
-                    fill
                     aria-label={t('prefs.appearance.weight')}
                     disabled={tuneOff()}
                     value={values().weight}
@@ -1098,12 +1092,11 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
               </Knob>
             </Show>
           </div>
-        </Show>
-      </section>
+        </SettingsSection>
 
-      {/* The window effect belongs to the launcher, not to a theme: switching themes keeps it,
-          Reset leaves it alone and no theme can lock it. */}
-      <section data-vesta="appearance-window" aria-label={t('prefs.appearance.window')}>
+        {/* The window effect belongs to the launcher, not to a theme: switching themes keeps it,
+            Reset leaves it alone and no theme can lock it. */}
+        <SettingsSection title={t('prefs.appearance.window')}>
         <Knob label={t('prefs.appearance.window-effect')}>
           <Select
             size="sm"
@@ -1132,7 +1125,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
             />
           </Knob>
         </Show>
-      </section>
+        </SettingsSection>
+      </div>
     </div>
   );
 }

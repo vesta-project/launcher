@@ -70,12 +70,13 @@
   }
 
   /*
-   * Showcase (the library and server card fields). See-through presets (Legacy) keep only a share
-   * of the panel tint, so the frame's gradient reads as the field's backdrop; the rest keep a
-   * solid field (`--vesta-theme-field-scale` is 100%). Cards are opaque; loose text needs local
-   * backing. Flat material and author themes keep their own panel.
+   * Showcase (the library and server card fields). The sidebar style decides where the background
+   * shows: unless the sidebar is solid, and when the theme has a background, the field keeps only a
+   * share of the panel tint, so the background reads as the field's backdrop. With Like pages that
+   * is the only place it shows. Otherwise `--vesta-theme-field-scale` is 100%. The finish has no
+   * say. Cards are opaque; loose text needs local backing. CSS file themes keep their own panel.
    */
-  :root:not([data-vesta-material='flat']):not([data-vesta-author-theme]) :where([data-vesta='board'][data-showcase]) {
+  :root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase]) {
     --board-bg: color-mix(in oklab, var(--vesta-color-panel) var(--vesta-theme-field-scale, 100%), transparent);
   }
 

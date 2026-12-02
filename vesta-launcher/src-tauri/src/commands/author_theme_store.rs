@@ -1,7 +1,7 @@
 //! Single revision authority for built-in settings, library and confirmed selection.
 use super::{
     author_css,
-    author_theme_v2::{AuthorFileV2, Lock, Tweaks},
+    author_theme_v2::{AuthorFileV2, Lock, StylePack, Tweaks},
     rewrite_theme::{self, Theme},
 };
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ pub const DEFAULT_ID: &str = "vesta";
 pub const FILE: &str = "rewrite-theme-v2.json";
 pub const MAX_INPUT: usize = 256 * 1024;
 const MAX_STORE: usize = 3 * 1024 * 1024;
+const MAX_CUSTOM_THEMES: usize = 64;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -203,6 +204,19 @@ impl Entry {
                 ..
             } => Some(document),
             _ => None,
+        }
+    }
+
+    fn builtin_base(&self) -> Option<&str> {
+        match &self.theme {
+            LibraryTheme::Remix {
+                document: RemixDocument::Builtin(copy),
+                ..
+            } => Some(&copy.base.id),
+            _ => match self.file() {
+                Some(AuthorFile::V1(file)) => Some(&file.base.id),
+                _ => None,
+            },
         }
     }
 
@@ -471,7 +485,7 @@ impl Store {
     fn migrate(old: OldStore) -> Result<Self, String> {
         if old.kind != "vesta-rewrite-appearance"
             || old.schema_version != 2
-            || old.imports.len() > 16
+            || old.imports.len() > MAX_CUSTOM_THEMES
         {
             return Err("Invalid previous appearance store".into());
         }
@@ -538,6 +552,18 @@ impl Store {
         };
         state.schema_version = SCHEMA;
         state.validate_structure()?;
+        // Older painted Turf copies saved the palette without its built-in metadata.
+        for entry in &mut state.themes {
+            if let LibraryTheme::Remix {
+                origin,
+                document: RemixDocument::File(AuthorFile::V2(recipe)),
+            } = &mut entry.theme
+            {
+                if origin == "turf" && recipe.style_pack.is_none() {
+                    Self::keep_builtin_traits(origin, None, recipe);
+                }
+            }
+        }
         Ok(state)
     }
 
@@ -554,8 +580,8 @@ impl Store {
     fn validate_structure(&self) -> Result<(), String> {
         if self.kind != "vesta-rewrite-appearance"
             || self.revision >= 9_007_199_254_740_991
-            || self.themes.len() > 16 + Theme::BUILT_INS.len()
-            || self.custom_count() > 16
+            || self.themes.len() > MAX_CUSTOM_THEMES + Theme::BUILT_INS.len()
+            || self.custom_count() > MAX_CUSTOM_THEMES
             || !["system", "light", "dark"].contains(&self.preferred_mode.as_str())
         {
             return Err("Invalid appearance store budget or revision".into());
@@ -716,8 +742,10 @@ impl Store {
     }
 
     fn add(&mut self, theme: LibraryTheme) -> Result<String, String> {
-        if self.custom_count() >= 16 {
-            return Err("Theme library is full (16 custom themes)".into());
+        if self.custom_count() >= MAX_CUSTOM_THEMES {
+            return Err(format!(
+                "Theme library is full ({MAX_CUSTOM_THEMES} custom themes)"
+            ));
         }
         let id = uuid::Uuid::new_v4().to_string();
         self.themes.push(Entry {
@@ -799,6 +827,14 @@ impl Store {
         Ok(())
     }
 
+    fn keep_builtin_traits(id: &str, entry: Option<&Entry>, recipe: &mut AuthorFileV2) {
+        let base = entry.and_then(Entry::builtin_base).unwrap_or(id);
+        if Theme::BUILT_INS.contains(&base) {
+            recipe.locks = Theme::locks(base).to_vec();
+            recipe.style_pack = (base == "turf").then_some(StylePack::Turf);
+        }
+    }
+
     pub fn remove(&mut self, id: &str) -> Result<(usize, Entry), String> {
         if Theme::BUILT_INS.contains(&id) {
             return Err("Built-in themes cannot be removed".into());
@@ -871,6 +907,12 @@ impl Store {
             AuthorFile::V2(file) => file.css.clone(),
         });
         recipe.css = css;
+        if let Some(AuthorFile::V2(source)) = entry.and_then(Entry::file) {
+            recipe.locks.clone_from(&source.locks);
+            recipe.style_pack = source.style_pack;
+        } else {
+            Self::keep_builtin_traits(id, entry, &mut recipe);
+        }
         let remix = entry.is_some_and(|entry| matches!(entry.theme, LibraryTheme::Remix { .. }));
         if remix {
             recipe.name = entry.and_then(Entry::name).unwrap_or("My theme").to_owned();
@@ -932,7 +974,11 @@ impl Store {
                     .map(|entry| entry.tweaks.clone().without(&entry.locks()))
                     .unwrap_or_default(),
             ),
-            _ => portable.ok_or("Missing portable theme colors")?,
+            _ => {
+                let mut recipe = portable.ok_or("Missing portable theme colors")?;
+                Self::keep_builtin_traits(id, entry, &mut recipe);
+                recipe
+            }
         };
         if let Some(name) = entry.and_then(Entry::name) {
             theme.name = name.to_owned();
@@ -1637,6 +1683,60 @@ mod tests {
             "shape": { "corners": "round", "frameInset": 8 }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn turf_copies_keep_pack_and_locks_when_painted_reloaded_and_exported() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let copy = store.remix("turf", Some("Turf".into())).unwrap();
+        let draft = || recipe("#1aa3b8");
+        let direct = store.paint("turf", draft(), Some("Turf".into())).unwrap();
+
+        let check_export = |store: &Store, id: &str, portable| {
+            let (_, bytes) = store.export(id, portable).unwrap();
+            let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(exported["stylePack"], "turf");
+            assert_eq!(exported["locks"], serde_json::json!(["finish", "bevel"]));
+        };
+        check_export(&store, &copy, Some(draft()));
+        assert_eq!(store.paint(&copy, draft(), None).unwrap(), copy);
+        assert_eq!(store.paint(&direct, draft(), None).unwrap(), direct);
+        store.persist(root.path()).unwrap();
+        let store = Store::read(root.path()).unwrap();
+        for id in [copy, direct] {
+            check_export(&store, &id, None);
+            assert!(store.entry(&id).unwrap().locks().contains(&Lock::Finish));
+        }
+    }
+
+    #[test]
+    fn custom_theme_count_and_total_size_are_independent_limits() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        for _ in 0..64 {
+            store.remix("vesta", Some("Vesta".into())).unwrap();
+        }
+        assert!(store.remix("vesta", Some("Vesta".into())).is_err());
+        store.persist(root.path()).unwrap();
+        assert_eq!(Store::read(root.path()).unwrap().custom_count(), 64);
+        let before = std::fs::read(root.path().join(FILE)).unwrap();
+
+        let mut large_store = Store::fresh();
+        for index in 0..32 {
+            let css = format!(
+                ":scope {{ --vesta-color-accent: red; }}/*{}*/",
+                "x".repeat(100 * 1024)
+            );
+            large_store
+                .import(&file(&format!("Large {index}"), &css))
+                .unwrap();
+        }
+        assert_eq!(
+            large_store.persist(root.path()).unwrap_err(),
+            "Appearance library exceeds size limit"
+        );
+        assert_eq!(std::fs::read(root.path().join(FILE)).unwrap(), before);
     }
 
     #[test]

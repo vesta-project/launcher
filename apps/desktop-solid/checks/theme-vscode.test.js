@@ -32,6 +32,15 @@ test('the Rust-mapped VS Code fixture clamps supplied text colors', () => {
   expect(contrast(roles.line, roles.board)).toBeGreaterThanOrEqual(1.4);
 });
 
+test('an imported pair keeps both schemes in one recipe', () => {
+  const light = { colors: { paper: '#ffffff' } };
+  const dark = { colors: { paper: '#121212' } };
+  const paired = { ...theme, modes: 'both', defaultMode: 'dark', light, dark };
+  expect(resolveThemeRecipe(paired, 'light').roles.board).toBe('#ffffff');
+  expect(resolveThemeRecipe(paired, 'dark').roles.board).toBe('#121212');
+  expect(resolveThemeRecipe(paired).roles.board).toBe('#121212');
+});
+
 test('loader text stays readable when a mapped track uses the palette ink', () => {
   const ink = '#ffffff';
   const { roles, tokens } = resolveThemeRecipe({

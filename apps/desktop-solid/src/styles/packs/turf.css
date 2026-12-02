@@ -38,6 +38,8 @@
     /* A well reads as a slot cut into the sheet: a fine light rim round it, not a black hole. */
     --turf-well-line: color-mix(in oklab, var(--vesta-color-text) 16%, transparent);
     --turf-ledge: 3px;
+    /* The titlebar band eases in over the same stretch as the grass row (theme-roles.ts bandFade). */
+    --vesta-titlebar-band-fade: 96px;
     /* Wells sink with a soft shade along their top, not the classic two-tone rim. */
     --vesta-edge-sunken: inset 0 2px 0 color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent);
     --vesta-control-edge-sunken: var(--vesta-edge-sunken);

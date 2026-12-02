@@ -461,14 +461,10 @@ pub async fn import_dropped_author_themes(
 #[tauri::command]
 pub async fn import_vscode_theme_choice(
     app: tauri::AppHandle,
-    mut theme: AuthorFileV2,
-    swap: Option<bool>,
+    theme: AuthorFileV2,
     expected_revision: u64,
 ) -> Result<AppearanceSnapshot, String> {
     blocking(move || {
-        if swap == Some(true) {
-            theme.swap_vscode_variants()?;
-        }
         undoable(&app, expected_revision, |state| {
             state.import_vscode(theme)?;
             Ok(None)

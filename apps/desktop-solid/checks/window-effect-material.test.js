@@ -54,14 +54,22 @@ test("reveal CSS: no extra titlebar/rail fill, translucent card fields, author t
   const shell = read("../src/app/shell.css");
   const board = read("../src/components/board.css");
   const runtime = readFileSync(new URL("../src/features/settings/theme-runtime.css", import.meta.url), "utf8");
+  // The frame reveal reads neither the finish nor the theme's source: built-ins and v2 themes
+  // (imported VS Code themes too) alike. Only CSS file themes keep their own painting.
+  const frame = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])";
+  // A see-through sidebar's titlebar band stays over the effect; without one the titlebar is clear
+  // unless the theme paints it apart from its frame. No hairline: the sidebar has none either.
+  expect(shell).toContain(`${frame}\n    [data-vesta='titlebar'] {\n    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, var(--vesta-frame-effect-titlebar, var(--vesta-frame-effect-fill, transparent)));`);
+  expect(shell).toContain(`${frame}\n    :where([data-vesta='shell']) {\n    --vesta-frame-edge: transparent;\n  }`);
+  expect(shell).toContain(`${frame}\n    [data-vesta='rail'] {\n    --rail-bg: var(--vesta-frame-effect-rail, var(--vesta-frame-effect-fill, transparent));`);
+  expect(shell).not.toContain("data-vesta-material");
+  // v2 themes: the canvas is their frame colour at the effect's tint, never under the readable floor.
+  expect(shell).toContain("--vesta-color-canvas-fill: color-mix(in oklab, var(--vesta-effect-canvas, var(--vesta-color-frame)) var(--vesta-canvas-alpha, 100%), transparent);");
+  expect(runtime).toContain("max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-theme-canvas-opacity, 100%)");
   const reveal = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])";
-  // A see-through sidebar's titlebar band stays over the effect; without one the titlebar is clear,
-  // with only its hairline (the solid frame's outline has nothing to outline there).
-  expect(shell).toContain(`${reveal}\n    [data-vesta='titlebar'] {\n    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, transparent);`);
-  expect(shell).toContain(`${reveal}\n    :where([data-vesta='shell']) {\n    --vesta-titlebar-edge:`);
-  expect(shell).toContain(`${reveal}\n    [data-vesta='rail'] {\n    --rail-bg: transparent;`);
   expect(board).toContain(`${reveal}\n    :where([data-vesta='board'][data-showcase])`);
-  // Without an effect only see-through presets thin the field (the token is 100% otherwise).
+  // Without an effect the sidebar style thins the field (the token is 100% otherwise), whatever the finish.
+  expect(board).toContain(":root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase])");
   expect(board).toContain("var(--vesta-color-panel) var(--vesta-theme-field-scale, 100%), transparent");
   expect(board).toContain("var(--vesta-color-panel) var(--vesta-theme-library-board-scale, 100%), transparent");
   expect(runtime).toContain("--vesta-theme-canvas-opacity-light");

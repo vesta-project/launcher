@@ -3,7 +3,7 @@
  * Materials are structural, not an opacity number:
  *   glass   clear, light blur, translucent, bright top edge, stronger borders, grain texture
  *   frosted heavy diffusion, milky tint, softer borders, grain texture
- *   flat    opaque, crisp border, small shadow, no blur or grain, window effect ignored
+ *   flat    opaque, crisp border, small shadow, no blur or grain. The window effect still shows through the frame
  */
 @layer launcher {
   /* Background accents are a little stronger on light canvases. */
@@ -16,34 +16,36 @@
   }
 
   /*
-   * Native window effect: the canvas lets it show through, unless the material is flat. The
-   * app-wide effect strength scales the frame tint (--vesta-window-effect-cover, window-effects.ts):
-   * 1 is the original look, less lets more of the effect through.
+   * Native window effect: the canvas lets it show through, whatever the finish (the finish only
+   * treats surfaces). The app-wide effect strength scales the frame tint (--vesta-window-effect-cover,
+   * window-effects.ts): 1 is the original look, less lets more through. A v2 theme sets a floor
+   * (--vesta-theme-canvas-floor, theme-roles.ts) so its frame text stays readable at any strength.
    */
-  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat'])) {
-    --vesta-canvas-alpha: min(100%, var(--vesta-theme-canvas-opacity, 100%) * var(--vesta-window-effect-cover, 1));
+  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])) {
+    --vesta-canvas-alpha: max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-theme-canvas-opacity, 100%) * var(--vesta-window-effect-cover, 1)));
   }
   /* Light Mica is bright: the light frame tint is a little denser so labels keep their contrast. */
-  :where(:root[data-vesta-scheme='light'][data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat'])) {
-    --vesta-canvas-alpha: min(100%, var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%)) * var(--vesta-window-effect-cover, 1));
+  :where(:root[data-vesta-scheme='light'][data-vesta-window-effect]:not([data-vesta-window-effect='none'])) {
+    --vesta-canvas-alpha: max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%)) * var(--vesta-window-effect-cover, 1)));
   }
   /*
-   * Effect reveal (applied effect, non-flat, built-in theme): background artwork is painted over the
+   * Effect reveal (applied effect, built-in theme): background artwork is painted over the
    * frame tint, so it is quieter there and the native material stays the visible backdrop.
    * Author themes keep their own painting.
    */
-  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])) {
+  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-author-theme])) {
     --vesta-bg-strength: 0.5;
   }
-  :where(:root[data-vesta-scheme='light'][data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])) {
+  :where(:root[data-vesta-scheme='light'][data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-author-theme])) {
     --vesta-bg-strength: 0.625;
   }
 
   /*
-   * Finish on the main surfaces (page sheet, settings cards, the frame), so the three read apart
-   * everywhere, not only on overlays. The Appearance previews carry data-material, so they match.
+   * Finish on the main surfaces (page sheet, settings cards, menus), so the three read apart
+   * everywhere, not only on overlays. Never on the frame: titlebar, sidebar and gutter follow the
+   * sidebar style alone. The Appearance previews carry data-material, so they match.
    *   --vesta-edge-highlight  the sheet's and cards' own edge
-   *   --vesta-finish-veil     a tint laid over sheet, cards and frame (transparent for none)
+   *   --vesta-finish-veil     a tint laid over sheet and cards (transparent for none)
    *   --vesta-finish-sheen    light caught across the top of cards (an image, none for none)
    * Glass: clear. A thin bright edge at the top of surfaces and a sheen down cards, nothing laid over.
    */

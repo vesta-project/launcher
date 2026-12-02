@@ -37,8 +37,9 @@
     --rail-tile-inset: calc((var(--rail-width) - var(--rail-button-size)) / 2);
 
     padding: var(--rail-account-top, var(--rail-tile-inset)) 10px 13px;
-    /* The finish's veil (frosted) lies over the frame; the titlebar does the same (shell.css). */
-    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--rail-bg);
+    /* A frosted theme's own frost lies over the frame, as on the titlebar (shell.css). The finish
+     * tweak never reaches the frame. */
+    background: linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)), var(--rail-bg);
   }
 
   :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
@@ -48,10 +49,12 @@
     color: var(--vesta-color-rail-ink);
   }
 
+  /* The sidebar's inner edge (--vesta-color-rail-edge): a sidebar painted like the pages draws the
+   * frame's quiet hairline here so it reads as its own region. It starts below the titlebar. */
   :where([data-vesta="rail"])::before {
     content: "";
     position: absolute;
-    inset-block: 0;
+    inset-block: var(--rail-junction-top, 0px) 0;
     inset-inline-end: 0;
     inline-size: 1px;
     background: var(--vesta-color-rail-edge, transparent);

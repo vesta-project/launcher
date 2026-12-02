@@ -206,15 +206,16 @@ test('startup applies fixed v2 modes and both-mode recipes track the launcher pr
   } finally { mounted?.dispose(); environment.restore(); }
 });
 
-test('a painted theme retains Light, Dark and System across settings saves and refreshes', async () => {
+test('a painted Turf copy retains its style pack and Light, Dark and System across settings saves', async () => {
   const environment = dom(), runtime = await harness(true);
   const recipe = {
+    stylePack: 'turf', locks: ['finish', 'bevel'], finish: 'flat',
     modes: 'both', colors: { frame: '#123', paper: '#234', ink: '#eee', accent: '#aaa' },
     light: { colors: { frame: '#fed', paper: '#fff', ink: '#222' } },
   };
   runtime.probe.saved = {
     ...snapshot(runtime, 'custom'),
-    themes: [{ source: 'remix', id: 'custom', name: 'My Vesta', contractVersion: 2, css: '', recipe }],
+    themes: [{ source: 'remix', id: 'custom', name: 'My Turf', origin: 'turf', contractVersion: 2, css: '', recipe }],
   };
   let mounted;
   try {
@@ -227,6 +228,7 @@ test('a painted theme retains Light, Dark and System across settings saves and r
       await runtime.refreshConfig(true);
       await tick(runtime);
       expect(runtime.setting('theme')).toBe(mode);
+      expect(document.documentElement.dataset.vestaStylePack).toBe('turf');
       expect(runtime.probe.saved).toMatchObject({ selected: 'custom', builtIn: { mode }, themes: [{ recipe }] });
       expect(environment.sheets.find(sheet => sheet.dataset.vestaThemeStyles === 'generated').textContent).toContain(`--vesta-color-frame: ${frame};`);
     }

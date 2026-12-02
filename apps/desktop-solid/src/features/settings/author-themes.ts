@@ -268,8 +268,8 @@ export async function importDroppedThemes(paths: string[]) {
   }
 }
 
-export async function importVSCodeThemeChoice(theme: PortableTheme, swap: boolean) {
-  const snapshot = await mutate('import_vscode_theme_choice', { theme, swap });
+export async function importVSCodeThemeChoice(theme: PortableTheme) {
+  const snapshot = await mutate('import_vscode_theme_choice', { theme });
   offerUndo(t('prefs.appearance.theme-applied', { name: theme.name }), snapshot.revision);
 }
 

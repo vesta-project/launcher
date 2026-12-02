@@ -1,6 +1,6 @@
 /*
  * Settings layout primitives.
- * Hooks: [data-vesta=settings-section] -header -title -description -body
+ * Hooks: [data-vesta=settings-section] (data-folded) -header -heading -title -actions -description -body
  *        [data-vesta=setting-row] -copy -label -description -control
  * Knobs: --settings-max-width, --setting-row-gap
  */
@@ -19,6 +19,26 @@
 
   :where([data-vesta='settings-section'] + [data-vesta='settings-section']) {
     margin-block-start: var(--vesta-space-6);
+  }
+
+  /* The title line: the title, then any actions at its end. */
+  :where([data-vesta='settings-section-heading']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta='settings-section-heading']:has(> [data-vesta='settings-section-actions'])) {
+    min-block-size: var(--vesta-size-control-sm);
+  }
+
+  :where([data-vesta='settings-section-actions']) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-2);
   }
 
   :where([data-vesta='settings-section-title']) {

@@ -934,32 +934,22 @@ mod tests {
     }
 
     #[test]
-    fn swaps_paired_palettes_and_persists_one_entry_that_can_be_painted() {
+    fn imports_one_paired_entry_with_both_schemes_that_can_be_painted() {
         use super::super::author_theme_store::{load_snapshot, load_startup_snapshot, Store};
-        let mut theme =
-            named_package(&[("Paper Light", "vs"), ("Paper Dark", "vs-dark")]).remove(0);
-        let original = theme.clone();
-        theme.swap_vscode_variants().unwrap();
-        let swapped = serde_json::to_value(&theme).unwrap();
-        assert_eq!(swapped["light"]["colors"]["paper"], "#111111");
-        assert_eq!(swapped["dark"]["colors"]["paper"], "#ffffff");
-        assert_eq!(swapped["dark"]["roles"]["well"], "#eeeeee");
-        assert_eq!(swapped["colors"]["paper"], "#ffffff");
-        let mut swapped_back = theme.clone();
-        swapped_back.swap_vscode_variants().unwrap();
-        assert_eq!(swapped_back, original);
-        assert!(loose_theme(LIGHT, "light.jsonc")
-            .unwrap()
-            .swap_vscode_variants()
-            .is_err());
+        let theme = named_package(&[("Paper Light", "vs"), ("Paper Dark", "vs-dark")]).remove(0);
+        let original = serde_json::to_value(&theme).unwrap();
 
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
         store.import_vscode(theme.clone()).unwrap();
-        store.persist(root.path()).unwrap();
-        let snapshot = load_snapshot(root.path());
-        assert_eq!(snapshot.themes.len(), 1);
         let id = store.selected.clone();
+        store.persist(root.path()).unwrap();
+        let snapshot = serde_json::to_value(load_snapshot(root.path())).unwrap();
+        assert_eq!(snapshot["themes"].as_array().unwrap().len(), 1);
+        assert_eq!(snapshot["themes"][0]["recipe"], original);
+        assert_eq!(original["light"]["colors"]["paper"], "#ffffff");
+        assert_eq!(original["dark"]["colors"]["paper"], "#111111");
+
         let copy = store.paint(&id, theme, None).unwrap();
         let (name, bytes) = store.export(&copy, None).unwrap();
         assert_eq!(name, "My Paper");

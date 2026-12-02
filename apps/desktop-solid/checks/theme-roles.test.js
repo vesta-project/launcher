@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { colorRoles, resolveRoles, resolveThemeRecipe, themeModes } from '../src/features/settings/theme-roles';
-import { fullHex, toOklch } from '../src/features/settings/theme-colors';
+import { clampContrast, composite, fullHex, toOklch } from '../src/features/settings/theme-colors';
 
 const dark = { frame: '#111', paper: '#222', ink: '#333', accent: '#777' };
 const light = { frame: '#eee', paper: '#ddd', ink: '#ccc', accent: '#777' };
@@ -56,10 +56,13 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const transparent = resolveRoles(dark, { rail: 'transparent' }, {}, 'dark');
   expect(transparent.roles).toMatchObject({ rail: 'transparent', titlebar: 'transparent', 'rail-edge': 'transparent', board: '#222222c2' });
   expect(transparent.tokens['--vesta-rail-fillet']).toBe('""');
-  // A see-through sidebar marks the titlebar with one tint, mostly solid: it only eases in beside
-  // the account tile on Windows and Linux. A hairline runs under it; there is no solid frame edge.
-  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/^linear-gradient\(90deg, #[0-9a-f]{6}8c 0, #[0-9a-f]{6} 96px/);
-  expect(transparent.tokens['--vesta-titlebar-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+  // A see-through sidebar marks the titlebar with one tint. On Windows and Linux it starts clear
+  // where it meets the sidebar and eases in by the back button, with a rounded lower corner there.
+  // Like the sidebar it has no hairline, and there is no solid frame edge.
+  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/^linear-gradient\(90deg, color-mix\(in oklab, #[0-9a-f]{6} 0%, transparent\) calc\(var\(--vesta-titlebar-band-fade, 48px\) \* 0\), /);
+  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/#[0-9a-f]{6} var\(--vesta-titlebar-band-fade, 48px\), #[0-9a-f]{6} 100%\)$/);
+  expect(transparent.tokens['--vesta-theme-titlebar-band-corner']).toBe('1');
+  expect(transparent.tokens['--vesta-titlebar-edge']).toBe('transparent');
   expect(transparent.tokens['--vesta-frame-edge']).toBe('transparent');
   expect(transparent.tokens['--vesta-color-canvas-fill']).toBe(dark.frame);
   expect(transparent.tokens['--vesta-theme-titlebar-band-solid']).toMatch(/^#[0-9a-f]{6}$/);
@@ -84,6 +87,43 @@ test('finish and rail settings resolve independently of the content edge', () =>
   expect(content.tokens['--vesta-frame-edge']).toBe('transparent');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
+  // A sidebar painted like the pages draws the frame's quiet hairline down its inner edge.
+  expect(content.roles['rail-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+});
+
+test('the sidebar style, not the finish, decides where the background shows', () => {
+  const background = { kind: 'linear', angle: 135, stops: ['#203040', '#402030'] };
+  const field = (rail, finish) => resolveRoles(dark, { rail, finish }, {}, 'dark', background).tokens['--vesta-theme-field-scale'];
+  for (const finish of ['glass', 'frosted', 'flat']) {
+    expect(field('solid', finish)).toBe('100%');
+    expect(field('transparent', finish)).toBe('35%');
+    expect(field('content', finish)).toBe('35%');
+  }
+  // With no background there is nothing to show through.
+  expect(resolveRoles(dark, { rail: 'content' }, {}, 'dark').tokens['--vesta-theme-field-scale']).toBe('100%');
+});
+
+test('v2 frames take the window effect, and the tint never thins past readable frame text', () => {
+  const solid = resolveRoles(dark, { rail: 'solid', finish: 'flat' }, {}, 'dark');
+  expect(solid.tokens['--vesta-effect-canvas']).toBe(dark.frame);
+  // Titlebar and sidebar are the frame colour, so the canvas is the one frame layer over the effect.
+  expect(solid.tokens['--vesta-frame-effect-titlebar']).toBe('transparent');
+  expect(solid.tokens['--vesta-frame-effect-rail']).toBe('transparent');
+  const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, {}, 'dark');
+  expect(content.tokens['--vesta-frame-effect-rail']).toBe(content.roles.board);
+  // A pale frame with dark text over a dark material needs more tint than a dark frame does.
+  const pale = { frame: '#d8dde2', paper: '#f6f8fa', ink: '#1a2228', accent: '#2f7de1' };
+  const floor = (colours, scheme) => Number.parseFloat(resolveRoles(colours, {}, {}, scheme, undefined, true).tokens['--vesta-theme-canvas-floor']);
+  expect(floor(dark, 'dark')).toBeLessThanOrEqual(30);
+  expect(floor(pale, 'dark')).toBeGreaterThan(floor(dark, 'dark'));
+  for (const [colours, scheme] of [[dark, 'dark'], [pale, 'dark'], [pale, 'light']]) {
+    const { roles, tokens } = resolveRoles(colours, {}, {}, scheme, undefined, true);
+    const alpha = Number.parseFloat(tokens['--vesta-theme-canvas-floor']) / 100;
+    for (const material of scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4']) {
+      const tint = composite(roles.frame, material, alpha);
+      expect(clampContrast(roles['frame-ink'], 4.5, tint)).toBe(roles['frame-ink']);
+    }
+  }
 });
 
 test('bevels provide distinct raised and sunken edges and can be disabled', () => {

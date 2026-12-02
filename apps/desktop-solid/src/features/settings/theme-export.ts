@@ -55,6 +55,7 @@ export function portableTheme(base: ThemeValues, name: string, fixedMode: boolea
     colors: read(modes === 'light' ? 'light' : 'dark'),
     ...(modes === 'both' ? { light: variant } : {}),
     finish: base.material as Finish,
+    ...(definition.stylePack ? { stylePack: definition.stylePack } : {}),
     shape: {
       border: Math.min(base.borderWidth, 3),
       corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',

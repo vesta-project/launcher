@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { toOklch } from "../src/features/settings/theme-colors";
 import {
   backgroundImage, cleanBackground, colourAtDot, dotAt, dotHue, dotStrength, harmonise, moveStop, settleStop, startingBackground,
-  wheelDot, wheelSpectrum,
+  wheelDot, wheelSpectrum, pointStops, readPoint, backgroundIdeas, insertStop, retoneStop, frameAt, frameLike, growStops,
 } from "../src/features/settings/theme-gradient";
 import { resolveRoles, resolveThemeRecipe } from "../src/features/settings/theme-roles";
 
@@ -190,4 +190,64 @@ test("a theme with one frame for both modes keeps one gradient look", () => {
   const stops = [settleStop("#2a6a8a", dark.frame), settleStop("#6a2a8a", dark.frame)];
   const recipe = { modes: "both", colors: dark, background: { stops, angle: 90 } };
   expect(resolveThemeRecipe(recipe, "light").tokens["--vesta-theme-background"]).toBe(resolveThemeRecipe(recipe, "dark").tokens["--vesta-theme-background"]);
+});
+
+/** Every stop keeps frame and sidebar text readable, as the wheel test checks. */
+const readable = (colors, scheme, stops) => {
+  if (stops.length === 1) {
+    expect(Math.abs(toOklch(stops[0])[0] - toOklch(colors.frame)[0])).toBeLessThan(0.02);
+    const { roles } = resolveRoles({ ...colors, frame: stops[0] }, { rail: "transparent" }, {}, scheme);
+    expect(contrast(roles["frame-ink"], stops[0])).toBeGreaterThanOrEqual(4.5);
+    return;
+  }
+  const { roles } = resolveRoles(colors, { rail: "transparent" }, {}, scheme, { stops, angle: 135 });
+  for (const stop of stops) {
+    expect(contrast(roles["frame-ink"], stop)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(roles["rail-ink"], stop)).toBeGreaterThanOrEqual(4.5);
+  }
+};
+
+test("the editors' generated backgrounds keep the theme readable", () => {
+  for (const [colors, scheme] of [[dark, "dark"], [light, "light"]]) {
+    for (let hue = 0; hue < 360; hue += 30) {
+      for (const strength of [0, 0.5, 1]) {
+        for (const spread of [0, 90, 180]) {
+          for (const count of [1, 2, 3]) {
+            const stops = pointStops({ hue, strength, spread }, count, colors.frame);
+            expect(stops).toHaveLength(count);
+            readable(colors, scheme, stops);
+            // Per-colour sliders (Strip) and a colour folding back into the frame.
+            readable(colors, scheme, stops.map((stop) => (count === 1 ? frameAt(colors.frame, hue + 40, strength) : retoneStop(stop, colors.frame, hue + 40, 1))));
+            readable(colors, scheme, [frameLike(colors.frame, stops.at(-1))]);
+          }
+        }
+      }
+    }
+    for (let round = 0; round < 4; round++) {
+      const ideas = backgroundIdeas(colors.accent, round);
+      expect(new Set(ideas.map((idea) => idea.id)).size).toBe(ideas.length);
+      for (const idea of ideas) readable(colors, scheme, pointStops(idea.point, idea.count, colors.frame));
+    }
+    const two = growStops(colors.frame, colors.accent, 2);
+    readable(colors, scheme, two);
+    for (const place of [0, 0.3, 0.5, 1]) {
+      const added = insertStop(two, place, colors.frame);
+      expect(added.stops).toHaveLength(3);
+      readable(colors, scheme, added.stops);
+    }
+    expect(insertStop(insertStop(two, 0.5, colors.frame).stops, 0.5, colors.frame).index).toBe(-1);
+    readable(colors, scheme, insertStop([colors.frame], 0.2, colors.frame, colors.accent).stops);
+  }
+});
+
+test("a point read back from its stops lands near where it was", () => {
+  for (const frame of [dark.frame, light.frame]) {
+    const point = { hue: 200, strength: 0.7, spread: 60 };
+    const back = readPoint(pointStops(point, 3, frame), frame);
+    expect(Math.abs(((back.hue - 200 + 540) % 360) - 180)).toBeLessThan(10);
+    expect(Math.abs(back.spread - 60)).toBeLessThan(12);
+    expect(back.strength).toBeGreaterThan(0.4);
+    // Grey stops have no hue of their own: the fallback is used.
+    expect(readPoint(["#202020", "#2a2a2a"], frame, 123).hue).toBe(123);
+  }
 });

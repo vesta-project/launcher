@@ -493,7 +493,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
             "customCss": ":root {\n\t\t\t\t--theme-bg-gradient: linear-gradient(180deg, hsl(180 100% 50%), hsl(280 100% 25%), hsl(35 100% 50%));\n\t\t\t}",
         }),
         "solar" => serde_json::json!({
@@ -511,7 +510,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "neon" => serde_json::json!({
             "id": "neon",
@@ -529,7 +527,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "classic" => serde_json::json!({
             "id": "classic",
@@ -546,7 +543,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "forest" => serde_json::json!({
             "id": "forest",
@@ -564,7 +560,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "sunset" => serde_json::json!({
             "id": "sunset",
@@ -582,7 +577,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "prism" => serde_json::json!({
             "id": "prism",
@@ -601,7 +595,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "midnight" => serde_json::json!({
             "id": "midnight",
@@ -618,7 +611,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "oldschool" => serde_json::json!({
             "id": "oldschool",
@@ -635,7 +627,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": false,
             "allowBorderChange": false,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         "custom" => serde_json::json!({
             "id": "custom",
@@ -653,7 +644,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "allowStyleChange": true,
             "allowBorderChange": true,
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
         _ => serde_json::json!({
             "id": theme_id,
@@ -668,7 +658,6 @@ fn preset_theme_payload(theme_id: &str) -> Value {
             "gradientType": "linear",
             "gradientHarmony": "none",
             "backgroundOpacity": 25,
-            "windowEffect": "none",
         }),
     }
 }
@@ -722,9 +711,6 @@ fn payload_from_scalar_fields(config: &AppConfig) -> Value {
         }
         if let Some(v) = config.theme_background_opacity {
             obj.insert("backgroundOpacity".to_string(), Value::Number(v.into()));
-        }
-        if let Some(v) = &config.theme_window_effect {
-            obj.insert("windowEffect".to_string(), Value::String(v.clone()));
         }
     }
 
@@ -831,14 +817,6 @@ fn apply_payload_to_scalar_fields(config: &mut AppConfig, payload: &Value) -> bo
         }
     }
 
-    if obj.get("windowEffect").is_some() {
-        let next = payload_string(obj.get("windowEffect").unwrap());
-        if config.theme_window_effect != next {
-            config.theme_window_effect = next;
-            changed = true;
-        }
-    }
-
     if obj.get("primarySat").is_some() {
         let next = obj
             .get("primarySat")
@@ -880,6 +858,8 @@ fn build_canonical_theme_payload(config: &AppConfig) -> Value {
                 .to_string();
 
             let mut canonical = preset_theme_payload(&id_from_payload);
+            let mut existing = existing;
+            remove_device_window_settings(&mut existing);
             merge_theme_payload(&mut canonical, existing);
             normalize_payload_style(&mut canonical);
             canonical
@@ -1050,6 +1030,33 @@ pub fn update_app_config(config: &AppConfig) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+fn remove_device_window_settings(payload: &mut Value) -> bool {
+    let Some(theme) = payload.as_object_mut() else {
+        return false;
+    };
+    let mut removed = false;
+    for key in [
+        "windowEffect",
+        "windowEffectStrength",
+        "window_effect",
+        "window_effect_strength",
+        "theme_window_effect",
+        "theme_window_effect_strength",
+    ] {
+        removed |= theme.remove(key).is_some();
+    }
+    removed
+}
+
+pub(crate) fn theme_data_for_account(raw: &str) -> String {
+    if let Ok(mut payload) = serde_json::from_str(raw) {
+        if remove_device_window_settings(&mut payload) {
+            return payload.to_string();
+        }
+    }
+    raw.to_owned()
+}
+
 /// Helper to sync theme-related config changes to the active account's profile
 fn sync_theme_to_account(
     field: &str,
@@ -1064,7 +1071,7 @@ fn sync_theme_to_account(
     // Only sync theme fields that are persisted on the account model
     let is_theme_field = matches!(
         field,
-        "theme_id" | "theme_data" | "theme_window_effect" | "theme_background_opacity"
+        "theme_id" | "theme_data" | "theme_background_opacity"
     );
 
     if !is_theme_field {
@@ -1082,13 +1089,7 @@ fn sync_theme_to_account(
         }
         "theme_data" => {
             diesel::update(account.filter(uuid.eq(account_uuid)))
-                .set(theme_data.eq(value.as_str()))
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
-        }
-        "theme_window_effect" => {
-            diesel::update(account.filter(uuid.eq(account_uuid)))
-                .set(theme_window_effect.eq(value.as_str()))
+                .set(theme_data.eq(value.as_str().map(theme_data_for_account)))
                 .execute(&mut conn)
                 .map_err(|e| e.to_string())?;
         }

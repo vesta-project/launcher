@@ -30,21 +30,49 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   expect(byId.legacy["--vesta-theme-background"]).toContain("#4f2159");
   expect(byId.legacy["--vesta-theme-frame-fill"]).toBe("transparent");
   // Vesta's default keeps its own chrome: the titlebar and sidebar are one solid frame over its
-  // glow spots, with no titlebar band and no sheet edge.
-  expect(byId.vesta["--vesta-theme-frame-fill"]).toBeUndefined();
+  // glow spots (the chrome at its glass tint, 72% at the usual translucency), with no titlebar
+  // band and no sheet edge.
+  expect(byId.vesta["--vesta-theme-frame-fill"]).toBe("color-mix(in oklab, var(--vesta-color-chrome-solid) 72%, transparent)");
   expect(byId.vesta["--vesta-theme-titlebar-band"]).toBeUndefined();
   expect(byId.vesta["--vesta-board-edge-width"]).toBeUndefined();
   expect(byId.vesta["--vesta-theme-background"].startsWith("radial-gradient(")).toBe(true);
+  // Solid is the same frame as Default, and the finish never changes it.
   const solidVesta = resolveThemeTokens({ ...themePresets[0].values, rail: "solid" });
-  expect(solidVesta["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
+  expect(solidVesta["--vesta-theme-frame-fill"]).toBe(byId.vesta["--vesta-theme-frame-fill"]);
   expect(solidVesta["--vesta-theme-titlebar-band"]).toBeUndefined();
-  // The titlebar follows the sidebar: a see-through sidebar gets the band, faded in at the
-  // account tile on Windows and Linux, solid on macOS. The page background is unchanged.
+  for (const material of ["frosted", "flat"]) {
+    const finished = resolveThemeTokens({ ...themePresets[0].values, material });
+    expect(finished["--vesta-theme-frame-fill"]).toBe(byId.vesta["--vesta-theme-frame-fill"]);
+    expect(finished["--vesta-frame-veil"]).toBeUndefined();
+    expect(finished["--vesta-theme-field-scale"]).toBe(byId.vesta["--vesta-theme-field-scale"]);
+    expect(finished["--vesta-theme-canvas-opacity"]).toBe(byId.vesta["--vesta-theme-canvas-opacity"]);
+  }
+  // Haze is frosted by nature, so its frame keeps its own frost whatever finish is picked.
+  expect(byId.haze["--vesta-frame-veil"]).toContain("light-dark(");
+  expect(resolveThemeTokens({ ...themePresets[4].values, material: "glass" })["--vesta-frame-veil"]).toBe(byId.haze["--vesta-frame-veil"]);
+  // The titlebar follows the sidebar: a see-through sidebar gets the band, starting clear at the
+  // sidebar and eased in by the back button on Windows and Linux, solid on macOS. The page
+  // background is unchanged.
   const band = resolveThemeTokens({ ...themePresets[0].values, rail: "transparent" });
   expect(band["--vesta-theme-titlebar-band"]).toStartWith("linear-gradient(90deg, color-mix(in oklab, color-mix(in oklab, var(--vesta-color-canvas)");
-  expect(band["--vesta-theme-titlebar-band"]).toContain(" 96px, ");
-  // The band has a hairline under it; a solid frame has one round its inner edge instead.
-  expect(band["--vesta-titlebar-edge"]).toContain("var(--vesta-color-text)");
+  expect(band["--vesta-theme-titlebar-band"]).toContain(" 0%, transparent) calc(var(--vesta-titlebar-band-fade, 48px) * 0)");
+  expect(band["--vesta-theme-titlebar-band-corner"]).toBe("1");
+  // Neither the band nor the see-through sidebar has a hairline; a solid frame has one round its
+  // inner edge, and a sidebar painted like the pages one down its inner edge.
+  expect(band["--vesta-titlebar-edge"]).toBeUndefined();
+  const likePages = resolveThemeTokens({ ...themePresets[0].values, rail: "content" });
+  expect(likePages["--vesta-color-rail-edge"]).toContain("var(--vesta-color-text)");
+  expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
+  // Where the background shows is the sidebar style's job: behind the library unless solid.
+  expect(byId.vesta["--vesta-theme-field-scale"]).toBe("100%");
+  expect(likePages["--vesta-theme-field-scale"]).toBe("34.5%");
+  expect(band["--vesta-theme-field-scale"]).toBe("34.5%");
+  expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content", gradient: false })["--vesta-theme-field-scale"]).toBe("100%");
+  // Like pages keeps a theme's own frame against its pages: Turf's see-through frame is its darker
+  // background colour, so its titlebar stays that colour instead of flipping to the lighter chrome.
+  const turfLike = resolveThemeTokens({ ...themePresets[7].values, rail: "content" });
+  expect(turfLike["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-canvas)");
+  expect(turfLike["--vesta-theme-field-scale"]).toBe("100%");
   expect(band["--vesta-frame-edge"]).toBeUndefined();
   expect(byId.vesta["--vesta-frame-edge"]).toContain("var(--vesta-color-text)");
   expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content" })["--vesta-frame-edge"]).toBeUndefined();
@@ -62,7 +90,7 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   expect(resolveThemeTokens({ ...themePresets[6].values, rail: "solid" })["--vesta-theme-titlebar-band"]).toBeUndefined();
   // A flat background (none, or the glow off) gives one tint of the accent.
   const flatBand = resolveThemeTokens({ ...themePresets[1].values, rail: "transparent" })["--vesta-theme-titlebar-band"];
-  expect(flatBand.match(/var\(--vesta-accent-9\) min\(100%, calc\(30%/g)).toHaveLength(3);
+  expect(flatBand.match(/var\(--vesta-accent-9\) min\(100%, calc\(30%/g)).toHaveLength(6);
   expect(resolveThemeTokens({ ...themePresets[0].values, gradient: false, rail: "transparent" })["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
   expect(byId.legacy["--vesta-theme-accent-hue"]).toBe("187");
   expect(presetUpdates(definitions.legacy)).toMatchObject({
@@ -156,8 +184,10 @@ test("Turf: flat charcoal, no frame, raised buttons and a green band in a see-th
   expect(tokens["--vesta-theme-background"]).toBe("none");
   expect(tokens["--vesta-frame-inset"]).toBe("0px");
   expect(themeRail(turf.values, turf.definition)).toBe("transparent");
-  // The band is one tint of the green accent, eased in at the account tile; solid on macOS.
-  expect(tokens["--vesta-theme-titlebar-band"]).toContain(" 96px, ");
+  // The band is one tint of the green accent, clear at the sidebar and eased in over the grass
+  // row's stretch (turf.css sets the fade to 96px); solid on macOS.
+  expect(tokens["--vesta-theme-titlebar-band"]).toContain("var(--vesta-titlebar-band-fade, 48px)");
+  expect(readFileSync(resolve(import.meta.dir, "../src/styles/packs/turf.css"), "utf8")).toContain("--vesta-titlebar-band-fade: 96px;");
   expect(tokens["--vesta-theme-titlebar-band"]).toContain("var(--vesta-accent-9)");
   expect(tokens["--vesta-theme-titlebar-band-solid"]).not.toContain("transparent)");
   // Raised two-line buttons, not Sorbet's pixel edge.
@@ -252,7 +282,11 @@ test("every material and background control resolves to a real token change", ()
     "2.5px",
   );
   const flat = resolveThemeTokens({ ...defaultTheme, material: "flat" });
-  for (const layer of ["canvas", "chrome", "panel", "overlay"])
+  // The canvas is the frame's tint over a window effect: the finish never changes it, so a flat
+  // finish still lets the effect through.
+  expect(flat["--vesta-theme-canvas-opacity"]).toBe(base["--vesta-theme-canvas-opacity"]);
+  expect(resolveThemeTokens(themePresets.find((p) => p.id === "mono").values)["--vesta-theme-canvas-opacity"]).toBe(base["--vesta-theme-canvas-opacity"]);
+  for (const layer of ["chrome", "panel", "overlay"])
     expect(flat[`--vesta-theme-${layer}-opacity`]).toBe("100%");
   expect(flat["--vesta-theme-grain-opacity"]).toBe("0");
   expect(flat["--vesta-theme-overlay-blur"]).toBe("none");

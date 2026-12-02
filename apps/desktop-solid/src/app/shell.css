@@ -49,22 +49,27 @@
 
   /*
    * With a native window effect the page itself must not paint: the shell draws the one
-   * translucent canvas so the effect shows through. Effect 'none' (and flat material) stays opaque.
+   * translucent canvas so the effect shows through. Effect 'none' stays opaque. The finish has no
+   * say here: a flat theme lets the effect through its frame like any other.
    */
   :where(
-    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']),
-    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']) body
+    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']),
+    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']) body
   ) {
     background: transparent;
   }
 
-  /* Chrome (titlebar, rail) is a slightly tinted layer above the canvas, below the board. */
   /*
+   * The frame (titlebar, sidebar, the gutter round the page) belongs to the sidebar style alone;
+   * the finish only treats surfaces (theme-runtime.css), so nothing here reads the material.
+   *
    * The titlebar follows the sidebar. A see-through sidebar leaves nothing solid around the
-   * content, so its titlebar carries a band of the background's colours: eased in beside the
-   * account tile on Windows and Linux, solid across the row on macOS, with a hairline under it
-   * (--vesta-titlebar-edge). Unset otherwise, so each rule below falls back to its own fill. When
-   * set it also wins over the effect reveal. A solid frame draws its hairline in board.css.
+   * content, so its titlebar carries a band of the background's colours. On Windows and Linux it
+   * starts clear where it meets the sidebar and eases in by the back button, and its lower corner
+   * there rounds off on the same curve as the solid frame's junction (rail.css), so sidebar and
+   * band never meet in a step. On macOS it is solid across the row. Like the sidebar it has no
+   * hairline. Unset otherwise, so each rule below falls back to its own fill. When set it also
+   * wins over the effect reveal. A solid frame draws its hairline in board.css.
    */
   :where([data-vesta='shell']) {
     --shell-titlebar-band: var(--vesta-theme-titlebar-band);
@@ -76,7 +81,21 @@
   }
 
   [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-edge), linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    /* A frosted theme's own frost lies over its frame (--vesta-frame-veil, theme-model.ts). */
+    background: var(--shell-titlebar-edge), linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)), var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    /* The band's rounded end: the junction fillet's radius (rail.css), only where a band is drawn. */
+    border-end-start-radius: calc(
+      (var(--vesta-radius-container) + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4))
+        * var(--vesta-theme-titlebar-band-corner, 0)
+    );
+  }
+
+  :where([data-vesta='shell']) > :where([data-vesta='titlebar']) {
+    --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
+  }
+
+  :where([data-vesta='shell'][data-platform='macos']) [data-vesta='titlebar'] {
+    border-end-start-radius: 0;
   }
 
   [data-vesta='rail'] {
@@ -85,35 +104,36 @@
 
   /*
    * Effect reveal: the shell canvas is the single frame tint, so titlebar and rail add no fill of
-   * their own (chrome over canvas would stack to ~87% and hide the effect). Only for an applied
-   * effect with a built-in theme; author themes and the solid fallback keep the chrome layer.
+   * their own (chrome over canvas would stack to ~87% and hide the effect). A sidebar painted like
+   * the pages keeps its page tint, and a frosted theme keeps a light frost
+   * (--vesta-frame-effect-rail, --vesta-frame-effect-fill). Built-ins and v2 themes (imported
+   * VS Code themes too) alike; only CSS file themes keep their own painting.
+   * No hairline marks the titlebar: the sidebar beside it has none either.
    */
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
     [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, transparent);
+    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, var(--vesta-frame-effect-titlebar, var(--vesta-frame-effect-fill, transparent)));
   }
 
-  /* With the frame revealed there is no solid bar to outline, so the hairline only marks the titlebar. */
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
     :where([data-vesta='shell']) {
-    --vesta-titlebar-edge: color-mix(in oklab, var(--vesta-color-text) 11%, transparent);
     --vesta-frame-edge: transparent;
   }
 
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
     [data-vesta='rail'] {
-    --rail-bg: transparent;
+    --rail-bg: var(--vesta-frame-effect-rail, var(--vesta-frame-effect-fill, transparent));
   }
 
-  /* Frosted keeps a light frost on the titlebar and rail over the effect, where glass is clear. */
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])
-    [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent));
-  }
-
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-material='frosted']:not([data-vesta-author-theme])
-    [data-vesta='rail'] {
-    --rail-bg: color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent);
+  /*
+   * v2 themes paint their frame in exact colours, so over an effect the shell canvas becomes their
+   * frame colour at the effect's tint (never thinner than --vesta-theme-canvas-floor, which keeps
+   * the frame's text readable, theme-runtime.css), and the split gutter ring steps aside so the
+   * canvas is the one frame layer. Set on the shell, so it wins over the theme's own root tokens.
+   */
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none'])[data-vesta-theme-contract='2'] :where([data-vesta='shell']) {
+    --vesta-color-canvas-fill: color-mix(in oklab, var(--vesta-effect-canvas, var(--vesta-color-frame)) var(--vesta-canvas-alpha, 100%), transparent);
+    --vesta-board-gutter-corners: none;
   }
 
   /* macOS: the native traffic lights own the top-left corner, so the titlebar keeps the full row. */
@@ -159,7 +179,7 @@
   }
 
   @container app (max-width: 640px) {
-    :where([data-vesta='shell-body']) {
+    :where([data-vesta='shell-body'], [data-vesta='shell'] > [data-vesta='titlebar']) {
       --shell-sheet-inset: min(clamp(0px, var(--vesta-frame-inset, 16px), 32px), 8px);
     }
 

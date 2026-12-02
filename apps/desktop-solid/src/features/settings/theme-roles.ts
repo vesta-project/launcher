@@ -66,6 +66,7 @@ export interface ThemeRecipe {
   fonts?: { ui: 'system' | 'tahoma' };
   /** A hand-made gradient behind the frame (theme-gradient.ts). A variant's own one wins. */
   background?: ThemeBackground;
+  stylePack?: 'turf';
   /** Tweaks the theme does not allow, because its look depends on them (theme-tweaks.ts). */
   locks?: readonly ('finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture')[];
 }
@@ -156,6 +157,24 @@ export function gutterOf(frame: string): string {
   return fromOklch([lightness + step <= 0.97 ? lightness + step : lightness - step, chroma, hue]);
 }
 
+/**
+ * How much of the page tint the library's card field keeps where the background shows through it
+ * (the sidebar is see-through or painted like the pages). Glass at its usual translucency, for
+ * every finish: the finish only changes surfaces, never where the background shows.
+ */
+export const libraryFieldShare = 0.35;
+
+/**
+ * A see-through sidebar's titlebar band. It starts clear where it meets the sidebar, so the two
+ * never meet in a step, and eases in to full strength by the back button
+ * (--vesta-titlebar-band-fade, 48px unless a theme sets its own). Works with any CSS colour.
+ */
+export function bandFade(from: string, to: string): string {
+  const fade = 'var(--vesta-titlebar-band-fade, 48px)';
+  const at = (share: number, alpha: number) => `color-mix(in oklab, ${from} ${alpha}%, transparent) calc(${fade} * ${share})`;
+  return `linear-gradient(90deg, ${at(0, 0)}, ${at(0.25, 10)}, ${at(0.5, 36)}, ${at(0.75, 74)}, ${from} ${fade}, ${to} 100%)`;
+}
+
 /** Derive concrete roles and the CSS token aliases used by the current UI. */
 export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme, background?: ThemeBackground, readable = false) {
   const color = (key: ColorRole, fallback: string) => overrides[key] ?? fallback;
@@ -178,12 +197,17 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const boardSurface = composite(board, gutter, boardAlpha / 255);
   const stops = gradient?.stops ?? [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
+  // The sidebar style decides where the background shows. Unless the sidebar is solid, the
+  // library's card field is a window onto it (board.css), so text there is checked against the
+  // background showing through the field as well.
+  const fieldShare = railStyle !== 'solid' && stops.length ? libraryFieldShare : 1;
+  const fieldOverStops = fieldShare < 1 ? stops.map((stop) => composite(board, stop, (boardAlpha / 255) * fieldShare)) : [];
   let card = color('card', mix(paper, sourceInk, 0.04));
   let raised = color('raised', mix(paper, sourceInk, 0.09));
   let raisedHover = color('raised-hover', mix(paper, sourceInk, 0.14));
   let well = color('well', mix(paper, deep, 0.28));
   let sidebar = color('sidebar', mix(paper, frame, 0.55));
-  const surfaces = [paper, card, boardSurface, ...boardOverStops, sidebar, raised, raisedHover, well];
+  const surfaces = [paper, card, boardSurface, ...boardOverStops, ...fieldOverStops, sidebar, raised, raisedHover, well];
   const clampedInk = clampContrast(sourceInk, 4.5, ...surfaces);
   const ink = readable ? clampedInk : color('ink', clampedInk);
   if (readable) {
@@ -194,7 +218,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   }
   const overlay = color('overlay', mix(raised, accent, 0.08));
   const tooltip = color('tooltip', mix(raised, accent, 0.14));
-  const textSurfaces = [paper, card, boardSurface, ...boardOverStops, sidebar, raised, raisedHover, well];
+  const textSurfaces = [paper, card, boardSurface, ...boardOverStops, ...fieldOverStops, sidebar, raised, raisedHover, well];
   const line = checked('line', clampContrast(mix(paper, sourceInk, 0.12), 1.4, paper), 1.4, paper);
   const lineStrong = checked('line-strong', clampContrast(mix(paper, sourceInk, 0.24), 1.4, paper), 1.4, paper);
   const selected = color('selected', mix(paper, accent, 0.22));
@@ -219,9 +243,23 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const border = shape.border ?? 1;
   const [raisedEdge, sunkenEdge, surfaceEdge, selectedEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border, lineStrong);
   // A quiet hairline where the frame meets the page: round the inner edge of a solid sidebar and
-  // titlebar (board.css), or under a see-through sidebar's titlebar band (shell.css).
+  // titlebar (board.css), or down the inner edge of a sidebar painted like the pages (rail.css).
+  // A see-through sidebar has none, so its titlebar band has none either.
   const edge = `${fullHex(frameInk)}1f`;
   const solidFrame = titlebar !== 'transparent' && !splitFrame;
+  // Window effect (shell.css): the frame becomes one tint of its own colour over the native
+  // material, like the built-ins. The tint never thins past the point where the frame's text
+  // would fall under 4.5:1 over a typical material of this scheme.
+  const frameText = [frameInk, ...(rail === boardPaint ? [] : [railInk])];
+  const materials = scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4'];
+  const readableAt = (alpha: number) => materials.every((material) => {
+    const tint = composite(frame, material, alpha);
+    return frameText.every((text) => clampContrast(text, 4.5, tint) === text);
+  });
+  let effectFloor = 0.15;
+  while (effectFloor < 1 && !readableAt(effectFloor)) effectFloor = Math.round((effectFloor + 0.05) * 100) / 100;
+  const effectTint = (paint: string) => `color-mix(in oklab, ${paint} var(--vesta-canvas-alpha, 100%), transparent)`;
+  const sameAsFrame = (paint: string) => paint === 'transparent' || fullHex(paint).toLowerCase() === fullHex(frame).toLowerCase();
   const radius = shape.corners === 'square' ? 0 : shape.corners === 'round' ? 1.5 : 1;
   const danger = color('danger', '#c83935');
   const warning = color('warning', '#e5a512');
@@ -248,7 +286,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     'accent-ink': accentInk, 'on-accent': onAccent, focus: color('focus', accentInk),
     overlay, tooltip, 'art-scrim': color('art-scrim', '#000000'),
     'frame-pattern': pattern, 'art-backdrop': artBackdrop, 'edge-raised': raisedEdge, 'edge-sunken': sunkenEdge,
-    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', 'transparent'),
+    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', railStyle === 'content' ? edge : 'transparent'),
     'board-edge': color('board-edge', line), 'selected-border': color('selected-border', line),
   } satisfies Record<typeof coreColorRoles[number] | 'frame-pattern' | 'art-backdrop' | 'edge-raised' | 'edge-sunken', string>;
   const badge = color('badge', accent);
@@ -319,7 +357,12 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-edge-selected': selectedEdge,
     '--vesta-edge-surface': surfaceEdge,
     '--vesta-frame-edge': solidFrame ? edge : 'transparent',
-    '--vesta-titlebar-edge': band.length ? edge : 'transparent',
+    '--vesta-titlebar-edge': 'transparent',
+    '--vesta-theme-field-scale': `${Math.round(fieldShare * 100)}%`,
+    '--vesta-theme-canvas-floor': `${Math.round(effectFloor * 100)}%`,
+    '--vesta-effect-canvas': frame,
+    '--vesta-frame-effect-titlebar': sameAsFrame(titlebar) ? 'transparent' : effectTint(titlebar),
+    '--vesta-frame-effect-rail': sameAsFrame(rail) ? 'transparent' : rail === boardPaint ? boardPaint : effectTint(rail),
     '--vesta-control-edge-raised': raisedEdge,
     '--vesta-control-edge-sunken': sunkenEdge,
     '--vesta-control-raised': raised,
@@ -328,9 +371,9 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-art-backdrop-opacity': artBackdrop === 'off' ? '0' : '0.55',
     ...(gradient ? { '--vesta-theme-background': backgroundImage(gradient) } : {}),
     ...(band.length ? {
-      // Mostly solid: it only eases in over the first stretch beside the account tile.
-      '--vesta-theme-titlebar-band': `linear-gradient(90deg, ${fullHex(band[0]!)}8c 0, ${band[0]} 96px, ${band.at(-1)} 100%)`,
+      '--vesta-theme-titlebar-band': bandFade(band[0]!, band.at(-1)!),
       '--vesta-theme-titlebar-band-solid': band.length > 1 ? `linear-gradient(90deg, ${band[0]}, ${band[1]})` : band[0]!,
+      '--vesta-theme-titlebar-band-corner': '1',
     } : {}),
   };
   for (const tone of ['danger', 'warning', 'success', 'info'] as const) {

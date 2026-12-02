@@ -86,7 +86,19 @@ pub struct AuthorFileV2 {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    pub(super) style_pack: Option<StylePack>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub css: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum StylePack {
+    Turf,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -441,26 +453,6 @@ impl AuthorFileV2 {
         dark.default_mode = Some(Mode::Dark);
         dark.validate()?;
         Ok(dark)
-    }
-
-    pub(super) fn swap_vscode_variants(&mut self) -> Result<(), String> {
-        if !self.has_vscode_pair() {
-            return Err("This theme does not have two variants to swap".into());
-        }
-        std::mem::swap(&mut self.light, &mut self.dark);
-        // Keep the base colors aligned with the default (dark) variant for export and editing.
-        let dark = self.dark.as_ref().expect("checked paired variants");
-        for (key, color) in [
-            ("frame", &mut self.colors.frame),
-            ("paper", &mut self.colors.paper),
-            ("ink", &mut self.colors.ink),
-            ("accent", &mut self.colors.accent),
-        ] {
-            if let Some(value) = dark.colors.get(key) {
-                color.clone_from(value);
-            }
-        }
-        Ok(())
     }
 
     pub(super) fn has_vscode_pair(&self) -> bool {
