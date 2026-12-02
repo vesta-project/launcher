@@ -79,7 +79,6 @@ export function frameTokens(look: FrameLook, edge: string): Record<string, strin
   return {
     '--vesta-frame-sidebar': String(look.sidebar),
     '--vesta-frame-titlebar': String(look.titlebar),
-    '--vesta-frame-effect-base': String(Math.round((0.7 + 0.3 * weakest(look)) * 1000) / 1000),
     ...(differ && !clean ? { '--vesta-frame-ramp': '150px' } : {}),
     ...(clean ? { '--vesta-frame-seam': edge, '--vesta-rail-fillet': 'none' } : { '--vesta-frame-edge': edge }),
   };
@@ -335,9 +334,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   // only has one up its sidebar instead, and equal bars painted apart have none.
   const edge = `${fullHex(frameInk)}1f`;
   const frameEdge = look.library || (splitFrame && !differ) ? 'transparent' : edge;
-  // Window effect (shell.css): the frame becomes one tint of its own colour over the native
-  // material, like the built-ins. The tint never thins past the point where the frame's text
-  // would fall under 4.5:1 over a typical material of this scheme.
+  // Keep enough canvas tint for the frame text over a typical native material of this scheme.
   const frameText = [frameInk, ...(rail === boardPaint ? [] : [railInk])];
   const materials = scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4'];
   const readableAt = (alpha: number) => materials.every((material) => {
@@ -346,8 +343,6 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   });
   let effectFloor = 0.15;
   while (effectFloor < 1 && !readableAt(effectFloor)) effectFloor = Math.round((effectFloor + 0.05) * 100) / 100;
-  const effectTint = (paint: string) => `color-mix(in oklab, ${paint} var(--vesta-canvas-alpha, 100%), transparent)`;
-  const sameAsFrame = (paint: string) => paint === 'transparent' || fullHex(paint).toLowerCase() === fullHex(frame).toLowerCase();
   const radius = shape.corners === 'square' ? 0 : shape.corners === 'round' ? 1.5 : 1;
   const danger = color('danger', '#c83935');
   const warning = color('warning', '#e5a512');
@@ -448,10 +443,9 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     ...frameTokens(look, frameEdge),
     '--vesta-theme-field-scale': `${Math.round(fieldShare * 100)}%`,
     '--vesta-theme-canvas-floor': `${Math.round(effectFloor * 100)}%`,
-    '--vesta-effect-canvas': frame,
-    '--vesta-frame-effect-tint': frame,
-    '--vesta-frame-effect-titlebar': sameAsFrame(titlebar) ? 'transparent' : effectTint(titlebar),
-    '--vesta-frame-effect-rail': sameAsFrame(rail) ? 'transparent' : rail === boardPaint ? boardPaint : effectTint(rail),
+    '--vesta-theme-opaque-panel': boardSurface,
+    '--vesta-theme-opaque-titlebar': titlebar === 'transparent' ? gutter : titlebar,
+    '--vesta-theme-opaque-rail': rail === 'transparent' ? gutter : rail === boardPaint ? boardSurface : rail,
     '--vesta-control-edge-raised': raisedEdge,
     '--vesta-control-edge-sunken': sunkenEdge,
     '--vesta-control-raised': raised,

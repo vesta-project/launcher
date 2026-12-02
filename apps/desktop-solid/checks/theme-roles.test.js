@@ -144,12 +144,15 @@ test('the sidebar style, not the finish, decides where the background shows', ()
 
 test('v2 frames take the window effect, and the tint never thins past readable frame text', () => {
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'flat' }, {}, 'dark');
-  expect(solid.tokens['--vesta-effect-canvas']).toBe(dark.frame);
-  // Titlebar and sidebar are the frame colour, so the canvas is the one frame layer over the effect.
-  expect(solid.tokens['--vesta-frame-effect-titlebar']).toBe('transparent');
-  expect(solid.tokens['--vesta-frame-effect-rail']).toBe('transparent');
-  const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, {}, 'dark');
-  expect(content.tokens['--vesta-frame-effect-rail']).toBe(content.roles.board);
+  expect(solid.tokens['--vesta-theme-opaque-panel']).toBe(fullHex(solid.roles.board));
+  const content = resolveRoles(dark, { rail: 'content', finish: 'glass' }, {}, 'dark');
+  expect(content.tokens['--vesta-theme-opaque-rail']).toBe(content.tokens['--vesta-theme-opaque-panel']);
+  expect(content.tokens['--vesta-theme-opaque-panel']).toBe(composite(dark.paper, dark.frame, 194 / 255));
+  const clear = resolveRoles(dark, { rail: 'solid' }, { titlebar: 'transparent', rail: 'transparent' }, 'dark');
+  expect(clear.roles.titlebar).toBe('transparent');
+  expect(clear.roles.rail).toBe('transparent');
+  expect(clear.tokens['--vesta-theme-opaque-titlebar']).toBe(dark.frame);
+  expect(clear.tokens['--vesta-theme-opaque-rail']).toBe(dark.frame);
   // A pale frame with dark text over a dark material needs more tint than a dark frame does.
   const pale = { frame: '#d8dde2', paper: '#f6f8fa', ink: '#1a2228', accent: '#2f7de1' };
   const floor = (colours, scheme) => Number.parseFloat(resolveRoles(colours, {}, {}, scheme, undefined, true).tokens['--vesta-theme-canvas-floor']);

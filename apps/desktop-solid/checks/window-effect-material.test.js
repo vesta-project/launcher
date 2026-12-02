@@ -1,84 +1,43 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { effectiveCoverage, materialOpacities, resolveThemeTokens, defaultTheme } from "../src/features/settings/theme-model";
+import { effectiveCoverage, materialOpacities, resolveThemeTokens, defaultTheme, themePresets } from "../src/features/settings/theme-model";
 import { createWindowEffectDrain, resolveWindowEffect, windowEffectCover, windowEffectKey } from "../src/features/settings/window-effect-model";
 
 const glass60 = { material: "glass", translucency: 60 };
-const round = (value) => Math.round(value * 10) / 10;
 
-test("effect reveal: one frame tint, ~67% library field, ~94% normal boards (glass/60)", () => {
-  const o = materialOpacities(glass60);
-  expect(o.canvas).toBe(52);
-  expect(o.canvasLight).toBe(60);
-  expect(o.library).toBe(30);
-  // Frame (titlebar, rail, gutters): the shell canvas alone, no chrome stacked on it.
-  expect(round(effectiveCoverage(o.canvas))).toBe(52);
-  expect(round(effectiveCoverage(o.canvasLight))).toBe(60);
-  // Previously titlebar/rail stacked chrome over canvas.
-  expect(round(effectiveCoverage(o.canvas, o.chrome))).toBe(86.6);
-  // Library card field and normal boards over the frame.
-  expect(round(effectiveCoverage(o.canvas, o.library))).toBe(66.4);
-  expect(round(effectiveCoverage(o.canvasLight, o.library))).toBe(72);
-  expect(round(effectiveCoverage(o.canvas, o.panel))).toBe(93.8);
-  expect(round(effectiveCoverage(o.canvasLight, o.panel))).toBe(94.8);
-  // The CSS composes the field as panel x scale; it must equal the library alpha.
-  expect(round((o.panel * o.libraryScale) / 100)).toBe(30);
+test("frame paint is precomposed independently of the current finish and bar strengths", () => {
+  const base = resolveThemeTokens(defaultTheme);
+  expect(base["--vesta-theme-opaque-frame"]).toBe("color-mix(in srgb, var(--vesta-color-chrome-solid) 72%, var(--vesta-color-canvas))");
+  const soft = resolveThemeTokens({ ...defaultTheme, material: "flat", rail: { sidebar: 55, titlebar: 55 } });
+  expect(soft["--vesta-theme-opaque-frame"]).toBe(base["--vesta-theme-opaque-frame"]);
+  expect(soft["--vesta-frame-sidebar"]).toBe("55");
+  expect(soft["--vesta-frame-titlebar"]).toBe("55");
+  expect(soft["--vesta-frame-edge"]).toBe(base["--vesta-frame-edge"]);
+  const library = resolveThemeTokens({ ...defaultTheme, rail: "content" });
+  expect(library["--vesta-theme-opaque-rail"]).toBe("var(--vesta-theme-opaque-panel)");
+  expect(library["--vesta-theme-opaque-frame"]).toBe(library["--vesta-theme-frame-fill"]);
+  const haze = resolveThemeTokens(themePresets.find((preset) => preset.id === "haze").values);
+  expect(haze["--vesta-theme-opaque-frame"]).toContain("light-dark(color-mix(in srgb, white 34%,");
+  expect(haze["--vesta-theme-opaque-frame"]).toContain("color-mix(in srgb, white 5%,");
 });
 
-test("coverage ordering holds across the slider and materials; flat stays opaque", () => {
-  for (const material of ["glass", "frosted"]) {
-    for (const translucency of [0, 25, 50, 60, 75, 100]) {
-      const o = materialOpacities({ material, translucency });
-      for (const frame of [o.canvas, o.canvasLight]) {
-        const field = effectiveCoverage(frame, o.library);
-        const board = effectiveCoverage(frame, o.panel);
-        expect(frame).toBeGreaterThan(0);
-        expect(field).toBeGreaterThan(frame);
-        expect(board).toBeGreaterThan(field);
-        expect(board).toBeGreaterThanOrEqual(85);
-        expect(field).toBeGreaterThanOrEqual(50);
-        expect(o.libraryScale).toBeGreaterThan(0);
-        expect(o.libraryScale).toBeLessThanOrEqual(100);
-      }
-    }
-  }
-  const flat = materialOpacities({ material: "flat", translucency: 100 });
-  expect([flat.canvas, flat.canvasLight, flat.panel, flat.library, flat.libraryScale]).toEqual([100, 100, 100, 100, 100]);
-  const tokens = resolveThemeTokens(defaultTheme);
-  expect(tokens["--vesta-theme-canvas-opacity-light"]).toMatch(/%$/);
-  expect(tokens["--vesta-theme-library-board-scale"]).toMatch(/%$/);
-});
-
-test("reveal CSS: no extra titlebar/rail fill, translucent card fields, author themes untouched", () => {
+test("effect paint shares the ordinary frame strengths and the same card field scale", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const shell = read("../src/app/shell.css");
   const bars = read("../src/app/frame.css");
   const board = read("../src/components/board.css");
-  const runtime = readFileSync(new URL("../src/features/settings/theme-runtime.css", import.meta.url), "utf8");
-  // The frame reveal reads neither the finish nor the theme's source: built-ins and v2 themes
-  // (imported VS Code themes too) alike. Only CSS file themes keep their own painting.
-  const frame = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])";
-  // The canvas carries the weaker bar; the stronger one adds the rest in the frame's colour, with a
-  // light frost or the theme's own bar colour over it. No hairline.
-  const canvas = bars.slice(bars.indexOf(`${frame}\n    :where([data-vesta='shell']) {`)).split("}")[0];
-  expect(canvas).toContain("--frame-bar-sidebar: calc(var(--frame-sidebar) - min(var(--frame-sidebar), var(--frame-titlebar)));");
-  expect(canvas).toContain("--frame-bar-titlebar: calc(var(--frame-titlebar) - min(var(--frame-sidebar), var(--frame-titlebar)));");
-  expect(canvas).toContain("--vesta-frame-edge: transparent;");
-  expect(bars).toContain(`${frame}\n    :where([data-vesta='titlebar']) {\n    --frame-effect-veil: var(--vesta-frame-effect-titlebar, var(--vesta-frame-effect-fill, transparent));`);
-  expect(bars).toContain(`${frame}\n    :where([data-vesta='rail']) {\n    --frame-effect-veil: var(--vesta-frame-effect-rail, var(--vesta-frame-effect-fill, transparent));`);
-  for (const css of [shell, bars]) expect(css).not.toContain("data-vesta-material");
-  // v2 themes: the canvas is their frame colour at the effect's tint, never under the readable floor.
-  expect(shell).toContain("--vesta-color-canvas-fill: color-mix(in oklab, var(--vesta-effect-canvas, var(--vesta-color-frame)) var(--vesta-canvas-alpha, 100%), transparent);");
-  expect(runtime).toContain("max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-theme-canvas-opacity, 100%)");
-  const reveal = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])";
-  expect(board).toContain(`${reveal}\n    :where([data-vesta='board'][data-showcase])`);
-  // Without an effect the frame thins the field (the token is 100% otherwise), whatever the finish.
-  expect(board).toContain(":root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase])");
-  expect(board).toContain("var(--vesta-color-panel) var(--vesta-theme-field-scale, 100%), transparent");
-  expect(board).toContain("var(--vesta-color-panel) var(--vesta-theme-library-board-scale, 100%), transparent");
-  expect(runtime).toContain("--vesta-theme-canvas-opacity-light");
-  const page = readFileSync(new URL("../src/pages/library/library-page.tsx", import.meta.url), "utf8");
-  expect(page).toContain("<Board showcase>");
+  const runtime = read("../src/features/settings/theme-runtime.css");
+  const effect = ":root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])";
+  expect(shell).toContain(effect);
+  // Canvas and gradient fade together, so an opaque gradient cannot hide the effect.
+  expect(shell).toContain("background: var(--vesta-theme-background, none), var(--vesta-color-canvas);\n    opacity: var(--vesta-canvas-alpha, 100%);");
+  expect(shell).not.toContain("--vesta-board-gutter-corners");
+  for (const css of [board, bars]) expect(css).not.toContain("data-vesta-window-effect");
+  expect(runtime).not.toContain("--vesta-bg-strength: 0.");
+  expect(board).toContain("var(--board-field-paint, var(--vesta-color-panel)) var(--vesta-theme-field-scale, 100%), transparent");
+  const page = read("../src/pages/library/library-page.tsx");
+  const servers = read("../src/pages/servers/servers-page.tsx");
+  for (const source of [page, servers]) expect(source).toContain("<Board showcase>");
 });
 
 test("effect strength: 50 is the original look, more lets the effect through, one app-wide setting", () => {
@@ -99,7 +58,10 @@ test("effect strength: 50 is the original look, more lets the effect through, on
   }
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const runtime = read("../src/features/settings/theme-runtime.css");
-  expect(runtime).toContain("min(100%, var(--vesta-theme-canvas-opacity, 100%) * var(--vesta-window-effect-cover, 1) * var(--vesta-frame-effect-base, 1))");
+  expect(runtime).toContain("--vesta-canvas-alpha: max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-canvas-opacity, var(--vesta-theme-canvas-opacity, 100%)) * var(--vesta-window-effect-cover, 1)));");
+  expect(runtime).toContain("--vesta-canvas-opacity: var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%));");
+  const { canvas, canvasLight } = materialOpacities(glass60);
+  expect([canvas, canvasLight]).toEqual([52, 60]);
   const effects = read("../src/features/settings/window-effects.ts");
   expect(effects).toContain('windowEffectCover(setting("theme_window_effect_strength"))');
   // Never a theme setting: not a theme field, so presets, tweaks and Reset cannot touch it.

@@ -500,9 +500,7 @@ export interface MaterialOpacities {
   chrome: number;
   panel: number;
   overlay: number;
-  /** Library card-field board alpha over the frame while an effect is revealed. */
-  library: number;
-  /** `library` as a share of `panel`, for a color-mix over the panel token. */
+  /** The card field’s minimum share of the panel paint. */
   libraryScale: number;
 }
 
@@ -517,10 +515,8 @@ export function materialOpacities(theme: Pick<ThemeValues, "material" | "translu
   const panel = flat ? 100 : frosted ? 97 - 0.1 * t : 96 - 0.15 * t;
   const overlay = flat ? 100 : frosted ? 94 - 0.2 * t : 92 - 0.37 * t;
   const canvasLight = Math.min(100, canvas + 8);
-  // The library card field lets the effect through (about 67% coverage at glass/60);
-  // every other board keeps its panel tint (about 94%).
-  const library = flat ? 100 : Math.max(0, panel - 57);
-  return { canvas, canvasLight, chrome, panel, overlay, library, libraryScale: (library / panel) * 100 };
+  const libraryScale = flat ? 100 : ((panel - 57) / panel) * 100;
+  return { canvas, canvasLight, chrome, panel, overlay, libraryScale };
 }
 
 /** Effective coverage (0..100) of translucent layers stacked over the native backdrop. */
@@ -536,7 +532,7 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
   const material = theme.material;
   const flat = material === "flat";
   const frosted = material === "frosted";
-  const { panel, overlay, libraryScale } = materialOpacities(theme);
+  const { panel, overlay, chrome: surfaceChrome } = materialOpacities(theme);
   // The frame (titlebar, sidebar, the gutter round the page) is not a surface, so neither the finish
   // nor translucency changes it: its tint is the theme's own, scaled by the frame's strengths. Over a
   // window effect a flat theme's frame tints like glass, so the effect shows for every theme, and the
@@ -548,6 +544,13 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
   const { libraryScale: fieldShare } = materialOpacities({ material: glassy, translucency: theme.translucency });
   const look = themeFrame(theme, def);
   const backgroundShown = def.background !== "none" && theme.gradient;
+  const framePaint = look.library
+    ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
+    : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`;
+  const frost = def.material === "frosted" && !look.library;
+  const opaqueFramePaint = look.library || def.frame?.paint
+    ? framePaint
+    : `color-mix(in srgb, var(--vesta-color-chrome-solid) ${pct(chrome)}, var(--vesta-color-canvas))`;
 
   // Colours of the three background accents.
   const harmony = theme.gradientHarmony;
@@ -626,26 +629,20 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     "--vesta-border-width": `${theme.borderWidth}px`,
     "--vesta-theme-canvas-opacity": pct(canvas),
     "--vesta-theme-canvas-opacity-light": pct(canvasLight),
-    "--vesta-theme-library-board-scale": pct(libraryScale),
-    "--vesta-theme-chrome-opacity": pct(materialOpacities(theme).chrome),
+    "--vesta-theme-chrome-opacity": pct(surfaceChrome),
     // The frame decides where the background shows. Unless it is solid, the library and server card
     // fields keep only a share of the page tint (board.css). Whatever the finish, and only when there
     // is a background.
     "--vesta-theme-field-scale": pct(backgroundShown ? frameFieldShare(look, fieldShare / 100) * 100 : 100),
-    // A frosted theme's frame carries its own frost, and keeps a light one over a window effect
-    // (frame.css). The finish tweak never reaches the frame.
-    ...(def.material === "frosted" ? {
+    ...(frost ? {
       "--vesta-frame-veil": "light-dark(color-mix(in oklab, white 34%, transparent), color-mix(in oklab, white 5%, transparent))",
-      "--vesta-frame-effect-fill": `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome / 2)}, transparent)`,
     } : {}),
-    // The frame at full strength: the theme's own paint, or the chrome at its own finish's tint.
-    // Library only is opaque, in the colour the theme's frame has against its pages: a see-through
-    // theme's is its background colour (Turf's is darker than its pages).
-    "--vesta-theme-frame-fill": look.library
-      ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
-      : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`,
-    // The same colour over a window effect, where the canvas tint is the one layer.
-    "--vesta-frame-effect-tint": def.frame?.paint ?? "var(--vesta-color-chrome-solid)",
+    "--vesta-theme-frame-fill": framePaint,
+    // Precompose the original tint and frost over the canvas before applying the bar strength.
+    "--vesta-theme-opaque-frame": frost
+      ? `light-dark(color-mix(in srgb, white 34%, ${opaqueFramePaint}), color-mix(in srgb, white 5%, ${opaqueFramePaint}))`
+      : opaqueFramePaint,
+    "--vesta-theme-opaque-panel": "color-mix(in srgb, color(from var(--vesta-color-panel) srgb r g b / 1) var(--vesta-theme-panel-opacity), var(--vesta-color-canvas))",
     "--vesta-theme-panel-opacity": pct(def.panelOpacity !== undefined && !flat ? Math.min(panel, def.panelOpacity) : panel),
     "--vesta-theme-overlay-opacity": pct(overlay),
     "--vesta-theme-overlay-blur": flat
@@ -669,8 +666,7 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
       "--vesta-frame-veil": "transparent",
       "--vesta-color-rail": "var(--vesta-color-panel)",
       "--vesta-color-rail-edge": frameEdge,
-      // Over a window effect the sidebar keeps its page tint.
-      "--vesta-frame-effect-rail": "var(--vesta-color-panel)",
+      "--vesta-theme-opaque-rail": "var(--vesta-theme-opaque-panel)",
       "--vesta-rail-fillet": "none",
       "--vesta-board-gutter-corners": '""',
     } : {}),

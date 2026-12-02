@@ -78,16 +78,7 @@
    * The finish has no say. Cards are opaque; loose text needs local backing. CSS file themes keep their own panel.
    */
   :root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase]) {
-    --board-bg: color-mix(in oklab, var(--vesta-color-panel) var(--vesta-theme-field-scale, 100%), transparent);
-  }
-
-  /*
-   * With an applied effect and a built-in theme the field lets the native material through
-   * (~30% alpha at glass/60, ~67% coverage over the frame), whatever the preset.
-   */
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):not([data-vesta-material='flat']):not([data-vesta-author-theme])
-    :where([data-vesta='board'][data-showcase]) {
-    --board-bg: color-mix(in oklab, var(--vesta-color-panel) var(--vesta-theme-library-board-scale, 100%), transparent);
+    --board-bg: color-mix(in oklab, var(--board-field-paint, var(--vesta-color-panel)) var(--vesta-theme-field-scale, 100%), transparent);
   }
 
   /*
