@@ -123,6 +123,8 @@ function ToastItem(props: { toastId: number; options: Accessor<ToastOptions> }) 
                   // where a red solid button would read as destructive.
                   tone={action.tone ?? (index() === 0 && tone() !== 'danger' ? tone() : 'neutral')}
                   onClick={() => {
+                    // Still visible while it leaves, but already answered.
+                    if (element?.hasAttribute('data-closed')) return;
                     action.onClick();
                     if (action.dismiss !== false) close();
                   }}

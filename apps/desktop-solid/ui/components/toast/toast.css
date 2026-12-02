@@ -39,12 +39,12 @@
 
   :where([data-vesta='toast-region'][data-placement$='start']) {
     inset-inline-start: var(--toast-margin);
-    --toast-enter-x: -16px;
+    --toast-enter-x: calc(-100% - var(--toast-margin));
   }
 
   :where([data-vesta='toast-region'][data-placement$='end']) {
     inset-inline-end: var(--toast-margin);
-    --toast-enter-x: 16px;
+    --toast-enter-x: calc(100% + var(--toast-margin));
   }
 
   :where([data-vesta='toast-region'][data-placement$='center']) {
@@ -53,11 +53,11 @@
   }
 
   :where([data-vesta='toast-region'][data-placement='top-center']) {
-    --toast-enter-y: -12px;
+    --toast-enter-y: calc(-100% - var(--toast-margin));
   }
 
   :where([data-vesta='toast-region'][data-placement='bottom-center']) {
-    --toast-enter-y: 12px;
+    --toast-enter-y: calc(100% + var(--toast-margin));
   }
 
   /* Newest toast sits closest to the screen edge. */
@@ -96,7 +96,11 @@
   }
 
   :where([data-vesta='toast'])[data-opened] {
-    animation: vesta-toast-enter var(--vesta-duration-slow) var(--vesta-ease-out);
+    animation: vesta-toast-enter var(--vesta-duration-toast) var(--vesta-ease-enter);
+  }
+
+  :where([data-vesta='toast'])[data-closed] {
+    animation: vesta-toast-exit calc(var(--vesta-duration-fast) * 2) var(--vesta-ease-out) forwards;
   }
 
   :where([data-vesta='toast'])[data-swipe='move'] {
@@ -199,7 +203,14 @@
   @keyframes vesta-toast-enter {
     from {
       opacity: 0;
-      transform: translate(var(--toast-enter-x), var(--toast-enter-y)) scale(0.98);
+      transform: translate(var(--toast-enter-x), var(--toast-enter-y));
+    }
+  }
+
+  @keyframes vesta-toast-exit {
+    to {
+      opacity: 0;
+      transform: translate(calc(var(--toast-enter-x) * 0.25), calc(var(--toast-enter-y) * 0.25));
     }
   }
 
@@ -211,8 +222,8 @@
     to {
       opacity: 0;
       transform: translate(
-        calc(var(--kb-toast-swipe-end-x, 0px) + var(--toast-enter-x) * 4),
-        calc(var(--kb-toast-swipe-end-y, 0px) + var(--toast-enter-y) * 4)
+        calc(var(--kb-toast-swipe-end-x, 0px) + var(--toast-enter-x)),
+        calc(var(--kb-toast-swipe-end-y, 0px) + var(--toast-enter-y))
       );
     }
   }

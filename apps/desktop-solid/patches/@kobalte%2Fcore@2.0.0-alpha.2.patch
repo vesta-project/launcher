@@ -242,6 +242,56 @@ index 7ef6a17..b020c19 100644
 @@ -316 +316 @@ function SelectBase(props) {
 -	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
 +	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/toast/BZZ7jdbA.jsx b/dist/toast/BZZ7jdbA.jsx
+index 17a1a82..31f6aa8 100644
+--- a/dist/toast/BZZ7jdbA.jsx
++++ b/dist/toast/BZZ7jdbA.jsx
+@@ -8 +8 @@ import { For, Show, createContext, createEffect, createMemo, createSignal, creat
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -165,10 +165 @@ function dismiss$1(id) {
+-		if (index !== -1) {
+-			const t = s.toasts[index];
+-			s.toasts[index] = {
+-				id: t.id,
+-				dismiss: true,
+-				update: t.update,
+-				toastComponent: t.toastComponent,
+-				region: t.region
+-			};
+-		}
++		if (index !== -1) s.toasts[index].dismiss = true;
+@@ -216 +207 @@ function ToastRegion(props) {
+-	const toasts = createMemo(() => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && toast.dismiss === false).slice(0, mergedProps.limit));
++	const toasts = createMemo((shown) => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && (toast.dismiss === false || shown?.some((item) => item.id === toast.id))).slice(0, mergedProps.limit));
+@@ -262 +253 @@ function ToastRoot(props) {
+-	const { isMounted: present } = createPresence(() => isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: present } = createOverlayPresence(() => isOpen() || void 0, _ref);
+diff --git a/dist/toast/skZ8IBBY.js b/dist/toast/skZ8IBBY.js
+index 2fdadfc..7801046 100644
+--- a/dist/toast/skZ8IBBY.js
++++ b/dist/toast/skZ8IBBY.js
+@@ -9 +9 @@ import { For, Show, createContext, createEffect, createMemo, createSignal, creat
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -195,10 +195 @@ function dismiss$1(id) {
+-		if (index !== -1) {
+-			const t = s.toasts[index];
+-			s.toasts[index] = {
+-				id: t.id,
+-				dismiss: true,
+-				update: t.update,
+-				toastComponent: t.toastComponent,
+-				region: t.region
+-			};
+-		}
++		if (index !== -1) s.toasts[index].dismiss = true;
+@@ -246 +237 @@ function ToastRegion(props) {
+-	const toasts = createMemo(() => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && toast.dismiss === false).slice(0, mergedProps.limit));
++	const toasts = createMemo((shown) => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && (toast.dismiss === false || shown?.some((item) => item.id === toast.id))).slice(0, mergedProps.limit));
+@@ -304 +295 @@ function ToastRoot(props) {
+-	const { isMounted: present } = createPresence(() => isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: present } = createOverlayPresence(() => isOpen() || void 0, _ref);
 diff --git a/dist/tooltip/BJQoE0tj.jsx b/dist/tooltip/BJQoE0tj.jsx
 index de57d2d..9a17ba1 100644
 --- a/dist/tooltip/BJQoE0tj.jsx
