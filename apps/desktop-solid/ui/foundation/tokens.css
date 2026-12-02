@@ -79,12 +79,25 @@
     --vesta-state-soft: 14%;
     --vesta-opacity-disabled: 0.45;
 
-    /* Motion. */
-    --vesta-duration-fast: 90ms;
-    --vesta-duration-normal: 160ms;
-    --vesta-duration-slow: 240ms;
-    --vesta-ease-standard: cubic-bezier(0.2, 0, 0, 1);
-    --vesta-ease-out: cubic-bezier(0, 0, 0.2, 1);
+    /* Classic motion defaults. Theme templates set the inputs in theme.generated. */
+    --vesta-motion-speed: 1;
+    --vesta-duration-press: calc(120ms * var(--vesta-motion-speed));
+    --vesta-duration-fast: calc(100ms * var(--vesta-motion-speed));
+    --vesta-duration-normal: calc(180ms * var(--vesta-motion-speed));
+    --vesta-duration-slow: calc(240ms * var(--vesta-motion-speed));
+    --vesta-duration-toast: calc(360ms * var(--vesta-motion-speed));
+    --vesta-duration-page: calc(340ms * var(--vesta-motion-speed));
+    --vesta-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --vesta-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --vesta-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+    --vesta-ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    --vesta-ease-standard: ease;
+    --vesta-ease-enter: var(--vesta-ease-out);
+    --vesta-motion-distance: 6px;
+    --vesta-motion-enter-scale: 0.96;
+    --vesta-motion-press-scale: 0.97;
+    --vesta-motion-stagger: 40ms;
+    --vesta-motion-lift: 2px;
 
     /* Layering. */
     --vesta-z-dropdown: 1000;
@@ -247,9 +260,18 @@
 
   @media (prefers-reduced-motion: reduce) {
     :where(:root) {
+      --vesta-duration-press: 0ms;
       --vesta-duration-fast: 0ms;
-      --vesta-duration-normal: 0ms;
-      --vesta-duration-slow: 0ms;
+      --vesta-duration-normal: 140ms;
+      --vesta-duration-slow: 160ms;
+      --vesta-duration-toast: 200ms;
+      --vesta-duration-page: 0ms;
+      --vesta-ease-enter: ease;
+      --vesta-motion-distance: 0px;
+      --vesta-motion-enter-scale: 1;
+      --vesta-motion-press-scale: 1;
+      --vesta-motion-stagger: 0ms;
+      --vesta-motion-lift: 0px;
     }
   }
 }

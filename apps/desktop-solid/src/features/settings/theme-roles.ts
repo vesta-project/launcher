@@ -1,3 +1,4 @@
+import type { MotionSpec } from './motion-model';
 import { clampContrast, composite, fromOklch, fullHex, mix, onColor, toOklch } from './theme-colors';
 import { adaptBackground, backdropColors, backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
 import type { ThemePalette } from './theme-palette';
@@ -149,6 +150,8 @@ export interface ThemeRecipe {
   fonts?: { ui: 'system' | 'tahoma' };
   /** A hand-made background behind the frame (theme-gradient.ts). A variant's own one wins. */
   background?: ThemeBackground;
+  /** Motion is shared across light and dark. */
+  motion?: MotionSpec;
   /** How see-through pages are, 0 to 100. Unset keeps the finish's own share (README). */
   translucency?: number;
   /** Grain on the frame, 0 to 100. */

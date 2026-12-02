@@ -91,7 +91,9 @@ test('OS and app motion preferences combine reactively, including a live OS chan
       runtime.setOS(true); await tick();
       expect(owner.effective()).toBe(true);
       expect(runtime.snapshot()).toMatchObject({ reduced: true, pointers: 0 });
-      runtime.setApp(true); runtime.setOS(false); await tick();
+      runtime.setApp(true); await tick();
+      expect(runtime.snapshot()).toMatchObject({ reduced: true, subscriptions: 1, pointers: 0 });
+      runtime.setOS(false); await tick();
       expect(owner.effective()).toBe(true);
       runtime.setApp(false); await tick();
       expect(owner.effective()).toBe(false);

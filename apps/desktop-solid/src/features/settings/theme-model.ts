@@ -1,3 +1,4 @@
+import { motionTokens, resolveMotion, type MotionTemplate } from './motion-model';
 import { clampContrast, fromOklch, fullHex, toOklch } from './theme-colors';
 import {
   frameFieldShare, frameLook, frameTokens, resolveThemeRecipe, solidFrame, themeModes,
@@ -81,6 +82,8 @@ export type ThemeValues = {
 export interface ThemeDefinition {
   id: string;
   name: string;
+  /** Unset uses Classic. */
+  motion?: MotionTemplate;
   /** null = the theme has no accent hue (Mono); a number is the default hue. */
   hue: number | null;
   /** Show the hue slider. */
@@ -185,6 +188,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // A tidy workbench: one flat sheet from edge to edge, every part drawn in a fine hairline.
     // The sidebar is painted like the page under a solid titlebar, with no frame round the page.
     id: "slate",
+    motion: "brisk",
     name: "Slate",
     hue: 220,
     hueAdjustable: true,
@@ -204,6 +208,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
   {
     // Ink on paper: no colour, square corners and bold ruled lines round a light page.
     id: "mono",
+    motion: "brisk",
     name: "Mono",
     hue: null,
     hueAdjustable: false,
@@ -226,6 +231,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // Northern lights behind clear glass: a vivid sky fills a wide see-through frame and shows
     // through a faint titlebar, with a light, airy page floating in it.
     id: "aurora",
+    motion: "drift",
     name: "Aurora",
     hue: 285,
     hueAdjustable: false,
@@ -255,6 +261,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // Soft and pillowy: milky frosted panels with moulded edges in a wide misty frame, on
     // mid-tone surfaces rather than near black.
     id: "haze",
+    motion: "drift",
     name: "Haze",
     hue: 235,
     hueAdjustable: true,
@@ -283,6 +290,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // Candy-bright and chunky: thick outlines, hard drop shadows and round corners on a
     // tinted light page.
     id: "sorbet",
+    motion: "spring",
     name: "Sorbet",
     hue: 330,
     hueAdjustable: true,
@@ -317,6 +325,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
   },
   {
     id: "legacy",
+    motion: "drift",
     name: "Legacy Vesta",
     hue: 187,
     hueAdjustable: false,
@@ -353,6 +362,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // buttons and a grass-green play action. No gutter: the page runs to the window edge beside
     // a clear sidebar, and a green titlebar ending in grass fades in at the account tile.
     id: "turf",
+    motion: "brisk",
     name: "Turf",
     hue: 142,
     hueAdjustable: false,
@@ -718,6 +728,7 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
     "--vesta-pack-edge": def.packEdge === false ? "0" : "1",
+    ...motionTokens(resolveMotion(undefined, own.motion)),
     ...fineTuneTokens(theme, def),
     ...frameTokens(look, look.library ? "transparent" : frameEdge),
     ...(look.library ? {
@@ -795,11 +806,12 @@ export function resolveRecipe(recipe: ThemeRecipe, scheme: Scheme = themeModes(r
       own: ownFrame(definition),
     } : {}),
   });
+  const tokens = resolveThemeTokens(values, recipe.base ? colors["--vesta-theme-background"] ?? "none" : undefined);
+  if (recipe.motion) Object.assign(tokens, motionTokens(resolveMotion(recipe.motion, definition.motion)));
   if (!recipe.base) {
-    const tokens = { ...resolveThemeTokens(values), ...colors };
-    return { roles, tokens: translucent ? tokens : { ...tokens, "--vesta-theme-overlay-opacity": "100%" } };
+    if (!translucent) tokens["--vesta-theme-overlay-opacity"] = "100%";
+    return { roles, tokens: { ...tokens, ...colors } };
   }
-  const tokens = resolveThemeTokens(values, colors["--vesta-theme-background"] ?? "none");
   for (const key of baseColors) tokens[`--vesta-color-${key}`] = colors[`--vesta-color-${key}`]!;
   for (const [tone, text] of Object.entries(statusText))
     tokens[`--vesta-color-${tone}-text`] = clampContrast(fromOklch(text[mode]), 4.5, colors["--vesta-color-surface"]!, roles.raised);
