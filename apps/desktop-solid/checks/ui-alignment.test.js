@@ -25,6 +25,41 @@ test('button variants share border-box height and sizes select control tokens', 
   }
 });
 
+test('press feedback scales enabled controls on pointer press', () => {
+  const button = rule(css, ":where([data-vesta='button'])");
+  expect(button).toContain('transform var(--vesta-duration-press) var(--vesta-ease-out)');
+  expect(rule(css, ":not(:disabled, [data-disabled], :focus-visible):active"))
+    .toContain('transform: scale(var(--vesta-motion-press-scale))');
+  const rail = read('src/app/rail.css');
+  expect(rule(rail, '[data-vesta="rail-pin"]):where(:active:not(:focus-visible))'))
+    .toContain('transform: scale(var(--vesta-motion-press-scale))');
+});
+
+test('overlays enter on template curves and exit on the fast non-spring curve', () => {
+  const overlay = read('ui/components/overlay/overlay.css');
+  expect(rule(overlay, "[data-vesta='tooltip'])[data-expanded]"))
+    .toContain('var(--vesta-duration-normal) var(--vesta-ease-enter)');
+  expect(rule(overlay, "[data-vesta='dialog'])[data-expanded]"))
+    .toContain('vesta-dialog-enter var(--vesta-duration-slow) var(--vesta-ease-enter)');
+  expect(rule(overlay, "[data-vesta='toast'])[data-closed]"))
+    .toContain('var(--vesta-duration-fast) var(--vesta-ease-out)');
+  expect(rule(overlay, '@keyframes vesta-dialog-enter'))
+    .toContain('translateY(var(--vesta-motion-distance)) scale(var(--vesta-motion-enter-scale))');
+});
+
+test('activity and inbox rows animate only when marked at insertion', () => {
+  const activity = read('src/app/status/activity-panel.css');
+  const inbox = read('src/app/status/titlebar-status.css');
+  for (const [source, row] of [
+    [activity, ":where([data-vesta='activity-row'])"],
+    [activity, ":where([data-vesta='activity-recent-row'])"],
+    [inbox, ':where([data-vesta="inbox-row"])'],
+  ]) {
+    expect(rule(source, row)).not.toContain('animation:');
+    expect(source).toMatch(/\[data-enter\]\s*\{\s*animation: activity-row-in/);
+  }
+});
+
 // Trimmed labels used to lose their descenders: `overflow: hidden` clips both axes, and a
 // fixed block-size leaves no room for the line box. Clip across, grow down.
 const trimmed = {

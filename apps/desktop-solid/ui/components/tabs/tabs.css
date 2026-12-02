@@ -82,9 +82,7 @@
     border-radius: var(--vesta-radius-full);
     background: var(--tabs-indicator-color);
     pointer-events: none;
-    transition-property: transform, inline-size, block-size;
-    transition-duration: var(--vesta-duration-normal);
-    transition-timing-function: var(--vesta-ease-standard);
+    transition: transform var(--vesta-duration-normal) var(--vesta-ease-out);
   }
 
   :where([data-vesta='tab-indicator'][data-orientation='vertical']) {
@@ -94,8 +92,8 @@
     block-size: auto;
   }
 
-  /* Skip the slide while the selected tab itself is resizing. */
-  :where([data-vesta='tab-indicator'][data-resizing='true']) {
+  /* Snap on resize and during keyboard tab navigation. */
+  :where([data-vesta='tab-indicator'][data-resizing='true'], [data-vesta='tab-list']:has([data-vesta='tab']:focus-visible) > [data-vesta='tab-indicator']) {
     transition-duration: 0ms;
   }
 

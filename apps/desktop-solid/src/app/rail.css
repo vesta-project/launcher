@@ -148,7 +148,8 @@
     color: var(--vesta-color-text-muted);
     transition:
       background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
-      color var(--vesta-duration-fast) var(--vesta-ease-standard);
+      color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-press) var(--vesta-ease-out);
   }
 
   :where([data-vesta="rail-button"]:hover) {
@@ -169,7 +170,7 @@
     background: color-mix(in oklab, var(--vesta-color-selected, var(--rail-button-active-bg)), var(--vesta-color-text) 6%);
   }
 
-  /* Pinned instances: art thumbnails. Hover and current page show a ring; nothing scales. */
+  /* Pinned instances: art thumbnails. Hover and current page show a ring. */
   :where([data-vesta="rail-pinned"]) {
     display: flex;
     flex-direction: column;
@@ -210,8 +211,13 @@
     background: var(--vesta-color-fill);
     background-clip: padding-box;
     background-origin: padding-box;
-    transition: border-color var(--vesta-duration-fast)
-      var(--vesta-ease-standard);
+    transition:
+      border-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-press) var(--vesta-ease-out);
+  }
+
+  :where([data-vesta="rail-button"], [data-vesta="rail-pin"]):where(:active:not(:focus-visible)) {
+    transform: scale(var(--vesta-motion-press-scale));
   }
 
   :where([data-vesta="rail-pin-image"]) {

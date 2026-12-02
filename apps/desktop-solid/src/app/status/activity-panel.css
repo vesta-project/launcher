@@ -66,7 +66,6 @@
     align-items: center;
     gap: 5px 10px;
     padding: 9px 12px 10px;
-    animation: activity-row-in var(--vesta-duration-slow) var(--vesta-ease-out);
     transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
   }
 
@@ -211,7 +210,6 @@
     padding: 3px 12px;
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
-    animation: activity-row-in var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   :where([data-vesta='activity-recent-row']) > :where([data-vesta='activity-icon']) {
@@ -301,10 +299,14 @@
     color: var(--vesta-color-text);
   }
 
+  :where([data-vesta='activity-row'], [data-vesta='activity-recent-row'])[data-enter] {
+    animation: activity-row-in var(--vesta-duration-slow) var(--vesta-ease-out);
+  }
+
   @keyframes activity-row-in {
     from {
       opacity: 0;
-      transform: translateY(-3px);
+      transform: translateY(calc(var(--vesta-motion-distance) * -0.5));
     }
   }
 }

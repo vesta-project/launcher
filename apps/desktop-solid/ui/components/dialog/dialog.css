@@ -19,11 +19,11 @@
   }
 
   :where([data-vesta='dialog-backdrop'])[data-expanded] {
-    animation: vesta-fade-enter var(--vesta-duration-normal) var(--vesta-ease-out);
+    animation: vesta-fade-enter var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   :where([data-vesta='dialog-backdrop'])[data-closed] {
-    animation: vesta-fade-exit var(--vesta-duration-fast) var(--vesta-ease-standard) forwards;
+    animation: vesta-fade-exit var(--vesta-duration-fast) var(--vesta-ease-out) forwards;
   }
 
   :where([data-vesta='dialog-positioner']) {

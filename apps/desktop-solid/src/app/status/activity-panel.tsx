@@ -1,5 +1,5 @@
 import { Button, IconButton, Progress } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import {
   clearFinishedActivities,
   activities,
@@ -108,11 +108,12 @@ function RowTitle(props: { activity: Activity; text: string; onNavigate: () => v
 }
 
 /** Running or queued: title and percentage, a full-width bar, then the stage and its counter. */
-function LiveRow(props: { activity: Activity; onNavigate: () => void }) {
+function LiveRow(props: { activity: Activity; onNavigate: () => void; animateRow: () => boolean }) {
+  const enter = untrack(() => props.animateRow());
   const value = () => activityProgress(props.activity);
   const queued = () => props.activity.state === 'queued';
   return (
-    <li data-vesta="activity-row" data-state={props.activity.state}>
+    <li data-vesta="activity-row" data-enter={enter ? '' : undefined} data-state={props.activity.state}>
       <ActivityIcon activity={props.activity} size="row" />
       <div data-vesta="activity-row-line">
         <RowTitle activity={props.activity} text={props.activity.title} onNavigate={props.onNavigate} />
@@ -149,14 +150,15 @@ function LiveRow(props: { activity: Activity; onNavigate: () => void }) {
 
 /** Finished or cancelled: one quiet line in past tense, with Play only when it still applies.
  * A ready install can also be dismissed, which ends its wait in the pill. */
-function RecentRow(props: { activity: Activity; now: number; ready?: boolean; onNavigate: () => void }) {
+function RecentRow(props: { activity: Activity; now: number; ready?: boolean; onNavigate: () => void; animateRow: () => boolean }) {
+  const enter = untrack(() => props.animateRow());
   const ago = () =>
     formatRelative(new Date(props.activity.finishedAt ?? props.now).toISOString(), props.now, locale());
   const cancelled = () => props.activity.state === 'cancelled';
   const playable = () =>
     !cancelled() && props.activity.action === 'play' ? liveInstance(props.activity) : undefined;
   return (
-    <li data-vesta="activity-recent-row" data-state={props.activity.state}>
+    <li data-vesta="activity-recent-row" data-enter={enter ? '' : undefined} data-state={props.activity.state}>
       <ActivityIcon activity={props.activity} />
       <Icon name={cancelled() ? 'icons/actions/close' : 'icons/controls/check'} size={11} />
       <RowTitle
@@ -197,10 +199,11 @@ function RecentRow(props: { activity: Activity; now: number; ready?: boolean; on
 
 /** Failed: stays until dismissed, with the error, Retry when the job can run again, and a way
  * to the instance when it still exists. */
-function FailedRow(props: { activity: Activity; onNavigate: () => void }) {
+function FailedRow(props: { activity: Activity; onNavigate: () => void; animateRow: () => boolean }) {
+  const enter = untrack(() => props.animateRow());
   const route = () => routeOf(props.activity);
   return (
-    <li data-vesta="activity-row" data-state="failed">
+    <li data-vesta="activity-row" data-enter={enter ? '' : undefined} data-state="failed">
       <ActivityIcon activity={props.activity} size="row" />
       <div data-vesta="activity-row-line">
         <RowTitle activity={props.activity} text={props.activity.failTitle ?? props.activity.title} onNavigate={props.onNavigate} />
@@ -246,9 +249,10 @@ function stopPlaying(id: string) {
 }
 
 /** A game being played: its art and name (which opens the instance), and Stop. */
-function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void }) {
+function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void; animateRow: () => boolean }) {
+  const enter = untrack(() => props.animateRow());
   return (
-    <li data-vesta="activity-recent-row" data-state="playing">
+    <li data-vesta="activity-recent-row" data-enter={enter ? '' : undefined} data-state="playing">
       <PlayingArt entry={props.entry} />
       <button
         type="button"
@@ -275,7 +279,7 @@ function PlayingRow(props: { entry: PlayingEntry; onNavigate: () => void }) {
 }
 
 /** The activity panel under the status pill: games being played, then real work. */
-export function ActivityPanel(props: { onNavigate: () => void; playing: () => readonly PlayingEntry[] }) {
+export function ActivityPanel(props: { onNavigate: () => void; playing: () => readonly PlayingEntry[]; animateRow: () => boolean }) {
   // Relative times ("2 minutes ago") only need to move while the panel is open.
   const [now, setNow] = createSignal(Date.now(), { name: 'activityPanelClock' });
   onSettled(() => {
@@ -332,7 +336,7 @@ export function ActivityPanel(props: { onNavigate: () => void; playing: () => re
             <h3 data-vesta="activity-section-title">{t('activity.playing-section')}</h3>
             <ul data-vesta="activity-recent-rows">
               <For each={props.playing()} keyed={(row) => row.id}>
-                {(row) => <PlayingRow entry={row()} onNavigate={props.onNavigate} />}
+                {(row) => <PlayingRow entry={row()} onNavigate={props.onNavigate} animateRow={props.animateRow} />}
               </For>
             </ul>
           </section>
@@ -340,10 +344,10 @@ export function ActivityPanel(props: { onNavigate: () => void; playing: () => re
         <Show when={live().length || failed().length}>
           <ul data-vesta="activity-rows">
             <For each={failed()} keyed={(row) => row.id}>
-              {(row) => <FailedRow activity={row()} onNavigate={props.onNavigate} />}
+              {(row) => <FailedRow activity={row()} onNavigate={props.onNavigate} animateRow={props.animateRow} />}
             </For>
             <For each={live()} keyed={(row) => row.id}>
-              {(row) => <LiveRow activity={row()} onNavigate={props.onNavigate} />}
+              {(row) => <LiveRow activity={row()} onNavigate={props.onNavigate} animateRow={props.animateRow} />}
             </For>
           </ul>
         </Show>
@@ -352,7 +356,7 @@ export function ActivityPanel(props: { onNavigate: () => void; playing: () => re
             <h3 data-vesta="activity-section-title">{t('activity.ready-to-play')}</h3>
             <ul data-vesta="activity-recent-rows">
               <For each={readyActivities()} keyed={(row) => row.id}>
-                {(row) => <RecentRow activity={row()} now={now()} ready onNavigate={props.onNavigate} />}
+                {(row) => <RecentRow activity={row()} now={now()} ready onNavigate={props.onNavigate} animateRow={props.animateRow} />}
               </For>
             </ul>
           </section>
@@ -362,7 +366,7 @@ export function ActivityPanel(props: { onNavigate: () => void; playing: () => re
             <h3 data-vesta="activity-section-title">{t('activity.recent')}</h3>
             <ul data-vesta="activity-recent-rows">
               <For each={recent()} keyed={(row) => row.id}>
-                {(row) => <RecentRow activity={row()} now={now()} onNavigate={props.onNavigate} />}
+                {(row) => <RecentRow activity={row()} now={now()} onNavigate={props.onNavigate} animateRow={props.animateRow} />}
               </For>
             </ul>
           </section>

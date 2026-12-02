@@ -52,9 +52,11 @@
     white-space: nowrap;
     cursor: default;
     user-select: none;
-    transition-property: background-color, border-color, color;
-    transition-duration: var(--vesta-duration-fast);
-    transition-timing-function: var(--vesta-ease-standard);
+    transition:
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      border-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-press) var(--vesta-ease-out);
   }
 
   :where([data-vesta='button']:not([data-disabled])):hover {
@@ -65,6 +67,10 @@
   :where([data-vesta='button']:not([data-disabled])):active,
   :where([data-vesta='button'])[aria-expanded='true'] {
     background: var(--button-bg-active);
+  }
+
+  :where([data-vesta='button']:not(:disabled, [data-disabled], :focus-visible):active) {
+    transform: scale(var(--vesta-motion-press-scale));
   }
 
   :where([data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'])) {

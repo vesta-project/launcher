@@ -70,7 +70,11 @@
     border-radius: var(--vesta-radius-full);
     background: var(--switch-thumb-bg);
     box-shadow: var(--switch-thumb-shadow);
-    transition: transform var(--vesta-duration-normal) var(--vesta-ease-standard);
+    transition: transform var(--vesta-duration-normal) var(--vesta-ease-in-out);
+  }
+
+  :where([data-vesta='switch']:has(input:focus-visible) [data-vesta='switch-thumb']) {
+    transition-duration: 0ms;
   }
 
   :where([data-vesta='switch'][data-checked]) :where([data-vesta='switch-thumb']) {

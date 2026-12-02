@@ -6,10 +6,12 @@
  * States:  data-expanded (opening/open), data-closed (closing)
  * Knobs:   --overlay-bg, --overlay-fg, --overlay-border-color, --overlay-radius,
  *          --overlay-shadow, --overlay-padding, --overlay-backdrop (backdrop-filter,
- *          e.g. blur for translucent material themes), --overlay-enter, --overlay-exit
+ *          e.g. blur for translucent material themes), --overlay-enter (except dialogs),
+ *          --overlay-exit
  *
- * Kobalte keeps closing content mounted until its exit *animation* ends, so
- * motion uses keyframes (not transitions). Reduced motion zeroes the durations.
+ * The Kobalte presence patch keeps closing content mounted through its exit keyframes. Dialog
+ * panels leave at once, since their content is often cleared with them. Only the backdrop fades.
+ * Reduced motion uses short fades (src/styles/reduced-motion.css).
  */
 @layer ui.tokens, ui.base, ui.components;
 
@@ -40,12 +42,20 @@
     transform-origin: var(--kb-popper-content-transform-origin, var(--kb-menu-content-transform-origin, var(--kb-select-content-transform-origin, center)));
   }
 
-  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'], [data-vesta='dialog'])[data-expanded] {
-    animation: var(--overlay-enter) var(--vesta-duration-normal) var(--vesta-ease-out);
+  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'])[data-expanded] {
+    animation: var(--overlay-enter) var(--vesta-duration-normal) var(--vesta-ease-enter);
   }
 
-  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'], [data-vesta='dialog'], [data-vesta='toast'])[data-closed] {
-    animation: var(--overlay-exit) var(--vesta-duration-fast) var(--vesta-ease-standard) forwards;
+  :where([data-vesta='dialog'])[data-expanded] {
+    animation: vesta-dialog-enter var(--vesta-duration-slow) var(--vesta-ease-enter);
+  }
+
+  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'], [data-vesta='toast'])[data-closed] {
+    animation: var(--overlay-exit) var(--vesta-duration-fast) var(--vesta-ease-out) forwards;
+  }
+
+  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog'], [data-vesta='dialog-backdrop'])[data-closed] {
+    pointer-events: none;
   }
 
   /* Portals attach beside dialogs, so interactive floating content must clear
@@ -57,14 +67,21 @@
   @keyframes vesta-overlay-enter {
     from {
       opacity: 0;
-      transform: scale(0.97);
+      transform: scale(var(--vesta-motion-enter-scale));
     }
   }
 
   @keyframes vesta-overlay-exit {
     to {
       opacity: 0;
-      transform: scale(0.97);
+      transform: scale(var(--vesta-motion-enter-scale));
+    }
+  }
+
+  @keyframes vesta-dialog-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--vesta-motion-distance)) scale(var(--vesta-motion-enter-scale));
     }
   }
 
@@ -78,5 +95,12 @@
     to {
       opacity: 0;
     }
+  }
+}
+
+@layer preferences {
+  /* Keep repeated keyboard actions immediate, including in reduced-motion mode. */
+  :is([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'])[data-overlay-keyboard] {
+    animation: none !important;
   }
 }

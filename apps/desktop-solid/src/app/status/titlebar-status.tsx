@@ -1,5 +1,5 @@
 import { Button, IconButton, Popover } from '@vesta/ui';
-import { For, Match, Show, Switch, createSignal } from 'solid-js';
+import { For, Match, Show, Switch, createSignal, untrack } from 'solid-js';
 import {
   downloadUpdate,
   notificationKey,
@@ -139,7 +139,8 @@ const severityIcon: Record<HostNotification['severity'], string> = {
   error: 'icons/status/error',
 };
 
-function InboxRow(props: { row: HostNotification }) {
+function InboxRow(props: { row: HostNotification; animateRow: () => boolean }) {
+  const enter = untrack(() => props.animateRow());
   const [pendingAction, setPendingAction] = createSignal<string>();
   const [actionError, setActionError] = createSignal('');
   const runAction = async (action: NonNullable<HostNotification['actions']>[number]) => {
@@ -160,6 +161,7 @@ function InboxRow(props: { row: HostNotification }) {
   return (
     <li
       data-vesta="inbox-row"
+      data-enter={enter ? '' : undefined}
       data-severity={props.row.severity}
       data-unread={props.row.read ? undefined : ''}
     >
@@ -225,6 +227,8 @@ function InboxRow(props: { row: HostNotification }) {
  */
 export function InboxControl() {
   const [open, setOpen] = createSignal(false, { name: 'inboxOpen' });
+  let openedAt = 0;
+  const animateRow = () => open() && performance.now() - openedAt > 120;
   const unread = () => notifications.unreadCount();
   const readAll = () => {
     for (const row of notifications.list())
@@ -237,6 +241,7 @@ export function InboxControl() {
     setOpen(false);
   };
   const toggle = (next: boolean) => {
+    if (next) openedAt = performance.now();
     setOpen(next);
     if (next) readAll();
   };
@@ -276,7 +281,7 @@ export function InboxControl() {
             >
               <ul data-vesta="inbox-rows">
                 <For each={notifications.list()} keyed={(row) => notificationKey(row)}>
-                  {(row) => <InboxRow row={row()} />}
+                  {(row) => <InboxRow row={row()} animateRow={animateRow} />}
                 </For>
               </ul>
             </Show>

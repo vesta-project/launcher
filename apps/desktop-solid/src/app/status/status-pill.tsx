@@ -174,6 +174,8 @@ export function StatusPill() {
   let content: HTMLDivElement | undefined;
   let measured = 0;
   const [open, setOpen] = createSignal(false, { name: 'activityPanelOpen' });
+  let openedAt = 0;
+  const animateRow = () => open() && performance.now() - openedAt > 120;
 
   // The tour acts out an install while it points at the pill, so the step shows something
   // instead of an empty dot. Real work always wins; the stand-in never reaches the store.
@@ -305,6 +307,7 @@ export function StatusPill() {
   createEffect(() => collapsed(), (isCollapsed) => fit(isCollapsed));
 
   const changeOpen = (value: boolean) => {
+    if (value) openedAt = performance.now();
     setOpen(value);
     // Opening the panel acknowledges every failure it shows (it lists all of them).
     if (value) markSeen();
@@ -351,7 +354,7 @@ export function StatusPill() {
               </button>
             )}
           >
-            <ActivityPanel onNavigate={() => setOpen(false)} playing={playing} />
+            <ActivityPanel onNavigate={() => setOpen(false)} playing={playing} animateRow={animateRow} />
           </Popover>
           <Show when={play()}>
             {(activity) => (
