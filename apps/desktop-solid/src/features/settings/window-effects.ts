@@ -18,6 +18,9 @@ const reducedTransparencyQuery =
     : undefined;
 const [reducedTransparency, setReducedTransparency] = createSignal(reducedTransparencyQuery?.matches ?? false);
 
+/** The system has transparency off, so the window stays solid whatever effect is chosen. */
+export const systemReducedTransparency = reducedTransparency;
+
 /** Longest the window waits for the first native effect before it is shown anyway. */
 const FIRST_EFFECT_TIMEOUT_MS = 600;
 

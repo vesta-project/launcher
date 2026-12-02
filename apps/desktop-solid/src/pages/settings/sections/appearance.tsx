@@ -10,7 +10,7 @@ import { Icon } from '../../../components/icon';
 import { fileDragActive, useNativeDropZone } from '../../../features/file-drop/zone';
 import {
   appearanceSnapshot, authorThemePreview, authorThemesAvailable, duplicateTheme, exportTheme,
-  importDroppedThemes, importVSCodeThemeChoice, makeThemeOwn, paintTheme, pickAuthorTheme, removeAuthorTheme, renameAuthorTheme,
+  importDroppedThemes, importVSCodeThemeChoice, keepThemePreview, makeThemeOwn, paintTheme, pickAuthorTheme, removeAuthorTheme, renameAuthorTheme,
   selectTheme, setThemeDraft, showThemeNow, shownAppearance, themeDraft, themeFileExtensions, tweakAuthorTheme, type ThemePackageChoices,
 } from '../../../features/settings/author-themes';
 import { builtinValues, customThemes, type AuthorTheme } from '../../../features/settings/author-theme-model';
@@ -27,7 +27,7 @@ import { lightColor, mixes, mixHues, paletteColors, type ThemePalette } from '..
 import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, offeredSettings, type ThemeTweaks } from '../../../features/settings/theme-tweaks';
 import { recipeFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
-import { supportedWindowEffects } from '../../../features/settings/window-effects';
+import { supportedWindowEffects, systemReducedTransparency } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
 import { hueTrack } from '../../../features/settings/theme-gradient';
 import { SettingsSection, SettingRow } from '../../../components/setting-row';
@@ -79,6 +79,7 @@ const controlLabels: Record<ControlKey, string> = {
   sidebar: 'prefs.appearance.frame-sidebar',
   titlebar: 'prefs.appearance.frame-titlebar',
   joint: 'prefs.appearance.frame-joint',
+  library: 'prefs.appearance.frame-library',
   frameInset: 'prefs.appearance.frame-inset',
   finish: 'prefs.appearance.finish',
   translucency: 'prefs.appearance.translucency',
@@ -95,18 +96,11 @@ const paints: readonly Paint[] = ['frame', 'paper', 'ink', 'accent'];
 const finishes = ['glass', 'frosted', 'flat'] as const;
 const cornerChoices = ['square', 'soft', 'round'] as const;
 const bevels = ['flat', 'soft', 'classic', 'pixel'] as const;
-/** Named frame strengths (sidebar, titlebar). Library only is a choice of its own. */
-const frameChoices = {
-  solid: [100, 100],
-  soft: [55, 55],
-  titlebar: [15, 100],
-  sidebar: [100, 0],
-  open: [0, 0],
-} as const;
-const frameName = (look: FrameLook) => (look.library ? 'library'
-  : Object.entries(frameChoices).find(([, [sidebar, titlebar]]) => sidebar === look.sidebar && titlebar === look.titlebar
-    // A clean edge between equal bars is nobody's preset.
-    && (sidebar !== titlebar || look.joint === 'blend'))?.[0] ?? 'custom');
+/** Named frames, by the strength of both bars. Anything else, or a clean edge, is Custom. */
+const frameChoices = { solid: 100, open: 0 } as const;
+const frameNames = ['solid', 'open', 'custom'] as const;
+const frameName = (look: FrameLook) => Object.entries(frameChoices)
+  .find(([, strength]) => strength === look.sidebar && strength === look.titlebar && look.joint === 'blend')?.[0] ?? 'custom';
 const joints = ['blend', 'clean'] as const;
 const textures = ['none', 'grain', 'tiles'] as const;
 
@@ -200,21 +194,21 @@ function shownValues(): ThemeValues {
   return shown && shown.selected !== themeConfigSelection() ? shown.builtIn : themeFromSettings();
 }
 
-/** A theme's look in its own default mode, for the shelf. The applied theme shows live values. */
+/** A theme's look in the launcher's colour mode, or its only one, for the shelf. The applied theme shows live values. */
 function previewOf(theme: ShelfTheme, live: boolean): Preview {
   const entry = theme.entry;
   if (entry?.recipe) {
     const recipe = applyTweaks(entry.recipe, entry.tweaks);
-    const { defaultMode } = themeModes(recipe);
-    return { tokens: previewTokens(recipeTokens(recipe, defaultMode)), scheme: defaultMode, material: recipe.finish ?? 'glass', neutral: false, pack: recipe.stylePack };
+    const { modes } = themeModes(recipe);
+    const scheme = modes === 'both' ? preferredScheme() : modes;
+    return { tokens: previewTokens(recipeTokens(recipe, scheme)), scheme, material: recipe.finish ?? 'glass', neutral: false, pack: recipe.stylePack };
   }
   const base = entry?.base && applyBaseTweaks(entry.base, entry.tweaks, themeDefinition(entry.base.id).locks);
   const values = lockedValues(live && tunable(entry) ? shownValues() : base ?? builtinValues(appearanceSnapshot(), theme.id));
-  const preset = themePresets.find((item) => item.id === theme.id);
   const definition = themeDefinition(values.id);
   return {
     tokens: previewTokens(resolveThemeTokens(values)),
-    scheme: preset?.defaultMode ?? (values.mode === 'light' ? 'light' : 'dark'),
+    scheme: entry?.css && values.mode !== 'system' ? (values.mode === 'light' ? 'light' : 'dark') : preferredScheme(),
     material: values.material,
     neutral: definition.accentChroma.dark === 0,
     pack: definition.stylePack,
@@ -295,15 +289,20 @@ const report = (error: unknown) =>
   toast.show({ tone: 'danger', title: t('prefs.appearance.theme-operation-failed'), description: String(error) });
 
 /**
- * The shelf: every theme as an equal tile in its own default mode, then a drop tile. Choosing a
+ * The shelf: every theme as an equal tile in the launcher's colour mode. Choosing a
  * tile applies it with an Undo toast. The welcome flow shows the built-ins only, without menus.
  */
+/** The theme being renamed, from its tile's menu or the button beside its name. */
+const [renaming, setRenaming] = createSignal<ShelfTheme | undefined>(undefined, { name: 'themeRename' });
+const [name, setName] = createSignal('', { name: 'themeRenameValue' });
+const startRename = (theme: ShelfTheme) => {
+  setName(theme.name);
+  setRenaming(theme);
+};
+
 export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; busy?: boolean }) {
-  const [renaming, setRenaming] = createSignal<ShelfTheme | undefined>(undefined, { name: 'themeRename' });
-  const [name, setName] = createSignal('', { name: 'themeRenameValue' });
   const [choosing, setChoosing] = createSignal(false, { name: 'themeChoosing' });
   const blocked = () => choosing() || !!props.busy;
-  const shelfActionsBlocked = () => blocked() || !!authorThemePreview();
   // Keep tiles enabled while a choice saves so the next pick can queue.
   const locked = () => !!props.busy;
   const themes = createMemo(() => shelfThemes(props.builtInOnly || !authorThemesAvailable), { name: 'shelfThemes' });
@@ -345,12 +344,13 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
       if (next) void choose(next);
     }
   };
-  const act = (operation: () => Promise<unknown>) => () => void operation().catch(report);
+  const act = (operation: () => Promise<unknown>) => () => void keepThemePreview().then(operation).catch(report);
   const saveName = async () => {
     const entry = renaming();
     const next = name().trim();
     if (!entry || !next) return;
     try {
+      await keepThemePreview();
       await renameAuthorTheme(entry.id, next);
       setRenaming(undefined);
     } catch (reason) { report(reason); }
@@ -358,14 +358,14 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
 
   const items = (theme: ShelfTheme, Item: typeof MenuItem | typeof ContextMenuItem, Separator: typeof MenuSeparator) => (
     <>
-      <Show when={theme.source === 'remix'}>
-        <Item disabled={shelfActionsBlocked()} onSelect={() => { setName(theme.name); setRenaming(theme); }}>{t('prefs.appearance.rename-theme')}</Item>
+      <Show when={theme.source !== 'builtin'}>
+        <Item disabled={blocked()} onSelect={() => startRename(theme)}>{t('prefs.appearance.rename-theme')}</Item>
       </Show>
-      <Item disabled={shelfActionsBlocked()} onSelect={act(() => duplicateTheme(theme.id))}>{t('prefs.appearance.duplicate-theme')}</Item>
-      <Item disabled={shelfActionsBlocked()} onSelect={act(() => exportTheme(theme.id))}>{t('prefs.appearance.export-theme')}</Item>
+      <Item disabled={blocked()} onSelect={act(() => duplicateTheme(theme.id))}>{t('prefs.appearance.duplicate-theme')}</Item>
+      <Item disabled={blocked()} onSelect={act(() => exportTheme(theme.id))}>{t('prefs.appearance.export-theme')}</Item>
       <Show when={theme.source !== 'builtin'}>
         <Separator />
-        <Item tone="danger" disabled={shelfActionsBlocked()} onSelect={act(() => removeAuthorTheme(theme.id))}>{t('prefs.appearance.remove-theme')}</Item>
+        <Item tone="danger" disabled={blocked()} onSelect={act(() => removeAuthorTheme(theme.id))}>{t('prefs.appearance.remove-theme')}</Item>
       </Show>
     </>
   );
@@ -463,9 +463,9 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
 }
 
 /** One control: a settings row with its label on the left, the control and its value on the right. */
-function Knob(props: { label: string; value?: string; children: JSX.Element }) {
+function Knob(props: { label: string; value?: string; warning?: string; children: JSX.Element }) {
   return (
-    <SettingRow label={props.label}>
+    <SettingRow label={props.label} description={props.warning} tone={props.warning ? 'warning' : undefined}>
       <div data-vesta="appearance-knob">
         {props.children}
         <Show when={props.value}><output>{props.value}</output></Show>
@@ -474,11 +474,14 @@ function Knob(props: { label: string; value?: string; children: JSX.Element }) {
   );
 }
 
+/** A frame's controls, in order. The strengths and their joint belong to Custom. */
+const frameKeys: ControlKey[] = ['rail', 'sidebar', 'titlebar', 'joint', 'library'];
+
 const tabs = ['colour', 'frame', 'pages', 'details'] as const;
 type TabName = (typeof tabs)[number];
 
 /** Every control the page has. Themes offer some of them; a custom theme's tabs hold the rest. */
-type ControlKey = SettingKey | 'mainColour' | 'colourful' | 'sidebar' | 'titlebar' | 'joint';
+type ControlKey = SettingKey | 'mainColour' | 'colourful' | 'sidebar' | 'titlebar' | 'joint' | 'library';
 
 export function AppearanceSettings(props: { dropElement: () => HTMLElement | undefined }) {
   let disposed = false;
@@ -543,7 +546,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     { name: 'appearancePaintBase', lazy: true },
   );
   const colours = () => coloursOf(paintBase(), scheme());
-  const canPaint = () => authorThemesAvailable && !authorThemePreview() && !busy();
+  const canPaint = () => authorThemesAvailable && !busy();
 
   /** Live while dragging (the whole launcher shows it). The commit saves, then the draft goes. */
   const settleDraft = (part: 'recipe' | 'tweaks', value: unknown) => {
@@ -558,11 +561,13 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   };
   let chain: Promise<unknown> = Promise.resolve();
   const edit = (change: (recipe: ThemeRecipe) => ThemeRecipe, commit = true) => {
+    void keepThemePreview();
     const { id } = untrack(current);
     const next = change(untrack(paintBase));
     setThemeDraft({ ...draftOf(id), recipe: next });
     if (!commit) return;
     chain = chain
+      .then(keepThemePreview)
       .then(() => drainSettings())
       .then(() => paintTheme(id, next))
       .catch(report)
@@ -583,11 +588,13 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       if (field) write(field, value, commit);
       return;
     }
+    void keepThemePreview();
     const { id } = untrack(current);
     const next = cleanTweaks({ ...untrack(tweaks), [key]: value }, untrack(locks));
     setThemeDraft({ ...draftOf(id), tweaks: next });
     if (!commit) return;
     chain = chain
+      .then(keepThemePreview)
       .then(() => drainSettings())
       .then(() => tweakAuthorTheme(id, next))
       .catch(report)
@@ -602,7 +609,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     title.focus({ preventScroll: true });
   };
   /** Reset also clears values saved when the theme still offered them. */
-  const canReset = () => !authorThemePreview() && (current().source === 'builtin' ? themeChanged(values()) : hasTweaks(tweaks()));
+  const canReset = () => (current().source === 'builtin' ? themeChanged(values()) : hasTweaks(tweaks()));
   const reset = () => {
     const undoable = (undo: () => unknown) => toast.show({
       title: t('prefs.appearance.tuning-reset', { name: untrack(current).name }),
@@ -614,6 +621,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       const { id } = untrack(current);
       const previous = untrack(tweaks);
       chain = chain
+        .then(keepThemePreview)
         .then(() => drainSettings())
         .then(() => tweakAuthorTheme(id, undefined))
         .then(() => undoable(() => tweakAuthorTheme(id, previous)))
@@ -633,6 +641,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     if (busy()) return;
     setBusy(true);
     try {
+      await keepThemePreview();
       await drainSettings();
       await makeThemeOwn(untrack(current).id);
       await refreshConfig(true);
@@ -676,20 +685,26 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     const { sidebar, titlebar } = untrack(frame);
     setTweak('rail', { sidebar, titlebar, ...(joint ? { joint } : {}), ...bars } satisfies FrameBars, commit);
   };
-  const pickFrame = (name: string) => {
-    if (name === 'library') setTweak('rail', 'content');
-    else if (name in frameChoices) {
-      const [sidebar, titlebar] = frameChoices[name as keyof typeof frameChoices];
-      // A named frame with equal bars is one bar.
-      setFrame({ sidebar, titlebar, ...(sidebar === titlebar ? { joint: 'blend' as const } : {}) });
-    }
+  /** Custom stays chosen while its strengths pass through a named frame. */
+  const [customFrame, setCustomFrame] = createSignal<string | undefined>(undefined, { name: 'appearanceCustomFrame' });
+  const shownFrame = () => (customFrame() === current().id ? 'custom' : frameName(frame()));
+  const tuneFrame = (bars: FrameBars, commit = true) => {
+    setCustomFrame(untrack(current).id);
+    setFrame(bars, commit);
   };
-  const frameOptions = () => [
-    ...Object.keys(frameChoices),
-    ...(frameHasBackground() ? ['library'] : []),
-    ...(frameName(frame()) === 'custom' || (frame().library && !frameHasBackground()) ? [frameName(frame())] : []),
-  ].map((value) => ({ value, label: t(`prefs.appearance.frame-${value}` as never) }));
-  const tuneOff = () => !!authorThemePreview() || (!inPlace() && !canPaint());
+  const pickFrame = (name: string) => {
+    if (name === 'custom') return setCustomFrame(untrack(current).id);
+    setCustomFrame(undefined);
+    const strength = frameChoices[name as keyof typeof frameChoices];
+    setFrame({ sidebar: strength, titlebar: strength, joint: 'blend' });
+  };
+  let frameBeforeLibrary: FrameBars | undefined;
+  const setLibrary = (on: boolean) => {
+    const { library, sidebar, titlebar, joint } = untrack(frame);
+    if (on && !library) frameBeforeLibrary = { sidebar, titlebar, joint };
+    setTweak('rail', on ? 'content' : frameBeforeLibrary ?? 'solid');
+  };
+  const tuneOff = () => !inPlace() && !canPaint();
 
   const label = (key: ControlKey): string => t(((inPlace() && definition().labels?.[key as SettingKey]) || controlLabels[key]) as never);
   const Range = (own: { name: ControlKey; max: number; step?: number; unit: string; value: number; track?: string; set: (value: number, commit: boolean) => void }) => (
@@ -762,14 +777,15 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         set={(next) => write('theme_variant', next)}
       />
     ),
-    rail: () => (
-      <Knob label={label('rail')}>
-        <Select size="sm" class="appearance-select" aria-label={label('rail')} disabled={tuneOff()} value={frameName(frame())} onChange={pickFrame} options={frameOptions()} />
+    rail: () => <Choice name="rail" value={shownFrame()} options={named('frame', frameNames)} set={pickFrame} />,
+    library: () => (
+      <Knob label={label('library')}>
+        <Switch size="sm" aria-label={label('library')} disabled={tuneOff()} checked={frame().library} onChange={setLibrary} />
       </Knob>
     ),
-    sidebar: () => <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => setFrame({ sidebar: next }, commit)} />,
-    titlebar: () => <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => setFrame({ titlebar: next }, commit)} />,
-    joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => setFrame({ joint: next as Joint })} />,
+    sidebar: () => <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />,
+    titlebar: () => <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />,
+    joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => tuneFrame({ joint: next as Joint })} />,
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
     translucency: () => <Range name="translucency" max={100} unit="%" value={tuned()?.translucency ?? recipe()?.translucency ?? (finish() === 'frosted' ? 90 : 100)} set={(next, commit) => setTweak('translucency', next, commit)} />,
@@ -798,14 +814,15 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   };
   /** Whether a control does something for this theme. */
   const applies = (key: ControlKey): boolean => {
-    if (locks().includes(key === 'sidebar' || key === 'titlebar' || key === 'joint' ? 'rail' : key)) return false;
+    if (locks().includes(frameKeys.includes(key) ? 'rail' : key)) return false;
     switch (key) {
       case 'hue': return inPlace() && definition().hueAdjustable;
       case 'gradient': return inPlace() && definition().settings.includes('gradient');
       case 'variant': return inPlace() && !!definition().variants;
       // A frame over one plain colour looks the same at any strength.
-      case 'rail': case 'sidebar': case 'titlebar': return current().source !== 'vscode' || frameShows();
-      case 'joint': return !frame().library && (current().source !== 'vscode' || frameShows());
+      case 'rail': return !frame().library && (current().source !== 'vscode' || frameShows());
+      case 'sidebar': case 'titlebar': case 'joint': return shownFrame() === 'custom' && applies('rail');
+      case 'library': return frame().library || frameHasBackground();
       case 'weight': return inPlace() || !!recipe();
       case 'translucency': return (inPlace() || !!recipe()) && finish() !== 'flat';
       // A copy of a built-in has the built-in's grain. Other files have a texture.
@@ -823,12 +840,12 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
           locks: locks(),
           shape: { rail: own?.rail === 'auto' ? undefined : own?.rail, corners: own?.corners === 'auto' ? undefined : own?.corners },
         });
-    return list.filter(applies);
+    return list.flatMap((key): ControlKey[] => (key === 'rail' ? frameKeys : [key])).filter(applies);
   }, { name: 'appearanceOffered', equals: (a, b) => a.join() === b.join() });
   const tabControls = (tab: TabName): ControlKey[] => ({
     // Aurora's variants are skies; Turf's are its titlebar's edge.
     colour: definition().fixedHues ? ['variant' as const] : [],
-    frame: ['rail', 'sidebar', 'titlebar', 'joint', 'frameInset', ...(definition().fixedHues ? [] : ['variant' as const])],
+    frame: [...frameKeys, 'frameInset', ...(definition().fixedHues ? [] : ['variant' as const])],
     pages: ['finish', 'translucency', 'corners', 'border', 'boardEdgeWidth'],
     details: ['weight', 'bevel', 'texture', 'grain'],
   } satisfies Record<TabName, ControlKey[]>)[tab].filter(applies);
@@ -840,6 +857,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     if (busy()) return;
     setBusy(true);
     try {
+      await keepThemePreview();
       await drainSettings();
       const choices = await operation();
       if (choices && !disposed) setPackages(choices);
@@ -854,7 +872,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     element: () => props.dropElement(),
     accept: 'files',
     extensions: themeFileExtensions.map((ext) => `.${ext}`),
-    disabled: () => busy() || !!authorThemePreview(),
+    disabled: busy,
     hint: () => t('prefs.appearance.drop-theme'),
     drop: (paths) => void run(() => importDroppedThemes(paths)),
   });
@@ -954,48 +972,55 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       <section data-vesta="appearance-shelf" aria-labelledby="appearance-shelf-title">
         <header data-vesta="appearance-shelf-head">
           <h3 id="appearance-shelf-title">{t('prefs.appearance.themes')}</h3>
-          <Show when={authorThemesAvailable}>
-            <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />} disabled={busy() || !!authorThemePreview()} onClick={add}>
-              {t('prefs.appearance.add')}
-            </Button>
-          </Show>
+          <div data-vesta="appearance-shelf-actions">
+            <Show when={authorThemesAvailable}>
+              <Button size="sm" variant="ghost" icon={<Icon name="icons/actions/add" />} disabled={busy()} onClick={add}>
+                {t('prefs.appearance.add')}
+              </Button>
+            </Show>
+            <SegmentedControl
+              size="sm"
+              iconOnly
+              aria-label={t('prefs.appearance.color-mode')}
+              value={setting('theme')}
+              onChange={(value) => void keepThemePreview().then(() => updateSetting('theme', value as never))}
+              options={[
+                { value: 'system', label: t('prefs.appearance.mode-system'), icon: <Icon name="icons/content/monitor" /> },
+                { value: 'light', label: t('prefs.appearance.mode-light'), icon: <Icon name="icons/status/sun" /> },
+                { value: 'dark', label: t('prefs.appearance.mode-dark'), icon: <Icon name="icons/status/moon" /> },
+              ]}
+            />
+          </div>
         </header>
-        <For each={packages()}>
-          {(pkg) => {
-            const remaining = () => untrack(packages).filter((candidate) => candidate !== pkg);
-            return (
-              <div data-vesta="theme-package-choices">
-                <header>
-                  <div>
-                    <h4>{t('prefs.appearance.choose-package-theme')}</h4>
-                    <span>{pkg.filename}</span>
-                  </div>
-                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setPackages(remaining())}>
-                    {t('common.cancel')}
-                  </Button>
-                </header>
-                <ul aria-label={t('prefs.appearance.choose-package-theme')}>
-                  <For each={pkg.themes}>
-                    {(theme) => (
-                      <li>
-                        <Button size="sm" variant="outline" disabled={busy() || !!authorThemePreview()} onClick={() => {
-                          void run(async () => {
-                            await importVSCodeThemeChoice(theme);
-                            return remaining();
-                          });
-                        }}>
-                          {theme.name}
-                        </Button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
-            );
-          }}
-        </For>
         <ThemeShelf busy={busy()} onAdd={add} />
       </section>
+
+      {/* A package with several themes asks which one, a package at a time. */}
+      <Dialog
+        size="sm"
+        closeLabel={t('nav.close')}
+        title={t('prefs.appearance.choose-package-theme')}
+        description={packages()[0]?.filename}
+        open={packages().length > 0}
+        onOpenChange={(open) => { if (!open) setPackages((left) => left.slice(1)); }}
+      >
+        <ul data-vesta="theme-package-choices" aria-label={t('prefs.appearance.choose-package-theme')}>
+          <For each={packages()[0]?.themes ?? []}>
+            {(theme) => (
+              <li>
+                <Button variant="outline" disabled={busy()} onClick={() => {
+                  void run(async () => {
+                    await importVSCodeThemeChoice(theme);
+                    return untrack(packages).slice(1);
+                  });
+                }}>
+                  {theme.name}
+                </Button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Dialog>
 
       {/* The chosen theme: its own few settings, or the tabs of a custom one. The launcher itself is
           the preview. Keyed on the theme, so another theme never keeps this one's tab or open control. */}
@@ -1003,34 +1028,24 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       <div data-vesta="appearance-theme">
         <SettingsSection
           title={current().name}
-          description={sourceLabel(current())}
+          description={modes() === 'both' ? sourceLabel(current()) : t(`prefs.appearance.only-${modes()}` as never, { name: sourceLabel(current()) })}
           open={tabbed() || offered().length > 0}
           actions={<>
-            <Show when={modes() === 'both'}>
-              <SegmentedControl
-                size="sm"
-                iconOnly
-                disabled={!!authorThemePreview()}
-                aria-label={t('prefs.appearance.color-mode')}
-                value={setting('theme')}
-                onChange={(value) => updateSetting('theme', value as never)}
-                options={[
-                  { value: 'system', label: t('prefs.appearance.mode-system'), icon: <Icon name="icons/content/monitor" /> },
-                  { value: 'light', label: t('prefs.appearance.mode-light'), icon: <Icon name="icons/status/sun" /> },
-                  { value: 'dark', label: t('prefs.appearance.mode-dark'), icon: <Icon name="icons/status/moon" /> },
-                ]}
-              />
-            </Show>
             <Show when={canReset()}>
               <Button size="sm" variant="ghost" disabled={tuneOff()} onClick={reset}>{t('prefs.appearance.reset-tuning')}</Button>
             </Show>
-            <Show when={authorThemesAvailable && !custom()}>
-              <Button size="sm" variant="outline" disabled={busy() || !!authorThemePreview()} onClick={() => void makeOwn()}>{t('prefs.appearance.make-own')}</Button>
+            <Show when={authorThemesAvailable}>
+              <Show
+                when={custom()}
+                fallback={<IconButton size="sm" variant="outline" disabled={busy()} label={t('prefs.appearance.make-own')} icon={<Icon name="icons/actions/edit" />} onClick={() => void makeOwn()} />}
+              >
+                <IconButton size="sm" variant="outline" disabled={busy()} label={t('prefs.appearance.rename-theme')} icon={<Icon name="icons/actions/edit" />} onClick={() => startRename(untrack(current))} />
+              </Show>
             </Show>
           </>}
         >
           <Show when={current().id} keyed>
-            <div data-vesta="appearance-controls" inert={!!authorThemePreview()}>
+            <div data-vesta="appearance-controls">
               <Show when={tabbed()} fallback={<For each={offered()}>{(key) => controls[key]()}</For>}>
                 <Tabs size="sm" defaultValue={untrack(shownTabs)[0]}>
                   <TabList aria-label={current().name}>
@@ -1054,7 +1069,10 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       {/* The window effect belongs to the launcher, not to a theme: switching themes keeps it,
           Reset leaves it alone and no theme can lock it. */}
       <SettingsSection title={t('prefs.appearance.window')}>
-        <Knob label={t('prefs.appearance.window-effect')}>
+        <Knob
+          label={t('prefs.appearance.window-effect')}
+          warning={effect() !== 'none' && systemReducedTransparency() ? t('prefs.appearance.system-transparency') : undefined}
+        >
           <Select
             size="sm"
             class="appearance-select"
