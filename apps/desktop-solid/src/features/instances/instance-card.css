@@ -121,15 +121,36 @@
     background: linear-gradient(var(--vesta-finish-veil, transparent), transparent 45%);
   }
 
-  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::before {
+  /* The frost builds up in two steps, a light blur and then the full one, each on an eased ramp
+     that starts above the words, so there is no line where it begins. */
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::before,
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::after {
+    --frost: 3px;
+    --frost-ramp: 100%;
+
     content: '';
     position: absolute;
-    inset: 0;
+    inset: calc(-1 * var(--vesta-space-8, 32px)) 0 0;
     z-index: -1;
-    backdrop-filter: blur(10px) saturate(1.15);
-    -webkit-backdrop-filter: blur(10px) saturate(1.15);
-    mask-image: linear-gradient(to bottom, transparent, black var(--vesta-space-6));
+    backdrop-filter: blur(var(--frost));
+    -webkit-backdrop-filter: blur(var(--frost));
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in oklab, black 10%, transparent) calc(var(--frost-ramp) * 0.25),
+      color-mix(in oklab, black 50%, transparent) calc(var(--frost-ramp) * 0.55),
+      color-mix(in oklab, black 90%, transparent) calc(var(--frost-ramp) * 0.82),
+      black var(--frost-ramp)
+    );
     pointer-events: none;
+  }
+
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::before {
+    --frost-ramp: 60%;
+  }
+
+  :where(:root[data-vesta-material='frosted'] [data-vesta='instance-card-bottom'])::after {
+    --frost: 9px;
   }
 
   :where(:root[data-vesta-material='flat'] [data-vesta='instance-card'])::before {
