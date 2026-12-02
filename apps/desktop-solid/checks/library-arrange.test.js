@@ -6,6 +6,7 @@ import {
   createDwell,
   edgeScroll,
   inMiddle,
+  middleShare,
   itemAt,
   keyboardTarget,
   nearestSlot,
@@ -50,6 +51,15 @@ describe("slot maths", () => {
     expect(inMiddle(card, { x: 25, y: 25 })).toBe(true);
     expect(inMiddle(card, { x: 10, y: 50 })).toBe(false);
     expect(inMiddle(card, { x: 50, y: 90 })).toBe(false);
+  });
+
+  test("the middle grows while a card is held, and never covers the edges", () => {
+    const card = box(0, 0);
+    expect(middleShare(0)).toBe(0.5);
+    expect(inMiddle(card, { x: 12, y: 50 }, middleShare(100))).toBe(false);
+    expect(inMiddle(card, { x: 12, y: 50 }, middleShare(700))).toBe(true);
+    expect(middleShare(5000)).toBe(0.9);
+    expect(inMiddle(card, { x: 3, y: 50 }, middleShare(5000))).toBe(false);
   });
 
   test("hit testing skips the carried item", () => {

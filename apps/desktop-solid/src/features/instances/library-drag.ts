@@ -1,7 +1,7 @@
 import { createSignal, flush } from 'solid-js';
 import {
   CARRY_SCALE, CLICK_SUPPRESS_MS, DRAG_THRESHOLD, FLIP_EASING, FLIP_MS, GROUP_DWELL_MS, GROUP_SCALE, SETTLE_MS,
-  beforeForIndex, createDwell, edgeScroll, inMiddle, itemAt, keyboardMoveKeys, keyboardTarget, nearestSlot,
+  beforeForIndex, createDwell, edgeScroll, inMiddle, itemAt, keyboardMoveKeys, keyboardTarget, middleShare, nearestSlot,
   pastCentre, slotBefore, within, type Box, type MeasuredItem, type Point,
 } from './library-arrange';
 import {
@@ -90,6 +90,9 @@ export function createLibraryDrag(options: LibraryDragOptions) {
   const [folderTarget, setFolderTarget] = createSignal<string | null>(null, { name: 'libraryFolderTarget' });
   const dwell = createDwell<LibraryEntry>(GROUP_DWELL_MS, (entry) => setGroupTarget(entry));
 
+  /** The card or group held over, and since when: its drop zone grows with time. */
+  let held: { entry: LibraryEntry; since: number } | undefined;
+
   let press: { entry: LibraryEntry; node: HTMLElement; pointerId: number; origin: Point; capture?: HTMLElement } | undefined;
   let drag: {
     entry: LibraryEntry;
@@ -117,6 +120,7 @@ export function createLibraryDrag(options: LibraryDragOptions) {
 
   const clearIntent = () => {
     dwell.clear();
+    held = undefined;
     setGroupPending(null);
     setGroupTarget(null);
     setFolderTarget(null);
@@ -211,16 +215,19 @@ export function createLibraryDrag(options: LibraryDragOptions) {
       return;
     }
     const groupsHere = !isGroupEntry(drag.entry) && drag.container === null;
-    if (groupsHere && inMiddle(hit.box, at)) {
+    const share = held?.entry === hit.entry ? middleShare(performance.now() - held.since) : undefined;
+    if (groupsHere && inMiddle(hit.box, at, share)) {
       if (isGroupEntry(hit.entry)) {
         // An existing group takes the card straight away; only cards dwell.
         if (folderTarget() === hit.entry) return;
         clearIntent();
+        held = { entry: hit.entry, since: performance.now() };
         setFolderTarget(hit.entry);
         return;
       }
       if (dwell.pending() === hit.entry) return;
       clearIntent();
+      held = { entry: hit.entry, since: performance.now() };
       setGroupPending(hit.entry);
       dwell.hold(hit.entry);
       return;

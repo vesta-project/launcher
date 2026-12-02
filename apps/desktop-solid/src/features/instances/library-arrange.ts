@@ -6,6 +6,10 @@ import type { LibraryEntry } from './library-layout';
 
 /** How long a card must be held over another's middle before the pair would group. */
 export const GROUP_DWELL_MS = 160;
+/** How much of a card's width and height counts as its middle: a half, growing while it is held. */
+const MIDDLE_SHARE = 0.5;
+const MIDDLE_SHARE_HELD = 0.9;
+const MIDDLE_GROW_MS = 700;
 /** How long the grid is left to finish animating after a live reorder before re-measuring. */
 export const SETTLE_MS = 240;
 /** Reorder animation length. */
@@ -36,16 +40,15 @@ export interface Box {
 export const within = (box: Box, point: Point) =>
   point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
 
-/** The middle half of a card: holding here groups, the edges reorder. */
-export const inMiddle = (box: Box, point: Point) => {
-  const width = box.right - box.left;
-  const height = box.bottom - box.top;
-  return within({
-    left: box.left + width / 4,
-    right: box.right - width / 4,
-    top: box.top + height / 4,
-    bottom: box.bottom - height / 4,
-  }, point);
+/** The middle after being held for `ms`, so a slow hand doesn't slip off a card it has settled on. */
+export const middleShare = (ms: number) =>
+  MIDDLE_SHARE + (MIDDLE_SHARE_HELD - MIDDLE_SHARE) * Math.min(1, Math.max(0, ms / MIDDLE_GROW_MS));
+
+/** The middle of a card: holding here groups, the edges reorder. */
+export const inMiddle = (box: Box, point: Point, share = MIDDLE_SHARE) => {
+  const x = ((box.right - box.left) * (1 - share)) / 2;
+  const y = ((box.bottom - box.top) * (1 - share)) / 2;
+  return within({ left: box.left + x, right: box.right - x, top: box.top + y, bottom: box.bottom - y }, point);
 };
 
 /** The right half inserts after a card, the left half before it. */
