@@ -7,8 +7,8 @@ const root = resolve(import.meta.dir, '..');
 // or a colour-editing spectrum. No component file is exempted wholesale.
 const exceptions = {
   'src/features/settings/theme-preview-prompt.css': {
-    reason: 'The shadow-root recovery prompt uses a fixed Vesta dark palette while author CSS is on trial.',
-    values: ['oklch(1 0 0 / 0.18)', 'oklch(0.205 0.007 260)', 'oklch(0.95 0.004 260)', 'oklch(0 0 0 / 0.45)',
+    reason: 'The shadow-root recovery prompt falls back to a fixed dark palette when a trial theme gives it no colours.',
+    values: ['oklch(0.205 0.007 260)', 'oklch(0.95 0.004 260)', 'oklch(0 0 0 / 0.45)',
       'oklch(0.74 0.01 260)', 'oklch(0.72 0.14 250)', 'oklch(0.24 0.008 260)', 'oklch(0.45 0.13 250)'],
   },
   'src/pages/library/library-page.css': {

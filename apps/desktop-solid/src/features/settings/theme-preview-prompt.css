@@ -1,29 +1,28 @@
-/* Fixed Vesta dark surface, ink, border, focus and shadow for the recovery prompt. */
+/* The theme's checked colours (theme-preview-prompt.ts), or a fixed dark palette without them. */
 :host {
   all: initial !important;
   box-sizing: border-box !important;
   position: fixed !important;
-  inset: auto 16px 16px auto !important;
+  inset: auto var(--prompt-margin, 32px) var(--prompt-margin, 32px) auto !important;
   z-index: 2147483647 !important;
   display: grid !important;
   gap: 8px !important;
   inline-size: min(320px, calc(100vw - 32px)) !important;
   padding: 16px !important;
-  border: 1px solid oklch(1 0 0 / 0.18) !important;
+  border: 1px solid color-mix(in oklab, var(--prompt-ink, oklch(0.95 0.004 260)) 18%, transparent) !important;
   border-radius: 12px !important;
-  background: oklch(0.205 0.007 260) !important;
-  color: oklch(0.95 0.004 260) !important;
-  color-scheme: dark !important;
+  background: var(--prompt-surface, oklch(0.205 0.007 260)) !important;
+  color: var(--prompt-ink, oklch(0.95 0.004 260)) !important;
   box-shadow: 0 12px 32px oklch(0 0 0 / 0.45) !important;
   font: 14px/1.4 'Segoe UI Variable Text', system-ui, sans-serif !important;
 }
 
-span { color: oklch(0.74 0.01 260); }
+span { color: var(--prompt-muted, oklch(0.74 0.01 260)); }
 
 progress {
   inline-size: 100%;
   block-size: 6px;
-  accent-color: oklch(0.72 0.14 250);
+  accent-color: var(--prompt-accent, oklch(0.72 0.14 250));
 }
 
 div {
@@ -35,13 +34,17 @@ div {
 button {
   min-block-size: 32px;
   padding: 4px 12px;
-  border: 1px solid oklch(1 0 0 / 0.18);
+  border: 1px solid color-mix(in oklab, var(--prompt-ink, oklch(0.95 0.004 260)) 18%, transparent);
   border-radius: 6px;
-  background: oklch(0.24 0.008 260);
-  color: inherit;
+  background: var(--prompt-raised, oklch(0.24 0.008 260));
+  color: var(--prompt-raised-ink, oklch(0.95 0.004 260));
   font: inherit;
   cursor: default;
 }
 
-button:first-child { background: oklch(0.45 0.13 250); }
-button:focus-visible { outline: 2px solid oklch(0.72 0.14 250); }
+button:first-child {
+  background: var(--prompt-accent, oklch(0.45 0.13 250));
+  color: var(--prompt-on-accent, oklch(0.95 0.004 260));
+}
+
+button:focus-visible { outline: 2px solid var(--prompt-ink, oklch(0.72 0.14 250)); outline-offset: 2px; }

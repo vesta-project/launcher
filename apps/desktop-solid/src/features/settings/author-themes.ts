@@ -24,11 +24,11 @@ export const [authorThemesReady, setAuthorThemesReady] = createSignal(false, { n
 export const [authorThemesError, setAuthorThemesError] = createSignal<string | undefined>(undefined, { name: 'authorThemesError' });
 
 /**
- * A theme chosen on the shelf, painted at once while the store saves it. It only applies on top
- * of the snapshot it was chosen from: the saved snapshot (a newer revision) replaces it, and a
- * failed save clears it, so the old theme comes back.
+ * A theme chosen on the shelf, painted at once while the store saves it. It stays until the store
+ * has it: another save on the way (a slider's last value) must not show the old theme in between.
+ * A failed save clears it, so the old theme comes back.
  */
-const [pendingTheme, setPendingTheme] = createSignal<{ id: string; revision: number; builtIn: ThemeValues } | undefined>(undefined, { name: 'pendingTheme' });
+const [pendingTheme, setPendingTheme] = createSignal<{ id: string; builtIn: ThemeValues } | undefined>(undefined, { name: 'pendingTheme' });
 
 /** A change being dragged on a theme, shown everywhere until it is saved. */
 export const [themeDraft, setThemeDraft] = createSignal<ThemeDraft | undefined>(undefined, { name: 'themeDraft' });
@@ -40,21 +40,27 @@ export const [themeDraft, setThemeDraft] = createSignal<ThemeDraft | undefined>(
 export function shownAppearance(): AppearanceSnapshot | undefined {
   const snapshot = withDraft(appearanceSnapshot(), themeDraft());
   const pending = pendingTheme();
-  if (!snapshot || !pending || pending.revision !== snapshot.revision) return snapshot;
+  if (!snapshot || !pending || pending.id === snapshot.selected) return snapshot;
   return { ...snapshot, selected: pending.id, builtIn: pending.builtIn };
 }
 
 /**
  * Show a theme before it is saved. CSS themes are skipped: they go through the Keep preview.
- * Returns a function that drops the pending look (after the save, or when it fails).
+ * A theme on trial goes in the same paint. Returns a function that drops the pending look (after the save, or when it fails).
  */
 export async function showThemeNow(id: string): Promise<() => void> {
   const snapshot = untrack(appearanceSnapshot);
   const entry = customThemes(snapshot).find((theme) => theme.id === id);
-  if (!snapshot || id === snapshot.selected || untrack(authorThemePreview) || entry?.css
+  const trial = untrack(authorThemePreview);
+  if (!snapshot || (id === snapshot.selected && !trial) || entry?.css
     || (!entry && !themePresets.some((preset) => preset.id === id))) return () => {};
-  const pending = { id, revision: snapshot.revision, builtIn: entry?.base ?? builtinValues(snapshot, id) };
-  await swapTheme(() => setPendingTheme(pending));
+  // The colour mode is the launcher's own.
+  const pending = { id, builtIn: { ...(entry?.base ?? builtinValues(snapshot, id)), mode: snapshot.builtIn.mode } };
+  await swapTheme(() => {
+    setPendingTheme(pending);
+    if (trial) clearLocalPreview();
+  });
+  if (trial) void invoke('cancel_author_theme_preview', { token: trial.token }).catch(() => {});
   return () => { if (untrack(pendingTheme) === pending) setPendingTheme(undefined); };
 }
 let request = 0;
@@ -62,6 +68,8 @@ let previewRequest = 0;
 let previewPrompt: ReturnType<typeof showThemePreviewPrompt> | undefined;
 let previewTick: ReturnType<typeof setInterval> | undefined;
 let keeping: string | undefined;
+/** A trial that another theme is taking over from. Its look stays until the new one is ready. */
+let replacing: string | undefined;
 let previewConfirmation: Promise<void> | undefined;
 let undoToast: { id: number; revision: number } | undefined;
 let reportedStartupFailure = false;
@@ -145,6 +153,13 @@ async function keepPreview(preview: AuthorThemePreview) {
   }
 }
 
+/** Anything done with a theme on trial keeps it: the prompt never stands in the way. */
+export function keepThemePreview(): Promise<void> {
+  const preview = untrack(authorThemePreview);
+  if (!preview) return previewConfirmation ?? Promise.resolve();
+  return previewConfirmation ??= keepPreview(preview).finally(() => { previewConfirmation = undefined; });
+}
+
 async function previewTheme(id: string, revision: number, started: number) {
   const preview = await invoke<AuthorThemePreview>('begin_author_theme_preview', {
     id, expectedRevision: revision,
@@ -166,9 +181,7 @@ async function previewTheme(id: string, revision: number, started: number) {
   }
   if (untrack(authorThemePreview)?.token !== preview.token) return;
   previewPrompt = showThemePreviewPrompt(
-    () => {
-      previewConfirmation ??= keepPreview(preview).finally(() => { previewConfirmation = undefined; });
-    },
+    () => void keepThemePreview(),
     () => void cancelAuthorThemePreview().catch(operationError),
   );
   const countdown = () => {
@@ -220,19 +233,33 @@ function offerUndo(title: string, revision: number) {
 
 export async function selectTheme(id: string) {
   if (previewConfirmation) await previewConfirmation;
-  const replacing = !!untrack(authorThemePreview);
-  const cancellation = cancelAuthorThemePreview();
-  const started = previewRequest;
-  await cancellation;
-  const current = await refreshAuthorThemes();
-  if (started !== previewRequest || (id === current.selected && !current.failedTheme)) return;
-  const entry = customThemes(current).find((theme) => theme.id === id);
-  if (entry?.css || replacing) {
-    await previewTheme(id, current.revision, started);
-    return;
+  const started = ++previewRequest;
+  const trial = untrack(authorThemePreview);
+  const endTrial = () => {
+    if (trial && untrack(authorThemePreview)?.token === trial.token) clearLocalPreview();
+    if (trial && replacing === trial.token) replacing = undefined;
+  };
+  try {
+    if (trial) {
+      // Its prompt and timer go now, its look when the next theme is painted.
+      replacing = trial.token;
+      clearInterval(previewTick);
+      previewPrompt?.remove();
+      await invoke('cancel_author_theme_preview', { token: trial.token });
+    }
+    const current = await refreshAuthorThemes();
+    if (started !== previewRequest || (id === current.selected && !current.failedTheme)) return;
+    const entry = customThemes(current).find((theme) => theme.id === id);
+    if (entry?.css) await previewTheme(id, current.revision, started);
+    else await saveSelection(id, current, entry?.name);
+  } finally {
+    endTrial();
   }
+}
+
+async function saveSelection(id: string, current: AppearanceSnapshot, customName: string | undefined) {
   const snapshot = await change('select_author_theme', { id }, current.revision);
-  const name = entry?.name ?? themePresets.find((preset) => preset.id === id)?.name ?? 'Vesta';
+  const name = customName ?? themePresets.find((preset) => preset.id === id)?.name ?? 'Vesta';
   offerUndo(t('prefs.appearance.theme-applied', { name }), snapshot.revision);
 }
 
@@ -369,7 +396,8 @@ export function useAuthorThemeSync() {
     void Promise.all([
       listen('rewrite-theme-updated', refresh),
       listen<{ token: string }>('author-theme-preview-ended', (event) => {
-        if (untrack(authorThemePreview)?.token === event.payload.token && keeping !== event.payload.token) {
+        const { token } = event.payload;
+        if (untrack(authorThemePreview)?.token === token && keeping !== token && replacing !== token) {
           clearLocalPreview();
           refresh();
         }
