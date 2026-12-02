@@ -30,32 +30,44 @@ export function resolveWindowEffect(requested: string, supportedEffects: readonl
 
 /**
  * Serialized native application. Requests are coalesced: only the latest desired request is
- * applied after the in-flight call settles, and the root hook publishes the applied result.
+ * applied after the in-flight call settles. Reveal a material after native application and
+ * paint the solid canvas before removing a material.
  * On failure the root falls back to the solid "none" painting (native side clears the effect).
  */
 export function createWindowEffectDrain(options: {
   apply: (request: WindowEffectRequest) => Promise<unknown>;
   publish: (effect: string) => void;
+  waitForSolidPaint: () => Promise<void>;
   disposed: () => boolean;
 }) {
   let desired: WindowEffectRequest = { effect: "none", scheme: "dark" };
   let appliedKey: string | undefined;
+  let paintedEffect: string | undefined;
   let active = false;
   let current: Promise<void> = Promise.resolve();
+  const publish = (effect: string) => {
+    if (options.disposed() || paintedEffect === effect) return;
+    paintedEffect = effect;
+    options.publish(effect);
+  };
   const drain = async () => {
     try {
       while (!options.disposed() && appliedKey !== windowEffectKey(desired)) {
         const request = desired;
         const key = windowEffectKey(request);
         try {
+          if (request.effect === "none" && paintedEffect && paintedEffect !== "none") {
+            publish("none");
+            await options.waitForSolidPaint();
+            if (options.disposed()) return;
+          }
           await options.apply(request);
-          appliedKey = key;
-          if (!options.disposed()) options.publish(request.effect);
+          publish(request.effect);
         } catch {
           // A failed request is not retried until something changes.
-          appliedKey = key;
-          if (!options.disposed()) options.publish("none");
+          publish("none");
         }
+        appliedKey = key;
       }
     } finally {
       active = false;

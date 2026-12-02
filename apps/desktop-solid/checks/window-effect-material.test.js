@@ -124,6 +124,7 @@ test("drain reapplies on a scheme change, serializes, coalesces and publishes so
       return new Promise((resolve) => { release = resolve; });
     },
     publish: (effect) => published.push(effect),
+    waitForSolidPaint: () => Promise.resolve(),
     disposed: () => false,
   });
   const first = drain.request({ effect: "mica", scheme: "dark" });
@@ -138,7 +139,7 @@ test("drain reapplies on a scheme change, serializes, coalesces and publishes so
   release();
   await first;
   expect(calls).toEqual(["mica:dark", "mica:light"]);
-  expect(published).toEqual(["mica", "mica"]);
+  expect(published).toEqual(["mica"]);
   // Same request again: deduplicated.
   await drain.request({ effect: "mica", scheme: "light" });
   expect(calls).toHaveLength(2);
@@ -147,6 +148,41 @@ test("drain reapplies on a scheme change, serializes, coalesces and publishes so
   await drain.request({ effect: "acrylic", scheme: "light" });
   expect(calls).toEqual(["mica:dark", "mica:light", "acrylic:light"]);
   expect(published.at(-1)).toBe("none");
+});
+
+test("drain reveals a backdrop after native application and covers it before native removal", async () => {
+  const events = [];
+  let applied;
+  let painted;
+  const drain = createWindowEffectDrain({
+    apply: ({ effect }) => {
+      events.push(`native:${effect}`);
+      return new Promise((resolve) => { applied = resolve; });
+    },
+    publish: (effect) => events.push(`css:${effect}`),
+    waitForSolidPaint: () => new Promise((resolve) => { painted = resolve; }),
+    disposed: () => false,
+  });
+
+  const mica = drain.request({ effect: "mica", scheme: "dark" });
+  expect(events).toEqual(["native:mica"]);
+  applied();
+  await mica;
+
+  const acrylic = drain.request({ effect: "acrylic", scheme: "dark" });
+  expect(events).toEqual(["native:mica", "css:mica", "native:acrylic"]);
+  applied();
+  await acrylic;
+  expect(events).toEqual(["native:mica", "css:mica", "native:acrylic", "css:acrylic"]);
+
+  const pending = drain.request({ effect: "none", scheme: "dark" });
+  expect(events.slice(4)).toEqual(["css:none"]);
+  painted();
+  await Promise.resolve();
+  expect(events.slice(4)).toEqual(["css:none", "native:none"]);
+  applied();
+  await pending;
+  expect(events.slice(4)).toEqual(["css:none", "native:none"]);
 });
 
 test("native set_window_effect takes an optional scheme; legacy callers omit it", () => {

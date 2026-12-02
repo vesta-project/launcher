@@ -67,6 +67,14 @@ export function useWindowEffects(): Promise<void> {
     // `dark` is optional on the native command; the old frontend omits it.
     apply: ({ effect, scheme }) => invoke("set_window_effect", { effect, dark: scheme === "dark" }),
     publish: (effect) => { document.documentElement.dataset.vestaWindowEffect = effect; },
+    waitForSolidPaint: async () => {
+      if (document.hidden) return;
+      // An animation frame callback runs before paint. Leave a render opportunity between
+      // publishing the opaque canvas and removing the native backdrop below it.
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      });
+    },
     disposed: () => disposed,
   });
   createEffect(

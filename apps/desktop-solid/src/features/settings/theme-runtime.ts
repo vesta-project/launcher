@@ -188,8 +188,8 @@ export function useThemeRuntime() {
     delete document.documentElement.dataset.vestaThemeContract;
     setThemeSchemeOverride(undefined);
   });
-  // Structural hooks for CSS. The applied native window effect is published by window-effects.ts
-  // as data-vesta-window-effect (only after the native call succeeds).
+  // Structural hooks for CSS. window-effects.ts coordinates data-vesta-window-effect with
+  // the native backdrop so the webview paints solid before switching to None.
   createEffect(
     () => {
       const definition = themeDefinition(theme().id);

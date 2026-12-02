@@ -1035,16 +1035,22 @@ pub fn set_window_effect(
             };
             unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }
         };
-        let clear_effects = || {
+        let clear_legacy_blur = || {
             if let Err(err) = clear_blur(&window) {
                 log::warn!("Failed to clear blur window effect: {}", err);
             }
-            if let Err(err) = clear_acrylic(&window) {
-                log::warn!("Failed to clear acrylic window effect: {}", err);
-            }
+        };
+        let clear_mica_backdrop = || {
             if let Err(err) = clear_mica(&window) {
                 log::warn!("Failed to clear mica window effect: {}", err);
             }
+        };
+        let clear_effects = || {
+            clear_legacy_blur();
+            if let Err(err) = clear_acrylic(&window) {
+                log::warn!("Failed to clear acrylic window effect: {}", err);
+            }
+            clear_mica_backdrop();
         };
         // A failed application must not leave a previous material under a frontend that now
         // paints the solid fallback: clear every backdrop and the frame extension.
@@ -1059,18 +1065,21 @@ pub fn set_window_effect(
             }
         };
 
-        clear_effects();
-
-        // Acrylic's transient backdrop only paints through WebView2 when the DWM frame
-        // covers the client area. Reset the margins for every other effect so switching
-        // back to Mica restores its normal system-backdrop composition.
-        let frame_result = extend_frame(if active_effect == "acrylic" { -1 } else { 0 });
-        if frame_result < 0 {
-            restore_solid();
-            return Err(format!(
-                "Failed to configure DWM frame for window effect '{}': HRESULT {:#010x}",
-                active_effect, frame_result as u32
-            ));
+        let configure_frame = |margin| {
+            let result = extend_frame(margin);
+            if result < 0 {
+                restore_solid();
+                return Err(format!(
+                    "Failed to configure DWM frame for window effect '{}': HRESULT {:#010x}",
+                    active_effect, result as u32
+                ));
+            }
+            Ok(())
+        };
+        // Give Acrylic the client-area frame it needs before applying it. On the way out,
+        // keep those margins until the replacement backdrop is installed.
+        if active_effect == "acrylic" {
+            configure_frame(-1)?;
         }
 
         // System backdrops (Mica, Win11 transient acrylic) follow the immersive dark-mode
@@ -1111,6 +1120,36 @@ pub fn set_window_effect(
             );
             log::error!("{}", message);
             return Err(message);
+        }
+
+        // Replace effects that share a native setting in one write. Clearing first exposes an
+        // empty backdrop through the already translucent webview. window-vibrancy uses the
+        // same DWM backdrop attribute for Acrylic and Mica starting at build 22523. On older
+        // builds Acrylic shares the legacy accent policy with Blur instead.
+        let system_backdrop =
+            winver::WindowsVersion::detect().is_some_and(|version| version.build >= 22523);
+        let supports = |effect: &str| {
+            capabilities
+                .supported_effects
+                .iter()
+                .any(|value| value == effect)
+        };
+        match active_effect.as_str() {
+            "mica" | "acrylic" if system_backdrop => {
+                if supports("blur") {
+                    clear_legacy_blur();
+                }
+            }
+            "mica" => clear_legacy_blur(),
+            "acrylic" | "blur" => {
+                if supports("mica") {
+                    clear_mica_backdrop();
+                }
+            }
+            _ => clear_effects(),
+        }
+        if active_effect != "acrylic" {
+            configure_frame(0)?;
         }
     }
 
