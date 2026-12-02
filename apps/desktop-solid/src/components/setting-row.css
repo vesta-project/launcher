@@ -91,6 +91,13 @@
     font-size: var(--vesta-text-sm);
   }
 
+  :where([data-vesta='setting-row-description'][data-tone='warning']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    color: var(--vesta-color-warning-text);
+  }
+
   :where([data-vesta='setting-row-control']) {
     display: flex;
     flex: none;

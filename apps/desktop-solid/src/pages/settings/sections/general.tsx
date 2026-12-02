@@ -1,6 +1,4 @@
 import { Button, Select } from '@vesta/ui';
-import { Show } from 'solid-js';
-import { Notice } from '../../../components/notice';
 import { forgetTrustedSites, trustedSites } from '../../../features/links/external-links';
 import { setting, updateSetting } from '../../../features/settings/config';
 import { normalizeMotionStyle, type MotionStyle } from '../../../features/settings/motion-model';
@@ -40,13 +38,12 @@ export function GeneralSettings() {
             }}
           />
         </SettingRow>
-        <Show when={systemReducedMotion()}>
-          <Notice tone="warning" role="status">{t('prefs.general.system-reduced-motion')}</Notice>
-        </Show>
         <ToggleRow
           label={t('prefs.general.reduced-motion')}
-          description={t('prefs.general.reduced-motion-description')}
-          checked={setting('reduced_motion')}
+          description={t(systemReducedMotion() ? 'prefs.general.system-reduced-motion' : 'prefs.general.reduced-motion-description')}
+          tone={systemReducedMotion() ? 'warning' : undefined}
+          checked={setting('reduced_motion') || systemReducedMotion()}
+          disabled={systemReducedMotion()}
           onChange={(value) => updateSetting('reduced_motion', value)}
         />
         <SettingRow label={t('prefs.general.motion')} description={t('prefs.general.motion-description')}>

@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
+import { Icon } from './icon';
 import './setting-row.css';
 
 /**
@@ -35,13 +36,16 @@ export function SettingsSection(props: {
 }
 
 /** One setting: label and help on the left, the control on the right. */
-export function SettingRow(props: { label: string; description?: string; children: JSX.Element }) {
+export function SettingRow(props: { label: string; description?: string; tone?: 'warning'; children: JSX.Element }) {
   return (
     <div data-vesta="setting-row">
       <div data-vesta="setting-row-copy">
         <span data-vesta="setting-row-label">{props.label}</span>
         <Show when={props.description}>
-          <span data-vesta="setting-row-description">{props.description}</span>
+          <span data-vesta="setting-row-description" data-tone={props.tone}>
+            <Show when={props.tone}><Icon name="icons/controls/warning" size={14} /></Show>
+            {props.description}
+          </span>
         </Show>
       </div>
       <div data-vesta="setting-row-control">{props.children}</div>

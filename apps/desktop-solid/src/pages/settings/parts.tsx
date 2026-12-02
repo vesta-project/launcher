@@ -38,12 +38,14 @@ export function Card(props: {
 export function ToggleRow(props: {
   label: string;
   description?: string;
+  /** The description is a warning. */
+  tone?: 'warning';
   checked: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
 }) {
   return (
-    <SettingRow label={props.label} description={props.description}>
+    <SettingRow label={props.label} description={props.description} tone={props.tone}>
       <Switch
         size="sm"
         aria-label={props.label}
