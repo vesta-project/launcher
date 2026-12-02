@@ -27,10 +27,14 @@
     pointer-events: none;
     cursor: default;
     transition:
-      opacity var(--vesta-duration-fast) var(--vesta-ease-standard),
+      opacity var(--vesta-duration-fast) var(--vesta-ease-out),
       background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
       box-shadow var(--vesta-duration-fast) var(--vesta-ease-standard),
-      transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+      transform var(--vesta-duration-fast) var(--vesta-ease-out);
+  }
+
+  :where([data-card-play]) {
+    transform: scale(0.92);
   }
 
   /* One reveal contract for instance/server cards and Overview world cards. */
@@ -39,6 +43,21 @@
   [data-card-play][data-running] {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* Apart from the rule above so the press below still wins. */
+  :where(:is([data-vesta='instance-card'], [data-vesta='overview-world-grid'] > li):is(:hover, :focus-within) [data-card-play], [data-card-play]:is(:focus-visible, [data-running])) {
+    transform: none;
+  }
+
+  /* Pointing at the card grows it in. Leaving and pressing are faster, and the keyboard is instant. */
+  :where(:is([data-vesta='instance-card'], [data-vesta='overview-world-grid'] > li):hover [data-card-play]:not(:hover)) {
+    transition-duration: var(--vesta-duration-normal), var(--vesta-duration-fast), var(--vesta-duration-fast), var(--vesta-duration-normal);
+    transition-timing-function: var(--vesta-ease-enter), var(--vesta-ease-standard), var(--vesta-ease-standard), var(--vesta-ease-enter);
+  }
+
+  :where(:is([data-vesta='library-grid'], [data-vesta='overview-world-grid']):has(:focus-visible) [data-card-play]) {
+    transition-duration: 0s;
   }
 
   :where(:is([data-card-play], [data-vesta='instance-card-play']):not(:disabled):hover) {

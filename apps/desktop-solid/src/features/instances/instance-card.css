@@ -11,8 +11,7 @@
  *          [data-vesta=instance-card-crash] [data-vesta=instance-card-meta]
  *          [data-vesta=instance-card-loader] [data-vesta=instance-card-spinner]
  *          [data-vesta=instance-card-retry]
- * States:  card: data-status (state), data-tone (warning | success | danger | neutral),
- *          data-leaving (settling after pointer leave)
+ * States:  card: data-status (state), data-tone (warning | success | danger | neutral)
  *          play: data-variant (launch | kill | resume | crash | busy)
  * Knobs:   --instance-card-size, --instance-card-radius, --instance-card-tone,
  *          --instance-card-tone-glow, --instance-card-tone-deep,
@@ -67,8 +66,8 @@
     user-select: none;
     cursor: default;
     transition:
-      box-shadow var(--vesta-duration-normal) var(--vesta-ease-standard),
-      transform var(--vesta-duration-normal) var(--vesta-ease-standard),
+      box-shadow var(--vesta-duration-normal) var(--vesta-ease-out),
+      transform var(--vesta-duration-normal) var(--vesta-ease-out),
       border-color var(--vesta-duration-normal) var(--vesta-ease-standard);
   }
 
@@ -91,7 +90,7 @@
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
-    transition: transform var(--vesta-duration-slow) var(--vesta-ease-standard);
+    transition: transform var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   /*
@@ -147,23 +146,17 @@
     outline-offset: var(--vesta-focus-offset);
   }
 
-  @media (hover: hover) {
-    :where([data-vesta='instance-card']:hover) {
-      box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
+  /* The slot stays put under a lifted card, so its bottom edge doesn't drop the hover and flicker.
+     No hover while a page folds back into a card: it would move under the landing. */
+  @media (hover: hover) and (pointer: fine) {
+    :where(html:not([data-vesta-page-morph='close']) :is([data-vesta='instance-card']:hover, [data-vesta='library-card-slot']:hover > [data-vesta='instance-card'])) {
+      box-shadow: var(--instance-card-bevel), var(--vesta-shadow-lg);
+      transform: translateY(calc(var(--vesta-motion-lift) * -1));
     }
 
-    :where([data-vesta='instance-card']:hover)::after {
+    :where(html:not([data-vesta-page-morph='close']) :is([data-vesta='instance-card']:hover, [data-vesta='library-card-slot']:hover > [data-vesta='instance-card']))::after {
       transform: scale(1.03);
     }
-  }
-
-  :where([data-vesta='instance-card'][data-leaving]) {
-    transform: scale(1);
-    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
-  }
-
-  :where([data-vesta='instance-card'][data-leaving])::after {
-    transform: scale(1);
   }
 
   /* ---- Card states: retune the tint knobs and the border ---- */
@@ -517,10 +510,6 @@
 
   :where([data-vesta-scheme='light'] [data-vesta='instance-card'])::before {
     background: none;
-  }
-
-  :where([data-vesta-scheme='light'] [data-vesta='instance-card']:hover) {
-    box-shadow: var(--instance-card-bevel), var(--vesta-shadow-md);
   }
 
   /* ---- File drop: the card catches the files. The ring and pill are drawn by drop.css on

@@ -106,6 +106,7 @@
     border-radius: calc(var(--segmented-radius) - var(--segmented-padding));
     background: var(--segmented-thumb-bg);
     box-shadow: var(--segmented-thumb-shadow);
+    transform-origin: 0 0;
     pointer-events: none;
     transition-property: background-color;
     transition-duration: var(--vesta-duration-normal);
@@ -150,7 +151,9 @@
     background-color: color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
   }
 
+  /* Below its siblings, so the thumb slides under their labels. */
   :where([data-vesta='segmented-item'][data-checked]) {
+    z-index: 0;
     --segmented-item-fg: var(--segmented-item-fg-selected);
   }
 

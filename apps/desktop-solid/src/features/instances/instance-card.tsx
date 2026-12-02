@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { Show, createMemo } from 'solid-js';
 import { ContextMenu, ContextMenuItem, Tooltip } from '@vesta/ui';
 import { Icon } from '../../components/icon';
 import { t } from '../../localization';
@@ -130,11 +130,6 @@ export function InstanceCard(props: InstanceCardProps) {
   const overlay = () => kind() === 'installing' || kind() === 'failed' || kind() === 'interrupted';
   const overlayTone = () => (kind() === 'failed' ? 'danger' : kind() === 'interrupted' ? 'warning' : 'neutral');
 
-  // Hover settles back to rest for a moment after the pointer leaves, like the old tile.
-  const [leaving, setLeaving] = createSignal(false);
-  let leaveTimer: number | undefined;
-  onCleanup(() => window.clearTimeout(leaveTimer));
-
   const playLabel = (): string => {
     switch (kind()) {
       case 'installing':
@@ -219,12 +214,6 @@ export function InstanceCard(props: InstanceCardProps) {
     }
   };
 
-  const handlePointerLeave = () => {
-    setLeaving(true);
-    window.clearTimeout(leaveTimer);
-    leaveTimer = window.setTimeout(() => setLeaving(false), 250);
-  };
-
   const renderCard = (triggerProps: Record<string, unknown>) => (
     <div
       {...triggerProps}
@@ -234,7 +223,6 @@ export function InstanceCard(props: InstanceCardProps) {
       data-status={kind()}
       data-tone={cardTone[kind()] ?? 'neutral'}
       data-modloader={props.instance.modloader}
-      data-leaving={leaving() ? '' : undefined}
       data-drop-decor
       role="group"
       aria-label={props.instance.name}
@@ -246,7 +234,6 @@ export function InstanceCard(props: InstanceCardProps) {
       }
       onClick={handleCardClick}
       onKeyDown={handleKey}
-      onPointerLeave={handlePointerLeave}
     >
       <Show
         when={!overlay()}

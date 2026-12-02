@@ -2,7 +2,7 @@
 // size, art scrim, status tag and hover action. Actions live in the context menu, as on
 // instance cards.
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator, Tooltip } from '@vesta/ui';
-import { Show, createSignal, onCleanup } from 'solid-js';
+import { Show, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from '../../components/icon';
 import { transitionTo } from '../../app/transition';
@@ -59,15 +59,6 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
   };
 
   const open = () => transitionTo(href(), { morph: true });
-  // Hover settles back to rest for a moment after the pointer leaves, like an instance card.
-  const [leaving, setLeaving] = createSignal(false, { name: 'server-card:leaving' });
-  let leaveTimer: number | undefined;
-  onCleanup(() => window.clearTimeout(leaveTimer));
-  const leave = () => {
-    setLeaving(true);
-    window.clearTimeout(leaveTimer);
-    leaveTimer = window.setTimeout(() => setLeaving(false), 250);
-  };
 
   const card = (triggerProps: Record<string, unknown>): JSX.Element => (
     <div
@@ -78,13 +69,11 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
       data-morph-id={id()}
       data-status={state().tag?.status ?? 'idle'}
       data-tone={state().tone}
-      data-leaving={leaving() ? '' : undefined}
       role="group"
       aria-label={props.snapshot.connection.name}
       tabindex={0}
       style={{ '--instance-card-image': `url("${serverArt(props.snapshot.connection.serverId || id())}")` } as JSX.CSSProperties}
       onClick={open}
-      onPointerLeave={leave}
       onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } }}
     >
       <div data-vesta="instance-card-top">

@@ -30,7 +30,7 @@ test('templates have sized tokens, bounded durations and a spring fallback', () 
   expect(tokensFor('classic')).toMatchObject({
     '--vesta-motion-distance': '6px',
     '--vesta-motion-stagger': '40ms',
-    '--vesta-motion-lift': '2px',
+    '--vesta-motion-lift': '3px',
     '--vesta-ease-enter': 'var(--vesta-ease-out)',
   });
   expect(motionTokens(motionPresets.spring, true)['--vesta-ease-enter']).toBe(SPRING_EASE);

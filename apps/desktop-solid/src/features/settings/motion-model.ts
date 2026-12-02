@@ -16,10 +16,10 @@ interface MotionValues {
 export type MotionSpec = { template?: MotionTemplate } & Partial<MotionValues>;
 
 export const motionPresets: Record<MotionTemplate, MotionValues> = {
-  classic: { speed: 1, distance: 6, enterScale: 0.96, pressScale: 0.97, stagger: 40, lift: 2, easing: 'out' },
+  classic: { speed: 1, distance: 6, enterScale: 0.96, pressScale: 0.97, stagger: 40, lift: 3, easing: 'out' },
   brisk: { speed: 0.8, distance: 4, enterScale: 0.98, pressScale: 0.98, stagger: 25, lift: 0, easing: 'out' },
   drift: { speed: 1.2, distance: 8, enterScale: 0.96, pressScale: 0.97, stagger: 50, lift: 3, easing: 'smooth' },
-  spring: { speed: 1, distance: 8, enterScale: 0.94, pressScale: 0.95, stagger: 45, lift: 2, easing: 'spring' },
+  spring: { speed: 1, distance: 8, enterScale: 0.94, pressScale: 0.95, stagger: 45, lift: 3, easing: 'spring' },
 };
 
 const motionBounds = {

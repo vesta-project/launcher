@@ -44,7 +44,7 @@ export interface SegmentedControlProps {
   'aria-label'?: string;
 }
 
-/** Choose one value among a few options; a raised thumb slides under the selection. */
+/** Choose one value among a few options; a raised thumb slides under the selection, at once from the keyboard. */
 export function SegmentedControl(props: SegmentedControlProps) {
   // Slots are resolved once; reading a JSX prop twice would create it twice.
   const label = children(() => props.label);
@@ -52,8 +52,48 @@ export function SegmentedControl(props: SegmentedControlProps) {
   // The label therefore lives beside it and names the group through aria-labelledby.
   const labelId = `segmented-label-${createUniqueId()}`;
 
+  let field: HTMLDivElement | undefined;
+  let byPointer = false;
+  let slide: Animation | undefined;
+  const checkedThumb = (value?: string) =>
+    [...(field?.querySelectorAll<HTMLElement>('[data-vesta="segmented-item"][data-checked]') ?? [])]
+      .find((item) => value === undefined || item.querySelector('input')?.value === value)
+      ?.querySelector<HTMLElement>('[data-vesta="segmented-thumb"]');
+  /** Where a thumb is in the control, so a control that moves with its page doesn't drag the slide. */
+  const boxOf = (thumb: HTMLElement) => {
+    const box = thumb.getBoundingClientRect();
+    const track = thumb.closest('[data-vesta="segmented-control"]')!.getBoundingClientRect();
+    return { x: box.x - track.x, y: box.y - track.y, width: box.width, height: box.height };
+  };
+  const onChange = (value: string) => {
+    const old = checkedThumb();
+    const from = byPointer && old && !document.documentElement.hasAttribute('data-vesta-reduced-motion') ? boxOf(old) : undefined;
+    props.onChange?.(value);
+    requestAnimationFrame(() => {
+      const thumb = checkedThumb(value);
+      if (!thumb) return;
+      slide?.cancel();
+      slide = undefined;
+      if (!from?.width) return;
+      const to = boxOf(thumb);
+      if (!to.width) return;
+      const style = getComputedStyle(thumb);
+      slide = thumb.animate(
+        [
+          { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+          { transform: 'none' },
+        ],
+        // The thumb's own duration is --vesta-duration-normal, already resolved.
+        { duration: parseFloat(style.transitionDuration) * 1000 || 0, easing: style.getPropertyValue('--vesta-ease-out').trim() || 'ease-out' },
+      );
+    });
+  };
+
   return (
     <div
+      ref={(element) => { field = element; }}
+      onPointerDown={() => { byPointer = true; }}
+      onKeyDown={() => { byPointer = false; }}
       data-vesta="segmented-field"
       data-size={props.size ?? 'md'}
       data-fill={props.fill ? '' : undefined}
@@ -75,7 +115,7 @@ export function SegmentedControl(props: SegmentedControlProps) {
         name={props.name}
         value={props.value}
         defaultValue={props.defaultValue}
-        onChange={props.onChange}
+        onChange={onChange}
         disabled={props.disabled}
         aria-label={props['aria-label']}
         aria-labelledby={label() ? labelId : undefined}
