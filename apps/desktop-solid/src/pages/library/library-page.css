@@ -140,8 +140,7 @@
   /* ---- Group tile: a 3x3 grid of member art, labelled like an instance card ---- */
   :where([data-vesta='library-folder']) {
     --library-folder-hue: 205;
-    --library-folder-scrim-bottom: color-mix(in oklab, var(--vesta-color-media-shade) 58%, transparent);
-    --library-folder-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-media-shade) 24%, transparent);
+    --library-folder-fill: color-mix(in oklab, var(--vesta-color-surface-raised), hsl(var(--library-folder-hue) 45% 50%) 12%);
 
     position: relative;
     display: block;
@@ -154,20 +153,25 @@
     container: library-folder / inline-size;
     border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 8%, transparent);
     border-radius: var(--vesta-radius-container);
-    background: color-mix(in oklab, var(--vesta-color-surface-raised), hsl(var(--library-folder-hue) 45% 50%) 12%);
+    background: var(--library-folder-fill);
     box-shadow: var(--vesta-shadow-md);
-    color: var(--vesta-color-media-text);
+    color: var(--vesta-color-text);
     font: inherit;
     text-align: start;
     user-select: none;
     cursor: default;
     transition:
-      box-shadow var(--vesta-duration-normal) var(--vesta-ease-standard),
-      transform var(--vesta-duration-normal) var(--vesta-ease-standard);
+      box-shadow var(--vesta-duration-normal) var(--vesta-ease-out),
+      transform var(--vesta-duration-normal) var(--vesta-ease-out);
   }
 
-  /* Like an instance card, hover moves the art and leaves the tile and its label still. */
-  @media (hover: hover) {
+  /* Like an instance card, hover lifts the tile and grows the art in it. */
+  @media (hover: hover) and (pointer: fine) {
+    :where([data-vesta='library-folder']:not([data-arranging], [data-drop-state]):hover) {
+      box-shadow: var(--vesta-shadow-lg);
+      transform: translateY(calc(var(--vesta-motion-lift) * -1));
+    }
+
     :where([data-vesta='library-folder']:not([data-arranging]):hover) :where([data-vesta='library-folder-preview']) {
       transform: scale(1.03);
     }
@@ -203,7 +207,7 @@
     grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: var(--vesta-space-1);
     padding: var(--vesta-space-2);
-    transition: transform var(--vesta-duration-slow) var(--vesta-ease-standard);
+    transition: transform var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   :where([data-vesta='library-folder-mini'], [data-vesta='library-folder-extra']) {
@@ -229,7 +233,7 @@
     font-weight: var(--vesta-weight-semibold);
   }
 
-  /* Same band as instance-card-bottom: padding, scrim and name type. */
+  /* The same place and type as a card's name, on the tile's own colour. */
   :where([data-vesta='library-folder-caption']) {
     position: absolute;
     inset-inline: 0;
@@ -237,15 +241,14 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    padding: var(--vesta-space-6) var(--vesta-space-4) var(--vesta-space-4);
+    padding: var(--vesta-space-8, 32px) var(--vesta-space-4) var(--vesta-space-4);
     background: linear-gradient(
       to top,
-      var(--library-folder-scrim-bottom) 0%,
-      var(--library-folder-scrim-bottom-soft) 52%,
-      transparent 100%
+      var(--library-folder-fill) 55%,
+      color-mix(in oklab, var(--library-folder-fill) 70%, transparent) 74%,
+      color-mix(in oklab, var(--library-folder-fill) 25%, transparent) 90%,
+      transparent
     );
-    color: var(--vesta-color-media-text);
-    text-shadow: var(--vesta-shadow-text);
   }
 
   :where([data-vesta='library-folder-label']) {
@@ -262,18 +265,7 @@
   }
 
   :where([data-vesta-scheme='light'] [data-vesta='library-folder']) {
-    --library-folder-scrim-bottom: color-mix(in oklab, var(--vesta-color-media-shade) 74%, transparent);
-    --library-folder-scrim-bottom-soft: color-mix(in oklab, var(--vesta-color-media-shade) 66%, transparent);
     border-color: var(--vesta-color-border-strong);
-  }
-
-  :where([data-vesta-scheme='light'] [data-vesta='library-folder-caption']) {
-    background: linear-gradient(
-      to bottom,
-      transparent,
-      var(--library-folder-scrim-bottom-soft) var(--vesta-space-6),
-      var(--library-folder-scrim-bottom)
-    );
   }
 
   /* Small tiles follow the instance card's steps. */

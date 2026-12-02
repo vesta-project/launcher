@@ -69,8 +69,8 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   const likePages = resolveThemeTokens({ ...themePresets[0].values, rail: "content" });
   expect(likePages["--vesta-color-rail-edge"]).toContain("var(--vesta-color-text)");
   expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
-  // Where the background shows is the frame's job: behind the library unless solid.
-  expect(byId.vesta["--vesta-theme-field-scale"]).toBe("100%");
+  // Where the background shows is the frame's job: behind the library unless solid. Vesta keeps its glow there.
+  expect(byId.vesta["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(likePages["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(open["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content", gradient: false })["--vesta-theme-field-scale"]).toBe("100%");

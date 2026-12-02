@@ -127,6 +127,8 @@ export interface ThemeDefinition {
    * library cards. `paint` is the frame's colour when it is not the chrome.
    */
   frame?: { sidebar?: number; titlebar?: number; joint?: Joint; library?: true; paint?: string };
+  /** The background shows behind the library cards whatever the frame. */
+  openField?: true;
   /** The theme's own bevel, which the Default choice keeps. Unset draws no edges (Vesta). */
   bevel?: "flat" | "soft" | "classic" | "pixel" | "none";
   /** Frame thickness round the page (px, 0 to 32) the preset starts with. Default 16. */
@@ -182,6 +184,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "spots",
     material: "glass",
     shadows: "soft",
+    openField: true,
     settings: ["hue", "gradient", "rail"],
   },
   {
@@ -701,7 +704,7 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     // The frame decides where the background shows. Unless it is solid, the library and server card
     // fields keep only a share of the page tint (board.css). Whatever the finish, and only when there
     // is a background.
-    "--vesta-theme-field-scale": pct(image !== "none" ? frameFieldShare(look, fieldShare / 100) * 100 : 100),
+    "--vesta-theme-field-scale": pct(image === "none" ? 100 : def.openField ? fieldShare : frameFieldShare(look, fieldShare / 100) * 100),
     ...(frost ? {
       "--vesta-frame-veil": "light-dark(color-mix(in oklab, white 34%, transparent), color-mix(in oklab, white 5%, transparent))",
     } : {}),
@@ -804,6 +807,7 @@ export function resolveRecipe(recipe: ThemeRecipe, scheme: Scheme = themeModes(r
     ...(recipe.base ? {
       frame: materialOpacities({ material: definition.material, translucency: definition.translucency ?? defaultTheme.translucency }).chrome / 100,
       own: ownFrame(definition),
+      openField: definition.openField,
     } : {}),
   });
   const tokens = resolveThemeTokens(values, recipe.base ? colors["--vesta-theme-background"] ?? "none" : undefined);

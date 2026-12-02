@@ -189,6 +189,8 @@ export interface RecipeSurfaces {
   frame?: number;
   /** The built-in's own frame. Its pages and frame may be painted apart. */
   own?: FrameLook;
+  /** The card field keeps only its least paint, whatever the frame. */
+  openField?: boolean;
 }
 
 /** Also used by theme lists to choose each theme's initial preview scheme. */
@@ -327,7 +329,8 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
   // The frame decides where the background shows. Unless it is solid, the library's card field is
   // a window onto it (board.css), so text there is checked against the background showing through.
-  const fieldShare = stops.length ? frameFieldShare(look, surfaces.field ?? libraryFieldShare) : 1;
+  const leastField = surfaces.field ?? libraryFieldShare;
+  const fieldShare = !stops.length ? 1 : surfaces.openField ? leastField : frameFieldShare(look, leastField);
   const fieldOverStops = fieldShare < 1 ? stops.map((stop) => composite(board, stop, (boardAlpha / 255) * fieldShare)) : [];
   let card = color('card', mix(paper, sourceInk, 0.04));
   let raised = color('raised', mix(paper, sourceInk, 0.09));

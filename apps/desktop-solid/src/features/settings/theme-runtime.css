@@ -11,7 +11,10 @@
     --vesta-bg-strength: 1;
     --vesta-edge-highlight: inset 0 0 0 0 transparent;
   }
-  :where(:root[data-vesta-scheme='light']) {
+  :where([data-vesta-scheme='dark']) {
+    --vesta-bg-strength: 1;
+  }
+  :where([data-vesta-scheme='light']) {
     --vesta-bg-strength: 1.25;
   }
 
@@ -22,6 +25,11 @@
   }
   :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])[data-vesta-scheme='light']) {
     --vesta-canvas-opacity: var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%));
+  }
+
+  /* Toasts sit inside the page, clear of the frame round it. */
+  :where([data-vesta='toast-region']) {
+    --toast-margin: calc(var(--vesta-frame-inset, 16px) + var(--vesta-space-4));
   }
 
   /*

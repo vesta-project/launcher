@@ -37,7 +37,7 @@ test("effect paint shares the ordinary frame strengths and the same card field s
   expect(board).toContain("var(--board-field-paint, var(--vesta-color-panel)) var(--vesta-theme-field-scale, 100%), transparent");
   const page = read("../src/pages/library/library-page.tsx");
   const servers = read("../src/pages/servers/servers-page.tsx");
-  for (const source of [page, servers]) expect(source).toContain("<Board showcase>");
+  for (const source of [page, servers]) expect(source).toMatch(/<Board showcase[ >]/);
 });
 
 test("effect strength: 50 is the original look, more lets the effect through, one app-wide setting", () => {

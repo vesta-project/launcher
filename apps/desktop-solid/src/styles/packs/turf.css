@@ -18,6 +18,7 @@
   [data-vesta-style-pack='turf'],
   [data-style-pack='turf'] {
     --turf-grass: var(--vesta-color-accent);
+    --turf-blade-color: color-mix(in oklab, var(--turf-grass) calc(var(--vesta-pack-edge, 1) * 100%), transparent);
     --turf-grass-deep: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-shade) 42%);
     --turf-grass-lit: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-text) 22%);
     /* Secondary buttons: a light grey face on a darker ledge, in both schemes. */
@@ -233,10 +234,10 @@
    * ---- The titlebar ends in a row of grass blades ----
    * The row runs the whole titlebar, end to end, and is as strong as the bar it grows on: it fades
    * along the same ramp, or is cut at a clean seam (frame.css). The sidebar carries it on to the
-   * window's edge when the sidebar is drawn. The grass variant turns it off (--vesta-pack-edge).
+   * window's edge when the sidebar is drawn. Without grass (--vesta-pack-edge) the line stays.
    */
   [data-vesta-style-pack='turf'] [data-vesta='shell'] {
-    --turf-blade: linear-gradient(90deg, var(--turf-grass) 0 6px, transparent 6px 10px, var(--turf-grass) 10px 12px, transparent 12px);
+    --turf-blade: linear-gradient(90deg, var(--turf-blade-color) 0 6px, transparent 6px 10px, var(--turf-blade-color) 10px 12px, transparent 12px);
   }
 
   [data-vesta-style-pack='turf'] [data-vesta='titlebar'] > * {
@@ -249,7 +250,6 @@
     align-self: end;
     block-size: 6px;
     pointer-events: none;
-    opacity: var(--vesta-pack-edge, 1);
     background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 0 0 / 16px 3px repeat-x;
     mask: var(--frame-mask);
   }
@@ -263,7 +263,7 @@
     inset-block-start: calc(var(--rail-junction-top, 32px) - 6px);
     block-size: 6px;
     pointer-events: none;
-    opacity: calc(var(--frame-sidebar) / 100 * var(--vesta-pack-edge, 1));
+    opacity: calc(var(--frame-sidebar) / 100);
     background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 100% 0 / 16px 3px repeat-x;
   }
 
@@ -300,10 +300,9 @@
     align-self: end;
     justify-self: stretch;
     block-size: calc(var(--turf-mini-line) * 2);
-    opacity: var(--vesta-pack-edge, 1);
     background:
       linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% var(--turf-mini-line) no-repeat,
-      linear-gradient(90deg, var(--turf-grass) 0 8px, transparent 8px 14px, var(--turf-grass) 14px 17px, transparent 17px) 0 0 / 22px var(--turf-mini-line) repeat-x;
+      linear-gradient(90deg, var(--turf-blade-color) 0 8px, transparent 8px 14px, var(--turf-blade-color) 14px 17px, transparent 17px) 0 0 / 22px var(--turf-mini-line) repeat-x;
     mask: var(--frame-mask);
   }
 
