@@ -187,9 +187,15 @@ impl RemixDocument {
 
     fn rename(&mut self, name: String) {
         match self {
-            Self::File(AuthorFile::V1(file)) => file.name = name,
-            Self::File(AuthorFile::V2(file)) => file.name = name,
+            Self::File(file) => Self::rename_file(file, name),
             Self::Builtin(copy) => copy.name = name,
+        }
+    }
+
+    fn rename_file(file: &mut AuthorFile, name: String) {
+        match file {
+            AuthorFile::V1(file) => file.name = name,
+            AuthorFile::V2(file) => file.name = name,
         }
     }
 }
@@ -669,23 +675,21 @@ impl Store {
         Ok(Theme::preset(id))
     }
 
+    /// The built-in values the launcher runs on. The colour mode is the launcher's, not the theme's.
     fn control_theme(&self, id: &str) -> Theme {
-        if let Ok(Entry {
-            theme:
-                LibraryTheme::Remix {
-                    document: RemixDocument::Builtin(copy),
-                    ..
-                },
-            ..
-        }) = self.entry(id)
-        {
-            return copy.base.clone();
-        }
-        self.builtin(id).unwrap_or_else(|_| {
-            let mut theme = Theme::default();
-            theme.mode.clone_from(&self.preferred_mode);
-            theme
-        })
+        let mut theme = match self.entry(id) {
+            Ok(Entry {
+                theme:
+                    LibraryTheme::Remix {
+                        document: RemixDocument::Builtin(copy),
+                        ..
+                    },
+                ..
+            }) => copy.base.clone(),
+            _ => self.builtin(id).unwrap_or_default(),
+        };
+        theme.mode.clone_from(&self.preferred_mode);
+        theme
     }
 
     fn entry(&self, id: &str) -> Result<&Entry, String> {
@@ -810,20 +814,6 @@ impl Store {
     pub fn select(&mut self, id: &str) -> Result<(), String> {
         self.has_css(id)?;
         self.selected = id.to_owned();
-        if Theme::BUILT_INS.contains(&id)
-            || matches!(
-                self.entry(id),
-                Ok(Entry {
-                    theme: LibraryTheme::Remix {
-                        document: RemixDocument::Builtin(_),
-                        ..
-                    },
-                    ..
-                })
-            )
-        {
-            self.preferred_mode = self.control_theme(id).mode;
-        }
         Ok(())
     }
 
@@ -946,16 +936,22 @@ impl Store {
         Ok(())
     }
 
+    /// Any theme in the library can take another name; built-ins keep theirs.
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
         validate_name(name.trim())?;
-        let Some(Entry {
-            theme: LibraryTheme::Remix { document, .. },
-            ..
-        }) = self.themes.iter_mut().find(|entry| entry.id == id)
-        else {
-            return Err("Only remixes can be renamed".into());
-        };
-        document.rename(name.trim().to_owned());
+        let name = name.trim().to_owned();
+        match self
+            .themes
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .map(|entry| &mut entry.theme)
+        {
+            Some(LibraryTheme::Remix { document, .. }) => document.rename(name),
+            Some(LibraryTheme::File { document } | LibraryTheme::Vscode { document }) => {
+                RemixDocument::rename_file(document, name)
+            }
+            _ => return Err("Built-in themes keep their names".into()),
+        }
         Ok(())
     }
 
@@ -1006,6 +1002,7 @@ impl Store {
         mut updates: HashMap<String, serde_json::Value>,
     ) -> Result<(), String> {
         let selecting = updates.contains_key("id");
+        let sets_mode = updates.contains_key("mode");
         let id = match updates.remove("id") {
             Some(value) => value
                 .as_str()
@@ -1033,6 +1030,7 @@ impl Store {
         // A locked field always keeps the theme's own value (Turf's finish and bevel).
         theme.apply_locks();
         theme.validate()?;
+        let mode = theme.mode.clone();
         if builtin {
             self.retain_builtin(theme);
             if selecting || self.selected == id {
@@ -1047,13 +1045,13 @@ impl Store {
             ..
         }) = self.themes.iter_mut().find(|entry| entry.id == id)
         {
-            self.preferred_mode = theme.mode.clone();
             copy.base = theme;
-        } else if mode_only {
-            // Recipes supply their available schemes; the store owns the user's preference.
-            self.preferred_mode = theme.mode;
-        } else {
+        } else if !mode_only {
+            // A theme from a file has no built-in values; only the launcher's colour mode applies.
             return Err("This theme has its own appearance settings".into());
+        }
+        if sets_mode {
+            self.preferred_mode = mode;
         }
         Ok(())
     }
@@ -1713,6 +1711,10 @@ mod tests {
         let id = s.remix(&origin, None).unwrap();
         assert_eq!(s.entry(&id).unwrap().name(), Some("My Harbour"));
         s.rename(&id, "Quiet Harbour").unwrap();
+        // An imported theme takes a new name too; a built-in keeps its own.
+        s.rename(&origin, "  Harbour at night ").unwrap();
+        assert_eq!(s.entry(&origin).unwrap().name(), Some("Harbour at night"));
+        assert!(s.rename("slate", "Mine").is_err());
         s.select(&id).unwrap();
         s.persist(root.path()).unwrap();
         let mut s = Store::read(root.path()).unwrap();
@@ -1843,6 +1845,46 @@ mod tests {
         assert!(copy.css.is_some(), "part CSS travels with the paint");
         s.persist(root.path()).unwrap();
         assert!(load_snapshot(root.path()).warning.is_none());
+    }
+
+    #[test]
+    fn colour_mode_belongs_to_the_launcher_not_the_theme() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let mode = |store: &Store| store.snapshot().built_in.mode;
+        store
+            .update_builtin(HashMap::from([("mode".into(), serde_json::json!("light"))]))
+            .unwrap();
+        // A tuned built-in saved with another mode, a copy and a file theme all keep the launcher's.
+        let mut sorbet = Theme::preset("sorbet");
+        sorbet.mode = "dark".into();
+        store.retain_builtin(sorbet);
+        store.select("sorbet").unwrap();
+        assert_eq!(mode(&store), "light");
+        let copy = store.remix("slate", Some("Mine".into())).unwrap();
+        store.select(&copy).unwrap();
+        assert_eq!(mode(&store), "light");
+        // Changing a theme's other values leaves the mode alone; changing the mode changes it everywhere.
+        store
+            .update_builtin(HashMap::from([("hue".into(), serde_json::json!(40))]))
+            .unwrap();
+        assert_eq!(mode(&store), "light");
+        store
+            .update_builtin(HashMap::from([("mode".into(), serde_json::json!("dark"))]))
+            .unwrap();
+        store.select("mono").unwrap();
+        assert_eq!(mode(&store), "dark");
+        // A failed change does not move it.
+        store.select(&copy).unwrap();
+        assert!(store
+            .update_builtin(HashMap::from([
+                ("mode".into(), serde_json::json!("light")),
+                ("bogus".into(), serde_json::json!(1)),
+            ]))
+            .is_err());
+        assert_eq!(mode(&store), "dark");
+        store.persist(root.path()).unwrap();
+        assert_eq!(mode(&Store::read(root.path()).unwrap()), "dark");
     }
 
     #[test]
