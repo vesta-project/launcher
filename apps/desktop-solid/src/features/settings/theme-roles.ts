@@ -10,7 +10,10 @@ export type Pattern = 'none' | 'grain' | 'tiles';
 type Bevel = 'flat' | 'soft' | 'classic' | 'pixel' | 'none';
 export type Joint = 'blend' | 'clean';
 
-/** Strengths (percent) of the sidebar and titlebar, and how they meet. Unset is the theme's own. */
+/**
+ * Strengths (percent) of the sidebar and titlebar, and how they meet. Unset is the theme's own. A
+ * theme's own clean edge shows where the strengths differ; a chosen one shows between equal bars too.
+ */
 export interface FrameBars {
   sidebar?: number;
   titlebar?: number;
@@ -34,24 +37,29 @@ export interface FrameLook {
 
 export const solidFrame: FrameLook = { sidebar: 100, titlebar: 100, joint: 'blend', library: false };
 
+/** Equal bars join unless a clean edge between them was chosen. */
+const joined = (look: FrameLook): FrameLook =>
+  look.sidebar === look.titlebar && look.joint === 'clean' ? { ...look, joint: 'blend' } : look;
+
 /** A stored choice over the theme's own frame. Anything else ("auto") keeps the theme's own. */
 export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook {
-  if (rail === 'content') return { ...own, sidebar: 100, titlebar: 100, library: true };
-  if (rail === 'solid') return { ...own, sidebar: 100, titlebar: 100, library: false };
+  if (rail === 'content') return joined({ ...own, sidebar: 100, titlebar: 100, library: true });
+  if (rail === 'solid') return joined({ ...own, sidebar: 100, titlebar: 100, library: false });
   // "titlebar" was a separate choice for one build.
   if (rail === 'transparent' || rail === 'titlebar') {
-    return { ...own, sidebar: 0, titlebar: own.sidebar === 0 ? own.titlebar : 0, library: false };
+    return joined({ ...own, sidebar: 0, titlebar: own.sidebar === 0 ? own.titlebar : 0, library: false });
   }
-  if (!rail || typeof rail !== 'object') return own;
+  if (!rail || typeof rail !== 'object') return joined(own);
   const bars = rail as FrameBars;
   const strength = (value: unknown, fallback: number) =>
     typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : fallback;
-  return {
+  const look: FrameLook = {
     sidebar: strength(bars.sidebar, own.sidebar),
     titlebar: strength(bars.titlebar, own.titlebar),
-    joint: bars.joint === 'blend' || bars.joint === 'clean' ? bars.joint : own.joint,
+    joint: own.joint,
     library: false,
   };
+  return bars.joint === 'blend' || bars.joint === 'clean' ? { ...look, joint: bars.joint } : joined(look);
 }
 
 /** A look written out in full, so a copy or an export keeps it whatever it is based on. */
@@ -71,13 +79,13 @@ export function mergeRail(own: Rail | undefined, tweak: Rail): Rail {
 const weakest = (look: FrameLook) => Math.min(look.sidebar, look.titlebar) / 100;
 
 /**
- * What the frame's CSS reads (app/frame.css): the two strengths, and the joint when they differ. A
- * blend has a ramp; a clean edge has a hairline up its seam and no rounded joint. Equal strengths
- * have neither: one bar with the rounded joint.
+ * What the frame's CSS reads (app/frame.css): the two strengths, and the joint. A blend has a ramp
+ * where the strengths differ, and equal ones are one bar with the rounded joint. A clean edge has a
+ * hairline up its seam and no rounded joint.
  */
 export function frameTokens(look: FrameLook, edge: string): Record<string, string> {
   const differ = look.sidebar !== look.titlebar;
-  const clean = differ && look.joint === 'clean';
+  const clean = look.joint === 'clean' && !look.library;
   return {
     '--vesta-frame-sidebar': String(look.sidebar),
     '--vesta-frame-titlebar': String(look.titlebar),
@@ -347,8 +355,8 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const rail = color('rail', look.library ? boardPaint : titlebar);
   // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
   const splitFrame = !surfaces.own && fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
-  if (splitFrame) look.joint = 'clean';
   const differ = look.sidebar !== look.titlebar;
+  if (splitFrame && differ) look.joint = 'clean';
   // Text is checked on its bar as it really shows: at its strength over whatever is behind it. A
   // blend runs from one strength to the other under the titlebar's text.
   const behind = stops.length ? stops : [gutter, frame];
@@ -367,7 +375,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   // A quiet hairline where the frame meets the page (frame.css), at each bar's strength. Library
   // only has one up its sidebar instead, and equal bars painted apart have none.
   const edge = `${fullHex(frameInk)}1f`;
-  const frameEdge = look.library || (splitFrame && !differ) ? 'transparent' : edge;
+  const frameEdge = look.library || (splitFrame && !differ && look.joint !== 'clean') ? 'transparent' : edge;
   // Keep enough canvas tint for the frame text over a typical native material of this scheme.
   const frameText = [frameInk, ...(rail === boardPaint ? [] : [railInk])];
   const materials = scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4'];

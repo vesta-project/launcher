@@ -2,12 +2,12 @@
  * The frame: one L of sidebar and titlebar, with a rounded inner joint, in one colour over the
  * background. The launcher window and the Appearance miniature draw it from the same rules.
  *
- * A theme gives two strengths (--vesta-frame-sidebar, --vesta-frame-titlebar, 0 to 100) and, when
- * they differ, how the bars meet (theme-roles.ts frameTokens):
+ * A theme gives two strengths (--vesta-frame-sidebar, --vesta-frame-titlebar, 0 to 100) and how the
+ * bars meet (theme-roles.ts frameTokens):
  *   --vesta-frame-ramp  blend: the length over which the titlebar runs from the sidebar's strength
  *                       to its own. The titlebar, the joint, the hairline and Turf's grass share it.
  *   --vesta-frame-seam  clean edge: the hairline up the straight seam. There is no joint.
- * Equal strengths set neither. Only alpha changes, so any pair merges over any background. A
+ * Equal strengths set neither unless a clean edge is chosen. Only alpha changes, so any pair merges over any background. A
  * property below that needs an unset token is invalid, and its user falls back to the flat paint.
  *
  * Knobs (per part): --frame-ramp-start, --frame-paint, --frame-veil

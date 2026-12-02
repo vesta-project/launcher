@@ -91,10 +91,19 @@ test('two strengths, and a blend or a clean edge where they differ', () => {
   expect(clean).toMatchObject({ '--vesta-rail-fillet': 'none', '--vesta-frame-edge': 'transparent' });
   expect(clean['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
   expect(clean['--vesta-frame-ramp']).toBeUndefined();
-  // Equal strengths are one bar with the rounded joint, whichever joint was chosen.
-  const even = resolveRoles(dark, { rail: { sidebar: 55, titlebar: 55, joint: 'clean' } }, {}, 'dark').tokens;
+  // Equal strengths are one bar with the rounded joint, unless a clean edge is chosen between them.
+  const even = resolveRoles(dark, { rail: { sidebar: 55, titlebar: 55 } }, {}, 'dark').tokens;
   expect(even['--vesta-frame-seam'] ?? even['--vesta-frame-ramp']).toBeUndefined();
   expect(even['--vesta-rail-fillet']).toBe('""');
+  const apart = resolveRoles(dark, { rail: { sidebar: 100, titlebar: 100, joint: 'clean' } }, {}, 'dark').tokens;
+  expect(apart['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
+  expect(apart['--vesta-rail-fillet']).toBe('none');
+  // A theme's own clean edge (Mono) waits for strengths that differ.
+  const ruled = { ...solidFrame, joint: 'clean' };
+  expect(frameLook('auto', ruled).joint).toBe('blend');
+  expect(frameLook({ sidebar: 20 }, ruled).joint).toBe('clean');
+  expect(frameLook({ sidebar: 100, joint: 'clean' }, ruled).joint).toBe('clean');
+  expect(frameChoice(frameLook({ joint: 'clean' }))).toEqual({ sidebar: 100, titlebar: 100, joint: 'clean' });
   // The old names still read, and parts left out or out of range come from the theme's own.
   const own = { sidebar: 0, titlebar: 30, joint: 'blend', library: false };
   expect(frameLook('auto', own)).toBe(own);
