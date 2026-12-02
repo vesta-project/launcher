@@ -1,24 +1,42 @@
 /*
- * Appearance: the shelf of every theme, then the chosen theme's own settings (or the tabs of a custom
- * one) and the window effect as settings sections. Only roles and tokens, so the page itself follows
- * any theme.
- * Hooks: appearance, appearance-shelf, -shelf-head, -theme, -controls, -knob, -wells, -hues, -hue
+ * Appearance: the shelf of every theme beside the chosen theme's own settings (or the tabs of a
+ * custom one) and the window effect. Narrow panes stack them. Only roles and tokens, so the page
+ * itself follows any theme.
+ * Hooks: appearance, appearance-shelf, -shelf-head, -lower, -theme, -controls, -knob, -wells, -hues, -hue
  *        (aria-pressed); prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
  *        prefs-theme-frame, -check, -caption, -name, -source, -more, prefs-theme-preview
  * Miniature parts (data-part): window, titlebar, rail, gutter, board, head, play, cards, card (data-art)
  */
 @layer launcher {
+  [data-vesta='prefs-page'][data-section='appearance'] {
+    max-inline-size: 1180px;
+  }
+
   /* Keep the pane's query width when a longer tab adds a scrollbar. */
   :where([data-vesta='prefs-scroll']:has(> [data-section='appearance'])) {
     scrollbar-gutter: stable;
   }
 
   :where([data-vesta='appearance']) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    align-items: start;
+    gap: var(--vesta-space-6) var(--vesta-space-8, 32px);
+    min-inline-size: 0;
+    --settings-max-width: none;
+  }
+
+  :where([data-vesta='appearance-lower']) {
     display: flex;
     flex-direction: column;
     gap: var(--vesta-space-6);
     min-inline-size: 0;
-    --settings-max-width: none;
+  }
+
+  @container pane (max-width: 860px) {
+    :where([data-vesta='appearance']) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   :where([data-vesta='appearance'] [data-vesta='settings-section']) {
@@ -182,7 +200,7 @@
 
   :where([data-vesta='prefs-theme-name'] > span) {
     min-inline-size: 0;
-    overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

@@ -104,9 +104,24 @@ const frameChoices = {
   open: [0, 0],
 } as const;
 const frameName = (look: FrameLook) => (look.library ? 'library'
-  : Object.entries(frameChoices).find(([, [sidebar, titlebar]]) => sidebar === look.sidebar && titlebar === look.titlebar)?.[0] ?? 'custom');
+  : Object.entries(frameChoices).find(([, [sidebar, titlebar]]) => sidebar === look.sidebar && titlebar === look.titlebar
+    // A clean edge between equal bars is nobody's preset.
+    && (sidebar !== titlebar || look.joint === 'blend'))?.[0] ?? 'custom');
 const joints = ['blend', 'clean'] as const;
 const textures = ['none', 'grain', 'tiles'] as const;
+
+/* Plain stroke-2 corner glyphs. */
+const cornerGlyphs: Record<(typeof cornerChoices)[number], string> = {
+  square: 'M5 19V5h14',
+  soft: 'M5 19v-9a5 5 0 0 1 5-5h9',
+  round: 'M5 19A14 14 0 0 1 19 5',
+};
+function CornerGlyph(props: { corner: (typeof cornerChoices)[number] }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={cornerGlyphs[props.corner]} /></svg>
+  );
+}
 
 const swatches: Record<Paint, string[]> = {
   frame: ['#0d1418', '#151320', '#1c1b1f', '#26233f', '#d4d0c8', '#e9eef2', '#f6f1e7'],
@@ -481,6 +496,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   }, { name: 'appearanceTheme' });
   const entry = () => current().entry;
   const custom = () => current().source === 'remix';
+  /** Custom themes have every control in tabs. A VS Code theme says little about shape, so it has them too, colours aside. */
+  const tabbed = () => custom() || current().source === 'vscode';
   const inPlace = () => tunable(entry());
   const values = shownValues;
   const definition = () => themeDefinition(values().id);
@@ -644,10 +661,14 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     const own = tuned();
     return own ? themeFrame(own, themeDefinition(own.id)) : recipeFrame(recipe() ?? {});
   }, { name: 'appearanceFrame', equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const effects = supportedWindowEffects;
+  const effect = () => (effects().includes(setting('theme_window_effect') as never) ? setting('theme_window_effect') : 'none');
   const frameHasBackground = () => {
     const own = recipe() ? undefined : tuned();
     return own ? themeDefinition(own.id).background !== 'none' && own.gradient : !!backgroundOf(recipe()!, scheme());
   };
+  /** Whether a see-through frame would look different: something is behind it, or its bars have their own colours. */
+  const frameShows = () => frameHasBackground() || effect() !== 'none' || !!recipe()?.roles?.titlebar || !!recipe()?.roles?.rail;
   /** Strengths keep the joint the person or the file chose. A joint keeps the strengths shown. */
   const setFrame = (bars: FrameBars, commit = true) => {
     const chosen: Rail | 'auto' | 'titlebar' | undefined = untrack(() => tuned()?.rail ?? shape().rail);
@@ -659,7 +680,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     if (name === 'library') setTweak('rail', 'content');
     else if (name in frameChoices) {
       const [sidebar, titlebar] = frameChoices[name as keyof typeof frameChoices];
-      setFrame({ sidebar, titlebar });
+      // A named frame with equal bars is one bar.
+      setFrame({ sidebar, titlebar, ...(sidebar === titlebar ? { joint: 'blend' as const } : {}) });
     }
   };
   const frameOptions = () => [
@@ -687,9 +709,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       />
     </Knob>
   );
-  const Choice = (own: { name: ControlKey; value: string; options: { value: string; label: string; icon?: JSX.Element }[]; set: (value: string) => void }) => (
+  const Choice = (own: { name: ControlKey; value: string; options: { value: string; label: string; icon?: JSX.Element }[]; iconOnly?: boolean; set: (value: string) => void }) => (
     <Knob label={label(own.name)}>
-      <SegmentedControl size="sm" aria-label={label(own.name)} disabled={tuneOff()} value={own.value} onChange={(next) => own.set(next)} options={own.options} />
+      <SegmentedControl size="sm" iconOnly={own.iconOnly} aria-label={label(own.name)} disabled={tuneOff()} value={own.value} onChange={(next) => own.set(next)} options={own.options} />
     </Knob>
   );
   const named = (prefix: string, names: readonly string[]) =>
@@ -751,7 +773,15 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
     translucency: () => <Range name="translucency" max={100} unit="%" value={tuned()?.translucency ?? recipe()?.translucency ?? (finish() === 'frosted' ? 90 : 100)} set={(next, commit) => setTweak('translucency', next, commit)} />,
-    corners: () => <Choice name="corners" value={corners()} options={named('corners', cornerChoices)} set={(next) => setTweak('corners', next)} />,
+    corners: () => (
+      <Choice
+        name="corners"
+        iconOnly
+        value={corners()}
+        options={cornerChoices.map((value) => ({ value, label: t(`prefs.appearance.corners-${value}`), icon: <CornerGlyph corner={value} /> }))}
+        set={(next) => setTweak('corners', next)}
+      />
+    ),
     border: () => <Range name="border" max={inPlace() ? 6 : 3} step={0.5} unit="px" value={tuned()?.borderWidth ?? shape().border ?? 1} set={(next, commit) => setTweak('border', next, commit)} />,
     boardEdgeWidth: () => <Range name="boardEdgeWidth" max={3} unit="px" value={tuned()?.boardEdgeWidth ?? shape().boardEdgeWidth ?? 1} set={(next, commit) => setTweak('boardEdgeWidth', next, commit)} />,
     weight: () => <Choice name="weight" value={tuned()?.weight ?? recipe()?.weight ?? 'regular'} options={named('weight', weights)} set={(next) => setTweak('weight', next)} />,
@@ -773,7 +803,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       case 'hue': return inPlace() && definition().hueAdjustable;
       case 'gradient': return inPlace() && definition().settings.includes('gradient');
       case 'variant': return inPlace() && !!definition().variants;
-      case 'joint': return frame().sidebar !== frame().titlebar;
+      // A frame over one plain colour looks the same at any strength.
+      case 'rail': case 'sidebar': case 'titlebar': return current().source !== 'vscode' || frameShows();
+      case 'joint': return !frame().library && (current().source !== 'vscode' || frameShows());
       case 'weight': return inPlace() || !!recipe();
       case 'translucency': return (inPlace() || !!recipe()) && finish() !== 'flat';
       // A copy of a built-in has the built-in's grain. Other files have a texture.
@@ -784,7 +816,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   };
   /** The few settings the theme offers (ThemeDefinition.settings, or what a file declares). */
   const offered = createMemo<readonly ControlKey[]>(() => {
-    if (custom()) return [];
+    if (tabbed()) return [];
     const own = entry()?.base;
     const list: readonly SettingKey[] = inPlace() ? definition().settings
       : offeredSettings(entry()!.recipe ?? {
@@ -800,7 +832,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     pages: ['finish', 'translucency', 'corners', 'border', 'boardEdgeWidth'],
     details: ['weight', 'bevel', 'texture', 'grain'],
   } satisfies Record<TabName, ControlKey[]>)[tab].filter(applies);
-  const shownTabs = createMemo(() => (custom() ? tabs.filter((tab) => tab === 'colour' || tabControls(tab).length) : []), {
+  const shownTabs = createMemo(() => (tabbed() ? tabs.filter((tab) => (tab === 'colour' ? custom() : tabControls(tab).length)) : []), {
     name: 'appearanceTabs', equals: (a, b) => a.join() === b.join(),
   });
 
@@ -826,9 +858,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     hint: () => t('prefs.appearance.drop-theme'),
     drop: (paths) => void run(() => importDroppedThemes(paths)),
   });
-
-  const effects = supportedWindowEffects;
-  const effect = () => (effects().includes(setting('theme_window_effect') as never) ? setting('theme_window_effect') : 'none');
 
   const pickerLabels = () => ({
     hexLabel: t('prefs.appearance.paint-hex'),
@@ -970,11 +999,12 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
 
       {/* The chosen theme: its own few settings, or the tabs of a custom one. The launcher itself is
           the preview. Keyed on the theme, so another theme never keeps this one's tab or open control. */}
+      <div data-vesta="appearance-lower">
       <div data-vesta="appearance-theme">
         <SettingsSection
           title={current().name}
           description={sourceLabel(current())}
-          open={custom() || offered().length > 0}
+          open={tabbed() || offered().length > 0}
           actions={<>
             <Show when={modes() === 'both'}>
               <SegmentedControl
@@ -1001,8 +1031,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         >
           <Show when={current().id} keyed>
             <div data-vesta="appearance-controls" inert={!!authorThemePreview()}>
-              <Show when={custom()} fallback={<For each={offered()}>{(key) => controls[key]()}</For>}>
-                <Tabs size="sm" defaultValue="colour">
+              <Show when={tabbed()} fallback={<For each={offered()}>{(key) => controls[key]()}</For>}>
+                <Tabs size="sm" defaultValue={untrack(shownTabs)[0]}>
                   <TabList aria-label={current().name}>
                     <For each={shownTabs()}>{(tab) => <Tab value={tab}>{t(`prefs.appearance.tab-${tab}`)}</Tab>}</For>
                   </TabList>
@@ -1053,6 +1083,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
           </Knob>
         </Show>
       </SettingsSection>
+      </div>
     </div>
   );
 }
