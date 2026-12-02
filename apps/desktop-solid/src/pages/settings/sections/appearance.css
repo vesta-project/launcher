@@ -1,56 +1,31 @@
 /*
- * Appearance: a studio you paint (stage, four paints, finish, corners), a shelf of every theme,
- * and under the studio Background, Fine tune (folded) and Window as settings sections. Only roles and tokens, so the page itself follows any theme.
- * Hooks: appearance, appearance-studio, -studio-head, -title, -stage (data-paintable,
- *        data-drafting), -stage-scene, -palette, -wells, -shape, -choice, -shelf, -shelf-head,
- *        -lower, -tune-body, -knob,
- *        -knob-row; prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
- *        prefs-theme-frame, -check, -caption, -name, -source, -more,
- *        prefs-theme-preview
- * Miniature parts (data-part): window, titlebar, rail, board, head, play, cards, card (data-art),
- *        controls, field, segmented, slider, switch, button, progress
+ * Appearance: the shelf of every theme, then the chosen theme's own settings (or the tabs of a custom
+ * one) and the window effect as settings sections. Only roles and tokens, so the page itself follows
+ * any theme.
+ * Hooks: appearance, appearance-shelf, -shelf-head, -theme, -controls, -knob, -wells, -hues, -hue
+ *        (aria-pressed); prefs-themes, prefs-theme-item (data-selected), prefs-theme (aria-pressed),
+ *        prefs-theme-frame, -check, -caption, -name, -source, -more, prefs-theme-preview
+ * Miniature parts (data-part): window, titlebar, rail, gutter, board, head, play, cards, card (data-art)
  */
 @layer launcher {
-  [data-vesta='prefs-page'][data-section='appearance'] {
-    max-inline-size: 1180px;
-  }
-
-  /* Keep the pane's query width when opening Fine tune adds a scrollbar. */
+  /* Keep the pane's query width when a longer tab adds a scrollbar. */
   :where([data-vesta='prefs-scroll']:has(> [data-section='appearance'])) {
     scrollbar-gutter: stable;
   }
 
   :where([data-vesta='appearance']) {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    grid-template-areas:
-      'studio shelf'
-      'lower shelf';
-    grid-template-rows: auto 1fr;
-    align-items: start;
-    gap: var(--vesta-space-6) var(--vesta-space-8, 32px);
-  }
-
-  @container pane (max-width: 860px) {
-    :where([data-vesta='appearance']) {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas:
-        'studio'
-        'shelf'
-        'lower';
-      grid-template-rows: none;
-    }
-  }
-
-  /* Studio */
-  :where([data-vesta='appearance-studio']) {
-    grid-area: studio;
-    display: grid;
-    gap: var(--vesta-space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-6);
     min-inline-size: 0;
+    --settings-max-width: none;
   }
 
-  :where([data-vesta='appearance-studio-head'], [data-vesta='appearance-shelf-head']) {
+  :where([data-vesta='appearance'] [data-vesta='settings-section']) {
+    margin-block-start: 0;
+  }
+
+  :where([data-vesta='appearance-shelf-head']) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -58,14 +33,7 @@
     min-block-size: var(--vesta-size-control-md);
   }
 
-  :where([data-vesta='appearance-title']) {
-    display: flex;
-    align-items: baseline;
-    gap: var(--vesta-space-2);
-    min-inline-size: 0;
-  }
-
-  :where([data-vesta='appearance-title'] h3, [data-vesta='appearance-shelf-head'] h3) {
+  :where([data-vesta='appearance-shelf-head'] h3) {
     margin: 0;
     min-inline-size: 0;
     overflow: clip visible;
@@ -75,37 +43,15 @@
     white-space: nowrap;
   }
 
-  :where([data-vesta='appearance-title'] span) {
-    flex: none;
-    color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-sm);
-  }
-
-  :where([data-vesta='appearance-stage']) {
-    position: relative;
-    aspect-ratio: 16 / 10;
-    border-radius: var(--vesta-radius-xl);
-    box-shadow: var(--vesta-shadow-md);
-  }
-
-  /* Paint straight onto the stage: the region under the pointer shows what it paints. */
-  :where([data-vesta='appearance-stage'][data-paintable]) [data-paint]:hover:not(:has([data-paint]:hover)) {
-    outline: calc(2px / var(--mini-scale, 1)) dashed var(--vesta-color-focus);
-    outline-offset: calc(-2px / var(--mini-scale, 1));
-  }
-
-  :where([data-vesta='appearance-palette']) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--vesta-space-4);
-  }
-
   :where([data-vesta='appearance-wells']) {
     display: flex;
     flex-wrap: wrap;
     gap: var(--vesta-space-4);
+    padding: var(--vesta-space-2) var(--vesta-space-3) 0;
+  }
+
+  :where([data-vesta='appearance-controls'] [data-vesta='setting-row'] + [data-vesta='appearance-wells']) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
   }
 
   :where([data-vesta='appearance-wells'] [data-vesta='colour-picker-well']) {
@@ -113,25 +59,8 @@
     border: 1px solid color-mix(in oklab, var(--vesta-color-text) 38%, transparent);
   }
 
-  :where([data-vesta='appearance-shape']) {
-    display: flex;
-    gap: var(--vesta-space-4);
-  }
-
-  :where([data-vesta='appearance-choice']) {
-    display: grid;
-    justify-items: center;
-    gap: var(--vesta-space-1-5, 6px);
-  }
-
-  :where([data-vesta='appearance-choice'] > span) {
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-xs);
-  }
-
   /* Shelf */
   :where([data-vesta='appearance-shelf']) {
-    grid-area: shelf;
     display: grid;
     gap: var(--vesta-space-4);
     min-inline-size: 0;
@@ -195,7 +124,7 @@
    * Outline and selection ring sit on a layer of their own. Theme shadow tokens may be `none`,
    * which would void a shadow list that mixed them with the ring.
    */
-  :where([data-vesta='prefs-theme-frame'], [data-vesta='appearance-stage'])::after {
+  :where([data-vesta='prefs-theme-frame'])::after {
     content: '';
     position: absolute;
     z-index: 1;
@@ -346,39 +275,9 @@
     opacity: 1;
   }
 
-  /*
-   * Under the studio: Background, Fine tune and Window as settings sections in one column, with
-   * the same title line, the same spacing and settings rows inside.
-   */
-  :where([data-vesta='appearance-lower']) {
-    grid-area: lower;
-    display: flex;
-    flex-direction: column;
-    gap: var(--vesta-space-6);
-    min-inline-size: 0;
-    --settings-max-width: none;
-  }
-
-  :where([data-vesta='appearance-lower'] [data-vesta='settings-section'] + [data-vesta='settings-section']) {
-    margin-block-start: 0;
-  }
-
-  :where([data-vesta='appearance-tune-body']) {
-    display: flex;
-    flex-direction: column;
-    animation: appearance-tune-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
-  }
-
-  @keyframes appearance-tune-in {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where([data-vesta='appearance-tune-body']) {
-      animation: none;
-    }
+  /* The chosen theme. A custom one's tabs head the card its rows sit on. */
+  :where([data-vesta='appearance-controls'] [data-vesta='tab-list']) {
+    padding-inline: var(--vesta-space-2);
   }
 
   /* A row's control: sliders keep one steady width, with the value beside them. */
@@ -394,11 +293,6 @@
     inline-size: 200px;
   }
 
-  :where([data-vesta='appearance-knob'] .appearance-frame) {
-    --field-bg: var(--vesta-color-track);
-    min-inline-size: 200px;
-  }
-
   :where([data-vesta='appearance-knob'] output) {
     min-inline-size: 4ch;
     color: var(--vesta-color-text-subtle);
@@ -407,19 +301,42 @@
     text-align: end;
   }
 
-  :where(.appearance-window-effect) {
+  :where([data-vesta='appearance-knob'] .appearance-select) {
     --field-bg: var(--vesta-color-track);
     min-inline-size: 200px;
   }
 
-  :where([data-vesta='appearance-knob-row']) {
+  /* Ready colours (Sorbet's flavours), each shown as the accent it makes. */
+  :where([data-vesta='appearance-hues']) {
     display: flex;
-    align-items: center;
-    gap: var(--vesta-space-3);
+    flex-wrap: wrap;
+    gap: var(--vesta-space-2);
   }
 
-  :where([data-vesta='appearance-knob-row'] > [data-vesta='field']) {
-    inline-size: 200px;
+  :where([data-vesta='appearance-hue']) {
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--hue-colour);
+    cursor: default;
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='appearance-hue'][aria-pressed='true']) {
+    box-shadow:
+      0 0 0 2px var(--vesta-color-surface),
+      0 0 0 4px var(--vesta-color-text);
+  }
+
+  :where([data-vesta='appearance-hue']:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 5px;
+  }
+
+  :where([data-vesta='appearance-hue']:disabled) {
+    opacity: var(--vesta-opacity-disabled);
   }
 
   /*
@@ -427,7 +344,7 @@
    * own radii, insets, edges and bevels, then scaled to its box (--mini-scale, set from its
    * width), so a preview is what applying the theme looks like.
    */
-  :where([data-vesta='prefs-theme-preview'], [data-vesta='appearance-stage-scene']) {
+  :where([data-vesta='prefs-theme-preview']) {
     position: absolute;
     inset: 0;
     display: block;
@@ -435,7 +352,7 @@
     border-radius: inherit;
   }
 
-  :where([data-vesta='prefs-theme-preview'], [data-vesta='appearance-stage-scene']) [data-part='window'] {
+  :where([data-vesta='prefs-theme-preview']) [data-part='window'] {
     position: absolute;
     inset: 0 auto auto 0;
     display: grid;
@@ -555,10 +472,6 @@
     background: var(--vesta-color-placeholder, var(--vesta-color-surface-raised));
   }
 
-  :where([data-vesta='appearance-stage-scene'] [data-part='rail'] > i[data-account]) {
-    visibility: hidden;
-  }
-
   /* The current page: a fill and a soft rim, as in the rail (rail.css). */
   :where([data-part='rail']) > i[data-current] {
     background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 20%, transparent));
@@ -666,118 +579,6 @@
     block-size: 12px;
     border-radius: 6px;
     background: color-mix(in oklab, var(--vesta-color-text) 88%, transparent);
-  }
-
-  :where([data-part='controls']) {
-    display: flex;
-    align-items: center;
-    gap: 22px;
-  }
-
-  :where([data-part='field']) {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    block-size: 40px;
-    padding-inline: 14px;
-    border-radius: var(--vesta-radius-control);
-    background: var(--vesta-color-well, var(--vesta-color-surface-sunken));
-    border: var(--vesta-border-width) solid var(--vesta-color-well-line, var(--vesta-color-border));
-    box-shadow: var(--vesta-edge-sunken, 0 0 transparent);
-  }
-
-  :where([data-part='field']) > i {
-    inline-size: 38%;
-    block-size: 10px;
-    border-radius: 5px;
-    background: var(--vesta-color-placeholder-ink, var(--vesta-color-text-subtle));
-  }
-
-  :where([data-part='segmented']) {
-    display: grid;
-    grid-template-columns: repeat(3, 84px);
-    block-size: 40px;
-    padding: 4px;
-    border-radius: var(--vesta-radius-control);
-    background: var(--vesta-color-track, var(--vesta-color-fill));
-  }
-
-  :where([data-part='segmented']) > i:first-child {
-    border-radius: calc(var(--vesta-radius-control) - 2px);
-    background: var(--vesta-color-raised, var(--vesta-color-surface-raised));
-    box-shadow: var(--vesta-edge-raised, 0 0 transparent);
-  }
-
-  :where([data-part='slider']) {
-    position: relative;
-    flex: 1;
-    block-size: 24px;
-  }
-
-  :where([data-part='slider']) > i {
-    position: absolute;
-    inset: 9px 0 auto;
-    block-size: 6px;
-    border-radius: var(--vesta-radius-full);
-    background: linear-gradient(to right, var(--vesta-color-progress, var(--vesta-color-accent)) 58%, var(--vesta-color-track, var(--vesta-color-fill)) 58%);
-  }
-
-  :where([data-part='slider']) > b {
-    position: absolute;
-    inset: 0 auto auto calc(58% - 12px);
-    inline-size: 24px;
-    block-size: 24px;
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-thumb, var(--vesta-color-surface-raised));
-    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
-  }
-
-  :where([data-part='switch']) {
-    display: flex;
-    justify-content: flex-end;
-    inline-size: 52px;
-    block-size: 28px;
-    padding: 4px;
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-accent);
-  }
-
-  :where([data-part='switch']) > i {
-    inline-size: 20px;
-    block-size: 20px;
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-on-accent);
-  }
-
-  :where([data-part='button']) {
-    display: grid;
-    place-items: center;
-    inline-size: 120px;
-    block-size: 40px;
-    border-radius: var(--vesta-radius-control);
-    background: var(--vesta-color-raised, var(--vesta-color-surface-raised));
-    border: var(--vesta-border-width) solid var(--vesta-color-border);
-    box-shadow: var(--vesta-edge-raised, 0 0 transparent);
-  }
-
-  :where([data-part='button']) > i {
-    inline-size: 52px;
-    block-size: 10px;
-    border-radius: 5px;
-    background: var(--vesta-color-raised-ink, var(--vesta-color-text));
-  }
-
-  :where([data-part='progress']) {
-    block-size: 8px;
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-track, var(--vesta-color-fill));
-  }
-
-  :where([data-part='progress']) > i {
-    inline-size: 64%;
-    block-size: 100%;
-    border-radius: inherit;
-    background: var(--vesta-color-progress, var(--vesta-color-accent));
   }
 
   @media (forced-colors: active) {

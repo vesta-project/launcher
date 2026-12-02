@@ -1,7 +1,7 @@
 //! Single revision authority for built-in settings, library and confirmed selection.
 use super::{
     author_css,
-    author_theme_v2::{AuthorFileV2, Lock, StylePack, Tweaks},
+    author_theme_v2::{AuthorFileV2, Lock, PackVariant, StylePack, Tweaks},
     rewrite_theme::{self, Theme},
 };
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ pub struct Entry {
     id: String,
     #[serde(flatten)]
     theme: LibraryTheme,
-    /// The person's Fine tune choices for this theme, kept beside its file (theme-tweaks.ts).
+    /// The person's tweaks to this theme, kept beside its file (theme-tweaks.ts).
     /// Built-ins and their v1 copies keep theirs in their own values instead.
     #[serde(default, skip_serializing_if = "Tweaks::is_empty")]
     tweaks: Tweaks,
@@ -207,14 +207,14 @@ impl Entry {
         }
     }
 
-    fn builtin_base(&self) -> Option<&str> {
+    fn builtin_base(&self) -> Option<&Theme> {
         match &self.theme {
             LibraryTheme::Remix {
                 document: RemixDocument::Builtin(copy),
                 ..
-            } => Some(&copy.base.id),
+            } => Some(&copy.base),
             _ => match self.file() {
-                Some(AuthorFile::V1(file)) => Some(&file.base.id),
+                Some(AuthorFile::V1(file)) => Some(&file.base),
                 _ => None,
             },
         }
@@ -560,7 +560,7 @@ impl Store {
             } = &mut entry.theme
             {
                 if origin == "turf" && recipe.style_pack.is_none() {
-                    Self::keep_builtin_traits(origin, None, recipe);
+                    Self::keep_builtin_traits(&Theme::preset(origin), recipe);
                 }
             }
         }
@@ -756,7 +756,7 @@ impl Store {
         Ok(id)
     }
 
-    /// Keep the person's Fine tune choices for a theme without making a copy of it. Locked
+    /// Keep the person's tweaks to a theme without making a copy of it. Locked
     /// tweaks are refused. Built-ins and their v1 copies keep theirs in update_builtin.
     pub fn tweak(&mut self, id: &str, tweaks: Tweaks) -> Result<(), String> {
         tweaks.validate()?;
@@ -827,11 +827,20 @@ impl Store {
         Ok(())
     }
 
-    fn keep_builtin_traits(id: &str, entry: Option<&Entry>, recipe: &mut AuthorFileV2) {
-        let base = entry.and_then(Entry::builtin_base).unwrap_or(id);
-        if Theme::BUILT_INS.contains(&base) {
-            recipe.locks = Theme::locks(base).to_vec();
-            recipe.style_pack = (base == "turf").then_some(StylePack::Turf);
+    /// The built-in values a theme is made of: its own, or the ones it was copied from.
+    fn builtin_base(&self, id: &str) -> Option<Theme> {
+        match self.entry(id).ok().and_then(Entry::builtin_base) {
+            Some(base) => Some(base.clone()),
+            None => self.builtin(id).ok(),
+        }
+    }
+
+    fn keep_builtin_traits(base: &Theme, recipe: &mut AuthorFileV2) {
+        if Theme::BUILT_INS.contains(&base.id.as_str()) {
+            let turf = base.id == "turf";
+            recipe.locks = Theme::locks(&base.id).to_vec();
+            recipe.style_pack = turf.then_some(StylePack::Turf);
+            recipe.variant = (turf && base.variant == "plain").then_some(PackVariant::Plain);
         }
     }
 
@@ -892,58 +901,44 @@ impl Store {
         Ok(created)
     }
 
-    /// Paint a theme with a v2 recipe. A remix is repainted in place; anything else
-    /// (built-in, imported file) is never edited and gains a "My ..." remix instead.
-    /// Part CSS from the painted theme is kept. Returns the painted remix, now selected.
-    pub fn paint(
-        &mut self,
-        id: &str,
-        mut recipe: AuthorFileV2,
-        builtin_name: Option<String>,
-    ) -> Result<String, String> {
-        let entry = self.entry(id).ok();
-        let css = entry.and_then(Entry::file).and_then(|file| match file {
-            AuthorFile::V1(file) => (!file.css.trim().is_empty()).then(|| file.css.clone()),
-            AuthorFile::V2(file) => file.css.clone(),
-        });
-        recipe.css = css;
-        if let Some(AuthorFile::V2(source)) = entry.and_then(Entry::file) {
-            recipe.locks.clone_from(&source.locks);
-            recipe.style_pack = source.style_pack;
-        } else {
-            Self::keep_builtin_traits(id, entry, &mut recipe);
+    /// Repaint a remix with a v2 recipe, keeping its part CSS. Built-in and imported themes are
+    /// never edited: Make it your own copies them first.
+    pub fn paint(&mut self, id: &str, mut recipe: AuthorFileV2) -> Result<(), String> {
+        let entry = self.entry(id)?;
+        if !matches!(entry.theme, LibraryTheme::Remix { .. }) {
+            return Err("Only your own themes can be painted".into());
         }
-        let remix = entry.is_some_and(|entry| matches!(entry.theme, LibraryTheme::Remix { .. }));
-        if remix {
-            recipe.name = entry.and_then(Entry::name).unwrap_or("My theme").to_owned();
-            recipe.validate()?;
-            let Some(Entry {
-                theme: LibraryTheme::Remix { document, .. },
-                ..
-            }) = self.themes.iter_mut().find(|entry| entry.id == id)
-            else {
-                return Err("Unknown theme".into());
-            };
-            *document = RemixDocument::File(AuthorFile::V2(recipe));
-            self.selected = id.to_owned();
-            return Ok(id.to_owned());
+        recipe.name = entry.name().unwrap_or("My theme").to_owned();
+        match entry.file() {
+            Some(AuthorFile::V2(source)) => {
+                recipe.css.clone_from(&source.css);
+                recipe.locks.clone_from(&source.locks);
+                recipe.settings.clone_from(&source.settings);
+                recipe.style_pack = source.style_pack;
+                recipe.variant = source.variant;
+            }
+            file => {
+                recipe.css = match file {
+                    Some(AuthorFile::V1(file)) if !file.css.trim().is_empty() => {
+                        Some(file.css.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(base) = self.builtin_base(id) {
+                    Self::keep_builtin_traits(&base, &mut recipe);
+                }
+            }
         }
-        let name = if Theme::BUILT_INS.contains(&id) {
-            self.builtin(id)?;
-            builtin_name.ok_or("Missing built-in theme name")?
-        } else {
-            let entry = self.entry(id)?;
-            entry.snapshot()?;
-            entry.name().ok_or("Missing theme document")?.to_owned()
-        };
-        recipe.name = format!("My {}", name.trim().chars().take(125).collect::<String>());
         recipe.validate()?;
-        let created = self.add(LibraryTheme::Remix {
-            origin: id.to_owned(),
-            document: RemixDocument::File(AuthorFile::V2(recipe)),
-        })?;
-        self.selected = created.clone();
-        Ok(created)
+        if let Some(Entry {
+            theme: LibraryTheme::Remix { document, .. },
+            ..
+        }) = self.themes.iter_mut().find(|entry| entry.id == id)
+        {
+            *document = RemixDocument::File(AuthorFile::V2(recipe));
+        }
+        self.selected = id.to_owned();
+        Ok(())
     }
 
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
@@ -976,7 +971,9 @@ impl Store {
             ),
             _ => {
                 let mut recipe = portable.ok_or("Missing portable theme colors")?;
-                Self::keep_builtin_traits(id, entry, &mut recipe);
+                if let Some(base) = self.builtin_base(id) {
+                    Self::keep_builtin_traits(&base, &mut recipe);
+                }
                 recipe
             }
         };
@@ -1695,20 +1692,32 @@ mod tests {
         let mut store = Store::read(root.path()).unwrap();
         let copy = store.remix("turf", Some("Turf".into())).unwrap();
         let draft = || recipe("#1aa3b8");
-        let direct = store.paint("turf", draft(), Some("Turf".into())).unwrap();
+        let grassless = store.remix("turf", Some("Turf".into())).unwrap();
+        store.select(&grassless).unwrap();
+        store
+            .update_builtin(HashMap::from([(
+                "variant".into(),
+                serde_json::json!("plain"),
+            )]))
+            .unwrap();
 
         let check_export = |store: &Store, id: &str, portable| {
             let (_, bytes) = store.export(id, portable).unwrap();
             let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(exported["stylePack"], "turf");
             assert_eq!(exported["locks"], serde_json::json!(["finish", "bevel"]));
+            exported["variant"].clone()
         };
-        check_export(&store, &copy, Some(draft()));
-        assert_eq!(store.paint(&copy, draft(), None).unwrap(), copy);
-        assert_eq!(store.paint(&direct, draft(), None).unwrap(), direct);
+        assert!(check_export(&store, &copy, Some(draft())).is_null());
+        assert_eq!(check_export(&store, &grassless, Some(draft())), "plain");
+        // Twice: first from the built-in's values, then from the painted file.
+        for id in [&copy, &grassless, &grassless] {
+            store.paint(id, draft()).unwrap();
+        }
         store.persist(root.path()).unwrap();
         let store = Store::read(root.path()).unwrap();
-        for id in [copy, direct] {
+        assert_eq!(check_export(&store, &grassless, None), "plain");
+        for id in [copy, grassless] {
             check_export(&store, &id, None);
             assert!(store.entry(&id).unwrap().locks().contains(&Lock::Finish));
         }
@@ -1747,13 +1756,14 @@ mod tests {
     fn paint_never_edits_originals_and_repaints_its_remix() {
         let root = tempfile::tempdir().unwrap();
         let mut s = Store::read(root.path()).unwrap();
-        let id = s
-            .paint(DEFAULT_ID, recipe("#1aa3b8"), Some("Vesta".into()))
-            .unwrap();
+        assert!(s.paint(DEFAULT_ID, recipe("#1aa3b8")).is_err());
+        assert_eq!(s.custom_count(), 0, "painting never makes a copy");
+        let id = s.remix(DEFAULT_ID, Some("Vesta".into())).unwrap();
+        s.paint(&id, recipe("#1aa3b8")).unwrap();
         assert_eq!(s.selected, id);
         assert_eq!(s.entry(&id).unwrap().name(), Some("My Vesta"));
         assert!(s.entry(DEFAULT_ID).is_err(), "the built-in stays untouched");
-        assert_eq!(s.paint(&id, recipe("#e9a23b"), None).unwrap(), id);
+        s.paint(&id, recipe("#e9a23b")).unwrap();
         assert_eq!(s.custom_count(), 1);
         let Some(AuthorFile::V2(painted)) = s.entry(&id).unwrap().file() else {
             panic!("expected a v2 remix")
@@ -1767,8 +1777,9 @@ mod tests {
         .unwrap();
         let file = s.themes.last().unwrap().id.clone();
         let before = serde_json::to_string(s.entry(&file).unwrap().file().unwrap()).unwrap();
-        let copy = s.paint(&file, recipe("#0a246a"), None).unwrap();
-        assert_ne!(copy, file);
+        assert!(s.paint(&file, recipe("#0a246a")).is_err());
+        let copy = s.remix(&file, None).unwrap();
+        s.paint(&copy, recipe("#0a246a")).unwrap();
         assert_eq!(
             before,
             serde_json::to_string(s.entry(&file).unwrap().file().unwrap()).unwrap()
@@ -1785,9 +1796,8 @@ mod tests {
     fn painted_recipe_persists_scheme_preference() {
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
-        let id = store
-            .paint(DEFAULT_ID, recipe("#1aa3b8"), Some("Vesta".into()))
-            .unwrap();
+        let id = store.remix(DEFAULT_ID, Some("Vesta".into())).unwrap();
+        store.paint(&id, recipe("#1aa3b8")).unwrap();
         let before = serde_json::to_value(store.entry(&id).unwrap().file().unwrap()).unwrap();
         for mode in ["light", "dark", "system"] {
             store
@@ -1942,8 +1952,7 @@ mod tests {
         assert_eq!(exported["locks"], serde_json::json!(["finish", "bevel"]));
 
         // Painting a remix keeps its tweaks apart; Reset clears them.
-        let painted = s.paint(&copy, recipe("#e9a23b"), None).unwrap();
-        assert_eq!(painted, copy);
+        s.paint(&copy, recipe("#e9a23b")).unwrap();
         assert!(!s.entry(&copy).unwrap().tweaks.is_empty());
         s.tweak(&copy, Tweaks::default()).unwrap();
         assert!(s.entry(&copy).unwrap().tweaks.is_empty());
@@ -1952,7 +1961,7 @@ mod tests {
     }
 
     #[test]
-    fn one_colour_backgrounds_load_and_unknown_locks_are_rejected() {
+    fn one_colour_backgrounds_load_and_unknown_locks_and_settings_are_rejected() {
         let file = |extra: serde_json::Value| {
             let mut value = serde_json::json!({
                 "type": "vesta-theme", "formatVersion": 2, "name": "Solid",
@@ -1972,6 +1981,55 @@ mod tests {
         .is_err());
         assert!(file(serde_json::json!({ "locks": ["frameInset", "texture"] })).is_ok());
         assert!(file(serde_json::json!({ "locks": ["hue"] })).is_err());
+        assert!(file(serde_json::json!({ "settings": [] })).is_ok());
+        assert!(file(serde_json::json!({ "settings": ["rail", "border"] })).is_ok());
+        assert!(file(serde_json::json!({ "settings": ["hue"] })).is_err());
+        assert!(file(serde_json::json!({ "settings": null })).is_err());
+        assert!(file(serde_json::json!({ "variant": "plain" })).is_ok());
+        assert!(file(serde_json::json!({ "variant": "dusk" })).is_err());
+    }
+
+    #[test]
+    fn a_files_own_settings_travel_with_copies_paints_and_exports() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        let mut value = serde_json::to_value(recipe("#1aa3b8")).unwrap();
+        value["settings"] = serde_json::json!(["border"]);
+        s.import(&value.to_string()).unwrap();
+        let id = s.themes.last().unwrap().id.clone();
+        let copy = s.remix(&id, None).unwrap();
+        s.paint(&copy, recipe("#e9a23b")).unwrap();
+        s.persist(root.path()).unwrap();
+        let s = Store::read(root.path()).unwrap();
+        for id in [id, copy] {
+            let (_, bytes) = s.export(&id, None).unwrap();
+            let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(exported["settings"], serde_json::json!(["border"]));
+        }
+    }
+
+    #[test]
+    fn a_variant_is_stored_checked_and_cleared() {
+        let root = tempfile::tempdir().unwrap();
+        let mut s = Store::read(root.path()).unwrap();
+        s.select("aurora").unwrap();
+        let mut set = |value: &str| {
+            s.update_builtin(HashMap::from([(
+                "variant".into(),
+                serde_json::json!(value),
+            )]))
+            .map(|_| s.snapshot().built_in.variant)
+        };
+        assert_eq!(set("dusk").unwrap(), "dusk");
+        assert!(set("nowhere").is_err());
+        assert_eq!(set("auto").unwrap(), "auto");
+        // Saved before variants existed.
+        let mut old = serde_json::to_value(Theme::preset("aurora")).unwrap();
+        old.as_object_mut().unwrap().remove("variant");
+        assert_eq!(
+            serde_json::from_value::<Theme>(old).unwrap().variant,
+            "auto"
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@ interface AuthorThemeEntry {
   origin?: string;
   /** Rust-validated, canonical styles. */
   css: string;
-  /** The person's Fine tune choices, kept beside the file (theme-tweaks.ts). Locked ones are dropped natively. */
+  /** The person's tweaks, kept beside the file (theme-tweaks.ts). Locked ones are dropped natively. */
   tweaks?: ThemeTweaks;
 }
 
@@ -54,6 +54,25 @@ export function builtinValues(snapshot: AppearanceSnapshot | undefined, id: stri
 
 export function selectedAuthorTheme(snapshot: AppearanceSnapshot | undefined): AuthorTheme | undefined {
   return customThemes(snapshot).find((entry) => entry.id === snapshot?.selected);
+}
+
+/** A change to a custom theme that is not saved yet: its painted recipe or its tweaks. */
+export interface ThemeDraft {
+  id: string;
+  recipe?: ThemeRecipe;
+  tweaks?: ThemeTweaks;
+}
+
+export function withDraft(snapshot: AppearanceSnapshot | undefined, draft: ThemeDraft | undefined): AppearanceSnapshot | undefined {
+  if (!snapshot || !draft) return snapshot;
+  return {
+    ...snapshot,
+    themes: snapshot.themes.map((entry) => {
+      if (entry.id !== draft.id || entry.source === 'builtin') return entry;
+      const tweaked = draft.tweaks ? { ...entry, tweaks: draft.tweaks } : entry;
+      return draft.recipe ? { ...tweaked, contractVersion: 2, recipe: draft.recipe, base: undefined } : tweaked;
+    }),
+  };
 }
 
 export function authorModes(entry: AuthorTheme): ThemeModes {

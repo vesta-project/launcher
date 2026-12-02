@@ -57,6 +57,10 @@ pub struct Theme {
     frame_inset: f64,
     #[serde(default = "default_board_edge_width")]
     board_edge_width: f64,
+    /// The theme's own variant in use (ThemeDefinition.variants in the frontend). "auto", or one
+    /// another theme declares, is the theme's own look.
+    #[serde(default = "auto")]
+    pub(super) variant: String,
 }
 fn regular_weight() -> String {
     "regular".into()
@@ -90,6 +94,7 @@ impl Default for Theme {
             rail: Rail::default(),
             frame_inset: default_frame_inset(),
             board_edge_width: default_board_edge_width(),
+            variant: auto(),
         }
     }
 }
@@ -184,6 +189,10 @@ impl Theme {
         }
     }
 
+    /// Every variant a built-in declares, the same as ThemeDefinition.variants in the frontend
+    /// (checks/theme-runtime.test.js compares).
+    const VARIANTS: &[&str] = &["auto", "dusk", "ice", "plain"];
+
     /// The tweaks each built-in locks, the same as ThemeDefinition.locks in the frontend
     /// (checks/theme-runtime.test.js reads this table and compares). Themes not listed lock none.
     const LOCKS: &[(&str, &[Lock])] = &[("turf", &[Lock::Finish, Lock::Bevel])];
@@ -257,6 +266,7 @@ impl Theme {
             || !["auto", "square", "soft", "round"].contains(&self.corners.as_str())
             || !["auto", "flat", "soft", "classic", "pixel", "none"].contains(&self.bevel.as_str())
             || !self.rail.valid()
+            || !Self::VARIANTS.contains(&self.variant.as_str())
         {
             return Err("Unsupported rewrite theme value".into());
         }

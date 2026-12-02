@@ -444,7 +444,9 @@ pub async fn import_dropped_author_themes(
                 Ok(())
             };
             Some(if applied.is_some() {
-                undoable(&app, expected_revision, |state| import(state).map(|_| None))?
+                undoable(&app, expected_revision, |state| {
+                    import(state).map(|_| Change::Selected)
+                })?
             } else {
                 mutate(&app, expected_revision, import)?
             })
@@ -467,25 +469,31 @@ pub async fn import_vscode_theme_choice(
     blocking(move || {
         undoable(&app, expected_revision, |state| {
             state.import_vscode(theme)?;
-            Ok(None)
+            Ok(Change::Selected)
         })
     })
     .await
 }
 
-type Undo = (u64, Instant, String, Option<(usize, store::Entry)>);
+/// What an undo puts back, besides the theme that was selected.
+enum Change {
+    Selected,
+    Removed((usize, store::Entry)),
+    Created(String),
+}
+type Undo = (u64, Instant, String, Change);
 static UNDO: LazyLock<Mutex<HashMap<PathBuf, Undo>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn undoable(
     app: &tauri::AppHandle,
     expected: u64,
-    operation: impl FnOnce(&mut Store) -> Result<Option<(usize, store::Entry)>, String>,
+    operation: impl FnOnce(&mut Store) -> Result<Change, String>,
 ) -> Result<AppearanceSnapshot, String> {
     let _guard = AUTHORITY.lock().map_err(|e| e.to_string())?;
     let path = root()?;
     let mut state = checked_store(&path, expected)?;
     let previous = state.snapshot().selected;
-    let removed = operation(&mut state)?;
+    let change = operation(&mut state)?;
     let snapshot = state.persist(&path)?;
     UNDO.lock().map_err(|e| e.to_string())?.insert(
         path.clone(),
@@ -493,7 +501,7 @@ fn undoable(
             snapshot.revision,
             Instant::now() + Duration::from_secs(10),
             previous,
-            removed,
+            change,
         ),
     );
     publish(app, &path, &snapshot);
@@ -506,7 +514,12 @@ pub async fn remove_author_theme(
     id: String,
     expected_revision: u64,
 ) -> Result<AppearanceSnapshot, String> {
-    blocking(move || undoable(&app, expected_revision, |s| s.remove(&id).map(Some))).await
+    blocking(move || {
+        undoable(&app, expected_revision, |s| {
+            s.remove(&id).map(Change::Removed)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -521,7 +534,7 @@ pub async fn select_author_theme(
                 return Err("This theme needs a preview before it can be kept".into());
             }
             s.select(&id)?;
-            Ok(None)
+            Ok(Change::Selected)
         })
     })
     .await
@@ -537,16 +550,19 @@ pub async fn undo_author_theme_change(
         let path = root()?;
         let mut state = checked_store(&path, expected_revision)?;
         let mut undo = UNDO.lock().map_err(|e| e.to_string())?;
-        let (_, _, previous, removed) = undo
+        let (_, _, previous, change) = undo
             .get(&path)
             .filter(|(revision, deadline, ..)| {
                 *revision == expected_revision && *deadline > Instant::now()
             })
             .ok_or("This change can no longer be undone")?;
-        if let Some(removed) = removed {
-            state.undo_removal(removed.clone(), previous)?;
-        } else {
-            state.select(previous)?;
+        match change {
+            Change::Selected => state.select(previous)?,
+            Change::Removed(removed) => state.undo_removal(removed.clone(), previous)?,
+            Change::Created(id) => {
+                state.remove(id)?;
+                state.select(previous)?;
+            }
         }
         let snapshot = state.persist(&path)?;
         undo.remove(&path);
@@ -564,49 +580,50 @@ pub struct RemixResult {
     snapshot: AppearanceSnapshot,
 }
 
+/// Copy a theme. With `select` (Make it your own) the copy of the applied theme is also applied, and
+/// one undo takes both back. It looks exactly like the theme on screen, so CSS needs no new preview.
 #[tauri::command]
 pub async fn remix_author_theme(
     app: tauri::AppHandle,
     id: String,
     builtin_name: Option<String>,
+    select: bool,
     expected_revision: u64,
 ) -> Result<RemixResult, String> {
     blocking(move || {
-        let mut id_created = String::new();
-        let snapshot = mutate(&app, expected_revision, |state| {
-            id_created = state.remix(&id, builtin_name)?;
-            Ok(())
-        })?;
+        let mut created = String::new();
+        let snapshot = if select {
+            undoable(&app, expected_revision, |state| {
+                if state.snapshot().selected != id {
+                    return Err("The selected theme changed".into());
+                }
+                created = state.remix(&id, builtin_name)?;
+                state.select(&created)?;
+                Ok(Change::Created(created.clone()))
+            })?
+        } else {
+            mutate(&app, expected_revision, |state| {
+                created = state.remix(&id, builtin_name)?;
+                Ok(())
+            })?
+        };
         Ok(RemixResult {
-            id: id_created,
+            id: created,
             snapshot,
         })
     })
     .await
 }
 
-/// The Appearance studio's paints. Never edits a built-in or imported file: the first
-/// paint makes a "My ..." remix, later paints update that remix.
+/// Paint one of the person's own themes. Built-in and imported themes are never edited.
 #[tauri::command]
 pub async fn paint_author_theme(
     app: tauri::AppHandle,
     id: String,
     recipe: super::author_theme_v2::AuthorFileV2,
-    builtin_name: Option<String>,
     expected_revision: u64,
-) -> Result<RemixResult, String> {
-    blocking(move || {
-        let mut painted = String::new();
-        let snapshot = mutate(&app, expected_revision, |state| {
-            painted = state.paint(&id, recipe, builtin_name)?;
-            Ok(())
-        })?;
-        Ok(RemixResult {
-            id: painted,
-            snapshot,
-        })
-    })
-    .await
+) -> Result<AppearanceSnapshot, String> {
+    blocking(move || mutate(&app, expected_revision, |s| s.paint(&id, recipe))).await
 }
 
 #[tauri::command]
@@ -619,7 +636,7 @@ pub async fn rename_author_theme(
     blocking(move || mutate(&app, expected_revision, |s| s.rename(&id, &name))).await
 }
 
-/// Keep Fine tune choices for a theme without a copy. None clears them (Reset).
+/// Keep personal tweaks for a theme without a copy. None clears them (Reset).
 #[tauri::command]
 pub async fn tweak_author_theme(
     app: tauri::AppHandle,

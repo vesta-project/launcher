@@ -81,12 +81,27 @@ pub struct AuthorFileV2 {
     /// them and the store refuses them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) locks: Vec<Lock>,
+    /// The tweaks the Appearance page offers under this theme's name. Left out, it offers a frame
+    /// and corners where the theme sets neither. An empty list offers nothing.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) settings: Option<Vec<Lock>>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub(super) style_pack: Option<StylePack>,
+    /// How the style pack is drawn. "plain" leaves out Turf's grass.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) variant: Option<PackVariant>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -99,6 +114,12 @@ pub struct AuthorFileV2 {
 #[serde(rename_all = "lowercase")]
 pub(super) enum StylePack {
     Turf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PackVariant {
+    Plain,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -249,7 +270,7 @@ impl Rail {
     }
 }
 
-/// A personal tweak a theme can lock. The same names as ThemeTweaks in theme-tweaks.ts.
+/// A personal tweak a theme can lock or offer. The same names as ThemeTweaks in theme-tweaks.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Lock {
@@ -263,7 +284,7 @@ pub(super) enum Lock {
     Texture,
 }
 
-/// Fine tune choices kept beside a theme's file, never written into it (theme-tweaks.ts).
+/// Personal tweaks kept beside a theme's file, never written into it (theme-tweaks.ts).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Tweaks {

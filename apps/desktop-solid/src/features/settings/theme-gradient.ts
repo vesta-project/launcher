@@ -227,7 +227,7 @@ export interface BackgroundPoint {
   spread: number;
 }
 
-export const MAX_SPREAD = 180;
+const MAX_SPREAD = 180;
 
 /** Where each colour sits in the band beside the frame (0 at the frame, 1 at the band's edge). */
 const depths: Record<number, number[]> = { 1: [0.5], 2: [0.3, 0.75], 3: [0.25, 0.55, 0.85] };
@@ -241,7 +241,7 @@ function bandLightness(frame: string, place: number): number {
 const wrapHue = (hue: number) => ((hue % 360) + 360) % 360;
 
 /** One colour that is the frame itself: the frame's lightness, this hue and strength. */
-export function frameAt(frame: string, hue: number, strength: number): string {
+function frameAt(frame: string, hue: number, strength: number): string {
   return colourAtDot(frame, dotAt(hue, strength), frame, true);
 }
 
@@ -267,34 +267,6 @@ export function pointStops(point: BackgroundPoint, count: number, frame: string)
   });
 }
 
-/** Signed distance between two hues, -180 to 180. */
-const hueTurn = (from: number, to: number) => ((to - from + 540) % 360) - 180;
-
-/**
- * The point that best describes some stops, so an editor picks up where a saved background left
- * off: the colourful stops' average hue, their average strength, and the gap from first to last.
- * Grey stops lend no hue. With none colourful, `fallbackHue` is used.
- */
-export function readPoint(stops: string[], frame: string, fallbackHue = 0): BackgroundPoint {
-  const colours = stops.map((stop) => toOklch(fullHex(stop)));
-  let x = 0;
-  let y = 0;
-  for (const [, chroma, hue] of colours) {
-    x += Math.cos((hue * Math.PI) / 180) * chroma;
-    y += Math.sin((hue * Math.PI) / 180) * chroma;
-  }
-  const colourful = Math.hypot(x, y) > 0.004;
-  const strength = colours.reduce((sum, [, chroma]) => sum + chroma, 0) / Math.max(1, colours.length) / wheelChroma(frame);
-  const first = colours[0]!;
-  const last = colours.at(-1)!;
-  const spread = colours.length > 1 && first[1] > 0.004 && last[1] > 0.004 ? Math.abs(hueTurn(first[2], last[2])) : 0;
-  return {
-    hue: colourful ? wrapHue((Math.atan2(y, x) * 180) / Math.PI) : fallbackHue,
-    strength: Math.min(1, strength),
-    spread,
-  };
-}
-
 /** A starter gradient with this many colours, built round the frame's own hue or else the accent's. */
 export function growStops(frame: string, accent: string, count: number): string[] {
   const [, frameChroma, frameHue] = toOklch(frame);
@@ -302,17 +274,6 @@ export function growStops(frame: string, accent: string, count: number): string[
   const hue = frameChroma > 0.015 ? frameHue : accentHue;
   const strength = Math.max(0.45, Math.min(1, Math.max(frameChroma, accentChroma * 0.5) / wheelChroma(frame)));
   return pointStops({ hue, strength, spread: 50 }, count, frame);
-}
-
-/** A colour's hue and strength on this frame, for per-colour sliders. */
-export function stopTone(color: string, frame: string): { hue: number; strength: number } {
-  const dot = wheelDot(color, frame);
-  return { hue: dotHue(dot), strength: dotStrength(dot) };
-}
-
-/** The same colour at another hue and strength, still settled against the frame. */
-export function retoneStop(color: string, frame: string, hue: number, strength: number): string {
-  return colourAtDot(color, dotAt(hue, strength), frame);
 }
 
 /**
@@ -335,24 +296,12 @@ export function insertStop(stops: string[], place: number, frame: string, accent
   return { stops: next, index };
 }
 
-/**
- * Slider tracks and the Point field are maps, like the wheel was: drawn bright enough to read on
- * this frame (wheelSpectrum's lightness). The colours a theme gets stay calmer.
- */
-export const mapLightness = (frame: string) => (side(frame) === 'dark' ? 0.62 : 0.76);
-
-/** A hue strip for a hue slider's track. */
+/** A hue strip for a hue slider's track, drawn bright enough to read on this frame. */
 export function hueTrack(frame: string): string {
-  const lightness = mapLightness(frame);
+  const lightness = side(frame) === 'dark' ? 0.62 : 0.76;
   const parts: string[] = [];
   for (let hue = 0; hue <= 360; hue += 30) parts.push(fromOklch([lightness, 0.14, hue % 360]));
   return `linear-gradient(90deg, ${parts.join(', ')})`;
-}
-
-/** From grey to full colour at one hue, for a strength slider's track. */
-export function strengthTrack(frame: string, hue: number): string {
-  const lightness = mapLightness(frame);
-  return `linear-gradient(90deg, ${fromOklch([lightness, 0, hue])}, ${fromOklch([lightness, 0.14, hue])})`;
 }
 
 /** A suggested background: an id and the point it is built from. */

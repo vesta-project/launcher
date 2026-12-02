@@ -1,4 +1,5 @@
 import { resolveThemeTokens, themeDefinition, themeFrame, type ThemeValues } from './theme-model';
+import { recipeTweakKeys, type RecipeTweakKey } from './theme-tweaks';
 import { frameChoice, type Finish, type ThemeColors, type ThemeRecipe, type ThemeVariant } from './theme-roles';
 
 export type PortableTheme = ThemeRecipe & { type: 'vesta-theme'; formatVersion: 2; name: string };
@@ -56,6 +57,8 @@ export function portableTheme(base: ThemeValues, name: string, fixedMode: boolea
     ...(modes === 'both' ? { light: variant } : {}),
     finish: base.material as Finish,
     ...(definition.stylePack ? { stylePack: definition.stylePack } : {}),
+    // What the built-in offers and a file can carry. A CSS theme declares nothing of its own.
+    ...(fixedMode ? {} : { settings: definition.settings.filter((key): key is RecipeTweakKey => recipeTweakKeys.includes(key as RecipeTweakKey)) }),
     shape: {
       border: Math.min(base.borderWidth, 3),
       corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',

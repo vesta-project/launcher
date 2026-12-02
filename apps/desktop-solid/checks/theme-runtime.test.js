@@ -4,6 +4,7 @@ import {
   defaultTheme,
   presetUpdates,
   resolveThemeTokens,
+  themeChanged,
   themeFrame,
 } from "../src/features/settings/theme-model";
 import { readFileSync } from "node:fs";
@@ -221,9 +222,9 @@ test("only Turf ships a style pack, and every pack rule is keyed on it or on a T
   };
   const selectors = [...css.matchAll(/([^{};]+)\{[^{}]*;[^{}]*\}/g)].flatMap((match) => topLevel(match[1]));
   expect(selectors.length).toBeGreaterThan(20);
-  // The Appearance previews (stage and shelf tile) carry their own key, so a Turf tile shows Turf
-  // whatever theme is applied; nothing else is reached.
-  const preview = ":is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack]))";
+  // The shelf tile carries its own key, so a Turf tile shows Turf whatever theme is applied; nothing
+  // else is reached.
+  const preview = "[data-style-pack='turf']";
   const keyed = (selector) => /^(html)?\[data-vesta-style-pack='turf'\]/.test(selector)
     || selector === "[data-style-pack='turf']" || selector.startsWith(preview + " [data-part=");
   for (const selector of selectors) expect([selector, keyed(selector)]).toEqual([selector, true]);
@@ -250,12 +251,56 @@ test("the native presets match the built-in definitions", () => {
   }
 });
 
-test("theme extras: only Vesta declares its glow, over real theme settings", () => {
-  const withExtras = themePresets.filter((preset) => preset.definition.extras?.length);
-  expect(withExtras.map((preset) => preset.id)).toEqual(["vesta"]);
-  const [glow] = withExtras[0].definition.extras;
-  expect(glow).toMatchObject({ id: "glow", toggle: "theme_gradient_enabled", slider: { key: "theme_gradient_angle", min: 0, max: 360 } });
-  for (const key of [glow.toggle, glow.slider.key]) expect(Object.keys(presetUpdates(withExtras[0].definition))).toContain(key);
+test("each built-in offers only its own few settings", () => {
+  expect(Object.fromEntries(themePresets.map(({ id, definition }) => [id, definition.settings]))).toEqual({
+    vesta: ["hue", "gradient", "rail"],
+    slate: [],
+    mono: ["border", "weight"],
+    aurora: ["variant", "translucency"],
+    haze: ["hue", "gradient", "rail"],
+    sorbet: ["hue", "border"],
+    legacy: [],
+    turf: ["variant", "weight"],
+  });
+  for (const { definition } of themePresets) {
+    for (const key of definition.settings) expect(definition.locks ?? []).not.toContain(key);
+    if (definition.settings.includes("hue")) expect(definition.hueAdjustable).toBe(true);
+    expect(definition.settings.includes("variant")).toBe(!!definition.variants);
+    if (definition.variants) expect(definition.variants[0].id).toBe("auto");
+    if (definition.hues) expect(definition.hues.map((choice) => choice.hue)).toContain(definition.hue);
+  }
+});
+
+test("variants: one stored id, each theme's own, anything else is the theme's own look", () => {
+  const values = (id, variant) => ({ ...themePresets.find((preset) => preset.id === id).values, variant });
+  const aurora = resolveThemeTokens(values("aurora", "auto"));
+  const dusk = resolveThemeTokens(values("aurora", "dusk"));
+  expect(dusk["--vesta-theme-background"]).not.toBe(aurora["--vesta-theme-background"]);
+  expect(dusk["--vesta-theme-accent-hue"]).toBe("350");
+  expect(resolveThemeTokens(values("aurora", "plain"))).toEqual(aurora);
+  expect(resolveThemeTokens(values("turf", "plain"))["--vesta-pack-edge"]).toBe("0");
+  expect(resolveThemeTokens(values("turf", "auto"))["--vesta-pack-edge"]).toBe("1");
+  // The native store accepts exactly the ids the built-ins declare.
+  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const native = source.match(/const VARIANTS: &\[&str\] = &\[([^\]]*)\]/)[1].match(/\w+/g);
+  const declared = themePresets.flatMap((preset) => (preset.definition.variants ?? []).map((choice) => choice.id));
+  expect(native.sort()).toEqual([...new Set(declared)].sort());
+});
+
+test("Reset shows for anything that differs, also what a theme no longer offers", () => {
+  const own = (id) => themePresets.find((preset) => preset.id === id).values;
+  for (const preset of themePresets) expect([preset.id, themeChanged(preset.values)]).toEqual([preset.id, false]);
+  // The colour mode is the launcher's, not the theme's.
+  expect(themeChanged({ ...own("vesta"), mode: "light" })).toBe(false);
+  expect(themeChanged({ ...own("vesta"), gradientAngle: 90 })).toBe(true);
+  expect(themeChanged({ ...own("slate"), frameInset: 12 })).toBe(true);
+  expect(themeChanged({ ...own("aurora"), variant: "ice" })).toBe(true);
+  expect(themeChanged({ ...own("legacy"), rail: { sidebar: 40, titlebar: 60 } })).toBe(true);
+  // A locked value never shows, so there is nothing to clear.
+  expect(themeChanged({ ...own("turf"), material: "glass" })).toBe(false);
+  // It keeps rendering as it did, and Reset writes the theme's own values back.
+  expect(resolveThemeTokens({ ...own("slate"), frameInset: 12 })["--vesta-frame-inset"]).toBe("12px");
+  expect(presetUpdates(themePresets.find((preset) => preset.id === "slate").definition)).toMatchObject({ theme_frame_inset: 0, theme_variant: "auto" });
 });
 
 test("materials resolve to structurally different tokens", () => {

@@ -149,9 +149,15 @@ export interface ThemeRecipe {
   /** A hand-made gradient behind the frame (theme-gradient.ts). A variant's own one wins. */
   background?: ThemeBackground;
   stylePack?: 'turf';
+  /** How the style pack is drawn. "plain" leaves out Turf's grass. */
+  variant?: 'plain';
   /** Tweaks the theme does not allow, because its look depends on them (theme-tweaks.ts). */
-  locks?: readonly ('finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture')[];
+  locks?: readonly RecipeTweak[];
+  /** Tweaks the Appearance page offers under the theme's name (offeredSettings in theme-tweaks.ts). */
+  settings?: readonly RecipeTweak[];
 }
+
+type RecipeTweak = 'finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture';
 
 /** Also used by theme lists to choose each theme's initial preview scheme. */
 export function themeModes(recipe: ThemeRecipe): { modes: ThemeModes; defaultMode: Scheme } {
@@ -192,6 +198,7 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
     variant?.background ?? (shared && modes === 'both' ? adaptBackground(shared, frames, mode) : shared),
     recipe.contrast === 'clamp',
   );
+  result.tokens['--vesta-pack-edge'] = recipe.variant === 'plain' ? '0' : '1';
   if (recipe.fonts?.ui === 'tahoma') {
     result.tokens['--vesta-font-sans'] = 'Tahoma, "MS Sans Serif", Arial, sans-serif';
   }

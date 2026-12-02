@@ -72,6 +72,7 @@ export interface LauncherConfig {
   theme_rail: "auto" | "titlebar" | Rail;
   theme_frame_inset: number;
   theme_board_edge: number;
+  theme_variant: string;
 
   default_width: number;
   default_height: number;
@@ -137,6 +138,7 @@ export const configDefaults: LauncherConfig = {
   theme_rail: "auto",
   theme_frame_inset: 16,
   theme_board_edge: 0,
+  theme_variant: "auto",
 
   default_width: 854,
   default_height: 480,

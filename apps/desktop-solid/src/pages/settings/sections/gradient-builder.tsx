@@ -1,12 +1,10 @@
-import { SegmentedControl, Slider, toast } from '@vesta/ui';
-import { Match, Show, Switch, createSignal } from 'solid-js';
+import { Slider, toast } from '@vesta/ui';
+import { Show } from 'solid-js';
 
 import { SettingRow } from '../../../components/setting-row';
 import { DEFAULT_ANGLE, frameLike, type ThemeBackground } from '../../../features/settings/theme-gradient';
 import { t } from '../../../localization';
 import { IdeasEditor } from './gradient-builder.ideas';
-import { PointEditor } from './gradient-builder.point';
-import { StripEditor } from './gradient-builder.strip';
 import './gradient-builder.css';
 
 /** What a change sets: the background (null removes it) and, with one colour, the frame itself. */
@@ -16,9 +14,8 @@ export interface BackgroundChange {
 }
 
 /**
- * What every background editor gets. The stored shape stays the same for all of them: one to
- * three stops (one is the frame itself) and a direction. Every colour an editor hands to `set`
- * comes from theme-gradient.ts, which keeps it readable beside the frame.
+ * What the colours editor gets. Every colour it hands to `set` comes from theme-gradient.ts, which
+ * keeps it readable beside the frame.
  */
 export interface EditorProps {
   /** One to three colours. One is the frame. */
@@ -26,56 +23,10 @@ export interface EditorProps {
   frame: string;
   accent: string;
   disabled: boolean;
-  /** Live while dragging, saved on commit. One colour must already be a frame colour (frameAt). */
+  /** Live while dragging, saved on commit. One colour is already a frame colour. */
   set: (stops: string[], commit: boolean) => void;
   /** Remove one colour, with Undo in a toast. With one left it becomes the frame. */
   remove: (index: number) => void;
-}
-
-/*
- * Three editors are on trial (dev builds only): one point that makes the whole gradient, a set of
- * ideas to pick and nudge, and a strip of colours edited one at a time. Production builds show
- * the recommended one and no switch.
- */
-export const backgroundDesigns = ['point', 'ideas', 'strip'] as const;
-export type BackgroundDesign = (typeof backgroundDesigns)[number];
-export const recommendedDesign: BackgroundDesign = 'ideas';
-const designKey = 'vesta.dev.background-editor';
-
-function savedDesign(): BackgroundDesign {
-  if (!import.meta.env.DEV) return recommendedDesign;
-  try {
-    const saved = localStorage.getItem(designKey);
-    return backgroundDesigns.includes(saved as BackgroundDesign) ? (saved as BackgroundDesign) : recommendedDesign;
-  } catch {
-    return recommendedDesign;
-  }
-}
-
-const [design, setDesign] = createSignal<BackgroundDesign>(savedDesign(), { name: 'backgroundDesign' });
-
-/** The dev-only switch between the editors on trial. Renders nothing in production. */
-export function BackgroundDesignSwitch() {
-  return (
-    <Show when={import.meta.env.DEV}>
-      <div data-vesta="gradient-builder-dev">
-        <SegmentedControl
-          size="sm"
-          aria-label="Background editor (dev)"
-          value={design()}
-          onChange={(value) => {
-            setDesign(value as BackgroundDesign);
-            try { localStorage.setItem(designKey, value); } catch { /* the choice just is not kept */ }
-          }}
-          options={[
-            { value: 'point', label: 'Point' },
-            { value: 'ideas', label: 'Ideas' },
-            { value: 'strip', label: 'Strip' },
-          ]}
-        />
-      </div>
-    </Show>
-  );
 }
 
 /**
@@ -83,7 +34,7 @@ export function BackgroundDesignSwitch() {
  * Arc and Zen. One colour is the frame itself, so there is no separate flat background. Lightness
  * never comes from the editor (theme-gradient.ts), so every choice keeps text readable. One
  * background serves both colour modes and the page shows it as it looks in the current mode.
- * Changes are live while dragging. The commit saves (the page makes a "My ..." copy first).
+ * Changes are live while dragging. The commit saves.
  */
 export function GradientBuilder(props: {
   background: ThemeBackground | undefined;
@@ -126,12 +77,8 @@ export function GradientBuilder(props: {
   };
 
   return (
-    <div data-vesta="gradient-builder" data-design={design()} data-stops={stops().length} data-disabled={props.disabled ? '' : undefined}>
-      <Switch>
-        <Match when={design() === 'point'}><PointEditor {...editor} /></Match>
-        <Match when={design() === 'ideas'}><IdeasEditor {...editor} /></Match>
-        <Match when={design() === 'strip'}><StripEditor {...editor} /></Match>
-      </Switch>
+    <div data-vesta="gradient-builder">
+      <IdeasEditor {...editor} />
       <Show when={stops().length > 1}>
         <SettingRow label={t('prefs.appearance.gradient-angle')}>
           <div data-vesta="gradient-builder-slider">

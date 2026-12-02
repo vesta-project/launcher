@@ -4,8 +4,8 @@ import { toast } from '@vesta/ui';
 import { createSignal, onSettled, untrack } from 'solid-js';
 import { t } from '../../localization';
 import {
-  builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance,
-  type AppearanceSnapshot, type AuthorThemePreview,
+  builtinValues, customThemes, DEFAULT_THEME_ID, isCurrentAppearance, withDraft,
+  type AppearanceSnapshot, type AuthorThemePreview, type ThemeDraft,
 } from './author-theme-model';
 import { themePresets, type ThemeValues } from './theme-model';
 import { portableTheme, type PortableTheme } from './theme-export';
@@ -29,9 +29,15 @@ export const [authorThemesError, setAuthorThemesError] = createSignal<string | u
  */
 const [pendingTheme, setPendingTheme] = createSignal<{ id: string; revision: number; builtIn: ThemeValues } | undefined>(undefined, { name: 'pendingTheme' });
 
-/** What the launcher shows: the saved appearance, with a theme that is still saving on top. */
+/** A change being dragged on a theme, shown everywhere until it is saved. */
+export const [themeDraft, setThemeDraft] = createSignal<ThemeDraft | undefined>(undefined, { name: 'themeDraft' });
+
+/**
+ * What the launcher shows: the saved appearance, with a theme that is still saving and a change
+ * that is still being dragged on top.
+ */
 export function shownAppearance(): AppearanceSnapshot | undefined {
-  const snapshot = appearanceSnapshot();
+  const snapshot = withDraft(appearanceSnapshot(), themeDraft());
   const pending = pendingTheme();
   if (!snapshot || !pending || pending.revision !== snapshot.revision) return snapshot;
   return { ...snapshot, selected: pending.id, builtIn: pending.builtIn };
@@ -281,57 +287,34 @@ export async function removeAuthorTheme(id: string) {
   offerUndo(t('prefs.appearance.theme-removed', { name: entry.name }), snapshot.revision);
 }
 
-export async function remixCurrentTheme() {
+async function copyTheme(id: string, select: boolean) {
   const current = await refreshAuthorThemes();
-  const id = current.selected;
   const builtinName = themePresets.find((preset) => preset.id === id)?.name;
   const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('remix_author_theme', {
-    id, builtinName, expectedRevision: current.revision,
+    id, builtinName, select, expectedRevision: current.revision,
   });
   acceptAppearance(result.snapshot);
-  await selectTheme(result.id);
+  return result;
 }
 
 /** A copy of any theme, next to it on the shelf. The selection stays where it is. */
-export async function duplicateTheme(id: string) {
-  const current = await refreshAuthorThemes();
-  const builtinName = themePresets.find((preset) => preset.id === id)?.name;
-  const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('remix_author_theme', {
-    id, builtinName, expectedRevision: current.revision,
-  });
-  acceptAppearance(result.snapshot);
-  return result.id;
+export const duplicateTheme = (id: string) => copyTheme(id, false);
+
+/** Make it your own: a copy of the applied theme as it looks now, applied, with one Undo for both. */
+export async function makeThemeOwn(id: string) {
+  const { id: copy, snapshot } = await copyTheme(id, true);
+  const name = customThemes(snapshot).find((theme) => theme.id === copy)?.name ?? '';
+  offerUndo(t('prefs.appearance.made-own', { name }), snapshot.revision);
 }
 
-/**
- * Paint the selected theme. Built-in and imported themes are never edited: the first paint
- * makes "My ..." and selects it, later paints update that copy. Returns the painted theme's id.
- */
-export async function paintTheme(recipe: ThemeRecipe) {
-  const current = await refreshAuthorThemes();
-  const id = current.selected;
-  const builtinName = themePresets.find((preset) => preset.id === id)?.name;
-  const result = await invoke<{ id: string; snapshot: AppearanceSnapshot }>('paint_author_theme', {
-    id,
-    builtinName,
-    recipe: { type: 'vesta-theme', formatVersion: 2, name: 'Draft', ...recipe },
-    expectedRevision: current.revision,
-  });
-  acceptAppearance(result.snapshot);
-  if (result.id !== id) {
-    const name = customThemes(result.snapshot).find((theme) => theme.id === result.id)?.name ?? '';
-    toast.show({ title: t('prefs.appearance.painted-copy', { name }), duration: 5000 });
-  }
-  return result.id;
-}
+/** Save the painted colours or background of one of the person's own themes. */
+export const paintTheme = (id: string, recipe: ThemeRecipe) =>
+  mutate('paint_author_theme', { id, recipe: { type: 'vesta-theme', formatVersion: 2, name: 'Draft', ...recipe } });
 
-/**
- * Keep Fine tune choices for an imported or hand-made theme, without a copy. Undefined clears
- * them (Reset).
- */
+/** Keep tweaks to an imported or hand-made theme, without a copy. Undefined clears them (Reset). */
 export const tweakAuthorTheme = (id: string, tweaks: ThemeTweaks | undefined) => mutate('tweak_author_theme', { id, tweaks: tweaks ?? null });
 
-export const renameAuthorTheme =(id: string, name: string) => mutate('rename_author_theme', { id, name });
+export const renameAuthorTheme = (id: string, name: string) => mutate('rename_author_theme', { id, name });
 
 export async function exportTheme(id: string) {
   const current = await refreshAuthorThemes();

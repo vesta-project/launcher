@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import {
   lockedValues, presetUpdates, resolveThemeTokens, themeDefinition, themePresets, tweakKeys, tweakable,
 } from "../src/features/settings/theme-model";
-import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, recipeTweakKeys } from "../src/features/settings/theme-tweaks";
+import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, offeredSettings, recipeTweakKeys } from "../src/features/settings/theme-tweaks";
 
 const recipe = {
   colors: { frame: "#101418", paper: "#161b20", ink: "#e8eef2", accent: "#3aa0c8" },
@@ -115,4 +115,25 @@ test("native: Turf's locks are refused and stripped, and tweaks live beside the 
   const schema = JSON.parse(read("../examples/theme-v2.schema.json"));
   expect(schema.properties.locks.items.enum).toEqual([...recipeTweakKeys]);
   expect(schema.$defs.background.properties.stops.minItems).toBe(1);
+});
+
+test("a file offers what it declares, or a frame and corners it does not set itself", () => {
+  // A VS Code theme declares nothing.
+  expect(offeredSettings({})).toEqual(["rail", "corners"]);
+  expect(offeredSettings({ shape: { bevel: "flat", focusWidth: 2 } })).toEqual(["rail", "corners"]);
+  expect(offeredSettings({ shape: { rail: "solid" } })).toEqual(["corners"]);
+  expect(offeredSettings({ shape: { corners: "square" }, locks: ["rail"] })).toEqual([]);
+  // A declared list is kept in order, also for what the theme sets. An empty one offers nothing.
+  expect(offeredSettings({ settings: ["border", "rail"], shape: { rail: "solid" } })).toEqual(["border", "rail"]);
+  expect(offeredSettings({ settings: [] })).toEqual([]);
+  // Locks win.
+  expect(offeredSettings({ settings: ["border", "finish"], locks: ["finish"] })).toEqual(["border"]);
+});
+
+test("a file's settings list takes the names it can lock, natively and in the schema", () => {
+  const schema = JSON.parse(readFileSync(resolve(import.meta.dir, "../examples/theme-v2.schema.json"), "utf8"));
+  expect([...schema.properties.settings.items.enum].sort()).toEqual([...recipeTweakKeys].sort());
+  expect(schema.properties.settings.items).toEqual(schema.properties.locks.items);
+  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs"), "utf8");
+  expect(source).toContain("settings: Option<Vec<Lock>>");
 });

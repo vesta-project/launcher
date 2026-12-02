@@ -55,6 +55,14 @@
       "uniqueItems": true,
       "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture"] }
     },
+    "settings": {
+      "description": "The settings the Appearance page offers under the theme's name, in order. Left out, it offers a frame and corners where the theme sets neither. An empty list offers nothing. Locked ones are left out.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture"] }
+    },
+    "stylePack": { "enum": ["turf"] },
+    "variant": { "description": "How the style pack is drawn. \"plain\" leaves out Turf's grass.", "enum": ["plain"] },
     "css": { "type": "string", "minLength": 1, "maxLength": 131072 }
   },
   "allOf": [

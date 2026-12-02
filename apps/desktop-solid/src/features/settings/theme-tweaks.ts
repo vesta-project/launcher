@@ -2,10 +2,9 @@ import { tweakFields, type TweakKey, type ThemeValues } from './theme-model';
 import { mergeRail, type Finish, type Pattern, type Rail, type ThemeRecipe, type ThemeShape } from './theme-roles';
 
 /**
- * Personal tweaks to a v2 theme: the Fine tune choices people make without making a copy. They are
- * kept beside the theme's file (the store's `tweaks`), never written into it, so Reset clears them
- * and an update to the file keeps them. Painting colours or the background makes a "My ..." copy
- * with the tweaks baked in; the copy then starts with none.
+ * Personal tweaks to a v2 theme: what people change without making a copy. They are kept beside the
+ * theme's file (the store's `tweaks`), never written into it, so Reset clears them and an update to
+ * the file keeps them.
  *
  * A file may lock tweaks it depends on (`locks`). A locked tweak is ignored here, left out of the
  * Appearance page, and refused natively (author_theme_store.rs).
@@ -58,6 +57,19 @@ export function cleanTweaks(tweaks: unknown, locks: readonly string[] = []): The
       : typeof value === 'string' && choices[key]!.includes(value)) clean[key] = value;
   }
   return clean as ThemeTweaks;
+}
+
+/**
+ * The settings the Appearance page offers for a theme from a file: the list it declares, or a frame
+ * and corners where it declares none and sets neither itself (a VS Code theme). Locks always win.
+ */
+export function offeredSettings(theme: {
+  settings?: readonly RecipeTweakKey[];
+  locks?: readonly string[];
+  shape?: { rail?: unknown; corners?: unknown };
+}): RecipeTweakKey[] {
+  const offered = theme.settings ?? (['rail', 'corners'] as const).filter((key) => theme.shape?.[key] === undefined);
+  return offered.filter((key) => !theme.locks?.includes(key));
 }
 
 export const hasTweaks = (tweaks: ThemeTweaks | undefined) => !!tweaks && Object.keys(tweaks).length > 0;

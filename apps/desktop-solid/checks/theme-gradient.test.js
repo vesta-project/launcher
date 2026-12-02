@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { toOklch } from "../src/features/settings/theme-colors";
 import {
   backgroundImage, cleanBackground, colourAtDot, dotAt, dotHue, dotStrength, harmonise, moveStop, settleStop, startingBackground,
-  wheelDot, wheelSpectrum, pointStops, readPoint, backgroundIdeas, insertStop, retoneStop, frameAt, frameLike, growStops,
+  wheelDot, wheelSpectrum, pointStops, backgroundIdeas, insertStop, frameLike, growStops,
 } from "../src/features/settings/theme-gradient";
 import { resolveRoles, resolveThemeRecipe } from "../src/features/settings/theme-roles";
 
@@ -214,8 +214,7 @@ test("the editors' generated backgrounds keep the theme readable", () => {
             const stops = pointStops({ hue, strength, spread }, count, colors.frame);
             expect(stops).toHaveLength(count);
             readable(colors, scheme, stops);
-            // Per-colour sliders (Strip) and a colour folding back into the frame.
-            readable(colors, scheme, stops.map((stop) => (count === 1 ? frameAt(colors.frame, hue + 40, strength) : retoneStop(stop, colors.frame, hue + 40, 1))));
+            // A colour folding back into the frame.
             readable(colors, scheme, [frameLike(colors.frame, stops.at(-1))]);
           }
         }
@@ -235,17 +234,5 @@ test("the editors' generated backgrounds keep the theme readable", () => {
     }
     expect(insertStop(insertStop(two, 0.5, colors.frame).stops, 0.5, colors.frame).index).toBe(-1);
     readable(colors, scheme, insertStop([colors.frame], 0.2, colors.frame, colors.accent).stops);
-  }
-});
-
-test("a point read back from its stops lands near where it was", () => {
-  for (const frame of [dark.frame, light.frame]) {
-    const point = { hue: 200, strength: 0.7, spread: 60 };
-    const back = readPoint(pointStops(point, 3, frame), frame);
-    expect(Math.abs(((back.hue - 200 + 540) % 360) - 180)).toBeLessThan(10);
-    expect(Math.abs(back.spread - 60)).toBeLessThan(12);
-    expect(back.strength).toBeGreaterThan(0.4);
-    // Grey stops have no hue of their own: the fallback is used.
-    expect(readPoint(["#202020", "#2a2a2a"], frame, 123).hue).toBe(123);
   }
 });

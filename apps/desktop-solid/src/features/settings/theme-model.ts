@@ -19,6 +19,7 @@ export const themeFields = {
   theme_rail: "rail",
   theme_frame_inset: "frameInset",
   theme_board_edge: "boardEdgeWidth",
+  theme_variant: "variant",
 } as const;
 export const defaultTheme = {
   id: "vesta",
@@ -33,12 +34,14 @@ export const defaultTheme = {
   gradientHarmony: "analogous",
   borderWidth: 1,
   weight: "regular",
-  /** Fine tune. "auto" keeps the preset's own corners, bevel and frame (rail). */
+  /** "auto" keeps the preset's own corners, bevel and frame (rail). */
   corners: "auto",
   bevel: "auto",
   rail: "auto" as "auto" | "titlebar" | Rail,
   frameInset: 16,
   boardEdgeWidth: 0,
+  /** One of the theme's own variants. "auto", or one it does not declare, is its own look. */
+  variant: "auto",
 } as const;
 
 export function themeSettings(theme: Record<string, unknown>): Record<string, unknown> {
@@ -144,34 +147,20 @@ export interface ThemeDefinition {
    * ignored: the theme's own value always applies. See theme-tweaks.ts.
    */
   locks?: readonly TweakKey[];
-  /**
-   * The theme's own controls, shown in the Fine tune drawer only while this theme (or a copy
-   * of it) is applied. Vesta declares its glow here; other themes keep a fixed background.
-   */
-  extras?: readonly ThemeExtra[];
+  /** The few settings the Appearance page offers under the theme's name, in order. May be empty. */
+  settings: readonly SettingKey[];
+  /** The theme's own word for a setting (Haze's mist), as a localisation id. */
+  labels?: Partial<Record<SettingKey, string>>;
+  /** A handful of hues to choose from, instead of the hue slider. */
+  hues?: readonly { hue: number; label: string }[];
+  /** The looks the `variant` setting chooses between. The first is the theme's own ("auto"). */
+  variants?: readonly { id: string; label: string; look?: Partial<Pick<ThemeDefinition, "hue" | "neutral" | "fixedHues" | "packEdge">> }[];
+  /** Whether the style pack draws its edge (Turf's grass). */
+  packEdge?: boolean;
 }
 
-/** A theme setting the theme itself offers to tune. Keys are built-in theme settings. */
-export interface ThemeExtra {
-  id: string;
-  /** Localisation id of the control's label. */
-  label: string;
-  /** An on/off switch for the whole extra. */
-  toggle?: ThemeSettingKey<boolean>;
-  /** A slider; it is disabled while the toggle is off. */
-  slider?: {
-    key: ThemeSettingKey<number>;
-    label: string;
-    min: number;
-    max: number;
-    step: number;
-    unit: "°" | "%" | "px";
-  };
-}
-
-type ThemeSettingKey<T> = {
-  [K in keyof typeof themeFields]: (typeof defaultTheme)[(typeof themeFields)[K]] extends T ? K : never;
-}[keyof typeof themeFields];
+/** A setting a theme can offer: a personal tweak, or a built-in's own colour, glow or variant. */
+export type SettingKey = TweakKey | "hue" | "gradient" | "variant";
 
 export const themeDefinitions: readonly ThemeDefinition[] = [
   {
@@ -186,12 +175,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "spots",
     material: "glass",
     shadows: "soft",
-    extras: [{
-      id: "glow",
-      label: "prefs.appearance.gradient",
-      toggle: "theme_gradient_enabled",
-      slider: { key: "theme_gradient_angle", label: "prefs.appearance.rotation", min: 0, max: 360, step: 1, unit: "°" },
-    }],
+    settings: ["hue", "gradient", "rail"],
   },
   {
     // A tidy workbench: one flat sheet from edge to edge, every part drawn in a fine hairline.
@@ -211,6 +195,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     bevel: "flat",
     frameInset: 0,
     boardEdge: 1,
+    settings: [],
   },
   {
     // Ink on paper: no colour, square corners and bold ruled lines round a light page.
@@ -231,6 +216,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     boardEdge: 2,
     borderWidth: 2,
     defaultMode: "light",
+    settings: ["border", "weight"],
   },
   {
     // Northern lights behind clear glass: a vivid sky fills a wide see-through frame and shows
@@ -253,6 +239,13 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     frameInset: 28,
     translucency: 75,
     grain: 10,
+    settings: ["variant", "translucency"],
+    labels: { variant: "prefs.appearance.sky" },
+    variants: [
+      { id: "auto", label: "prefs.appearance.sky-north" },
+      { id: "dusk", label: "prefs.appearance.sky-dusk", look: { hue: 350, fixedHues: [50, 350, 300], neutral: { hue: 345, chroma: { dark: 0.02, light: 0.03 } } } },
+      { id: "ice", label: "prefs.appearance.sky-ice", look: { hue: 225, fixedHues: [190, 235, 265], neutral: { hue: 235, chroma: { dark: 0.02, light: 0.03 } } } },
+    ],
   },
   {
     // Soft and pillowy: milky frosted panels with moulded edges in a wide misty frame, on
@@ -279,6 +272,8 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     frameInset: 24,
     translucency: 40,
     grain: 45,
+    settings: ["hue", "gradient", "rail"],
+    labels: { gradient: "prefs.appearance.mist" },
   },
   {
     // Candy-bright and chunky: thick outlines, hard drop shadows and round corners on a
@@ -305,6 +300,16 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     boardEdge: 2,
     borderWidth: 2,
     defaultMode: "light",
+    settings: ["hue", "border"],
+    labels: { hue: "prefs.appearance.flavour" },
+    hues: [
+      { hue: 330, label: "prefs.appearance.flavour-raspberry" },
+      { hue: 40, label: "prefs.appearance.flavour-peach" },
+      { hue: 115, label: "prefs.appearance.flavour-lime" },
+      { hue: 170, label: "prefs.appearance.flavour-mint" },
+      { hue: 255, label: "prefs.appearance.flavour-blueberry" },
+      { hue: 300, label: "prefs.appearance.flavour-grape" },
+    ],
   },
   {
     id: "legacy",
@@ -337,6 +342,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     weight: "heavy",
     frame: { sidebar: 0, titlebar: 30 },
     panelOpacity: 80,
+    settings: [],
   },
   {
     // A game launcher's workroom: flat charcoal sheets packed close, bold titles, raised
@@ -364,11 +370,17 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     stylePack: "turf",
     // Flat sheets and raised stone edges are the look; the other tweaks stay personal.
     locks: ["finish", "bevel"],
+    settings: ["variant", "weight"],
+    labels: { variant: "prefs.appearance.grass" },
+    variants: [
+      { id: "auto", label: "prefs.appearance.grass-on" },
+      { id: "plain", label: "prefs.appearance.grass-off", look: { packEdge: false } },
+    ],
   },
 ];
 
 /**
- * Personal tweaks: the Fine tune choices people make for a theme without making a copy of it. A
+ * Personal tweaks: what people change about a theme without making a copy of it. A
  * theme can lock any of them (ThemeDefinition.locks, or `locks` in a v2 file). Built-ins keep
  * them in their own stored values; v2 themes keep them beside the file (theme-tweaks.ts).
  */
@@ -408,6 +420,22 @@ export function lockedValues(theme: ThemeValues, definition = themeDefinition(th
     if (field) next[field] = own[field];
   }
   return next as ThemeValues;
+}
+
+/**
+ * Whether a built-in differs from its own look, so Reset has something to clear. That includes
+ * values saved when the theme still offered them. The colour mode is not the theme's.
+ */
+export function themeChanged(values: ThemeValues): boolean {
+  const definition = themeDefinition(values.id);
+  const { theme_id: _id, ...own } = presetUpdates(definition);
+  const now = themeSettings(lockedValues(values, definition));
+  return Object.entries(own).some(([key, value]) => JSON.stringify(now[key]) !== JSON.stringify(value));
+}
+
+/** The definition as its chosen variant draws it. A variant it does not declare changes nothing. */
+function variantLook(definition: ThemeDefinition, variant: string): ThemeDefinition {
+  return { ...definition, ...definition.variants?.find((choice) => choice.id === variant)?.look };
 }
 
 /** Unknown stored ids fall back to Vesta. */
@@ -526,8 +554,9 @@ export function effectiveCoverage(...alphas: number[]): number {
 
 /** Pure application token resolver. No UI library, DOM, native API or persistence dependency. */
 export function resolveThemeTokens(values: ThemeValues): Record<string, string> {
-  const def = themeDefinition(values.id);
-  const theme = lockedValues(values, def);
+  const own = themeDefinition(values.id);
+  const theme = lockedValues(values, own);
+  const def = variantLook(own, theme.variant);
   const hue = effectiveHue(def, theme.hue);
   const material = theme.material;
   const flat = material === "flat";
@@ -537,10 +566,10 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
   // nor translucency changes it: its tint is the theme's own, scaled by the frame's strengths. Over a
   // window effect a flat theme's frame tints like glass, so the effect shows for every theme, and the
   // effect's own strength is the only control over how much (theme-runtime.css).
-  const own = def.translucency ?? defaultTheme.translucency;
-  const { chrome } = materialOpacities({ material: def.material, translucency: own });
+  const translucency = def.translucency ?? defaultTheme.translucency;
+  const { chrome } = materialOpacities({ material: def.material, translucency });
   const glassy = def.material === "flat" ? "glass" : def.material;
-  const { canvas, canvasLight } = materialOpacities({ material: glassy, translucency: own });
+  const { canvas, canvasLight } = materialOpacities({ material: glassy, translucency });
   const { libraryScale: fieldShare } = materialOpacities({ material: glassy, translucency: theme.translucency });
   const look = themeFrame(theme, def);
   const backgroundShown = def.background !== "none" && theme.gradient;
@@ -659,6 +688,7 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     "--vesta-theme-shadow-sm": shadows[0]!,
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
+    "--vesta-pack-edge": def.packEdge === false ? "0" : "1",
     ...fineTuneTokens(theme, def),
     ...frameTokens(look, look.library ? "transparent" : frameEdge),
     ...(look.library ? {
@@ -679,7 +709,7 @@ export function ownFrame(def: ThemeDefinition): FrameLook {
   return { ...solidFrame, sidebar, titlebar, joint, library };
 }
 
-/** The frame in effect: chosen in Fine tune, or the theme's own ("auto"). */
+/** The frame in effect: the person's choice, or the theme's own ("auto"). */
 export function themeFrame(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): FrameLook {
   return frameLook(theme.rail, ownFrame(def));
 }
@@ -709,7 +739,7 @@ export function radiusTokens(radius: number): Record<string, string> {
 export const cornerRadius = { square: 0, soft: 1, round: 1.5 } as const;
 
 /**
- * Built-in fine tune: frame gutter, sheet edge, corners and bevel. "auto" leaves the preset's look
+ * A built-in's shape: frame gutter, sheet edge, corners and bevel. "auto" leaves the preset's look
  * alone (the frame is resolved in resolveThemeTokens). Bevels are written
  * with role tokens so they follow the colour mode.
  *

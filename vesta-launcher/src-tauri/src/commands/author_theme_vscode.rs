@@ -950,7 +950,8 @@ mod tests {
         assert_eq!(original["light"]["colors"]["paper"], "#ffffff");
         assert_eq!(original["dark"]["colors"]["paper"], "#111111");
 
-        let copy = store.paint(&id, theme, None).unwrap();
+        let copy = store.remix(&id, None).unwrap();
+        store.paint(&copy, theme).unwrap();
         let (name, bytes) = store.export(&copy, None).unwrap();
         assert_eq!(name, "My Paper");
         assert!(serde_json::from_slice::<AuthorFileV2>(&bytes)
