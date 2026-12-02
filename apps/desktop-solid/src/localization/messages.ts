@@ -1498,6 +1498,7 @@ export const messageIds = [
   "prefs.general.language-description",
   "prefs.general.reduced-motion",
   "prefs.general.reduced-motion-description",
+  "prefs.general.system-reduced-motion",
   "prefs.general.motion",
   "prefs.general.motion-description",
   "prefs.general.motion-theme",

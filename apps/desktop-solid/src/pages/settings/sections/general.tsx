@@ -1,7 +1,10 @@
 import { Button, Select } from '@vesta/ui';
+import { Show } from 'solid-js';
+import { Notice } from '../../../components/notice';
 import { forgetTrustedSites, trustedSites } from '../../../features/links/external-links';
 import { setting, updateSetting } from '../../../features/settings/config';
 import { normalizeMotionStyle, type MotionStyle } from '../../../features/settings/motion-model';
+import { systemReducedMotion } from '../../../features/settings/reduced-motion';
 import { SettingRow } from '../../../components/setting-row';
 import {
   getSupportedLocales,
@@ -37,6 +40,9 @@ export function GeneralSettings() {
             }}
           />
         </SettingRow>
+        <Show when={systemReducedMotion()}>
+          <Notice tone="warning" role="status">{t('prefs.general.system-reduced-motion')}</Notice>
+        </Show>
         <ToggleRow
           label={t('prefs.general.reduced-motion')}
           description={t('prefs.general.reduced-motion-description')}

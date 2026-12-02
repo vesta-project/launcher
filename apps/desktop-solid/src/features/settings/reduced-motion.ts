@@ -4,6 +4,9 @@ import { setting } from './config';
 const query = () => typeof matchMedia === 'undefined' ? undefined : matchMedia('(prefers-reduced-motion: reduce)');
 const [systemReduced, setSystemReduced] = createSignal(query()?.matches ?? false, { name: 'systemReducedMotion' });
 
+/** The system asks for less motion, which the launcher's own setting cannot turn back on. */
+export const systemReducedMotion = systemReduced;
+
 /** One effective preference for CSS and JavaScript motion. The app can reduce motion further. */
 export const reducedMotion = () => setting('reduced_motion') || systemReduced();
 
