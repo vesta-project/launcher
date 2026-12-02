@@ -78,6 +78,8 @@ function TagButton(props: { tag: Tag }) {
  */
 export function ResultCard(props: { project: () => ResourceProject; index: () => number; enter: () => boolean }) {
   const project = () => props.project();
+  const enter = untrack(() => props.enter());
+  const step = enter ? String(Math.min(untrack(() => props.index()), 5)) : undefined;
   const state = createMemo(() => installState(project()), { name: 'browseCardState', equals: sameState });
   const path = () => projectPath(project().source, project().id);
   const author = () => ownerName(project());
@@ -121,10 +123,11 @@ export function ResultCard(props: { project: () => ResourceProject; index: () =>
       data-vesta="browse-card"
       data-banner={banners() ? '' : undefined}
       data-installed={state().kind === 'installed' || state().kind === 'update' ? '' : undefined}
-      data-enter={untrack(props.enter) ? '' : undefined}
+      data-enter={enter ? '' : undefined}
+      data-step={step}
       data-platform={project().source}
       data-project={project().id}
-      style={{ '--i': Math.min(props.index(), 10), '--browse-hue': hueOf(project().id) }}
+      style={{ '--browse-hue': hueOf(project().id) }}
     >
       <Show when={banners()}>
         <div data-vesta="browse-card-banner" aria-hidden="true">

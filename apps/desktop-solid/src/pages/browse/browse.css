@@ -417,10 +417,34 @@
     border-color: color-mix(in oklab, var(--vesta-color-success) 45%, var(--vesta-color-border));
   }
 
-  /* New results fade in, staggered; reduced motion turns this off. */
+  /* The first few results fade in a touch apart. */
   :where([data-vesta='browse-card'][data-enter]) {
     animation: browse-card-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
-    animation-delay: calc(var(--i, 0) * 30ms);
+    animation-delay: calc(var(--browse-step, 1.5) * var(--vesta-motion-stagger));
+  }
+
+  :where([data-vesta='browse-card'][data-step='0']) {
+    --browse-step: 0;
+  }
+
+  :where([data-vesta='browse-card'][data-step='1']) {
+    --browse-step: 0.5;
+  }
+
+  :where([data-vesta='browse-card'][data-step='2']) {
+    --browse-step: 0.875;
+  }
+
+  :where([data-vesta='browse-card'][data-step='3']) {
+    --browse-step: 1.125;
+  }
+
+  :where([data-vesta='browse-card'][data-step='4']) {
+    --browse-step: 1.375;
+  }
+
+  :where(html[data-vesta-reduced-motion] [data-vesta='browse-card'][data-enter]) {
+    animation: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -432,7 +456,7 @@
   @keyframes browse-card-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(calc(var(--vesta-motion-distance) * 0.5));
     }
   }
 
