@@ -59,8 +59,4 @@
     animation-duration: 2.4s;
     animation-iteration-count: infinite;
   }
-  html[data-vesta-reduced-motion]
-    :where([data-vesta="instance-header-main"], [data-vesta="instance-header-icon"]) {
-    transition: none;
-  }
 }

@@ -58,7 +58,7 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
     if (action && !busy()) void lifecycle.submit(action);
   };
 
-  const open = () => transitionTo(href());
+  const open = () => transitionTo(href(), { morph: true });
   // Hover settles back to rest for a moment after the pointer leaves, like an instance card.
   const [leaving, setLeaving] = createSignal(false, { name: 'server-card:leaving' });
   let leaveTimer: number | undefined;
@@ -75,6 +75,7 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
       data-vesta="instance-card"
       data-server-card
       data-preload-server={id()}
+      data-morph-id={id()}
       data-status={state().tag?.status ?? 'idle'}
       data-tone={state().tone}
       data-leaving={leaving() ? '' : undefined}

@@ -65,7 +65,7 @@ function LibraryInstanceItem(props: { id: string; context: LibraryContext }) {
     drop: (paths) => { void importNativePaths(props.id, paths); },
   });
   const open = (to: string) => {
-    if (!props.context.drag.suppressClick()) transitionTo(to, props.id);
+    if (!props.context.drag.suppressClick()) transitionTo(to, { morph: true });
   };
   const grouping = () => props.context.drag.groupTarget() === props.id ? 'active'
     : props.context.drag.groupPending() === props.id ? 'pending' : undefined;

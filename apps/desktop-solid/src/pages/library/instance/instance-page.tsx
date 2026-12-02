@@ -14,7 +14,7 @@ import { Board } from "../../../components/board";
 import { EmptyState } from "../../../components/empty-state";
 import { Icon } from "../../../components/icon";
 import { SectionTabs, useSectionSidebar } from "../../../components/section-nav";
-import { transitionTo } from "../../../app/transition";
+import { goBack, transitionTo } from "../../../app/transition";
 import { resourcesFor, worldsFor } from "../../../features/instances/details";
 import {
   findInstance,
@@ -146,7 +146,7 @@ function InstanceContent(props: { id: string }) {
     else setPreviousTab(tab);
     // Every section is a real history entry. The instance owner remains mounted,
     // so changing tabs does not restart its header or native subscriptions.
-    transitionTo(tab === "overview" ? `/library/${props.id}` : `/library/${props.id}/${tab}`);
+    transitionTo(tab === "overview" ? `/library/${props.id}` : `/library/${props.id}/${tab}`, { morph: tab === "settings" || settings() });
   };
   const settings = () => route().detail === "settings";
   return (
@@ -232,7 +232,7 @@ function InstanceContent(props: { id: string }) {
         >
           <InstanceSettingsTab
             entry={entry()}
-            onBack={() => (canGoBack() ? history.back() : open(previousTab()))}
+            onBack={() => (canGoBack() ? goBack(`/library/${props.id}`) : open(previousTab()))}
           />
         </Show>
       </div>

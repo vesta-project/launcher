@@ -131,7 +131,7 @@ function SourceSwitch(props: { data: ProjectData; project: ResourceProject; tab:
         type="button"
         data-vesta="project-source-option"
         data-source={source}
-        onClick={() => transitionTo(projectPath(other.source, other.id, props.tab), undefined, { replace: true })}
+        onClick={() => transitionTo(projectPath(other.source, other.id, props.tab), { replace: true })}
       >
         {content}
       </button>

@@ -99,7 +99,7 @@ export function ServerHeader(props: { snapshot: ServerSnapshot; compact: boolean
 
   return (
     <PageHeader
-      attributes={{ 'data-server-header': '' }}
+      attributes={{ 'data-server-header': '', 'data-morph-id': id() }}
       art={art()}
       icon={serverIcon(id()) ?? serverArt(props.snapshot.connection.serverId || id(), initials(props.snapshot.connection.name))}
       title={props.snapshot.connection.name}

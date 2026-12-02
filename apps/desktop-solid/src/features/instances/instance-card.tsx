@@ -230,6 +230,7 @@ export function InstanceCard(props: InstanceCardProps) {
       {...triggerProps}
       data-vesta="instance-card"
       data-instance-id={props.instance.id}
+      data-morph-id={props.instance.id}
       data-status={kind()}
       data-tone={cardTone[kind()] ?? 'neutral'}
       data-modloader={props.instance.modloader}

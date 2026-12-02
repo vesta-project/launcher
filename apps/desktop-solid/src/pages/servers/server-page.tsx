@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
 import { SectionTabs, useSectionSidebar } from '../../components/section-nav';
 import { canGoBack, route } from '../../app/router';
-import { transitionTo } from '../../app/transition';
+import { goBack, transitionTo } from '../../app/transition';
 import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
 import { anyVisible, gate } from '../../features/servers/capabilities';
@@ -154,7 +154,7 @@ function ServerContent(props: { id: string }) {
 
   const open = (tab: MainTabId) => {
     setPreviousTab(tab);
-    transitionTo(serverPath(props.id, { mode: 'main', tab }));
+    transitionTo(serverPath(props.id, { mode: 'main', tab }), { morph: settings() });
   };
   const openEntry = (value: string) => {
     const entry = entries().find((candidate) => candidate.value === value);
@@ -165,15 +165,15 @@ function ServerContent(props: { id: string }) {
   const openSettings = () => {
     if (settings()) return;
     setPreviousTab(activeTab());
-    transitionTo(serverPath(props.id, { mode: 'settings', section: visibleSections(snapshot())[0]?.id ?? 'connection' }));
+    transitionTo(serverPath(props.id, { mode: 'settings', section: visibleSections(snapshot())[0]?.id ?? 'connection' }), { morph: true });
   };
   // Sections are sibling views: switching replaces the entry, so Back leaves settings. A link
   // from a main section (Backups to its schedule) opens settings as a new entry instead.
   const openSection = (next: SettingsSectionId) => {
     if (!settings()) setPreviousTab(activeTab());
-    transitionTo(serverPath(props.id, { mode: 'settings', section: next }), undefined, { replace: settings() });
+    transitionTo(serverPath(props.id, { mode: 'settings', section: next }), { replace: settings(), morph: !settings() });
   };
-  const back = () => (canGoBack() ? history.back() : open(previousTab()));
+  const back = () => (canGoBack() ? goBack(`/servers/${props.id}`) : open(previousTab()));
   const blocked = () => snapshot().state.access === 'fingerprint_changed' || snapshot().state.access === 'credentials_rejected';
   const hold = useServerHold(snapshot);
 

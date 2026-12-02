@@ -7,10 +7,9 @@ import { useNativeDropZone, watchFileDrag } from '../features/file-drop/zone';
 import { FileDragHint } from '../features/file-drop/drag-hint';
 import { DropTargetDialog, reviewUntargetedDrop } from '../features/file-drop/drop-target-dialog';
 import { startNativeFileDrop } from '../features/file-drop/native-bridge';
-import { createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { Match, Switch, Show, onCleanup } from 'solid-js';
 import { isServer } from '@solidjs/web';
-import { findInstance } from '../features/instances/catalog';
 import { loadMetadata } from '../features/instances/metadata';
 import { AccountLoginDialog } from '../features/accounts/account-login-dialog';
 import { ExternalLinkDialog } from '../features/links/external-link-dialog';
@@ -29,13 +28,14 @@ import { useServerStatusSync, useServerSync } from '../features/servers/store';
 import { useHostSync } from '../features/servers/hosts-store';
 import { locale, t } from '../localization';
 import { Rail } from './rail';
-import { route } from './router';
+import { currentPath, route } from './router';
 import { Titlebar } from './titlebar';
 import { detectPlatform } from './platform';
 import { watchFrameSplit } from './frame-split';
-import { goBack } from './transition';
+import { endStaleMorph, goBack } from './transition';
 import './shell.css';
 import './frame.css';
+import './page-morph.css';
 import '../styles/reduced-motion.css';
 import { useInstanceShortcutRuntime } from '../features/instances/shortcut-runtime';
 import { useShortcutRuntime } from '../features/settings/shortcut-runtime';
@@ -72,6 +72,7 @@ export function Shell() {
   useHostSync(t, locale);
   useInstanceShortcutRuntime();
   useMouseBack();
+  createEffect(currentPath, endStaleMorph, { name: 'endStaleMorph' });
   let visitedCreate = false;
   const keepCreate = createMemo(() => { visitedCreate ||= route().page === 'create'; return visitedCreate; }, { name: 'createSessionMounted' });
   // A page of results is costly to build, so Browse is kept as it was left rather than rebuilt.
@@ -145,8 +146,7 @@ function useMouseBack() {
   const onMouseUp = (event: MouseEvent) => {
     if (event.button !== 3) return;
     event.preventDefault();
-    const current = route();
-    goBack('/library', findInstance(current.section)?.instance.id);
+    goBack('/library');
   };
   const preventNativeBack = (event: MouseEvent) => { if (event.button === 3) event.preventDefault(); };
   window.addEventListener('mousedown', preventNativeBack);

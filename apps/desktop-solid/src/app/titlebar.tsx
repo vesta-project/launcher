@@ -341,7 +341,7 @@ export function Titlebar() {
           const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#/"]');
           if (!link) return;
           event.preventDefault();
-          transitionTo(link.getAttribute('href')!.slice(1), findInstance(route().section)?.instance.id);
+          transitionTo(link.getAttribute('href')!.slice(1), { morph: true });
         }}
       >
         <Breadcrumbs aria-label={t('nav.location')} class="titlebar-breadcrumb">

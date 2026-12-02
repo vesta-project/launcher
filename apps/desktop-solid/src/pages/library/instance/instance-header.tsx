@@ -148,7 +148,7 @@ export function InstanceHeader(props: {
 
   return (
     <PageHeader
-      attributes={{ "data-instance-id": instance().id }}
+      attributes={{ "data-instance-id": instance().id, "data-morph-id": instance().id }}
       art={instance().image}
       icon={instance().image}
       title={instance().name}

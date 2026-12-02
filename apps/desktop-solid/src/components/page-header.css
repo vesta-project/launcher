@@ -9,7 +9,7 @@
  * Knobs: --header-height, --header-icon-size, --header-art-opacity
  *
  * One height whatever the window size, so resizing never moves the actions. Only the
- * compact band (settings) changes it, and that change animates. All inline spacing comes
+ * compact band (settings) changes it, and app/page-morph.ts animates that. All inline spacing comes
  * from --instance-gutter, shared with the tabs and panels below.
  */
 @layer launcher {
@@ -44,9 +44,6 @@
     gap: var(--vesta-space-3);
     min-block-size: var(--header-height);
     padding: var(--vesta-space-4) var(--instance-gutter);
-    transition:
-      min-block-size var(--vesta-duration-normal) var(--vesta-ease-standard),
-      padding-block var(--vesta-duration-normal) var(--vesta-ease-standard);
   }
 
   :where([data-vesta="instance-header-icon"]) {
@@ -57,9 +54,6 @@
     aspect-ratio: 1;
     object-fit: cover;
     object-position: center;
-    transition:
-      inline-size var(--vesta-duration-normal) var(--vesta-ease-standard),
-      block-size var(--vesta-duration-normal) var(--vesta-ease-standard);
     border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
     border-radius: var(--vesta-radius-container);
     background: var(--vesta-color-placeholder);
@@ -288,15 +282,6 @@
   @container app (max-width: 520px) {
     :where([data-vesta="instance-header-icon"]) {
       display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(
-      [data-vesta="instance-header-main"],
-      [data-vesta="instance-header-icon"]
-    ) {
-      transition: none;
     }
   }
 }

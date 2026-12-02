@@ -696,7 +696,7 @@ export function VersionView(props: { data: ProjectData; project: ResourceProject
               variant="ghost"
               icon={<Icon name="icons/navigation/arrow-back" size={14} />}
               onClick={() => {
-                if (previousPath() !== listPath() || !canGoBack()) return transitionTo(listPath(), undefined, { replace: true });
+                if (previousPath() !== listPath() || !canGoBack()) return transitionTo(listPath(), { replace: true });
                 goBack(listPath());
               }}
             >

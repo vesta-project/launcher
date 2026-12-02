@@ -172,7 +172,7 @@ export function WorkflowEditor(props: { snapshot: ServerSnapshot; workflowId: st
         toast.show({ title: t('server-automation.created', { name: wire.name }), tone: 'success' });
         releaseGuard?.();
         if (then) navigate(then);
-        else transitionTo(`${listPath()}/${encodeItem(result.workflowId)}`, undefined, { replace: true });
+        else transitionTo(`${listPath()}/${encodeItem(result.workflowId)}`, { replace: true });
         return true;
       }
       if (!saved) return false;
