@@ -10,6 +10,7 @@ import {
 import { themePresets, type ThemeValues } from './theme-model';
 import { portableTheme, type PortableTheme } from './theme-export';
 import { showThemePreviewPrompt } from './theme-preview-prompt';
+import { swapTheme } from './theme-swap';
 import type { ThemeRecipe } from './theme-roles';
 import type { ThemeTweaks } from './theme-tweaks';
 
@@ -47,12 +48,13 @@ export function shownAppearance(): AppearanceSnapshot | undefined {
  * Show a theme before it is saved. CSS themes are skipped: they go through the Keep preview.
  * Returns a function that drops the pending look (after the save, or when it fails).
  */
-export function showThemeNow(id: string): () => void {
+export async function showThemeNow(id: string): Promise<() => void> {
   const snapshot = untrack(appearanceSnapshot);
   const entry = customThemes(snapshot).find((theme) => theme.id === id);
-  if (!snapshot || entry?.css || (!entry && !themePresets.some((preset) => preset.id === id))) return () => {};
+  if (!snapshot || id === snapshot.selected || untrack(authorThemePreview) || entry?.css
+    || (!entry && !themePresets.some((preset) => preset.id === id))) return () => {};
   const pending = { id, revision: snapshot.revision, builtIn: entry?.base ?? builtinValues(snapshot, id) };
-  setPendingTheme(pending);
+  await swapTheme(() => setPendingTheme(pending));
   return () => { if (untrack(pendingTheme) === pending) setPendingTheme(undefined); };
 }
 let request = 0;
@@ -147,12 +149,22 @@ async function previewTheme(id: string, revision: number, started: number) {
   const preview = await invoke<AuthorThemePreview>('begin_author_theme_preview', {
     id, expectedRevision: revision,
   });
-  if (started !== previewRequest || document.visibilityState === 'hidden' ||
-    untrack(appearanceSnapshot)?.revision !== revision || preview.expiresAt <= Date.now()) {
+  const valid = () => started === previewRequest && document.visibilityState !== 'hidden' &&
+    untrack(appearanceSnapshot)?.revision === revision && preview.expiresAt > Date.now();
+  if (!valid()) {
     await invoke('cancel_author_theme_preview', { token: preview.token });
     return;
   }
-  setAuthorThemePreview(preview);
+  const applied = await swapTheme(() => {
+    if (!valid()) return false;
+    setAuthorThemePreview(preview);
+    return true;
+  });
+  if (!applied) {
+    await invoke('cancel_author_theme_preview', { token: preview.token });
+    return;
+  }
+  if (untrack(authorThemePreview)?.token !== preview.token) return;
   previewPrompt = showThemePreviewPrompt(
     () => {
       previewConfirmation ??= keepPreview(preview).finally(() => { previewConfirmation = undefined; });
@@ -224,11 +236,16 @@ export async function selectTheme(id: string) {
   offerUndo(t('prefs.appearance.theme-applied', { name }), snapshot.revision);
 }
 
-export async function useDefaultTheme() {
+/** `ready` runs once the theme shows, before it is saved. */
+export async function useDefaultTheme(ready: () => Promise<unknown>) {
+  const settle = await showThemeNow(DEFAULT_THEME_ID);
   try {
+    await ready().catch(() => undefined);
     await selectTheme(DEFAULT_THEME_ID);
   } catch (error) {
     operationError(error);
+  } finally {
+    settle();
   }
 }
 

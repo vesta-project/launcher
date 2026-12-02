@@ -6,6 +6,7 @@ import { pinnedInstances } from '../instances/catalog';
 import { useDefaultTheme } from './author-themes';
 import { drainSettings, flushSettings, updateSetting } from './config';
 import { defaultTheme, themeSettings } from './theme-model';
+import { swapTheme } from './theme-swap';
 import { shortcuts, shortcutCatalog, useShortcutSync } from './shortcuts';
 import { matchesShortcut, ownsDeletionKey, isTextEditingTarget } from './shortcut-model';
 
@@ -35,12 +36,12 @@ export function useShortcutRuntime() {
       const paths: Record<string, string> = { library: '/library', 'new-instance': '/create', explore: '/browse', settings: '/settings', 'close-page': '/library', notifications: '/settings/notifications' };
       if (command.id in paths) action = () => navigate(paths[command.id]);
       else if (command.id === 'default-theme') action = () => {
-        if (isTauri()) void drainSettings().then(useDefaultTheme, useDefaultTheme);
-        else {
+        if (isTauri()) void useDefaultTheme(drainSettings);
+        else void swapTheme(() => {
           for (const [key, value] of Object.entries(themeSettings(defaultTheme)))
             updateSetting(key as Parameters<typeof updateSetting>[0], value as never);
           flushSettings();
-        }
+        });
       };
       else if (command.id === 'reload') action = () => location.reload();
       else if (command.id === 'back') action = () => history.back();

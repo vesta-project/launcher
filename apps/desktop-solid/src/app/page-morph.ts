@@ -7,6 +7,7 @@
  * Movement is transform only: the browser's own group animation (width and height) is replaced.
  */
 import { flush } from 'solid-js';
+import { ownViewTransition } from './view-transition';
 
 /** open, close: a card and its page. settings-open, settings-close: the page header folds and unfolds. */
 export type MorphKind = 'open' | 'close' | 'settings-open' | 'settings-close';
@@ -211,6 +212,7 @@ export function startMorph(kind: MorphKind, id: string, update: () => boolean | 
   const end = () => {
     if (ended) return;
     ended = true;
+    release();
     restore();
     for (const animation of added) animation.cancel();
     delete root.dataset.vestaPageMorph;
@@ -219,6 +221,7 @@ export function startMorph(kind: MorphKind, id: string, update: () => boolean | 
     onEnd();
   };
   const morph: Morph = { committed: false, stop: () => { end(); transition?.skipTransition(); } };
+  const release = ownViewTransition(morph.stop);
   name(first);
   root.dataset.vestaPageMorph = kind;
   try {

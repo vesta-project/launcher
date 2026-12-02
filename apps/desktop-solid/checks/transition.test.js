@@ -57,6 +57,7 @@ const built = await Bun.build({
       export * as router from '${app}src/app/router.ts';
       export * as transition from '${app}src/app/transition.ts';
       export { boxFrames } from '${app}src/app/page-morph.ts';
+      export { swapTheme } from '${app}src/features/settings/theme-swap.ts';
     ` }));
     build.onLoad({ filter: /reduced-motion\.ts$/ }, () => ({ loader: 'js', contents: 'export const reducedMotion = () => globalThis.__reduced();' }));
   } }],
@@ -64,7 +65,7 @@ const built = await Bun.build({
 if (!built.success) throw new AggregateError(built.logs, 'Transition harness failed');
 await Bun.write(join(directory, 'harness.mjs'), built.outputs[0]);
 globalThis.__reduced = () => reduced;
-const { flush, router, transition, boxFrames } = await import(pathToFileURL(join(directory, 'harness.mjs')).href);
+const { flush, router, transition, boxFrames, swapTheme } = await import(pathToFileURL(join(directory, 'harness.mjs')).href);
 
 const settle = async () => { for (let turn = 0; turn < 6; turn += 1) { await new Promise((resolve) => setTimeout(resolve, 1)); flush(); } };
 const press = (button = 0) => fire('pointerdown', { button });
@@ -89,6 +90,9 @@ beforeEach(async () => {
   header = new Element('instance-header', 'one', { x: 60, y: 40, width: 1100, height: 132 });
   header.parentElement = { lastElementChild: header };
   root = new Element('root', undefined, { x: 0, y: 0, width: 0, height: 0 });
+  root.setAttribute = (key) => { root[key] = true; };
+  root.removeAttribute = (key) => { delete root[key]; };
+  root.hasAttribute = (key) => key === 'data-vesta-reduced-motion' ? reduced : key in root;
   path = () => location.hash.slice(1);
   globalThis.document = {
     documentElement: root,
@@ -232,6 +236,58 @@ test('a page still loading has nothing to land on: it just shows', async () => {
   await settle();
   expect(path()).toBe('/library/one');
   expect(runs[0].skipped).toBe(true);
+  expectClean();
+});
+
+const afterPaint = () => new Promise((resolve) => setTimeout(resolve, 50));
+const themeHeld = () => root['data-vesta-theme-swap'];
+
+test('a newer theme skips a pending capture, applies last and owns transition suppression', async () => {
+  const painted = [];
+  const apply = (id) => () => { expect(themeHeld()).toBe(true); painted.push(id); return id; };
+  const first = swapTheme(apply('slate'));
+  const second = swapTheme(apply('sorbet'));
+  expect(await first).toBe('slate');
+  expect(await second).toBe('sorbet');
+  expect(runs[0].skipped).toBe(true);
+  await afterPaint();
+  expect(themeHeld()).toBe(true);
+  expect(painted).toEqual(['slate', 'sorbet']);
+  runs[1].finish();
+  await afterPaint();
+  expect(themeHeld()).toBeUndefined();
+});
+
+test('reduced motion and a failed capture apply immediately and release suppression', async () => {
+  const apply = () => { expect(themeHeld()).toBe(true); return true; };
+  reduced = true;
+  const instant = swapTheme(apply);
+  expect(themeHeld()).toBe(true);
+  expect(await instant).toBe(true);
+  expect(runs).toHaveLength(0);
+  reduced = false;
+  document.startViewTransition = () => { throw Error('capture failed'); };
+  expect(await swapTheme(apply)).toBe(true);
+  await expect(swapTheme(() => { throw Error('apply failed'); })).rejects.toThrow('apply failed');
+  await afterPaint();
+  expect(themeHeld()).toBeUndefined();
+});
+
+test('theme and page captures stop each other and restore names before the next capture', async () => {
+  const first = swapTheme(() => 'slate');
+  press();
+  transition.transitionTo('/library/one', { morph: true });
+  expect(await first).toBe('slate');
+  expect(runs[0].skipped).toBe(true);
+  await settle();
+  expect(header.style.viewTransitionName).toBe('vesta-lead');
+  const second = swapTheme(() => 'sorbet');
+  expectClean();
+  expect(runs[1].skipped).toBe(true);
+  expect(await second).toBe('sorbet');
+  runs[2].finish();
+  await afterPaint();
+  expect(themeHeld()).toBeUndefined();
   expectClean();
 });
 

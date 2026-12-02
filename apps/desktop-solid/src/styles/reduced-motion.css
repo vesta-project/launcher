@@ -1,5 +1,35 @@
 /* User accessibility preferences take precedence over normal author-theme rules. */
 @layer preferences {
+  html[data-vesta-theme-swap],
+  html[data-vesta-theme-swap] *,
+  html[data-vesta-theme-swap] *::before,
+  html[data-vesta-theme-swap] *::after {
+    transition-duration: 0s;
+    transition-delay: 0s;
+  }
+  html[data-vesta-theme-swap]::view-transition {
+    pointer-events: none;
+  }
+  html[data-vesta-theme-swap]::view-transition-group(root) {
+    animation: none;
+  }
+  html[data-vesta-theme-swap]:not([data-vesta-reduced-motion])::view-transition-old(root),
+  html[data-vesta-theme-swap]:not([data-vesta-reduced-motion])::view-transition-new(root) {
+    animation: var(--vesta-theme-fade) 160ms ease both;
+    mix-blend-mode: plus-lighter;
+  }
+  html[data-vesta-theme-swap]::view-transition-old(root) {
+    --vesta-theme-fade: vesta-theme-fade-out;
+  }
+  html[data-vesta-theme-swap]::view-transition-new(root) {
+    --vesta-theme-fade: vesta-theme-fade-in;
+  }
+  @keyframes vesta-theme-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes vesta-theme-fade-in {
+    from { opacity: 0; }
+  }
   html[data-vesta-reduced-motion] {
     --vesta-duration-press: 0ms;
     --vesta-duration-fast: 0ms;

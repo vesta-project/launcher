@@ -17,6 +17,7 @@ import { builtinValues, customThemes, type AuthorTheme } from '../../../features
 import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelection, updateSetting } from '../../../features/settings/config';
 import { fromOklch } from '../../../features/settings/theme-colors';
 import { portableTheme } from '../../../features/settings/theme-export';
+import { swapTheme } from '../../../features/settings/theme-swap';
 import {
   lockedValues, presetUpdates, recipeValues, resolveThemeTokens, themeChanged, themeDefinition, themeFields, themeFrame, themePresets,
   themeSettings, weights, type SettingKey, type ThemeValues, type TweakKey,
@@ -288,29 +289,46 @@ export function ThemeShelf(props: { builtInOnly?: boolean; onAdd?: () => void; b
   const [choosing, setChoosing] = createSignal(false, { name: 'themeChoosing' });
   const blocked = () => choosing() || !!props.busy;
   const shelfActionsBlocked = () => blocked() || !!authorThemePreview();
-  // Tiles stay enabled while a choice saves (choose() ignores the click): toggling every tile
-  // would restyle all the previews a second time, after the new theme is already painted.
+  // Keep tiles enabled while a choice saves so the next pick can queue.
   const locked = () => !!props.busy;
   const themes = createMemo(() => shelfThemes(props.builtInOnly || !authorThemesAvailable), { name: 'shelfThemes' });
 
+  let inFlight = false;
+  let queued: string | undefined;
   const choose = async (id: string) => {
-    if (blocked() || id === selectedId()) return;
+    if (props.busy) return;
+    if (inFlight) {
+      queued = id;
+      return;
+    }
+    if (id === selectedId()) return;
+    inFlight = true;
     setChoosing(true);
-    // Paint the theme first, then save it. A failed save drops the pending look.
-    const settle = authorThemesAvailable && !authorThemePreview() ? showThemeNow(id) : undefined;
+    let settle: (() => void) | undefined;
     try {
       if (authorThemesAvailable) {
+        // Paint the theme first, then save it. A failed save drops the pending look.
+        settle = await showThemeNow(id);
         await drainSettings();
         await selectTheme(id);
         await refreshConfig(true);
       } else {
         const preset = themePresets.find((item) => item.id === id);
-        if (preset) for (const [key, value] of Object.entries(presetUpdates(preset.definition)))
-          updateSetting(key as Parameters<typeof updateSetting>[0], value as never);
+        if (preset) await swapTheme(() => {
+          for (const [key, value] of Object.entries(presetUpdates(preset.definition)))
+            updateSetting(key as Parameters<typeof updateSetting>[0], value as never);
+        });
         flushSettings();
       }
     } catch (reason) { report(reason); }
-    finally { settle?.(); setChoosing(false); }
+    finally {
+      settle?.();
+      const next = queued;
+      queued = undefined;
+      inFlight = false;
+      setChoosing(false);
+      if (next) void choose(next);
+    }
   };
   const act = (operation: () => Promise<unknown>) => () => void operation().catch(report);
   const saveName = async () => {
