@@ -23,7 +23,20 @@
         "focusWidth": { "type": "integer", "minimum": 1, "maximum": 3 },
         "frameInset": { "type": "number", "minimum": 0, "maximum": 32 },
         "boardEdgeWidth": { "$ref": "#/$defs/border" },
-        "rail": { "enum": ["transparent", "solid", "content"] }
+        "rail": {
+          "oneOf": [
+            { "enum": ["transparent", "solid", "content"] },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sidebar": { "type": "number", "minimum": 0, "maximum": 100 },
+                "titlebar": { "type": "number", "minimum": 0, "maximum": 100 },
+                "joint": { "enum": ["blend", "clean"] }
+              }
+            }
+          ]
+        }
       }
     },
     "roles": { "$ref": "#/$defs/roles" },

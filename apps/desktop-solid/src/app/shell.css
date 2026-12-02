@@ -60,69 +60,22 @@
   }
 
   /*
-   * The frame (titlebar, sidebar, the gutter round the page) belongs to the sidebar style alone;
-   * the finish only treats surfaces (theme-runtime.css), so nothing here reads the material.
-   *
-   * The titlebar follows the sidebar. A see-through sidebar leaves nothing solid around the
-   * content, so its titlebar carries a band of the background's colours. On Windows and Linux it
-   * starts clear where it meets the sidebar and eases in by the back button, and its lower corner
-   * there rounds off on the same curve as the solid frame's junction (rail.css), so sidebar and
-   * band never meet in a step. On macOS it is solid across the row. Like the sidebar it has no
-   * hairline. Unset otherwise, so each rule below falls back to its own fill. When set it also
-   * wins over the effect reveal. A solid frame draws its hairline in board.css.
+   * The frame (titlebar, sidebar, the gutter round the page) belongs to the theme's frame strengths
+   * alone (frame.css). Finish and translucency only treat surfaces, so nothing here reads them.
    */
-  :where([data-vesta='shell']) {
-    --shell-titlebar-band: var(--vesta-theme-titlebar-band);
-    --shell-titlebar-edge: linear-gradient(var(--vesta-titlebar-edge, transparent), var(--vesta-titlebar-edge, transparent)) 0 100% / 100% 1px no-repeat;
-  }
-
-  :where([data-vesta='shell'][data-platform='macos']) {
-    --shell-titlebar-band: var(--vesta-theme-titlebar-band-solid);
-  }
-
   [data-vesta='titlebar'] {
-    /* A frosted theme's own frost lies over its frame (--vesta-frame-veil, theme-model.ts). */
-    background: var(--shell-titlebar-edge), linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)), var(--shell-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
-    /* The band's rounded end: the junction fillet's radius (rail.css), only where a band is drawn. */
-    border-end-start-radius: calc(
-      (var(--vesta-radius-container) + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4))
-        * var(--vesta-theme-titlebar-band-corner, 0)
-    );
-  }
-
-  :where([data-vesta='shell']) > :where([data-vesta='titlebar']) {
-    --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
-  }
-
-  :where([data-vesta='shell'][data-platform='macos']) [data-vesta='titlebar'] {
-    border-end-start-radius: 0;
+    background:
+      linear-gradient(var(--frame-seam-line), var(--frame-seam-line)) 0 100% / 100% 1px no-repeat,
+      var(--frame-band, var(--frame-flat));
   }
 
   [data-vesta='rail'] {
     --rail-bg: var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
   }
 
-  /*
-   * Effect reveal: the shell canvas is the single frame tint, so titlebar and rail add no fill of
-   * their own (chrome over canvas would stack to ~87% and hide the effect). A sidebar painted like
-   * the pages keeps its page tint, and a frosted theme keeps a light frost
-   * (--vesta-frame-effect-rail, --vesta-frame-effect-fill). Built-ins and v2 themes (imported
-   * VS Code themes too) alike; only CSS file themes keep their own painting.
-   * No hairline marks the titlebar: the sidebar beside it has none either.
-   */
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
-    [data-vesta='titlebar'] {
-    background: var(--shell-titlebar-edge), var(--shell-titlebar-band, var(--vesta-frame-effect-titlebar, var(--vesta-frame-effect-fill, transparent)));
-  }
-
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
-    :where([data-vesta='shell']) {
-    --vesta-frame-edge: transparent;
-  }
-
-  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
-    [data-vesta='rail'] {
-    --rail-bg: var(--vesta-frame-effect-rail, var(--vesta-frame-effect-fill, transparent));
+  /* macOS: the titlebar spans the row above the sidebar, so its ramp starts past the traffic lights. */
+  [data-vesta='shell'][data-platform='macos'] :where([data-vesta='titlebar']) {
+    --frame-ramp-start: 78px;
   }
 
   /*

@@ -1,9 +1,33 @@
 //! Rewrite-only theme storage. Never reads or modifies legacy theme rows.
-use super::author_theme_v2::Lock;
+use super::author_theme_v2::{Bars, Lock};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::Path};
 
 const FILE: &str = "rewrite-theme-v1.json";
+
+/// The sidebar and titlebar: "auto" (the theme's own), a named choice (older files name more), or
+/// their strengths and how they meet. The same shape as theme_rail in config.ts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Rail {
+    Named(String),
+    Bars(Bars),
+}
+impl Default for Rail {
+    fn default() -> Self {
+        Self::Named(auto())
+    }
+}
+impl Rail {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Named(name) => {
+                ["auto", "transparent", "solid", "titlebar", "content"].contains(&name.as_str())
+            }
+            Self::Bars(bars) => bars.valid(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -27,8 +51,8 @@ pub struct Theme {
     corners: String,
     #[serde(default = "auto")]
     bevel: String,
-    #[serde(default = "auto")]
-    rail: String,
+    #[serde(default)]
+    rail: Rail,
     #[serde(default = "default_frame_inset")]
     frame_inset: f64,
     #[serde(default = "default_board_edge_width")]
@@ -63,7 +87,7 @@ impl Default for Theme {
             weight: regular_weight(),
             corners: auto(),
             bevel: auto(),
-            rail: auto(),
+            rail: Rail::default(),
             frame_inset: default_frame_inset(),
             board_edge_width: default_board_edge_width(),
         }
@@ -232,8 +256,7 @@ impl Theme {
             || !["light", "regular", "heavy"].contains(&self.weight.as_str())
             || !["auto", "square", "soft", "round"].contains(&self.corners.as_str())
             || !["auto", "flat", "soft", "classic", "pixel", "none"].contains(&self.bevel.as_str())
-            || !["auto", "transparent", "solid", "titlebar", "content"]
-                .contains(&self.rail.as_str())
+            || !self.rail.valid()
         {
             return Err("Unsupported rewrite theme value".into());
         }

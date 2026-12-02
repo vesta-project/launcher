@@ -4,6 +4,7 @@
  * When their resolved backgrounds differ, the shell is marked `data-frame="split"` and the
  * titlebar colour is published as `--shell-titlebar-fill`: the gutter around the content sheet
  * then continues the titlebar colour and only the rail column keeps the rail colour (board.css).
+ * Strengths that differ are not two colours: they are one frame colour at two alphas (frame.css).
  */
 export function watchFrameSplit(shell: HTMLElement): () => void {
   const titlebar = shell.querySelector<HTMLElement>('[data-vesta="titlebar"]');
@@ -13,7 +14,9 @@ export function watchFrameSplit(shell: HTMLElement): () => void {
   const measure = () => {
     frame = 0;
     const fill = getComputedStyle(titlebar).backgroundColor;
-    if (fill !== getComputedStyle(rail).backgroundColor) {
+    const own = getComputedStyle(shell);
+    const strength = (bar: string) => own.getPropertyValue(`--vesta-frame-${bar}`);
+    if (strength('sidebar') === strength('titlebar') && fill !== getComputedStyle(rail).backgroundColor) {
       shell.dataset.frame = 'split';
       shell.style.setProperty('--shell-titlebar-fill', fill);
     } else {

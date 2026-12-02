@@ -8,7 +8,7 @@
  *
  * The feel: a game launcher's workroom. Buttons stand on a ledge, the play action is a big chunky
  * green slab, inputs are sunken wells under small uppercase labels, the selected sidebar tile has
- * a bar at its left edge, tabs carry a short bar, and the titlebar band ends in a row of grass
+ * a bar at its left edge, tabs carry a short bar, and the titlebar ends in a row of grass
  * blades. Everything is drawn here from theme tokens: no images, fonts or textures.
  *
  * The Appearance stage and the shelf tile draw the same traits on their miniature launcher, keyed on
@@ -38,8 +38,6 @@
     /* A well reads as a slot cut into the sheet: a fine light rim round it, not a black hole. */
     --turf-well-line: color-mix(in oklab, var(--vesta-color-text) 16%, transparent);
     --turf-ledge: 3px;
-    /* The titlebar band eases in over the same stretch as the grass row (theme-roles.ts bandFade). */
-    --vesta-titlebar-band-fade: 96px;
     /* Wells sink with a soft shade along their top, not the classic two-tone rim. */
     --vesta-edge-sunken: inset 0 2px 0 color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent);
     --vesta-control-edge-sunken: var(--vesta-edge-sunken);
@@ -231,18 +229,45 @@
     background: var(--vesta-color-text);
   }
 
-  /* ---- Titlebar: the band ends in a row of grass blades, eased in past the account tile ---- */
+  /*
+   * ---- The titlebar ends in a row of grass blades ----
+   * The row runs the whole titlebar, end to end, and is as strong as the bar it grows on: it fades
+   * along the same ramp, or is cut at a clean seam (frame.css). The sidebar carries it on to the
+   * window's edge when the sidebar is drawn.
+   */
   [data-vesta-style-pack='turf'] [data-vesta='shell'] {
-    --turf-fade: 96px;
-    --shell-titlebar-edge:
-      linear-gradient(90deg, transparent 0, var(--turf-grass) var(--turf-fade)) 0 100% / 100% 3px no-repeat,
-      repeating-linear-gradient(90deg, var(--turf-grass) 0 6px, transparent 6px 10px, var(--turf-grass) 10px 12px, transparent 12px 16px)
-        100% calc(100% - 3px) / calc(100% - var(--turf-fade)) 3px no-repeat;
+    --turf-blade: linear-gradient(90deg, var(--turf-grass) 0 6px, transparent 6px 10px, var(--turf-grass) 10px 12px, transparent 12px);
   }
 
-  /* macOS keeps the whole row solid, so the grass runs edge to edge. */
-  [data-vesta-style-pack='turf'] [data-vesta='shell'][data-platform='macos'] {
-    --turf-fade: 0px;
+  [data-vesta-style-pack='turf'] [data-vesta='titlebar'] > * {
+    grid-row: 1;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='titlebar']::after {
+    content: '';
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: end;
+    block-size: 6px;
+    pointer-events: none;
+    background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 0 0 / 16px 3px repeat-x;
+    mask: var(--frame-mask);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='shell']:not([data-platform='macos']) [data-vesta='rail-top']::before {
+    /* Not past a straight seam: a clean edge and Library only set the joint to none (frame.css). */
+    content: var(--vesta-rail-fillet, '');
+    position: absolute;
+    z-index: -1;
+    inset-inline: 0;
+    inset-block-start: calc(var(--rail-junction-top, 32px) - 6px);
+    block-size: 6px;
+    pointer-events: none;
+    opacity: calc(var(--frame-sidebar) / 100);
+    background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 100% 0 / 16px 3px repeat-x;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='rail'] {
+    isolation: isolate;
   }
 
   /* ---- The account tile is the player head: a square tile, nothing on top ---- */
@@ -265,16 +290,23 @@
    */
   :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='window'] {
     --turf-mini-line: max(3px, calc(1.5px / var(--mini-scale, 1)));
-    --turf-mini-fade: 96px;
   }
 
-  /* The titlebar band starts clear at the sidebar and ends in the row of grass blades. */
-  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='titlebar'] {
+  /* The titlebar ends in the row of grass blades, as strong as the bar it grows on. */
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='titlebar']::after {
+    content: '';
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: stretch;
+    block-size: calc(var(--turf-mini-line) * 2);
     background:
-      linear-gradient(90deg, transparent 0, var(--turf-grass) var(--turf-mini-fade)) 0 100% / 100% var(--turf-mini-line) no-repeat,
-      repeating-linear-gradient(90deg, var(--turf-grass) 0 8px, transparent 8px 14px, var(--turf-grass) 14px 17px, transparent 17px 22px)
-        100% calc(100% - var(--turf-mini-line)) / calc(100% - var(--turf-mini-fade)) var(--turf-mini-line) no-repeat,
-      var(--vesta-theme-titlebar-band, var(--vesta-color-chrome));
+      linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% var(--turf-mini-line) no-repeat,
+      linear-gradient(90deg, var(--turf-grass) 0 8px, transparent 8px 14px, var(--turf-grass) 14px 17px, transparent 17px) 0 0 / 22px var(--turf-mini-line) repeat-x;
+    mask: var(--frame-mask);
+  }
+
+  :is([data-style-pack='turf'], [data-vesta-style-pack='turf'] [data-vesta='appearance-stage-scene']:not([data-style-pack])) [data-part='titlebar'] > i {
+    grid-area: 1 / 1;
   }
 
   /* Stacked square tiles; the current one is lit, with a bar at the window edge. */

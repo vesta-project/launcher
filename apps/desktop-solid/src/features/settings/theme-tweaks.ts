@@ -1,5 +1,5 @@
 import { tweakFields, type TweakKey, type ThemeValues } from './theme-model';
-import type { Finish, Pattern, ThemeRecipe, ThemeShape } from './theme-roles';
+import { mergeRail, type Finish, type Pattern, type Rail, type ThemeRecipe, type ThemeShape } from './theme-roles';
 
 /**
  * Personal tweaks to a v2 theme: the Fine tune choices people make without making a copy. They are
@@ -17,7 +17,7 @@ export interface ThemeTweaks {
   border?: number;
   frameInset?: number;
   boardEdgeWidth?: number;
-  rail?: NonNullable<ThemeShape['rail']>;
+  rail?: Rail;
   texture?: Pattern;
 }
 
@@ -38,6 +38,14 @@ const ranges: Partial<Record<RecipeTweakKey, [number, number]>> = {
   boardEdgeWidth: [0, 3],
 };
 
+/** Frame strengths are 0 to 100, and nothing else may be beside them. */
+function validRail(value: unknown): boolean {
+  if (typeof value === 'string') return choices.rail!.includes(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, part]) => (key === 'joint' ? part === 'blend' || part === 'clean'
+    : (key === 'sidebar' || key === 'titlebar') && typeof part === 'number' && part >= 0 && part <= 100));
+}
+
 /** Valid, unlocked tweaks only; anything else (an older or hand-edited store) is dropped. */
 export function cleanTweaks(tweaks: unknown, locks: readonly string[] = []): ThemeTweaks {
   if (!tweaks || typeof tweaks !== 'object') return {};
@@ -46,7 +54,7 @@ export function cleanTweaks(tweaks: unknown, locks: readonly string[] = []): The
     const value = (tweaks as Record<string, unknown>)[key];
     if (value === undefined || locks.includes(key)) continue;
     const range = ranges[key];
-    if (range ? typeof value === 'number' && Number.isFinite(value) && value >= range[0] && value <= range[1]
+    if (key === 'rail' ? validRail(value) : range ? typeof value === 'number' && Number.isFinite(value) && value >= range[0] && value <= range[1]
       : typeof value === 'string' && choices[key]!.includes(value)) clean[key] = value;
   }
   return clean as ThemeTweaks;
@@ -59,6 +67,7 @@ export function applyTweaks(recipe: ThemeRecipe, tweaks: ThemeTweaks | undefined
   const own = cleanTweaks(tweaks, recipe.locks);
   if (!hasTweaks(own)) return recipe;
   const { finish, texture, ...shape } = own;
+  if (shape.rail) shape.rail = mergeRail(recipe.shape?.rail, shape.rail);
   return {
     ...recipe,
     ...(finish ? { finish } : {}),
@@ -77,7 +86,8 @@ export function applyBaseTweaks(base: ThemeValues, tweaks: ThemeTweaks | undefin
   const next = { ...base } as Record<string, unknown>;
   for (const [key, value] of Object.entries(own)) {
     const field = tweakFields[key as TweakKey];
-    if (field) next[field] = key === 'border' ? Math.min(Number(value), 6) : value;
+    if (field) next[field] = key === 'border' ? Math.min(Number(value), 6)
+      : key === 'rail' && base.rail !== 'auto' && base.rail !== 'titlebar' ? mergeRail(base.rail, value as Rail) : value;
   }
   return next as ThemeValues;
 }

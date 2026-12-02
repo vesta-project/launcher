@@ -394,6 +394,11 @@
     inline-size: 200px;
   }
 
+  :where([data-vesta='appearance-knob'] .appearance-frame) {
+    --field-bg: var(--vesta-color-track);
+    min-inline-size: 200px;
+  }
+
   :where([data-vesta='appearance-knob'] output) {
     min-inline-size: 4ch;
     color: var(--vesta-color-text-subtle);
@@ -453,13 +458,10 @@
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
-    /* As in the shell (shell.css): the finish never reaches the frame, and a see-through
-       sidebar's band starts clear at the sidebar and rounds off its lower corner there. */
+    /* The frame, drawn by the shell's own rules (frame.css). */
     background:
-      linear-gradient(var(--vesta-titlebar-edge, transparent), var(--vesta-titlebar-edge, transparent)) 0 100% / 100% 1px no-repeat,
-      linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)),
-      var(--vesta-theme-titlebar-band, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
-    border-end-start-radius: calc(var(--mini-fillet) * var(--vesta-theme-titlebar-band-corner, 0));
+      linear-gradient(var(--frame-seam-line), var(--frame-seam-line)) 0 100% / 100% calc(1px / var(--mini-scale, 1)) no-repeat,
+      var(--frame-band, var(--frame-flat));
   }
 
   :where([data-part='titlebar']) > i {
@@ -477,21 +479,27 @@
     gap: 12px;
     position: relative;
     padding-block: 10px;
-    /* The sidebar's inner hairline starts below the titlebar, as in rail.css. */
-    background:
-      linear-gradient(var(--vesta-color-rail-edge, transparent), var(--vesta-color-rail-edge, transparent)) 100% 32px / calc(1px / var(--mini-scale, 1)) 100% no-repeat,
-      linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)),
-      var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+    background: var(--frame-flat);
   }
 
   /*
    * The junction, as in the shell (rail.css, board.css): where the titlebar meets the sidebar the
    * frame curves round the page's corner, concentric with it, and the frame's hairline follows
-   * the curve. A split frame (two colours) meets with a straight seam instead.
+   * the curve. A clean edge or a split frame (two colours) meets with a straight seam instead.
    */
   :where([data-part='window']) {
     --mini-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
     --mini-fillet: calc(var(--vesta-radius-container) + var(--mini-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
+  }
+
+  /* The sidebar's inner hairline, to the top of the window as in rail.css. */
+  :where([data-part='rail'])::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: calc(1px / var(--mini-scale, 1));
+    background: var(--frame-seam, var(--vesta-color-rail-edge, transparent));
   }
 
   :where([data-part='rail'])::after {
@@ -501,7 +509,7 @@
     inset-inline-start: 100%;
     inline-size: var(--mini-fillet);
     block-size: var(--mini-fillet);
-    background: inherit;
+    background: var(--frame-band, inherit);
     mask-image: radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - 1.5px), CanvasText calc(var(--mini-fillet) - 0.5px));
   }
 
@@ -510,10 +518,29 @@
     position: relative;
     z-index: 1;
     pointer-events: none;
-    --mini-edge: var(--vesta-frame-edge, transparent);
-    box-sizing: border-box;
-    border: calc(var(--vesta-border-width) / var(--mini-scale, 1)) solid var(--mini-edge);
-    border-radius: var(--mini-fillet);
+    overflow: hidden;
+  }
+
+  /* The hairline round the joint, fading with the titlebar, and Library only's opaque frame: a ring
+     of the titlebar's colour round the page (board.css). */
+  :where([data-part='gutter'])::before {
+    --mini-line: calc(1px / var(--mini-scale, 1));
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - var(--mini-line)), var(--frame-edge-side) calc(var(--mini-fillet) - var(--mini-line)) var(--mini-fillet), transparent 0)
+        0 0 / var(--mini-fillet) var(--mini-fillet) no-repeat,
+      var(--frame-edge-top) var(--mini-fillet) 0 / 100% var(--mini-line) no-repeat,
+      linear-gradient(var(--frame-edge-side) 0 0) 0 var(--mini-fillet) / var(--mini-line) 100% no-repeat;
+  }
+
+  :where([data-part='gutter'])::after {
+    content: var(--vesta-board-gutter-corners, none);
+    position: absolute;
+    inset: var(--mini-inset);
+    border-radius: var(--vesta-radius-container);
+    box-shadow: 0 0 0 64px var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, transparent));
   }
 
   :where([data-part='rail']) > i {

@@ -13,18 +13,19 @@
     inset: 0;
     padding: var(--board-inset);
     /*
-     * The frame's edge: a quiet hairline where a solid titlebar and sidebar meet the gutter, so the
-     * frame reads as one bar even when it and the page are the same colour. It runs along the top,
-     * round the junction fillet (rail.css, same radius) and down the side, on the gutter's side of
-     * the seam. Themes set --vesta-frame-edge; it is transparent when the frame is see-through or split.
+     * The frame's edge: a quiet hairline where the titlebar and sidebar meet the gutter, so the frame
+     * reads as one bar even when it and the page are the same colour. It runs along the top, round the
+     * junction fillet (rail.css, same radius) and down the side, on the gutter's side of the seam, as
+     * strong as the bar beside it (frame.css). Themes set --vesta-frame-edge; it is transparent when
+     * the frame is clean-edged or split.
      * Under that, the gutter: transparent shows the shell canvas behind it.
      */
     --board-fillet: calc(var(--vesta-radius-container) + var(--board-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
-    --board-frame-edge: var(--vesta-frame-edge, transparent);
+    --board-frame-edge: var(--frame-edge-side, transparent);
     background:
       radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
         0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
-      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) var(--board-fillet) 0 / 100% 1px no-repeat,
+      var(--frame-edge-top) var(--board-fillet) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 0 var(--board-fillet) / 1px 100% no-repeat,
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
@@ -33,7 +34,7 @@
     background:
       radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
         100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
-      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
+      var(--frame-edge-top) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 100% var(--board-fillet) / 1px 100% no-repeat,
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
@@ -70,11 +71,11 @@
   }
 
   /*
-   * Showcase (the library and server card fields). The sidebar style decides where the background
-   * shows: unless the sidebar is solid, and when the theme has a background, the field keeps only a
-   * share of the panel tint, so the background reads as the field's backdrop. With Like pages that
-   * is the only place it shows. Otherwise `--vesta-theme-field-scale` is 100%. The finish has no
-   * say. Cards are opaque; loose text needs local backing. CSS file themes keep their own panel.
+   * Showcase (the library and server card fields). The frame decides where the background shows:
+   * unless it is solid, and when the theme has a background, the field keeps only a share of the
+   * panel tint (less the weaker the frame), so the background reads as the field's backdrop. With
+   * Library only that is the only place it shows. Otherwise `--vesta-theme-field-scale` is 100%.
+   * The finish has no say. Cards are opaque; loose text needs local backing. CSS file themes keep their own panel.
    */
   :root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase]) {
     --board-bg: color-mix(in oklab, var(--vesta-color-panel) var(--vesta-theme-field-scale, 100%), transparent);

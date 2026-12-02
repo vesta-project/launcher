@@ -35,6 +35,7 @@ import { detectPlatform } from './platform';
 import { watchFrameSplit } from './frame-split';
 import { goBack } from './transition';
 import './shell.css';
+import './frame.css';
 import '../styles/reduced-motion.css';
 import { useInstanceShortcutRuntime } from '../features/instances/shortcut-runtime';
 import { useShortcutRuntime } from '../features/settings/shortcut-runtime';

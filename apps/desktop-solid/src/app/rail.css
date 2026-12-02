@@ -37,9 +37,7 @@
     --rail-tile-inset: calc((var(--rail-width) - var(--rail-button-size)) / 2);
 
     padding: var(--rail-account-top, var(--rail-tile-inset)) 10px 13px;
-    /* A frosted theme's own frost lies over the frame, as on the titlebar (shell.css). The finish
-     * tweak never reaches the frame. */
-    background: linear-gradient(var(--vesta-frame-veil, transparent), var(--vesta-frame-veil, transparent)), var(--rail-bg);
+    background: var(--frame-flat, var(--rail-bg));
   }
 
   :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
@@ -49,15 +47,15 @@
     color: var(--vesta-color-rail-ink);
   }
 
-  /* The sidebar's inner edge (--vesta-color-rail-edge): a sidebar painted like the pages draws the
-   * frame's quiet hairline here so it reads as its own region. It starts below the titlebar. */
+  /* The sidebar's inner edge: the hairline up a clean seam (frame.css), or the edge of a sidebar
+   * painted like the pages (--vesta-color-rail-edge). Both reach the top of the window. */
   :where([data-vesta="rail"])::before {
     content: "";
     position: absolute;
-    inset-block: var(--rail-junction-top, 0px) 0;
+    inset-block: 0;
     inset-inline-end: 0;
     inline-size: 1px;
-    background: var(--vesta-color-rail-edge, transparent);
+    background: var(--frame-seam, var(--vesta-color-rail-edge, transparent));
     pointer-events: none;
   }
 
@@ -66,9 +64,10 @@
    * titlebar's corner with an inverse radius. The radius is the sheet's radius plus its inset, so the
    * curve is concentric with the sheet's top-left corner and the gutter keeps one width around it.
    * A square theme (radius factor 0) gets a square junction: the fillet shrinks to nothing.
-   * It copies the rail's own computed background, so a theme that paints the rail by selector still
-   * matches. It fills the gutter's outer corner, which the split-frame gutter (board.css) leaves
-   * unpainted, so each pixel keeps one frame fill; it is transparent whenever the rail is.
+   * In a blend it carries the titlebar's ramp, which starts at its edge. Otherwise it copies the
+   * rail's own computed background, so a theme that paints the rail by selector still matches. It
+   * fills the gutter's outer corner, which the split-frame gutter (board.css) leaves unpainted, so
+   * each pixel keeps one frame fill; it is transparent whenever the rail is.
    * The mask only reads alpha; CanvasText is a system colour that is always opaque.
    */
   :where([data-vesta="rail"])::after {
@@ -83,7 +82,7 @@
     inline-size: var(--rail-fillet);
     block-size: var(--rail-fillet);
     pointer-events: none;
-    background: inherit;
+    background: var(--frame-band, inherit);
     mask-image: radial-gradient(
       circle at 100% 100%,
       transparent calc(var(--rail-fillet) - 1.5px),
@@ -95,6 +94,11 @@
    * split frame meets the rail with a straight seam and the gutter fills that corner (board.css). */
   :where([data-vesta="shell"][data-frame="split"] [data-vesta="rail"])::after {
     content: var(--vesta-rail-fillet, none);
+  }
+
+  /* macOS: the titlebar's ramp starts past the traffic lights, which reach past the rail's edge. */
+  [data-vesta="shell"][data-platform="macos"] :where([data-vesta="rail"]) {
+    --frame-ramp-start: calc(78px - var(--rail-width));
   }
 
   :where([dir="rtl"] [data-vesta="rail"])::after {

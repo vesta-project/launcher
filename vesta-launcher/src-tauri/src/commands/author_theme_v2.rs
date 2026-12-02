@@ -173,10 +173,81 @@ preset!(Finish: Glass, Frosted, Flat);
 preset!(Contrast: Clamp);
 preset!(Corners: Square, Soft, Round);
 preset!(Bevel: Flat, Soft, Classic, Pixel, None);
-preset!(Rail: Transparent, Solid, Content);
+preset!(RailName: Transparent, Solid, Content);
+preset!(Joint: Blend, Clean);
 preset!(Font: System, Tahoma);
 preset!(Harmony: Free, Close, Opposite, Spread);
 preset!(Pattern: None, Grain, Tiles);
+
+/// The frame: a named choice, or how strong the sidebar and titlebar are (0 to 100) and how they
+/// meet. A part left out is the theme's own. The same shape as Rail in theme-roles.ts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Rail {
+    Named(RailName),
+    Bars(Bars),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Bars {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    sidebar: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    titlebar: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    joint: Option<Joint>,
+}
+
+impl Bars {
+    pub(super) fn valid(&self) -> bool {
+        [self.sidebar, self.titlebar]
+            .into_iter()
+            .flatten()
+            .all(|value| (0. ..=100.).contains(&value))
+    }
+
+    fn over(self, own: Self) -> Self {
+        Self {
+            sidebar: self.sidebar.or(own.sidebar),
+            titlebar: self.titlebar.or(own.titlebar),
+            joint: self.joint.or(own.joint),
+        }
+    }
+}
+
+impl Rail {
+    fn valid(&self) -> bool {
+        !matches!(self, Self::Bars(bars) if !bars.valid())
+    }
+
+    /// A choice over the file's own, the same as mergeRail in theme-roles.ts.
+    fn over(self, own: Option<Self>) -> Self {
+        match (self, own) {
+            (Self::Bars(bars), Some(Self::Bars(own))) => Self::Bars(bars.over(own)),
+            (Self::Bars(bars), Some(Self::Named(RailName::Transparent))) => {
+                Self::Bars(bars.over(Bars {
+                    sidebar: Some(0.),
+                    titlebar: Some(0.),
+                    joint: None,
+                }))
+            }
+            (rail, _) => rail,
+        }
+    }
+}
 
 /// A personal tweak a theme can lock. The same names as ThemeTweaks in theme-tweaks.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +300,9 @@ impl Tweaks {
                 return Err("Theme tweak outside supported range".into());
             }
         }
+        if self.rail.is_some_and(|rail| !rail.valid()) {
+            return Err("Theme tweak outside supported range".into());
+        }
         Ok(())
     }
 
@@ -254,7 +328,7 @@ impl Tweaks {
         shape.border = self.border.or(shape.border);
         shape.frame_inset = self.frame_inset.or(shape.frame_inset);
         shape.board_edge_width = self.board_edge_width.or(shape.board_edge_width);
-        shape.rail = self.rail.or(shape.rail);
+        shape.rail = self.rail.map(|rail| rail.over(shape.rail)).or(shape.rail);
         if let Some(texture) = self.texture {
             let name = match texture {
                 Pattern::None => "none",
@@ -487,6 +561,9 @@ impl AuthorFileV2 {
             return Err("Theme variant or defaultMode conflicts with supported modes".into());
         }
         if let Some(shape) = &self.shape {
+            if shape.rail.is_some_and(|rail| !rail.valid()) {
+                return Err("Theme shape outside supported range".into());
+            }
             for (value, max) in [
                 (shape.border, 3.),
                 (shape.frame_inset, 32.),

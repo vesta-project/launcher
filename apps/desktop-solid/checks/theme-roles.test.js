@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
-import { colorRoles, resolveRoles, resolveThemeRecipe, themeModes } from '../src/features/settings/theme-roles';
+import { colorRoles, frameChoice, frameLook, mergeRail, resolveRoles, resolveThemeRecipe, solidFrame, themeModes } from '../src/features/settings/theme-roles';
 import { clampContrast, composite, fullHex, toOklch } from '../src/features/settings/theme-colors';
+import { settleStop } from '../src/features/settings/theme-gradient';
 
 const dark = { frame: '#111', paper: '#222', ink: '#333', accent: '#777' };
 const light = { frame: '#eee', paper: '#ddd', ink: '#ccc', accent: '#777' };
@@ -51,30 +52,20 @@ test('role overrides win and dependent aliases follow them', () => {
 });
 
 test('finish and rail settings resolve independently of the content edge', () => {
-  // A file with no sidebar setting gets Vesta's solid frame; see-through is a choice.
+  // A file with no sidebar setting gets Vesta's solid frame; see-through is a choice: both bars at
+  // no strength, over the frame colour or the background.
   expect(resolveRoles(dark, {}, {}, 'dark').roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame });
-  const transparent = resolveRoles(dark, { rail: 'transparent' }, {}, 'dark');
-  expect(transparent.roles).toMatchObject({ rail: 'transparent', titlebar: 'transparent', 'rail-edge': 'transparent', board: '#222222c2' });
-  expect(transparent.tokens['--vesta-rail-fillet']).toBe('""');
-  // A see-through sidebar marks the titlebar with one tint. On Windows and Linux it starts clear
-  // where it meets the sidebar and eases in by the back button, with a rounded lower corner there.
-  // Like the sidebar it has no hairline, and there is no solid frame edge.
-  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/^linear-gradient\(90deg, color-mix\(in oklab, #[0-9a-f]{6} 0%, transparent\) calc\(var\(--vesta-titlebar-band-fade, 48px\) \* 0\), /);
-  expect(transparent.tokens['--vesta-theme-titlebar-band']).toMatch(/#[0-9a-f]{6} var\(--vesta-titlebar-band-fade, 48px\), #[0-9a-f]{6} 100%\)$/);
-  expect(transparent.tokens['--vesta-theme-titlebar-band-corner']).toBe('1');
-  expect(transparent.tokens['--vesta-titlebar-edge']).toBe('transparent');
-  expect(transparent.tokens['--vesta-frame-edge']).toBe('transparent');
-  expect(transparent.tokens['--vesta-color-canvas-fill']).toBe(dark.frame);
-  expect(transparent.tokens['--vesta-theme-titlebar-band-solid']).toMatch(/^#[0-9a-f]{6}$/);
-  // A solid sidebar, or a theme that paints its own titlebar, has no band.
-  expect(resolveRoles(dark, { rail: 'solid' }, {}, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
-  expect(resolveRoles(dark, { rail: 'transparent' }, { titlebar: '#123456' }, 'dark').tokens['--vesta-theme-titlebar-band']).toBeUndefined();
+  const open = resolveRoles(dark, { rail: 'transparent' }, {}, 'dark');
+  expect(open.roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame, 'rail-edge': 'transparent', board: '#222222c2' });
+  expect(open.tokens['--vesta-frame-sidebar']).toBe('0');
+  expect(open.tokens['--vesta-frame-titlebar']).toBe('0');
+  expect(open.tokens['--vesta-frame-ramp']).toBeUndefined();
+  expect(open.tokens['--vesta-color-canvas-fill']).toBe(fullHex(dark.frame));
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'frosted' }, { 'rail-edge': '#aaa' }, 'dark');
   expect(solid.roles).toMatchObject({ rail: dark.frame, titlebar: dark.frame, 'rail-edge': '#aaa', board: '#222222e0' });
   // A solid frame is one bar with a hairline round its inner edge, and the gutter steps away from
   // it, so it reads even when frame and page are one colour.
   expect(solid.tokens['--vesta-frame-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
-  expect(solid.tokens['--vesta-titlebar-edge']).toBe('transparent');
   expect(solid.tokens['--vesta-color-canvas-fill']).not.toBe(fullHex(dark.frame));
   expect(Math.abs(toOklch(solid.tokens['--vesta-color-canvas-fill'])[0] - toOklch(dark.frame)[0])).toBeCloseTo(0.04, 2);
   const same = { frame: '#f6f8fa', paper: '#f6f8fa', ink: '#1a2228', accent: '#2f7de1' };
@@ -89,6 +80,54 @@ test('finish and rail settings resolve independently of the content edge', () =>
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
   // A sidebar painted like the pages draws the frame's quiet hairline down its inner edge.
   expect(content.roles['rail-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+});
+
+test('two strengths, and a blend or a clean edge where they differ', () => {
+  const bars = { sidebar: 0, titlebar: 60 };
+  const blend = resolveRoles(dark, { rail: bars }, {}, 'dark').tokens;
+  expect(blend).toMatchObject({ '--vesta-frame-sidebar': '0', '--vesta-frame-titlebar': '60', '--vesta-frame-ramp': '150px', '--vesta-rail-fillet': '""' });
+  expect(blend['--vesta-frame-seam']).toBeUndefined();
+  const clean = resolveRoles(dark, { rail: { ...bars, joint: 'clean' } }, {}, 'dark').tokens;
+  expect(clean).toMatchObject({ '--vesta-rail-fillet': 'none', '--vesta-frame-edge': 'transparent' });
+  expect(clean['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
+  expect(clean['--vesta-frame-ramp']).toBeUndefined();
+  // Equal strengths are one bar with the rounded joint, whichever joint was chosen.
+  const even = resolveRoles(dark, { rail: { sidebar: 55, titlebar: 55, joint: 'clean' } }, {}, 'dark').tokens;
+  expect(even['--vesta-frame-seam'] ?? even['--vesta-frame-ramp']).toBeUndefined();
+  expect(even['--vesta-rail-fillet']).toBe('""');
+  // The old names still read, and parts left out or out of range come from the theme's own.
+  const own = { sidebar: 0, titlebar: 30, joint: 'blend', library: false };
+  expect(frameLook('auto', own)).toBe(own);
+  expect(frameLook('solid', own)).toMatchObject({ sidebar: 100, titlebar: 100, library: false });
+  expect(frameLook('transparent', own)).toMatchObject({ sidebar: 0, titlebar: 30 });
+  expect(frameLook('transparent')).toMatchObject({ sidebar: 0, titlebar: 0 });
+  expect(frameLook('titlebar', own)).toEqual(frameLook('transparent', own));
+  expect(frameLook('content', own)).toMatchObject({ sidebar: 100, titlebar: 100, library: true });
+  expect(frameLook({ titlebar: 140, joint: 'round' }, own)).toEqual({ ...own, titlebar: 100 });
+  // A written-out choice reads back as the same look.
+  for (const look of [solidFrame, own, { ...own, joint: 'clean' }, frameLook('content', own)]) {
+    expect(frameLook(frameChoice(look), own)).toMatchObject(look);
+  }
+  expect(mergeRail({ sidebar: 20, joint: 'clean' }, { titlebar: 10 })).toEqual({ sidebar: 20, titlebar: 10, joint: 'clean' });
+  expect(mergeRail({ sidebar: 20 }, 'content')).toBe('content');
+  expect(mergeRail('transparent', { titlebar: 10 })).toEqual({ sidebar: 0, titlebar: 10 });
+});
+
+test('the sidebar and titlebar text reads on the frame at every strength over the background', () => {
+  const pale = { frame: '#d8dde2', paper: '#f6f8fa', ink: '#1a2228', accent: '#2f7de1' };
+  const picked = ['#ff0000', '#00ffcc'];
+  for (const [colours, scheme] of [[dark, 'dark'], [pale, 'light']]) {
+    const background = { angle: 135, stops: picked.map((stop) => settleStop(stop, colours.frame)) };
+    for (const strength of [0, 15, 55, 100]) {
+      for (const titlebar of [0, 100]) {
+        const { roles } = resolveRoles(colours, { rail: { sidebar: strength, titlebar, joint: 'clean' } }, {}, scheme, background);
+        for (const stop of background.stops) {
+          const under = composite(roles.frame, stop, strength / 100);
+          expect(clampContrast(roles['rail-ink'], 4.5, under)).toBe(roles['rail-ink']);
+        }
+      }
+    }
+  }
 });
 
 test('the sidebar style, not the finish, decides where the background shows', () => {

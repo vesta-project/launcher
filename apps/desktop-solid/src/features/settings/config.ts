@@ -1,4 +1,5 @@
 import { defaultTheme, themeFields, themeSettings, THEME_MIRROR_KEY } from "./theme-model";
+import type { Rail } from './theme-roles';
 import { appearanceSnapshot, persistBuiltInTheme, refreshAuthorThemes, startupAppearance } from './author-themes';
 import { setLocale, type LocalePreference } from "../../localization";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -67,7 +68,8 @@ export interface LauncherConfig {
   theme_weight: "light" | "regular" | "heavy";
   theme_corners: "auto" | "square" | "soft" | "round";
   theme_bevel: "auto" | "flat" | "soft" | "classic" | "pixel" | "none";
-  theme_rail: "auto" | "solid" | "transparent" | "titlebar" | "content";
+  /** The frame (theme-roles.ts): a named choice, or the sidebar and titlebar strengths. */
+  theme_rail: "auto" | "titlebar" | Rail;
   theme_frame_inset: number;
   theme_board_edge: number;
 
@@ -297,7 +299,10 @@ function sameValue(left: unknown, right: unknown): boolean {
     (Array.isArray(left) &&
       Array.isArray(right) &&
       left.length === right.length &&
-      left.every((value, index) => Object.is(value, right[index])))
+      left.every((value, index) => Object.is(value, right[index]))) ||
+    // The frame choice: a small flat object, replaced on every read.
+    (!!left && !!right && typeof left === "object" && typeof right === "object" &&
+      !Array.isArray(left) && !Array.isArray(right) && JSON.stringify(left) === JSON.stringify(right))
   );
 }
 

@@ -1258,6 +1258,10 @@ mod tests {
             ("shape", serde_json::json!({"frameInset":33})),
             ("shape", serde_json::json!({"rail":"gradient"})),
             ("shape", serde_json::json!({"rail":null})),
+            ("shape", serde_json::json!({"rail":{"sidebar":101}})),
+            ("shape", serde_json::json!({"rail":{"titlebar":null}})),
+            ("shape", serde_json::json!({"rail":{"joint":"round"}})),
+            ("shape", serde_json::json!({"rail":{"gutter":1}})),
             ("light", serde_json::Value::Null),
             ("roles", serde_json::json!({"unknown":"#123"})),
             (
@@ -1818,6 +1822,27 @@ mod tests {
             .unwrap()
             .validate()
             .unwrap();
+        for bars in [
+            serde_json::json!({"sidebar":0.0,"titlebar":40.0,"joint":"clean"}),
+            serde_json::json!({"titlebar":40.0}),
+        ] {
+            value["rail"] = bars.clone();
+            let theme: Theme = serde_json::from_value(value.clone()).unwrap();
+            theme.validate().unwrap();
+            assert_eq!(serde_json::to_value(&theme).unwrap()["rail"], bars);
+        }
+        for bad in [
+            serde_json::json!({"sidebar":-1}),
+            serde_json::json!({"joint":"round"}),
+            serde_json::json!({"gutter":1}),
+        ] {
+            value["rail"] = bad;
+            assert!(serde_json::from_value::<Theme>(value.clone())
+                .map_err(|error| error.to_string())
+                .and_then(|theme| theme.validate())
+                .is_err());
+        }
+        value["rail"] = "auto".into();
         value["frameInset"] = 40.into();
         assert!(serde_json::from_value::<Theme>(value.clone())
             .unwrap()
@@ -1870,6 +1895,12 @@ mod tests {
         assert!(s
             .tweak(&id, tweak(serde_json::json!({ "frameInset": 40 })))
             .is_err());
+        assert!(s
+            .tweak(
+                &id,
+                tweak(serde_json::json!({ "rail": { "sidebar": 101 } }))
+            )
+            .is_err());
         assert!(serde_json::from_value::<Tweaks>(serde_json::json!({ "hue": 3 })).is_err());
         assert!(s
             .tweak("vesta", tweak(serde_json::json!({ "frameInset": 2 })))
@@ -1894,6 +1925,18 @@ mod tests {
         let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(exported["shape"]["frameInset"], 20.0);
         assert_eq!(exported["shape"]["rail"], "content");
+        for rail in [
+            serde_json::json!({ "sidebar": 0.0, "joint": "clean" }),
+            serde_json::json!({ "sidebar": 15.0, "titlebar": 100.0 }),
+        ] {
+            let mut other = Store::read(root.path()).unwrap();
+            other
+                .tweak(&id, tweak(serde_json::json!({ "rail": rail })))
+                .unwrap();
+            let (_, bytes) = other.export(&id, None).unwrap();
+            let exported: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(exported["shape"]["rail"], rail);
+        }
         assert_eq!(exported["shape"]["bevel"], "classic");
         assert_eq!(exported["roles"]["frame-pattern"], "grain");
         assert_eq!(exported["locks"], serde_json::json!(["finish", "bevel"]));

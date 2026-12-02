@@ -6,7 +6,90 @@ export type ThemeModes = Scheme | 'both';
 export type Finish = 'glass' | 'frosted' | 'flat';
 export type Pattern = 'none' | 'grain' | 'tiles';
 type Bevel = 'flat' | 'soft' | 'classic' | 'pixel' | 'none';
-type Rail = 'transparent' | 'solid' | 'content';
+export type Joint = 'blend' | 'clean';
+
+/** Strengths (percent) of the sidebar and titlebar, and how they meet. Unset is the theme's own. */
+export interface FrameBars {
+  sidebar?: number;
+  titlebar?: number;
+  joint?: Joint;
+}
+
+/**
+ * The frame choice as stored, in `shape.rail`, the `rail` tweak and the built-in `rail` setting:
+ * strengths, or a name. "content" is Library only. "solid" (100 and 100) and "transparent" (0, and
+ * 0 for the titlebar unless the theme itself is see-through) are the older names.
+ */
+export type Rail = 'transparent' | 'solid' | 'content' | FrameBars;
+
+/** The frame as drawn. Library only paints the sidebar like the pages, under an opaque titlebar. */
+export interface FrameLook {
+  sidebar: number;
+  titlebar: number;
+  joint: Joint;
+  library: boolean;
+}
+
+export const solidFrame: FrameLook = { sidebar: 100, titlebar: 100, joint: 'blend', library: false };
+
+/** A stored choice over the theme's own frame. Anything else ("auto") keeps the theme's own. */
+export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook {
+  if (rail === 'content') return { ...own, sidebar: 100, titlebar: 100, library: true };
+  if (rail === 'solid') return { ...own, sidebar: 100, titlebar: 100, library: false };
+  // "titlebar" was a separate choice for one build.
+  if (rail === 'transparent' || rail === 'titlebar') {
+    return { ...own, sidebar: 0, titlebar: own.sidebar === 0 ? own.titlebar : 0, library: false };
+  }
+  if (!rail || typeof rail !== 'object') return own;
+  const bars = rail as FrameBars;
+  const strength = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : fallback;
+  return {
+    sidebar: strength(bars.sidebar, own.sidebar),
+    titlebar: strength(bars.titlebar, own.titlebar),
+    joint: bars.joint === 'blend' || bars.joint === 'clean' ? bars.joint : own.joint,
+    library: false,
+  };
+}
+
+/** A look written out in full, so a copy or an export keeps it whatever it is based on. */
+export function frameChoice(look: FrameLook): Rail {
+  if (look.library) return 'content';
+  const { sidebar, titlebar, joint } = look;
+  return sidebar === 100 && titlebar === 100 && joint === 'blend' ? 'solid' : { sidebar, titlebar, joint };
+}
+
+/** A tweak over a file's own choice: what the tweak leaves out stays the file's (Rail::over in Rust). */
+export function mergeRail(own: Rail | undefined, tweak: Rail): Rail {
+  return typeof own === 'object' && typeof tweak === 'object' ? { ...own, ...tweak }
+    : own === 'transparent' && typeof tweak === 'object' ? { sidebar: 0, titlebar: 0, ...tweak } : tweak;
+}
+
+/** The weaker bar, 0 to 1: how far the background shows behind the library and a window effect through the frame. */
+const weakest = (look: FrameLook) => Math.min(look.sidebar, look.titlebar) / 100;
+
+/**
+ * What the frame's CSS reads (app/frame.css): the two strengths, and the joint when they differ. A
+ * blend has a ramp; a clean edge has a hairline up its seam and no rounded joint. Equal strengths
+ * have neither: one bar with the rounded joint.
+ */
+export function frameTokens(look: FrameLook, edge: string): Record<string, string> {
+  const differ = look.sidebar !== look.titlebar;
+  const clean = differ && look.joint === 'clean';
+  return {
+    '--vesta-frame-sidebar': String(look.sidebar),
+    '--vesta-frame-titlebar': String(look.titlebar),
+    '--vesta-frame-effect-base': String(Math.round((0.7 + 0.3 * weakest(look)) * 1000) / 1000),
+    ...(differ && !clean ? { '--vesta-frame-ramp': '150px' } : {}),
+    ...(clean ? { '--vesta-frame-seam': edge, '--vesta-rail-fillet': 'none' } : { '--vesta-frame-edge': edge }),
+  };
+}
+
+/** How much of the page tint the library's card field keeps: all of it behind a solid frame. */
+export function frameFieldShare(look: FrameLook, share: number): number {
+  return look.library ? share : share + (1 - share) * weakest(look);
+}
+
 
 export interface ThemeColors {
   frame: string;
@@ -77,6 +160,20 @@ export function themeModes(recipe: ThemeRecipe): { modes: ThemeModes; defaultMod
   return { modes, defaultMode: modes === 'both' ? recipe.defaultMode ?? 'dark' : modes };
 }
 
+/** A v2 theme's frame. A see-through copy of Turf keeps its full titlebar. */
+export function recipeFrame(recipe: Pick<ThemeRecipe, 'shape' | 'stylePack'>): FrameLook {
+  const rail = recipe.shape?.rail;
+  return frameLook(rail, recipe.stylePack === 'turf' && rail !== undefined ? { ...solidFrame, sidebar: 0 } : solidFrame);
+}
+
+/** Copies of Turf keep its frame colour, a tint of the accent. */
+function packRoles(recipe: ThemeRecipe, variant: ThemeVariant | undefined): RoleOverrides {
+  if (recipe.stylePack !== 'turf' || recipeFrame(recipe).library) return {};
+  const colors = { ...recipe.colors, ...variant?.colors };
+  const bar = mix(colors.frame, colors.accent, 0.16);
+  return { titlebar: bar, rail: bar };
+}
+
 export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(recipe).defaultMode) {
   const { modes } = themeModes(recipe);
   const mode = modes === 'both' ? scheme : modes;
@@ -90,8 +187,8 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
   };
   const result = resolveRoles(
     { ...recipe.colors, ...variant?.colors },
-    { ...recipe.shape, finish: recipe.finish },
-    { ...recipe.roles, ...variant?.roles },
+    { ...recipe.shape, rail: frameChoice(recipeFrame(recipe)), finish: recipe.finish },
+    { ...packRoles(recipe, variant), ...recipe.roles, ...variant?.roles },
     mode,
     variant?.background ?? (shared && modes === 'both' ? adaptBackground(shared, frames, mode) : shared),
     recipe.contrast === 'clamp',
@@ -147,33 +244,22 @@ export function bevelEdges(bevel: Bevel, raised: string, line: string, border: n
 }
 
 /**
- * The gutter round the page when the sidebar is solid: one quiet step of lightness from the frame
- * (lighter, or darker when there is no room), so the titlebar and sidebar read as a bar even when
- * frame and page are painted the same colour. Hue and chroma stay the frame's own.
+ * The gutter round the page: one quiet step of lightness from the frame (lighter, or darker when
+ * there is no room), so the titlebar and sidebar read as a bar even when frame and page are painted
+ * the same colour. A weaker frame takes a smaller step. Hue and chroma stay the frame's own.
  */
-export function gutterOf(frame: string): string {
+export function gutterOf(frame: string, strength = 1): string {
   const [lightness, chroma, hue] = toOklch(fullHex(frame));
-  const step = 0.04;
+  const step = 0.04 * strength;
   return fromOklch([lightness + step <= 0.97 ? lightness + step : lightness - step, chroma, hue]);
 }
 
 /**
  * How much of the page tint the library's card field keeps where the background shows through it
- * (the sidebar is see-through or painted like the pages). Glass at its usual translucency, for
- * every finish: the finish only changes surfaces, never where the background shows.
+ * fully (a clear frame, or Library only). Glass at its usual translucency, for every finish: the
+ * finish only changes surfaces, never where the background shows.
  */
 export const libraryFieldShare = 0.35;
-
-/**
- * A see-through sidebar's titlebar band. It starts clear where it meets the sidebar, so the two
- * never meet in a step, and eases in to full strength by the back button
- * (--vesta-titlebar-band-fade, 48px unless a theme sets its own). Works with any CSS colour.
- */
-export function bandFade(from: string, to: string): string {
-  const fade = 'var(--vesta-titlebar-band-fade, 48px)';
-  const at = (share: number, alpha: number) => `color-mix(in oklab, ${from} ${alpha}%, transparent) calc(${fade} * ${share})`;
-  return `linear-gradient(90deg, ${at(0, 0)}, ${at(0.25, 10)}, ${at(0.5, 36)}, ${at(0.75, 74)}, ${from} ${fade}, ${to} 100%)`;
-}
 
 /** Derive concrete roles and the CSS token aliases used by the current UI. */
 export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme, background?: ThemeBackground, readable = false) {
@@ -189,18 +275,19 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const board = color('board', paper);
   const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
   const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
-  const railStyle = shape.rail ?? 'solid';
+  const look = { ...frameLook(shape.rail) };
   // A hand-made gradient sits behind the frame; text is checked against every stop as well.
   const gradient = cleanBackground(background);
-  // With a solid sidebar the gutter round the page steps away from the frame (gutterOf).
-  const gutter = railStyle === 'solid' && !gradient && !overrides.titlebar && !overrides.rail ? gutterOf(frame) : frame;
+  // The gutter round the page steps away from the frame (gutterOf), unless the frame is Library
+  // only, sits on a gradient or is painted by the theme itself.
+  const gutter = look.library || gradient || overrides.titlebar || overrides.rail
+    ? frame : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
   const boardSurface = composite(board, gutter, boardAlpha / 255);
   const stops = gradient?.stops ?? [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
-  // The sidebar style decides where the background shows. Unless the sidebar is solid, the
-  // library's card field is a window onto it (board.css), so text there is checked against the
-  // background showing through the field as well.
-  const fieldShare = railStyle !== 'solid' && stops.length ? libraryFieldShare : 1;
+  // The frame decides where the background shows. Unless it is solid, the library's card field is
+  // a window onto it (board.css), so text there is checked against the background showing through.
+  const fieldShare = stops.length ? frameFieldShare(look, libraryFieldShare) : 1;
   const fieldOverStops = fieldShare < 1 ? stops.map((stop) => composite(board, stop, (boardAlpha / 255) * fieldShare)) : [];
   let card = color('card', mix(paper, sourceInk, 0.04));
   let raised = color('raised', mix(paper, sourceInk, 0.09));
@@ -224,29 +311,30 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const selected = color('selected', mix(paper, accent, 0.22));
   const accentInk = checked('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface), 4.5, paper, card, boardSurface);
   const onAccent = checked('on-accent', onColor(accent), 4.5, accent);
-  const titlebar = color('titlebar', railStyle === 'transparent' ? 'transparent' : frame);
-  const rail = color('rail', railStyle === 'content' ? boardPaint : titlebar);
+  const titlebar = color('titlebar', frame);
+  const rail = color('rail', look.library ? boardPaint : titlebar);
+  // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
   const splitFrame = fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
-  // A see-through sidebar leaves nothing solid around the content, so the titlebar gets a band,
-  // eased in beside the account tile (shell.css). With a gradient it carries the gradient's colours,
-  // lifted a little toward the ink so it reads as its own bar. Without one it is one tint of the
-  // accent. A theme that paints its own titlebar keeps it.
-  const band = railStyle === 'transparent' && !overrides.titlebar
-    ? (stops.length ? [mix(stops[0]!, sourceInk, 0.12), mix(stops[stops.length - 1]!, sourceInk, 0.12)] : [mix(frame, accent, 0.16)])
-    : [];
-  const frameSurfaces = titlebar === 'transparent' ? [frame, ...stops, ...band] : [titlebar];
+  if (splitFrame) look.joint = 'clean';
+  const differ = look.sidebar !== look.titlebar;
+  // Text is checked on its bar as it really shows: at its strength over whatever is behind it. A
+  // blend runs from one strength to the other under the titlebar's text.
+  const behind = stops.length ? stops : [gutter, frame];
+  const over = (paint: string, strengths: number[]) => paint === 'transparent' ? [frame, ...stops]
+    : strengths.flatMap((strength) => strength === 100 ? [paint] : behind.map((under) => composite(paint, under, strength / 100)));
+  const blend = differ && look.joint === 'blend' ? [0, 0.25, 0.5, 0.75].map((at) => look.sidebar + (look.titlebar - look.sidebar) * at) : [];
+  const frameSurfaces = over(titlebar, [look.titlebar, ...blend]);
   const frameInk = checked('frame-ink', clampContrast(ink, 4.5, ...frameSurfaces), 4.5, ...frameSurfaces);
-  const railSurfaces = rail === 'transparent' ? [frame, ...stops] : rail === boardPaint ? [boardSurface, ...boardOverStops] : [rail];
+  const railSurfaces = rail === boardPaint ? [boardSurface, ...boardOverStops] : over(rail, [look.sidebar]);
   const railInk = checked('rail-ink', clampContrast(frameInk, 4.5, ...railSurfaces), 4.5, ...railSurfaces);
   const pattern = overrides['frame-pattern'] ?? 'none';
   const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
   const border = shape.border ?? 1;
   const [raisedEdge, sunkenEdge, surfaceEdge, selectedEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border, lineStrong);
-  // A quiet hairline where the frame meets the page: round the inner edge of a solid sidebar and
-  // titlebar (board.css), or down the inner edge of a sidebar painted like the pages (rail.css).
-  // A see-through sidebar has none, so its titlebar band has none either.
+  // A quiet hairline where the frame meets the page (frame.css), at each bar's strength. Library
+  // only has one up its sidebar instead, and equal bars painted apart have none.
   const edge = `${fullHex(frameInk)}1f`;
-  const solidFrame = titlebar !== 'transparent' && !splitFrame;
+  const frameEdge = look.library || (splitFrame && !differ) ? 'transparent' : edge;
   // Window effect (shell.css): the frame becomes one tint of its own colour over the native
   // material, like the built-ins. The tint never thins past the point where the frame's text
   // would fall under 4.5:1 over a typical material of this scheme.
@@ -286,7 +374,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     'accent-ink': accentInk, 'on-accent': onAccent, focus: color('focus', accentInk),
     overlay, tooltip, 'art-scrim': color('art-scrim', '#000000'),
     'frame-pattern': pattern, 'art-backdrop': artBackdrop, 'edge-raised': raisedEdge, 'edge-sunken': sunkenEdge,
-    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', railStyle === 'content' ? edge : 'transparent'),
+    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', look.library ? edge : 'transparent'),
     'board-edge': color('board-edge', line), 'selected-border': color('selected-border', line),
   } satisfies Record<typeof coreColorRoles[number] | 'frame-pattern' | 'art-backdrop' | 'edge-raised' | 'edge-sunken', string>;
   const badge = color('badge', accent);
@@ -339,7 +427,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-frame-inset': `${shape.frameInset ?? 16}px`,
     '--vesta-frame-gutter': 'transparent',
     '--vesta-rail-fillet': splitFrame ? 'none' : '""',
-    '--vesta-board-gutter-corners': splitFrame ? '""' : 'none',
+    '--vesta-board-gutter-corners': splitFrame && look.sidebar === 100 && look.titlebar === 100 ? '""' : 'none',
     '--vesta-border-width': `${border}px`,
     ...(shape.focusWidth === undefined ? {} : { '--vesta-focus-width': `${shape.focusWidth}px` }),
     ...(extras.shadow ? { '--vesta-shadow-lg': `0 12px 32px ${extras.shadow}` } : {}),
@@ -356,11 +444,12 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-edge-sunken': sunkenEdge,
     '--vesta-edge-selected': selectedEdge,
     '--vesta-edge-surface': surfaceEdge,
-    '--vesta-frame-edge': solidFrame ? edge : 'transparent',
-    '--vesta-titlebar-edge': 'transparent',
+    '--vesta-frame-edge': 'transparent',
+    ...frameTokens(look, frameEdge),
     '--vesta-theme-field-scale': `${Math.round(fieldShare * 100)}%`,
     '--vesta-theme-canvas-floor': `${Math.round(effectFloor * 100)}%`,
     '--vesta-effect-canvas': frame,
+    '--vesta-frame-effect-tint': frame,
     '--vesta-frame-effect-titlebar': sameAsFrame(titlebar) ? 'transparent' : effectTint(titlebar),
     '--vesta-frame-effect-rail': sameAsFrame(rail) ? 'transparent' : rail === boardPaint ? boardPaint : effectTint(rail),
     '--vesta-control-edge-raised': raisedEdge,
@@ -370,11 +459,6 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-switch-thumb': roles.thumb,
     '--vesta-art-backdrop-opacity': artBackdrop === 'off' ? '0' : '0.55',
     ...(gradient ? { '--vesta-theme-background': backgroundImage(gradient) } : {}),
-    ...(band.length ? {
-      '--vesta-theme-titlebar-band': bandFade(band[0]!, band.at(-1)!),
-      '--vesta-theme-titlebar-band-solid': band.length > 1 ? `linear-gradient(90deg, ${band[0]}, ${band[1]})` : band[0]!,
-      '--vesta-theme-titlebar-band-corner': '1',
-    } : {}),
   };
   for (const tone of ['danger', 'warning', 'success', 'info'] as const) {
     const ink = roles[`${tone}-ink`];

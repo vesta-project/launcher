@@ -17,17 +17,18 @@ import { builtinValues, customThemes, type AuthorTheme } from '../../../features
 import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelection, updateSetting } from '../../../features/settings/config';
 import { portableTheme } from '../../../features/settings/theme-export';
 import {
-  cornerRadius, lockedValues, presetUpdates, resolveThemeTokens, themeDefinition, themeFields, themePresets, themeRail, themeSettings,
+  cornerRadius, lockedValues, presetUpdates, resolveThemeTokens, themeDefinition, themeFields, themeFrame, themePresets, themeSettings,
   type ThemeExtra, type ThemeValues, type TweakKey,
 } from '../../../features/settings/theme-model';
 import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, type ThemeTweaks } from '../../../features/settings/theme-tweaks';
-import { themeModes, type Scheme, type ThemeColors, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
+import { recipeFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeColors, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
 import { supportedWindowEffects } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
 import { adaptBackground, cleanBackground, settleStop, type ThemeBackground } from '../../../features/settings/theme-gradient';
 import { SettingsSection, SettingRow } from '../../../components/setting-row';
 import { BackgroundDesignSwitch, GradientBuilder } from './gradient-builder';
+import '../../../app/frame.css';
 import './appearance.css';
 
 type Source = AuthorTheme['source'] | 'builtin';
@@ -69,9 +70,17 @@ type Paint = (typeof paints)[number];
 const finishes = ['glass', 'frosted', 'flat'] as const;
 const cornerChoices = ['square', 'soft', 'round'] as const;
 const bevels = ['flat', 'soft', 'classic', 'pixel'] as const;
-/** Sidebar and titlebar styles a v2 recipe can carry. Built-ins also have Default and Titlebar only. */
-const rails = ['solid', 'transparent', 'content'] as const;
-const builtInRails = ['auto', 'solid', 'transparent', 'content'] as const;
+/** Named frame strengths (sidebar, titlebar). Library only is a choice of its own. */
+const frameChoices = {
+  solid: [100, 100],
+  soft: [55, 55],
+  titlebar: [15, 100],
+  sidebar: [100, 0],
+  open: [0, 0],
+} as const;
+const frameName = (look: FrameLook) => (look.library ? 'library'
+  : Object.entries(frameChoices).find(([, [sidebar, titlebar]]) => sidebar === look.sidebar && titlebar === look.titlebar)?.[0] ?? 'custom');
+const joints = ['blend', 'clean'] as const;
 const textures = ['none', 'grain', 'tiles'] as const;
 
 const swatches: Record<Paint, string[]> = {
@@ -105,10 +114,11 @@ const tunable = (entry: AuthorTheme | undefined) =>
  */
 const previewBase: Record<string, string> = {
   '--vesta-theme-frame-fill': 'initial',
-  '--vesta-theme-titlebar-band': 'initial',
-  '--vesta-theme-titlebar-band-solid': 'initial',
-  '--vesta-theme-titlebar-band-corner': 'initial',
   '--vesta-frame-veil': 'initial',
+  '--vesta-frame-sidebar': '100',
+  '--vesta-frame-titlebar': '100',
+  '--vesta-frame-ramp': 'initial',
+  '--vesta-frame-seam': 'initial',
   '--vesta-board-edge-width': '0px',
   '--vesta-color-titlebar': 'initial',
   '--vesta-color-rail': 'initial',
@@ -129,8 +139,8 @@ const previewBase: Record<string, string> = {
   '--vesta-edge-surface': '0 0 transparent',
   '--vesta-edge-selected': 'initial',
   '--vesta-frame-edge': 'transparent',
-  '--vesta-titlebar-edge': 'transparent',
   '--vesta-rail-fillet': 'initial',
+  '--vesta-board-gutter-corners': 'initial',
 };
 
 function previewTokens(tokens: Record<string, string>): Record<string, string> {
@@ -188,8 +198,6 @@ function sourceLabel(theme: ShelfTheme): string {
 /** The v1 theme as a v2 recipe, keeping its fine tune. Painting it makes a "My ..." copy. */
 function recipeFromValues(values: ThemeValues, name: string): ThemeRecipe {
   const { type: _type, formatVersion: _version, name: _name, ...recipe } = portableTheme(values, name, false);
-  // "Default" is the theme's own sidebar: a copy keeps what it looked like (Vesta's is solid).
-  const rail = themeRail(values, themeDefinition(values.id));
   return {
     ...recipe,
     shape: {
@@ -198,7 +206,6 @@ function recipeFromValues(values: ThemeValues, name: string): ThemeRecipe {
       boardEdgeWidth: values.boardEdgeWidth,
       ...(values.corners in cornerRadius ? { corners: values.corners as keyof typeof cornerRadius } : {}),
       ...(bevels.includes(values.bevel as never) ? { bevel: values.bevel as (typeof bevels)[number] } : {}),
-      ...(rails.includes(rail as never) ? { rail: rail as (typeof rails)[number] } : {}),
     },
   };
 }
@@ -712,11 +719,34 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const boardEdge = () => tuned()?.boardEdgeWidth ?? recipe().shape?.boardEdgeWidth ?? 1;
   const lines = () => tuned()?.borderWidth ?? recipe().shape?.border ?? 1;
   const bevel = () => tuned()?.bevel ?? recipe().shape?.bevel ?? 'soft';
-  // "titlebar" was its own choice for one build. It is now part of See-through.
-  const rail = () => {
-    const value = tuned()?.rail ?? recipe().shape?.rail ?? 'solid';
-    return value === 'titlebar' ? 'transparent' : value;
+  /** The frame on screen, the choice it came from and whether the theme has a background to show. */
+  const frame = createMemo<FrameLook>(() => {
+    const own = tuned();
+    return own ? themeFrame(own, themeDefinition(own.id)) : recipeFrame(recipe());
+  }, { name: 'studioFrame', equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const frameHasBackground = () => {
+    const own = tuned();
+    return own ? themeDefinition(own.id).background !== 'none' && own.gradient : !!backgroundOf(recipe(), scheme());
   };
+  /** Strengths keep the joint the person or the file chose. A joint keeps the strengths shown. */
+  const setFrame = (bars: FrameBars, commit = true) => {
+    const chosen: Rail | 'auto' | 'titlebar' | undefined = untrack(() => tuned()?.rail ?? recipe().shape?.rail);
+    const joint = typeof chosen === 'object' ? chosen.joint : undefined;
+    const { sidebar, titlebar } = untrack(frame);
+    setTweak('rail', { sidebar, titlebar, ...(joint ? { joint } : {}), ...bars } satisfies FrameBars, commit);
+  };
+  const pickFrame = (name: string) => {
+    if (name === 'library') setTweak('rail', 'content');
+    else if (name in frameChoices) {
+      const [sidebar, titlebar] = frameChoices[name as keyof typeof frameChoices];
+      setFrame({ sidebar, titlebar });
+    }
+  };
+  const frameOptions = () => [
+    ...Object.keys(frameChoices),
+    ...(frameHasBackground() ? ['library'] : []),
+    ...(frameName(frame()) === 'custom' || (frame().library && !frameHasBackground()) ? [frameName(frame())] : []),
+  ].map((value) => ({ value, label: t(`prefs.appearance.frame-${value}` as never) }));
   const texture = () => recipe().roles?.['frame-pattern'] ?? 'none';
   /** Only built-ins have a Default choice: the theme's own. */
   const withDefault = () => inPlace();
@@ -982,19 +1012,47 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
               </Knob>
             </Show>
             <Show when={allowed('rail')}>
-              <Knob label={t('prefs.appearance.rail')} hint={t(`prefs.appearance.rail-${rail() as (typeof builtInRails)[number]}-hint`)}>
-                <SegmentedControl
+              <Knob label={t('prefs.appearance.rail')}>
+                <Select
                   size="sm"
+                  class="appearance-frame"
                   aria-label={t('prefs.appearance.rail')}
                   disabled={tuneOff()}
-                  value={rail()}
-                  onChange={(value) => setTweak('rail', value)}
-                  options={(withDefault() ? builtInRails : rails).map((value) => ({
-                    value,
-                    label: t(value === 'auto' ? 'prefs.appearance.default-choice' : `prefs.appearance.rail-${value}`),
-                  }))}
+                  value={frameName(frame())}
+                  onChange={pickFrame}
+                  options={frameOptions()}
                 />
               </Knob>
+              <For each={['sidebar', 'titlebar'] as const}>
+                {(bar) => (
+                  <Knob label={t(`prefs.appearance.frame-${bar}`)} value={`${frame()[bar]}%`}>
+                    <Slider
+                      showValue={false}
+                      size="sm"
+                      aria-label={t(`prefs.appearance.frame-${bar}`)}
+                      min={0}
+                      max={100}
+                      step={5}
+                      disabled={tuneOff()}
+                      value={[frame()[bar]]}
+                      onChange={([value]) => setFrame({ [bar]: value! }, false)}
+                      onChangeEnd={([value]) => setFrame({ [bar]: value! })}
+                    />
+                  </Knob>
+                )}
+              </For>
+              <Show when={frame().sidebar !== frame().titlebar}>
+                <Knob label={t('prefs.appearance.frame-joint')}>
+                  <SegmentedControl
+                    size="sm"
+                    aria-label={t('prefs.appearance.frame-joint')}
+                    disabled={tuneOff()}
+                    value={frame().joint}
+                    onChange={(value) => setFrame({ joint: value as Joint })}
+                    options={joints.map((value) => ({ value, label: t(`prefs.appearance.frame-${value}`) }))}
+                  />
+                </Knob>
+              </Show>
             </Show>
             <Show when={allowed('bevel')}>
               <Knob label={t('prefs.appearance.bevel')}>

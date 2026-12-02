@@ -1,0 +1,164 @@
+/*
+ * The frame: one L of sidebar and titlebar, with a rounded inner joint, in one colour over the
+ * background. The launcher window and the Appearance miniature draw it from the same rules.
+ *
+ * A theme gives two strengths (--vesta-frame-sidebar, --vesta-frame-titlebar, 0 to 100) and, when
+ * they differ, how the bars meet (theme-roles.ts frameTokens):
+ *   --vesta-frame-ramp  blend: the length over which the titlebar runs from the sidebar's strength
+ *                       to its own. The titlebar, the joint, the hairline and Turf's grass share it.
+ *   --vesta-frame-seam  clean edge: the hairline up the straight seam. There is no joint.
+ * Equal strengths set neither. Only alpha changes, so any pair merges over any background. A
+ * property below that needs an unset token is invalid, and its user falls back to the flat paint.
+ *
+ * Knobs (per part): --frame-ramp-start, --frame-paint, --frame-veil
+ */
+@layer launcher {
+  :where([data-vesta='shell'], [data-part='window']) {
+    --frame-sidebar: var(--vesta-frame-sidebar, 100);
+    --frame-titlebar: var(--vesta-frame-titlebar, 100);
+    --frame-fade: calc(var(--frame-titlebar) - var(--frame-sidebar));
+    /* The bars' own share of that. Over a window effect the canvas carries the weaker one. */
+    --frame-bar-sidebar: var(--frame-sidebar);
+    --frame-bar-titlebar: var(--frame-titlebar);
+    --frame-bar-fade: calc(var(--frame-bar-titlebar) - var(--frame-bar-sidebar));
+    --frame-effect-paint: initial;
+    --frame-effect-veil: initial;
+    --frame-ramp-angle: 90deg;
+  }
+
+  :where([dir='rtl'] [data-vesta='shell'], [dir='rtl'] [data-part='window']) {
+    --frame-ramp-angle: 270deg;
+  }
+
+  /*
+   * Window effect: the shell canvas is the frame's one tint over the native material, at the
+   * strength of the weaker bar (--vesta-frame-effect-base, theme-runtime.css). The stronger bar adds
+   * the rest in the frame's colour. Built-ins and v2 themes (imported VS Code themes too) alike; CSS
+   * file themes keep their own painting. No hairline marks the frame there.
+   */
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='shell']) {
+    --frame-bar-sidebar: calc(var(--frame-sidebar) - min(var(--frame-sidebar), var(--frame-titlebar)));
+    --frame-bar-titlebar: calc(var(--frame-titlebar) - min(var(--frame-sidebar), var(--frame-titlebar)));
+    --frame-effect-paint: color-mix(in oklab, var(--vesta-frame-effect-tint, var(--vesta-color-chrome)) var(--vesta-canvas-alpha, 100%), transparent);
+    --vesta-frame-edge: transparent;
+    --vesta-frame-seam: transparent;
+  }
+
+  /* A frosted theme's own frost lies over its frame. Over an effect the bars keep a light one, or
+     the colour a theme gives a bar apart from its frame. */
+  :where([data-vesta='titlebar'], [data-part='titlebar']) {
+    --frame-paint: var(--frame-effect-paint, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    --frame-veil: var(--frame-effect-veil, var(--vesta-frame-veil, transparent));
+  }
+
+  :where([data-vesta='rail'], [data-part='rail']) {
+    --frame-paint: var(--frame-effect-paint, var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+    --frame-veil: var(--frame-effect-veil, var(--vesta-frame-veil, transparent));
+  }
+
+  /* --rail-bg stays the rail's own knob (shell.css). */
+  :where([data-vesta='rail']) {
+    --frame-paint: var(--frame-effect-paint, var(--rail-bg));
+  }
+
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='titlebar']) {
+    --frame-effect-veil: var(--vesta-frame-effect-titlebar, var(--vesta-frame-effect-fill, transparent));
+  }
+
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='rail']) {
+    --frame-effect-veil: var(--vesta-frame-effect-rail, var(--vesta-frame-effect-fill, transparent));
+  }
+
+  /* The eased ramp. The titlebar starts beside the sidebar, so it ramps from its own edge; on macOS
+     it spans the row above the sidebar and the ramp starts past the traffic lights (shell.css). */
+  :where([data-vesta='titlebar'], [data-vesta='rail'], [data-vesta='board-frame'], [data-part='titlebar'], [data-part='rail'], [data-part='gutter']) {
+    --frame-ramp-start: 0px;
+    --frame-at-1: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp) / 6);
+    --frame-at-2: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp) / 3);
+    --frame-at-3: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp) / 2);
+    --frame-at-4: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp) * 2 / 3);
+    --frame-at-5: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp) * 5 / 6);
+    --frame-at-6: calc(var(--frame-ramp-start) + var(--vesta-frame-ramp));
+    --frame-1: calc(1% * (var(--frame-sidebar) + var(--frame-fade) * 0.0741));
+    --frame-2: calc(1% * (var(--frame-sidebar) + var(--frame-fade) * 0.2593));
+    --frame-3: calc(1% * (var(--frame-sidebar) + var(--frame-fade) * 0.5));
+    --frame-4: calc(1% * (var(--frame-sidebar) + var(--frame-fade) * 0.7407));
+    --frame-5: calc(1% * (var(--frame-sidebar) + var(--frame-fade) * 0.9259));
+  }
+
+  :where([data-vesta='titlebar'], [data-vesta='rail'], [data-part='titlebar'], [data-part='rail']) {
+    --frame-band:
+      linear-gradient(
+        var(--frame-ramp-angle),
+        color-mix(in oklab, var(--frame-veil) calc(1% * var(--frame-sidebar)), transparent) var(--frame-ramp-start),
+        color-mix(in oklab, var(--frame-veil) var(--frame-1), transparent) var(--frame-at-1),
+        color-mix(in oklab, var(--frame-veil) var(--frame-2), transparent) var(--frame-at-2),
+        color-mix(in oklab, var(--frame-veil) var(--frame-3), transparent) var(--frame-at-3),
+        color-mix(in oklab, var(--frame-veil) var(--frame-4), transparent) var(--frame-at-4),
+        color-mix(in oklab, var(--frame-veil) var(--frame-5), transparent) var(--frame-at-5),
+        color-mix(in oklab, var(--frame-veil) calc(1% * var(--frame-titlebar)), transparent) var(--frame-at-6)
+      ),
+      linear-gradient(
+        var(--frame-ramp-angle),
+        color-mix(in oklab, var(--frame-paint) calc(1% * var(--frame-bar-sidebar)), transparent) var(--frame-ramp-start),
+        color-mix(in oklab, var(--frame-paint) calc(1% * (var(--frame-bar-sidebar) + var(--frame-bar-fade) * 0.0741)), transparent) var(--frame-at-1),
+        color-mix(in oklab, var(--frame-paint) calc(1% * (var(--frame-bar-sidebar) + var(--frame-bar-fade) * 0.2593)), transparent) var(--frame-at-2),
+        color-mix(in oklab, var(--frame-paint) calc(1% * (var(--frame-bar-sidebar) + var(--frame-bar-fade) * 0.5)), transparent) var(--frame-at-3),
+        color-mix(in oklab, var(--frame-paint) calc(1% * (var(--frame-bar-sidebar) + var(--frame-bar-fade) * 0.7407)), transparent) var(--frame-at-4),
+        color-mix(in oklab, var(--frame-paint) calc(1% * (var(--frame-bar-sidebar) + var(--frame-bar-fade) * 0.9259)), transparent) var(--frame-at-5),
+        color-mix(in oklab, var(--frame-paint) calc(1% * var(--frame-bar-titlebar)), transparent) var(--frame-at-6)
+      );
+    /* The same ramp as a mask, for what a theme draws along the titlebar (Turf's grass). */
+    --frame-band-mask: linear-gradient(
+      var(--frame-ramp-angle),
+      color-mix(in oklab, CanvasText calc(1% * var(--frame-sidebar)), transparent) var(--frame-ramp-start),
+      color-mix(in oklab, CanvasText var(--frame-1), transparent) var(--frame-at-1),
+      color-mix(in oklab, CanvasText var(--frame-2), transparent) var(--frame-at-2),
+      color-mix(in oklab, CanvasText var(--frame-3), transparent) var(--frame-at-3),
+      color-mix(in oklab, CanvasText var(--frame-4), transparent) var(--frame-at-4),
+      color-mix(in oklab, CanvasText var(--frame-5), transparent) var(--frame-at-5),
+      color-mix(in oklab, CanvasText calc(1% * var(--frame-titlebar)), transparent) var(--frame-at-6)
+    );
+    --frame-mask: var(--frame-band-mask, linear-gradient(color-mix(in oklab, CanvasText calc(1% * var(--frame-titlebar)), transparent) 0 0));
+  }
+
+  /* Flat paints, for equal strengths and for each side of a clean edge. */
+  :where([data-vesta='titlebar'], [data-part='titlebar']) {
+    --frame-seam-line: color-mix(in oklab, var(--vesta-frame-seam, transparent) calc(1% * var(--frame-titlebar)), transparent);
+    --frame-flat:
+      linear-gradient(color-mix(in oklab, var(--frame-veil) calc(1% * var(--frame-titlebar)), transparent) 0 0),
+      color-mix(in oklab, var(--frame-paint) calc(1% * var(--frame-bar-titlebar)), transparent);
+  }
+
+  :where([data-vesta='rail'], [data-part='rail']) {
+    --frame-flat:
+      linear-gradient(color-mix(in oklab, var(--frame-veil) calc(1% * var(--frame-sidebar)), transparent) 0 0),
+      color-mix(in oklab, var(--frame-paint) calc(1% * var(--frame-bar-sidebar)), transparent);
+    /* The seam's hairline reaches the top of the window: as strong as the stronger bar beside the
+       titlebar, and as the sidebar below it. */
+    --frame-seam: linear-gradient(
+      color-mix(in oklab, var(--vesta-frame-seam) calc(1% * max(var(--frame-sidebar), var(--frame-titlebar))), transparent) var(--rail-junction-top, 32px),
+      color-mix(in oklab, var(--vesta-frame-seam) calc(1% * var(--frame-sidebar)), transparent) 0
+    );
+  }
+
+  /* The hairline round the inside of the L. Its top fades along the ramp, from the joint's end. */
+  :where([data-vesta='board-frame'], [data-part='gutter']) {
+    --frame-edge: var(--vesta-frame-edge, transparent);
+    --frame-edge-side: color-mix(in oklab, var(--frame-edge) calc(1% * var(--frame-sidebar)), transparent);
+    --frame-edge-band: linear-gradient(
+      var(--frame-ramp-angle),
+      var(--frame-edge-side) var(--frame-ramp-start),
+      color-mix(in oklab, var(--frame-edge) var(--frame-1), transparent) var(--frame-at-1),
+      color-mix(in oklab, var(--frame-edge) var(--frame-2), transparent) var(--frame-at-2),
+      color-mix(in oklab, var(--frame-edge) var(--frame-3), transparent) var(--frame-at-3),
+      color-mix(in oklab, var(--frame-edge) var(--frame-4), transparent) var(--frame-at-4),
+      color-mix(in oklab, var(--frame-edge) var(--frame-5), transparent) var(--frame-at-5),
+      color-mix(in oklab, var(--frame-edge) calc(1% * var(--frame-titlebar)), transparent) var(--frame-at-6)
+    );
+    --frame-edge-top: var(--frame-edge-band, linear-gradient(var(--frame-edge-side) 0 0));
+  }
+}

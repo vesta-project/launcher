@@ -68,8 +68,6 @@ test("a background is cleaned, and turns into a gradient behind the frame", () =
   expect(backgroundImage(start)).toStartWith("linear-gradient(135deg, #");
   const { tokens } = resolveRoles(dark, { rail: "transparent" }, {}, "dark", start);
   expect(tokens["--vesta-theme-background"]).toBe(backgroundImage(start));
-  // The see-through titlebar band carries the gradient's colours, not one tint.
-  expect(tokens["--vesta-theme-titlebar-band-solid"]).toStartWith("linear-gradient(90deg, #");
   expect(resolveRoles(dark, {}, {}, "dark").tokens["--vesta-theme-background"]).toBeUndefined();
 });
 

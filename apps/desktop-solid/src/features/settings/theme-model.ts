@@ -1,4 +1,4 @@
-import { bandFade, type Scheme, type ThemeModes } from './theme-roles';
+import { frameFieldShare, frameLook, frameTokens, solidFrame, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes } from './theme-roles';
 
 /** New rewrite contract. No legacy theme IDs, CSS selectors, or theme_data conversion. */
 export const themeFields = {
@@ -33,10 +33,10 @@ export const defaultTheme = {
   gradientHarmony: "analogous",
   borderWidth: 1,
   weight: "regular",
-  /** Fine tune. "auto" keeps the preset's own corners, bevel and rail. */
+  /** Fine tune. "auto" keeps the preset's own corners, bevel and frame (rail). */
   corners: "auto",
   bevel: "auto",
-  rail: "auto",
+  rail: "auto" as "auto" | "titlebar" | Rail,
   frameInset: 16,
   boardEdgeWidth: 0,
 } as const;
@@ -65,7 +65,9 @@ export type ThemeValues = {
     ? number
     : (typeof defaultTheme)[K] extends boolean
       ? boolean
-      : string;
+      : (typeof defaultTheme)[K] extends string
+        ? string
+        : (typeof defaultTheme)[K];
 };
 
 /** Declarative theme: capabilities decide which controls exist and how tokens resolve. */
@@ -109,14 +111,12 @@ export interface ThemeDefinition {
   /** The weight the preset starts with (Legacy is heavy); people can change it in Appearance. */
   weight?: Weight;
   /**
-   * The theme's own sidebar and titlebar style, which the Default choice in Fine tune keeps.
-   *   solid        (unset) one solid L frame round the page with a quiet hairline (Vesta)
-   *   transparent  the old launcher's look: the titlebar and rail draw nothing of their own, the
-   *                titlebar carries a band of the background, and the library and server card
-   *                fields keep only a share of the panel tint, so the background shows behind them
-   *   content      the sidebar is painted like the page, under a solid titlebar
+   * The theme's own frame (the L of sidebar and titlebar), which Reset returns to: how strongly each
+   * bar is drawn over the background (0 to 100, unset is a solid 100) and how they meet when they
+   * differ. `library` paints the sidebar like the pages and shows the background only behind the
+   * library cards. `paint` is the frame's colour when it is not the chrome.
    */
-  rail?: "transparent" | "content";
+  frame?: { sidebar?: number; titlebar?: number; joint?: Joint; library?: true; paint?: string };
   /** The theme's own bevel, which the Default choice keeps. Unset draws no edges (Vesta). */
   bevel?: "flat" | "soft" | "classic" | "pixel" | "none";
   /** Frame thickness round the page (px, 0 to 32) the preset starts with. Default 16. */
@@ -207,7 +207,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "none",
     material: "flat",
     shadows: "crisp",
-    rail: "content",
+    frame: { library: true, joint: "clean" },
     bevel: "flat",
     frameInset: 0,
     boardEdge: 1,
@@ -225,6 +225,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     background: "none",
     material: "flat",
     shadows: "none",
+    frame: { joint: "clean" },
     bevel: "none",
     frameInset: 12,
     boardEdge: 2,
@@ -232,8 +233,8 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     defaultMode: "light",
   },
   {
-    // Northern lights behind clear glass: a vivid sky fills a wide see-through frame and runs
-    // across the titlebar, with a light, airy page floating in it.
+    // Northern lights behind clear glass: a vivid sky fills a wide see-through frame and shows
+    // through a faint titlebar, with a light, airy page floating in it.
     id: "aurora",
     name: "Aurora",
     hue: 285,
@@ -248,7 +249,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     fixedHues: [165, 285, 330],
     backgroundStrengths: [34, 30, 30],
     weight: "light",
-    rail: "transparent",
+    frame: { sidebar: 0, titlebar: 30 },
     frameInset: 28,
     translucency: 75,
     grain: 10,
@@ -334,13 +335,13 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     // Teal only owns the top-left corner; purple has the far half, as in the old launcher.
     gradientStops: [0, 25, 55],
     weight: "heavy",
-    rail: "transparent",
+    frame: { sidebar: 0, titlebar: 30 },
     panelOpacity: 80,
   },
   {
     // A game launcher's workroom: flat charcoal sheets packed close, bold titles, raised
-    // buttons and a grass-green play action. No frame: the page runs to the window edge beside
-    // a see-through sidebar, and a green band along the titlebar fades in at the account tile.
+    // buttons and a grass-green play action. No gutter: the page runs to the window edge beside
+    // a clear sidebar, and a green titlebar ending in grass fades in at the account tile.
     id: "turf",
     name: "Turf",
     hue: 142,
@@ -357,7 +358,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     material: "flat",
     shadows: "crisp",
     weight: "heavy",
-    rail: "transparent",
+    frame: { sidebar: 0, titlebar: 100, paint: "color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-accent-9) min(100%, calc(30% * var(--vesta-bg-strength, 1))))" },
     bevel: "classic",
     frameInset: 0,
     stylePack: "turf",
@@ -536,12 +537,16 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
   const flat = material === "flat";
   const frosted = material === "frosted";
   const { panel, overlay, libraryScale } = materialOpacities(theme);
-  // The frame (titlebar, sidebar, the gutter round the page) is not a surface, so the finish
-  // never changes it: its tint follows the theme's own finish. Under a window effect a flat
-  // theme's frame tints like glass, so the effect shows for every theme.
-  const { chrome } = materialOpacities({ material: def.material, translucency: theme.translucency });
-  const { canvas, canvasLight, libraryScale: fieldShare } = materialOpacities({ material: def.material === "flat" ? "glass" : def.material, translucency: theme.translucency });
-  const rail = themeRail(theme, def);
+  // The frame (titlebar, sidebar, the gutter round the page) is not a surface, so neither the finish
+  // nor translucency changes it: its tint is the theme's own, scaled by the frame's strengths. Over a
+  // window effect a flat theme's frame tints like glass, so the effect shows for every theme, and the
+  // effect's own strength is the only control over how much (theme-runtime.css).
+  const own = def.translucency ?? defaultTheme.translucency;
+  const { chrome } = materialOpacities({ material: def.material, translucency: own });
+  const glassy = def.material === "flat" ? "glass" : def.material;
+  const { canvas, canvasLight } = materialOpacities({ material: glassy, translucency: own });
+  const { libraryScale: fieldShare } = materialOpacities({ material: glassy, translucency: theme.translucency });
+  const look = themeFrame(theme, def);
   const backgroundShown = def.background !== "none" && theme.gradient;
 
   // Colours of the three background accents.
@@ -623,18 +628,24 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     "--vesta-theme-canvas-opacity-light": pct(canvasLight),
     "--vesta-theme-library-board-scale": pct(libraryScale),
     "--vesta-theme-chrome-opacity": pct(materialOpacities(theme).chrome),
-    // The sidebar style decides where the background shows. Unless the sidebar is solid, the
-    // library and server card fields keep only a share of the page tint, so the background shows
-    // behind the cards (board.css). Whatever the finish, and only when there is a background.
-    "--vesta-theme-field-scale": pct(rail !== "solid" && backgroundShown ? fieldShare : 100),
+    // The frame decides where the background shows. Unless it is solid, the library and server card
+    // fields keep only a share of the page tint (board.css). Whatever the finish, and only when there
+    // is a background.
+    "--vesta-theme-field-scale": pct(backgroundShown ? frameFieldShare(look, fieldShare / 100) * 100 : 100),
     // A frosted theme's frame carries its own frost, and keeps a light one over a window effect
-    // (shell.css, rail.css). The finish tweak never reaches the frame.
+    // (frame.css). The finish tweak never reaches the frame.
     ...(def.material === "frosted" ? {
       "--vesta-frame-veil": "light-dark(color-mix(in oklab, white 34%, transparent), color-mix(in oklab, white 5%, transparent))",
-      "--vesta-frame-effect-fill": "color-mix(in oklab, var(--vesta-color-chrome) 50%, transparent)",
+      "--vesta-frame-effect-fill": `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome / 2)}, transparent)`,
     } : {}),
-    // A solid frame's tint, from the theme's own finish (see above).
-    ...(rail === "solid" ? { "--vesta-theme-frame-fill": `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)` } : {}),
+    // The frame at full strength: the theme's own paint, or the chrome at its own finish's tint.
+    // Library only is opaque, in the colour the theme's frame has against its pages: a see-through
+    // theme's is its background colour (Turf's is darker than its pages).
+    "--vesta-theme-frame-fill": look.library
+      ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
+      : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`,
+    // The same colour over a window effect, where the canvas tint is the one layer.
+    "--vesta-frame-effect-tint": def.frame?.paint ?? "var(--vesta-color-chrome-solid)",
     "--vesta-theme-panel-opacity": pct(def.panelOpacity !== undefined && !flat ? Math.min(panel, def.panelOpacity) : panel),
     "--vesta-theme-overlay-opacity": pct(overlay),
     "--vesta-theme-overlay-blur": flat
@@ -652,58 +663,36 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
     ...fineTuneTokens(theme, def),
-    ...(rail === "transparent"
-      ? titlebarBand(def, backgroundShown ? colors : undefined)
-      : rail === "content" ? { "--vesta-color-rail-edge": frameEdge } : { "--vesta-frame-edge": frameEdge }),
+    ...frameTokens(look, look.library ? "transparent" : frameEdge),
+    ...(look.library ? {
+      // One opaque colour for the titlebar and the ring round the page, so no frost over just the titlebar.
+      "--vesta-frame-veil": "transparent",
+      "--vesta-color-rail": "var(--vesta-color-panel)",
+      "--vesta-color-rail-edge": frameEdge,
+      // Over a window effect the sidebar keeps its page tint.
+      "--vesta-frame-effect-rail": "var(--vesta-color-panel)",
+      "--vesta-rail-fillet": "none",
+      "--vesta-board-gutter-corners": '""',
+    } : {}),
   };
 }
 
-/**
- * The sidebar style in effect: chosen in Fine tune, or the theme's own (Default). "titlebar" was
- * a separate choice for one build and now reads as see-through. The finish never changes it:
- * finish is how surfaces are made, the sidebar style is layout.
- */
-export function themeRail(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): "solid" | "transparent" | "content" {
-  if (theme.rail === "transparent" || theme.rail === "titlebar") return "transparent";
-  if (theme.rail === "solid" || theme.rail === "content") return theme.rail;
-  return def.rail ?? "solid";
+/** The theme's own frame: what Reset returns to. */
+export function ownFrame(def: ThemeDefinition): FrameLook {
+  const { sidebar = 100, titlebar = 100, joint = "blend", library = false } = def.frame ?? {};
+  return { ...solidFrame, sidebar, titlebar, joint, library };
 }
 
-/** Whether the sidebar (and so the titlebar) is see-through. */
-export function seeThroughRail(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): boolean {
-  return themeRail(theme, def) === "transparent";
+/** The frame in effect: chosen in Fine tune, or the theme's own ("auto"). */
+export function themeFrame(theme: Pick<ThemeValues, "rail">, def: ThemeDefinition): FrameLook {
+  return frameLook(theme.rail, ownFrame(def));
 }
 
 /**
- * The quiet hairline where the frame meets the page: round a solid frame (board.css), or down the
- * inner edge of a sidebar painted like the pages (rail.css). A see-through frame has none.
+ * The quiet hairline where the frame meets the page (frame.css), at each bar's strength. Library
+ * only has one up its sidebar instead.
  */
 const frameEdge = "color-mix(in oklab, var(--vesta-color-text) 11%, transparent)";
-
-/**
- * The titlebar of a see-through sidebar: with nothing solid around the content, a band of the
- * background's colours separates the titlebar, as in the first launcher. Like the sidebar beside
- * it, it has no hairline. Windows and Linux ease it in from the sidebar; macOS keeps it solid across the row (shell.css
- * picks the variant). A flat background gives one tint of the accent.
- */
-function titlebarBand(def: ThemeDefinition, colors: [string, string, string] | undefined): Record<string, string> {
-  const exact = !!(colors && def.gradientColors);
-  const start = colors?.[0] ?? "var(--vesta-accent-9)";
-  const end = colors?.[1] ?? "var(--vesta-accent-9)";
-  const tint = (color: string, strength: number) =>
-    `color-mix(in oklab, var(--vesta-color-canvas), ${color} min(100%, calc(${strength}% * var(--vesta-bg-strength, 1))))`;
-  // Exact wash colours (Legacy) are the background itself, so the band lifts them a little toward
-  // the text colour to read as its own bar.
-  const lift = (color: string) => `color-mix(in oklab, ${color}, var(--vesta-color-text) 12%)`;
-  const [from, to] = exact ? [lift(start), lift(end)] : colors ? [tint(start, 42), tint(end, 28)] : [tint(start, 30), tint(end, 30)];
-  // It starts clear where it meets the sidebar and eases in by the back button (bandFade), and its
-  // lower corner there rounds off like the solid frame's junction (shell.css).
-  return {
-    "--vesta-theme-titlebar-band": bandFade(from, to),
-    "--vesta-theme-titlebar-band-solid": `linear-gradient(90deg, ${from}, ${to})`,
-    "--vesta-theme-titlebar-band-corner": "1",
-  };
-}
 
 const finiteOr = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
@@ -724,8 +713,8 @@ export function radiusTokens(radius: number): Record<string, string> {
 export const cornerRadius = { square: 0, soft: 1, round: 1.5 } as const;
 
 /**
- * Built-in fine tune: frame gutter, sheet edge, corners, bevel and rail (a see-through rail also
- * gets the titlebar band, see titlebarBand). "auto" leaves the preset's look alone. Bevels are written
+ * Built-in fine tune: frame gutter, sheet edge, corners and bevel. "auto" leaves the preset's look
+ * alone (the frame is resolved in resolveThemeTokens). Bevels are written
  * with role tokens so they follow the colour mode.
  *
  * The sheet edge is only written when it is on: built-ins are edge-free by default (board.css)
@@ -775,20 +764,6 @@ function fineTuneTokens(theme: ThemeValues, def: ThemeDefinition): Record<string
     tokens["--vesta-edge-sunken"] = tokens["--vesta-control-edge-sunken"] = edge[1];
     tokens["--vesta-edge-surface"] = edge[2];
     tokens["--vesta-edge-selected"] = edge[3];
-  }
-  // The sidebar style is the frame's only switch (the solid frame's tint is set in
-  // resolveThemeTokens). Like pages keeps the theme's own frame colour on the titlebar, so the
-  // page stays lighter or darker than the frame as it was: a see-through theme's frame is its
-  // background colour (Turf's frame is darker than its pages), a solid one's is its chrome.
-  const rail = themeRail(theme, def);
-  if (rail === "transparent") tokens["--vesta-theme-frame-fill"] = "transparent";
-  if (rail === "content") {
-    tokens["--vesta-theme-frame-fill"] = def.rail === "transparent" ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)";
-    tokens["--vesta-color-rail"] = "var(--vesta-color-panel)";
-    // Over a window effect the sidebar keeps its page tint (shell.css).
-    tokens["--vesta-frame-effect-rail"] = "var(--vesta-color-panel)";
-    tokens["--vesta-rail-fillet"] = "none";
-    tokens["--vesta-board-gutter-corners"] = '""';
   }
   return tokens;
 }

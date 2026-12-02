@@ -18,6 +18,9 @@ test("tweaks lay over a v2 file without changing it", () => {
   expect(tweaked.finish).toBe("flat");
   expect(tweaked.shape).toEqual({ corners: "round", bevel: "soft", frameInset: 20, rail: "content" });
   expect(tweaked.roles).toEqual({ accent: "#3aa0c8", "frame-pattern": "grain" });
+  // Strengths lay over the file's own, part by part.
+  const barred = { ...recipe, shape: { rail: { sidebar: 0, titlebar: 40, joint: "clean" } } };
+  expect(applyTweaks(barred, { rail: { titlebar: 70 } }).shape.rail).toEqual({ sidebar: 0, titlebar: 70, joint: "clean" });
   // The file itself is untouched, and no tweaks gives the same recipe back.
   expect(recipe.finish).toBe("glass");
   expect(recipe.shape.frameInset).toBe(8);
@@ -40,6 +43,19 @@ test("only valid, unlocked tweaks survive", () => {
   expect(cleanTweaks(null)).toEqual({});
   expect(hasTweaks({})).toBe(false);
   expect(hasTweaks({ border: 0 })).toBe(true);
+  // The frame is a named choice, or strengths and a joint.
+  for (const rail of ["solid", "transparent", "content", {}, { sidebar: 0 }, { sidebar: 15, titlebar: 100, joint: "clean" }]) {
+    expect(cleanTweaks({ rail })).toEqual({ rail });
+  }
+  for (const rail of ["auto", { sidebar: 101 }, { titlebar: "50" }, { joint: "round" }, { gutter: 1 }, [], null]) {
+    expect(cleanTweaks({ rail })).toEqual({});
+  }
+  // Rust reads the same names, parts and range (author_theme_v2.rs).
+  const rust = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs"), "utf8").replaceAll("\r\n", "\n");
+  expect(rust).toContain("preset!(RailName: Transparent, Solid, Content);");
+  expect(rust).toContain("preset!(Joint: Blend, Clean);");
+  expect(rust.match(/struct Bars \{[\s\S]*?\n\}/)[0].match(/^    \w+(?=: Option)/gm).map((part) => part.trim())).toEqual(["sidebar", "titlebar", "joint"]);
+  expect(rust).toContain("(0. ..=100.).contains(&value)");
   // A v2 file can lock exactly the tweaks it can carry.
   expect(recipeTweakKeys.every((key) => tweakKeys.includes(key))).toBe(true);
 });

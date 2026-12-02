@@ -1,5 +1,5 @@
-import { resolveThemeTokens, themeDefinition, type ThemeValues } from './theme-model';
-import type { Finish, ThemeColors, ThemeRecipe, ThemeVariant } from './theme-roles';
+import { resolveThemeTokens, themeDefinition, themeFrame, type ThemeValues } from './theme-model';
+import { frameChoice, type Finish, type ThemeColors, type ThemeRecipe, type ThemeVariant } from './theme-roles';
 
 export type PortableTheme = ThemeRecipe & { type: 'vesta-theme'; formatVersion: 2; name: string };
 
@@ -60,7 +60,8 @@ export function portableTheme(base: ThemeValues, name: string, fixedMode: boolea
       border: Math.min(base.borderWidth, 3),
       corners: definition.radius < 0.5 ? 'square' : definition.radius > 1 ? 'round' : 'soft',
       bevel: definition.bevel ?? (definition.shadows === 'crisp' ? 'flat' : 'soft'),
-      rail: definition.rail ?? 'solid',
+      // Written out in full: "auto" is the theme's own frame, which the file would not know.
+      rail: frameChoice(themeFrame(base, definition)),
     },
     ...(base.material === 'frosted' && base.grain > 0 ? { roles: { 'frame-pattern': 'grain' } } : {}),
   };
