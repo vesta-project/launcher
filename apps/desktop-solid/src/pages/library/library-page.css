@@ -291,7 +291,8 @@
   }
 
   /* ---- Open group ---- */
-  .library-folder-popup {
+  /* The finishes set --overlay-bg with up to three attributes. The group's colour wins over all of them. */
+  :root[data-vesta-material] .library-folder-popup[data-vesta='dialog'] {
     --library-folder-tint: hsl(var(--library-folder-hue, 205) 45% 50%);
     /* Same base and mix as the group tile. The overlay token already carries the theme
        accent, which drowned out the group's own colour. */
