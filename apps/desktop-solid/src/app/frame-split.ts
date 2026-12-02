@@ -26,7 +26,10 @@ export function watchFrameSplit(shell: HTMLElement): () => void {
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
   // Theme, scheme, material and effect changes land as root attributes or theme stylesheet text.
-  const observer = new MutationObserver(schedule);
+  // A page morph's mark changes no colour, and measuring then would restyle the window mid-morph.
+  const observer = new MutationObserver((records) => {
+    if (records.some((record) => record.attributeName !== 'data-vesta-page-morph')) schedule();
+  });
   observer.observe(document.documentElement, { attributes: true });
   observer.observe(document.head, { childList: true, subtree: true, characterData: true });
   measure();

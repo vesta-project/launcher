@@ -123,7 +123,8 @@ test('a pointer press on a whole card morphs, and leaves nothing behind', async 
   await settle();
   expect(path()).toBe('/library/one');
   expect(header.style.viewTransitionName).toBe('vesta-lead');
-  expect(added.size).toBe(2);
+  // Two pictures and two held corners.
+  expect(added.size).toBe(4);
   runs[0].finish();
   await settle();
   expectClean();

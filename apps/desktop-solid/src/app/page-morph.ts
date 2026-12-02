@@ -111,7 +111,7 @@ function findParts(kind: MorphKind, id: string, side: 'old' | 'new'): Parts | un
  * Transforms for the parts that move, in place of the browser's own group animations. Returns the
  * animations it added: they belong to the root, so they have to be cancelled with the morph.
  */
-function animateParts(kind: MorphKind, first: Parts, last: Parts): Animation[] {
+function animateParts(kind: MorphKind, first: Parts, last: Parts, corners: Corners | undefined): Animation[] {
   const root = document.documentElement;
   const groups = new Map<string, KeyframeEffect>();
   for (const animation of document.getAnimations()) {
@@ -141,6 +141,7 @@ function animateParts(kind: MorphKind, first: Parts, last: Parts): Animation[] {
     root.animate(pictures[0]!, { ...timing, pseudoElement: '::view-transition-old(vesta-lead)' }),
     root.animate(pictures[1]!, { ...timing, pseudoElement: '::view-transition-new(vesta-lead)' }),
   ];
+  if (corners) added.push(...clipCorners(kind, from, to, corners));
   if (!settings) return added;
   for (const [name, { box: end }] of last) {
     const start = first.get(name)?.box;
@@ -162,24 +163,34 @@ function animateParts(kind: MorphKind, first: Parts, last: Parts): Animation[] {
   return added;
 }
 
-/**
- * The board's inner corners, which its children's snapshots are no longer clipped by. The lead's
- * are exact where it meets the board (a card brings its own), so they undo the clip box's scale.
- */
-function setCorners(kind: MorphKind, first: Parts, last: Parts) {
+interface Corners { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number }
+
+/** The board's inner corners, which its children's snapshots are no longer clipped by. */
+function boardCorners(): Corners | undefined {
   const field = boardElement();
-  if (!field) return;
+  if (!field) return undefined;
   const style = getComputedStyle(field);
   const inner = (radius: string, border: string) => Math.max(0, parseFloat(radius) - parseFloat(border));
-  const left = inner(style.borderTopLeftRadius, style.borderTopWidth);
-  const right = inner(style.borderTopRightRadius, style.borderTopWidth);
-  const from = first.get('vesta-lead')!.box;
-  const to = last.get('vesta-lead')!.box;
+  return {
+    topLeft: inner(style.borderTopLeftRadius, style.borderTopWidth),
+    topRight: inner(style.borderTopRightRadius, style.borderTopWidth),
+    bottomRight: inner(style.borderBottomRightRadius, style.borderBottomWidth),
+    bottomLeft: inner(style.borderBottomLeftRadius, style.borderBottomWidth),
+  };
+}
+
+/**
+ * Those corners on the moving parts, held for the whole morph. The lead's are exact where it meets
+ * the board (a card brings its own), so they undo the clip box's scale.
+ */
+function clipCorners(kind: MorphKind, from: Box, to: Box, { topLeft, topRight, bottomRight, bottomLeft }: Corners) {
   const scaleX = kind === 'close' ? from.width / to.width : 1;
   const scaleY = kind === 'close' ? from.height / to.height : 1;
-  const root = document.documentElement.style;
-  root.setProperty('--vesta-morph-lead-radius', `${left / scaleX}px ${right / scaleX}px 0 0 / ${left / scaleY}px ${right / scaleY}px 0 0`);
-  root.setProperty('--vesta-morph-body-radius', `0 0 ${inner(style.borderBottomRightRadius, style.borderBottomWidth)}px ${inner(style.borderBottomLeftRadius, style.borderBottomWidth)}px`);
+  const hold = (name: string, style: PropertyIndexedKeyframes) =>
+    document.documentElement.animate(style, { duration: 1, fill: 'both', pseudoElement: `::view-transition-group(${name})` });
+  const radius = `${topLeft / scaleX}px ${topRight / scaleX}px 0 0 / ${topLeft / scaleY}px ${topRight / scaleY}px 0 0`;
+  const clip = `inset(-100vmax 0 0 0 round 0 0 ${bottomRight}px ${bottomLeft}px)`;
+  return [hold('vesta-lead', { borderRadius: [radius, radius] }), hold('vesta-body', { clipPath: [clip, clip] })];
 }
 
 export interface Morph {
@@ -197,6 +208,8 @@ export function startMorph(kind: MorphKind, id: string, update: () => boolean | 
   const first = findParts(kind, id, 'old');
   if (!first) return undefined;
   const root = document.documentElement;
+  // Read while the page is still clean: once it has changed, a read restyles the whole window.
+  const corners = boardCorners();
   const named = new Map<HTMLElement, string>();
   const name = (parts: Parts) => {
     for (const [value, { element }] of parts) {
@@ -216,8 +229,6 @@ export function startMorph(kind: MorphKind, id: string, update: () => boolean | 
     restore();
     for (const animation of added) animation.cancel();
     delete root.dataset.vestaPageMorph;
-    root.style.removeProperty('--vesta-morph-lead-radius');
-    root.style.removeProperty('--vesta-morph-body-radius');
     onEnd();
   };
   const morph: Morph = { committed: false, stop: () => { end(); transition?.skipTransition(); } };
@@ -238,14 +249,13 @@ export function startMorph(kind: MorphKind, id: string, update: () => boolean | 
       // A part that stays mounted may not be one on this side.
       restore();
       name(last);
-      setCorners(kind, first, last);
     });
   } catch {
     end();
     return undefined;
   }
   void transition.updateCallbackDone.catch(() => undefined);
-  void transition.ready.then(() => { if (!ended && last) added = animateParts(kind, first, last); }).catch(() => undefined);
+  void transition.ready.then(() => { if (!ended && last) added = animateParts(kind, first, last, corners); }).catch(() => undefined);
   void transition.finished.catch(() => undefined).finally(end);
   return morph;
 }

@@ -11,17 +11,19 @@
  */
 @layer launcher {
   html[data-vesta-page-morph] {
-    --morph-duration: var(--vesta-duration-page);
     view-transition-name: none;
   }
 
-  html:is([data-vesta-page-morph='close'], [data-vesta-page-morph='settings-close']) {
-    --morph-duration: calc(var(--vesta-duration-page) * 0.75);
+  /* Inherited properties go on the overlay, never on the root: there they would restyle the whole
+     window before the first frame. Clicks reach the shell, and the page under its own pictures
+     (transition.ts). */
+  html[data-vesta-page-morph]::view-transition {
+    --morph-duration: var(--vesta-duration-page);
+    pointer-events: none;
   }
 
-  /* Clicks reach the shell, and the page under its own pictures (transition.ts). */
-  html[data-vesta-page-morph]::view-transition {
-    pointer-events: none;
+  html:is([data-vesta-page-morph='close'], [data-vesta-page-morph='settings-close'])::view-transition {
+    --morph-duration: calc(var(--vesta-duration-page) * 0.75);
   }
 
   html[data-vesta-page-morph]::view-transition-old(vesta-toasts) {
@@ -72,7 +74,6 @@
   html[data-vesta-page-morph]::view-transition-group(vesta-lead) {
     transform-origin: 0 0;
     overflow: clip;
-    border-radius: var(--vesta-morph-lead-radius, 0);
   }
 
   html[data-vesta-page-morph]::view-transition-old(vesta-lead),
@@ -109,10 +110,6 @@
   }
 
   /* What is under the header hands over while the header is still moving. */
-  html[data-vesta-page-morph]::view-transition-group(vesta-body) {
-    clip-path: inset(-100vmax 0 0 0 round var(--vesta-morph-body-radius, 0));
-  }
-
   html[data-vesta-page-morph]::view-transition-old(vesta-body),
   html[data-vesta-page-morph]::view-transition-new(vesta-body) {
     block-size: auto;
