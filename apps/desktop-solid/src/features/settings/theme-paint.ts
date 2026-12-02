@@ -148,6 +148,10 @@ export function moveLight(recipe: ThemeRecipe, index: number, x: number, y: numb
   return mapLights(recipe, (lights) => lights.map((light, at) => (at === index ? { ...light, x: tenth(x), y: tenth(y) } : light)));
 }
 
+/** How far a light reaches, in percent of the window. */
+export const resizeLight = (recipe: ThemeRecipe, index: number, size: number): ThemeRecipe =>
+  mapLights(recipe, (lights) => lights.map((light, at) => (at === index ? { ...light, size: Math.min(100, Math.max(5, Math.round(size))) } : light)));
+
 /** A picked colour, settled on the frame it was picked on. The other mode takes its own version. */
 export function paintLight(recipe: ThemeRecipe, index: number, hex: string, scheme: Scheme): ThemeRecipe {
   const frame = (mode: Scheme) => coloursOf(recipe, mode).frame;

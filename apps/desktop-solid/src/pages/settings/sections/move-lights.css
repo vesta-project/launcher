@@ -1,11 +1,15 @@
 /*
  * Move lights: the page steps aside, the frame stays, and each light of the window background gets
- * a handle. The layer itself lets clicks through, so the sidebar and titlebar keep working.
- * Hooks: move-lights, move-light (data-picked, data-dragging), move-lights-bar, -spoken
+ * a handle. What leads elsewhere is dimmed and inert until Done. The window can still be dragged.
+ * Hooks: move-lights, move-light (data-picked, data-dragging), move-lights-bar, -size, -spoken
  */
 @layer launcher {
   :root[data-vesta-move-lights] :where([data-vesta='board'], [data-vesta='board'] *) {
     visibility: hidden;
+  }
+
+  :root[data-vesta-move-lights] :is([data-vesta='rail'] > *, [data-vesta='titlebar-start'], [data-vesta='titlebar-center'], [data-vesta='titlebar-end'] > :not([data-vesta='window-controls'])) {
+    opacity: 0.4;
   }
 
   :where([data-vesta='move-lights']) {
@@ -39,7 +43,7 @@
     outline-offset: 4px;
   }
 
-  /* The one Remove takes. */
+  /* The one Size and Remove work on. */
   :where([data-vesta='move-light'][data-picked]) {
     box-shadow: 0 0 0 3px var(--vesta-color-media-text), 0 1px 6px 2px color-mix(in srgb, var(--vesta-color-media-shade) 40%, transparent);
   }
@@ -71,6 +75,7 @@
     inset-block-end: var(--vesta-space-6);
     inset-inline: 0;
     display: flex;
+    align-items: center;
     gap: var(--vesta-space-1);
     inline-size: max-content;
     max-inline-size: calc(100% - var(--vesta-space-6));
@@ -82,6 +87,20 @@
     color: var(--vesta-color-overlay-text, var(--vesta-color-text));
     box-shadow: var(--vesta-shadow-lg);
     pointer-events: auto;
+  }
+
+  :where([data-vesta='move-lights-size']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    padding-inline: var(--vesta-space-2);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta='move-lights-size'] > [data-vesta='field']) {
+    inline-size: 140px;
+    min-inline-size: 60px;
   }
 
   /* Clear of the toasts, which sit in the corner. */

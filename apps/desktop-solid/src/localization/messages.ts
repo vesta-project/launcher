@@ -1637,6 +1637,7 @@ export const messageIds = [
   "prefs.appearance.add-light",
   "prefs.appearance.remove-light",
   "prefs.appearance.light-removed",
+  "prefs.appearance.light-size",
   "prefs.appearance.light",
   "prefs.appearance.light-position",
   "prefs.appearance.light-keys",

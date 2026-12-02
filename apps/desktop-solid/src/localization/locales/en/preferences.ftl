@@ -166,6 +166,7 @@ prefs-appearance-lights-done = Done
 prefs-appearance-add-light = Add light
 prefs-appearance-remove-light = Remove
 prefs-appearance-light-removed = Light removed
+prefs-appearance-light-size = Size
 prefs-appearance-light = Light { $light }
 prefs-appearance-light-position = Light { $light }, { $x }% across, { $y }% down
 prefs-appearance-light-keys = Arrow keys move it. Enter opens its colour.

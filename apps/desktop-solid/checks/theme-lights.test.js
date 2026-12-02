@@ -4,7 +4,7 @@ import { portableTheme } from "../src/features/settings/theme-export";
 import { backgroundImage, cleanBackground, settleLight } from "../src/features/settings/theme-gradient";
 import { builtinArt, resolveRecipe, resolveThemeTokens, themePresets } from "../src/features/settings/theme-model";
 import {
-  addLight, backgroundOf, coloursOf, lightsOf, moveLight, paintLight, paintStop, removeLight, useLights, withBackgroundOf, withColour, withPalette,
+  addLight, backgroundOf, coloursOf, lightsOf, moveLight, paintLight, paintStop, removeLight, resizeLight, useLights, withBackgroundOf, withColour, withPalette,
 } from "../src/features/settings/theme-paint";
 import { lightColor, mixes, mixHues, nearestPalette, paletteColors } from "../src/features/settings/theme-palette";
 
@@ -102,6 +102,8 @@ test("lights move, change colour and go in both modes together, three at most", 
   expect(addLight(recipe)).toEqual(recipe);
   recipe = moveLight(recipe, 1, 133, -8);
   for (const scheme of schemes) expect(lightsOf(recipe, scheme)[1]).toMatchObject({ x: 100, y: 0 });
+  recipe = resizeLight(resizeLight(recipe, 1, 400), 2, 1);
+  for (const scheme of schemes) expect(lightsOf(recipe, scheme).map((light) => light.size)).toEqual([48, 100, 5]);
   recipe = paintLight(recipe, 0, "#ff0000", "dark");
   for (const scheme of schemes) {
     expect(gap(toOklch(lightsOf(recipe, scheme)[0].color)[2], toOklch("#ff0000")[2])).toBeLessThan(8);
