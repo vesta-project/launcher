@@ -47,11 +47,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--vesta-space-4);
-    padding: var(--vesta-space-2) var(--vesta-space-3) 0;
-  }
-
-  :where([data-vesta='appearance-controls'] [data-vesta='setting-row'] + [data-vesta='appearance-wells']) {
-    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    padding: var(--vesta-space-1) var(--vesta-space-3) var(--vesta-space-3);
   }
 
   :where([data-vesta='appearance-wells'] [data-vesta='colour-picker-well']) {
@@ -282,6 +278,7 @@
 
   /* A row's control: sliders keep one steady width, with the value beside them. */
   :where([data-vesta='appearance-knob']) {
+    min-inline-size: 0;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -337,6 +334,106 @@
 
   :where([data-vesta='appearance-hue']:disabled) {
     opacity: var(--vesta-opacity-disabled);
+  }
+
+  /* What goes with the main colour, each drawn as the colours it makes. */
+  :where([data-vesta='appearance-mixes']) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--vesta-space-1);
+  }
+
+  /* The chips wrap before they push the label out. */
+  [data-vesta='setting-row-control']:has(> * > [data-vesta='appearance-mixes']) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  [data-vesta='setting-row']:has([data-vesta='appearance-mixes']) > [data-vesta='setting-row-copy'] {
+    flex: none;
+  }
+
+  @container (max-width: 520px) {
+    :where([data-vesta='appearance-mixes']) {
+      justify-content: flex-start;
+      margin-inline-start: calc(-1 * var(--vesta-space-2));
+    }
+  }
+
+  :where([data-vesta='appearance-mix']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: var(--vesta-size-control-sm);
+    padding-inline: var(--vesta-space-2);
+    border: 0;
+    border-radius: var(--vesta-radius-control);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    cursor: default;
+  }
+
+  :where([data-vesta='appearance-mix']:hover) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta='appearance-mix'][aria-pressed='true']) {
+    background: var(--vesta-color-fill-hover);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='appearance-mix']:focus-visible, [data-vesta='appearance-exact']:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: -2px;
+  }
+
+  :where([data-vesta='appearance-mix']:disabled) {
+    opacity: var(--vesta-opacity-disabled);
+  }
+
+  :where([data-vesta='appearance-mix'] > span) {
+    display: inline-flex;
+  }
+
+  :where([data-vesta='appearance-mix'] i) {
+    inline-size: 14px;
+    block-size: 14px;
+    border: 1px solid color-mix(in oklab, var(--vesta-color-text) 38%, transparent);
+    border-radius: 50%;
+    background: var(--mix-colour);
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='appearance-mix'] i + i) {
+    margin-inline-start: -4px;
+  }
+
+  :where([data-vesta='appearance-exact']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding: var(--vesta-space-2) var(--vesta-space-4);
+    border: 0;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: var(--vesta-weight-medium);
+    text-align: start;
+    cursor: default;
+  }
+
+  :where([data-vesta='appearance-exact'] > *) {
+    transition: rotate var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='appearance-exact'][aria-expanded='true'] > *) {
+    rotate: 180deg;
   }
 
   /*

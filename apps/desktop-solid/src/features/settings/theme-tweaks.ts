@@ -1,5 +1,5 @@
 import { tweakFields, type TweakKey, type ThemeValues } from './theme-model';
-import { mergeRail, type Finish, type Pattern, type Rail, type ThemeRecipe, type ThemeShape } from './theme-roles';
+import { mergeRail, type Finish, type Pattern, type Rail, type ThemeRecipe, type ThemeShape, type Weight } from './theme-roles';
 
 /**
  * Personal tweaks to a v2 theme: what people change without making a copy. They are kept beside the
@@ -18,10 +18,15 @@ export interface ThemeTweaks {
   boardEdgeWidth?: number;
   rail?: Rail;
   texture?: Pattern;
+  translucency?: number;
+  grain?: number;
+  weight?: Weight;
 }
 
-/** Tweaks a v2 file can carry and lock. Translucency, grain and weight are built-in settings only. */
-export const recipeTweakKeys = ['finish', 'corners', 'bevel', 'border', 'frameInset', 'boardEdgeWidth', 'rail', 'texture'] as const satisfies readonly TweakKey[];
+/** Tweaks a v2 file can carry and lock. */
+export const recipeTweakKeys = [
+  'finish', 'corners', 'bevel', 'border', 'frameInset', 'boardEdgeWidth', 'rail', 'texture', 'translucency', 'grain', 'weight',
+] as const satisfies readonly TweakKey[];
 export type RecipeTweakKey = (typeof recipeTweakKeys)[number];
 
 const choices: Partial<Record<RecipeTweakKey, readonly string[]>> = {
@@ -30,11 +35,14 @@ const choices: Partial<Record<RecipeTweakKey, readonly string[]>> = {
   bevel: ['flat', 'soft', 'classic', 'pixel', 'none'],
   rail: ['transparent', 'solid', 'content'],
   texture: ['none', 'grain', 'tiles'],
+  weight: ['light', 'regular', 'heavy'],
 };
 const ranges: Partial<Record<RecipeTweakKey, [number, number]>> = {
   border: [0, 3],
   frameInset: [0, 32],
   boardEdgeWidth: [0, 3],
+  translucency: [0, 100],
+  grain: [0, 100],
 };
 
 /** Frame strengths are 0 to 100, and nothing else may be beside them. */
@@ -78,11 +86,14 @@ export const hasTweaks = (tweaks: ThemeTweaks | undefined) => !!tweaks && Object
 export function applyTweaks(recipe: ThemeRecipe, tweaks: ThemeTweaks | undefined): ThemeRecipe {
   const own = cleanTweaks(tweaks, recipe.locks);
   if (!hasTweaks(own)) return recipe;
-  const { finish, texture, ...shape } = own;
+  const { finish, texture, translucency, grain, weight, ...shape } = own;
   if (shape.rail) shape.rail = mergeRail(recipe.shape?.rail, shape.rail);
   return {
     ...recipe,
     ...(finish ? { finish } : {}),
+    ...(translucency === undefined ? {} : { translucency }),
+    ...(grain === undefined ? {} : { grain }),
+    ...(weight ? { weight } : {}),
     ...(Object.keys(shape).length ? { shape: { ...recipe.shape, ...shape } } : {}),
     ...(texture ? { roles: { ...recipe.roles, 'frame-pattern': texture } } : {}),
   };

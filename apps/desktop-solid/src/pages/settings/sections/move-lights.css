@@ -1,0 +1,102 @@
+/*
+ * Move lights: the page steps aside, the frame stays, and each light of the window background gets
+ * a handle. The layer itself lets clicks through, so the sidebar and titlebar keep working.
+ * Hooks: move-lights, move-light (data-picked, data-dragging), move-lights-bar, -spoken
+ */
+@layer launcher {
+  :root[data-vesta-move-lights] :where([data-vesta='board'], [data-vesta='board'] *) {
+    visibility: hidden;
+  }
+
+  :where([data-vesta='move-lights']) {
+    position: fixed;
+    inset: 0;
+    z-index: 800;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='move-light']) {
+    --light-handle: 36px;
+    position: absolute;
+    inset: clamp(22px, var(--light-y), calc(100% - 22px)) auto auto clamp(22px, var(--light-x), calc(100% - 22px));
+    display: grid;
+    place-items: center;
+    inline-size: var(--light-handle);
+    block-size: var(--light-handle);
+    translate: -50% -50%;
+    border-radius: 50%;
+    /* A dark plate with a white ring reads on any background, in either colour mode. */
+    background: color-mix(in srgb, var(--vesta-color-media-shade) 68%, var(--light-color));
+    box-shadow: 0 0 0 2px var(--vesta-color-media-text), 0 1px 6px 2px color-mix(in srgb, var(--vesta-color-media-shade) 40%, transparent);
+    color: var(--vesta-color-media-text);
+    pointer-events: auto;
+    touch-action: none;
+    forced-color-adjust: none;
+  }
+
+  :where([data-vesta='move-light']:has(:focus-visible)) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 4px;
+  }
+
+  /* The one Remove takes. */
+  :where([data-vesta='move-light'][data-picked]) {
+    box-shadow: 0 0 0 3px var(--vesta-color-media-text), 0 1px 6px 2px color-mix(in srgb, var(--vesta-color-media-shade) 40%, transparent);
+  }
+
+  [data-vesta='move-light'] > [data-vesta='colour-picker-trigger'] {
+    position: absolute;
+    inset: 0;
+    max-inline-size: none;
+    padding: 0;
+    cursor: grab;
+  }
+
+  [data-vesta='move-light'][data-dragging],
+  [data-vesta='move-light'][data-dragging] > [data-vesta='colour-picker-trigger'] {
+    cursor: grabbing;
+  }
+
+  [data-vesta='move-light'] > [data-vesta='colour-picker-trigger'] > * {
+    opacity: 0;
+  }
+
+  :where([data-vesta='move-light'] > svg) {
+    position: relative;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='move-lights-bar']) {
+    position: absolute;
+    inset-block-end: var(--vesta-space-6);
+    inset-inline: 0;
+    display: flex;
+    gap: var(--vesta-space-1);
+    inline-size: max-content;
+    max-inline-size: calc(100% - var(--vesta-space-6));
+    margin-inline: auto;
+    padding: var(--vesta-space-1-5);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-overlay);
+    color: var(--vesta-color-overlay-text, var(--vesta-color-text));
+    box-shadow: var(--vesta-shadow-lg);
+    pointer-events: auto;
+  }
+
+  /* Clear of the toasts, which sit in the corner. */
+  @media (max-width: 920px) {
+    :where([data-vesta='move-lights-bar']) {
+      inset-block-end: 88px;
+    }
+  }
+
+  :where([data-vesta='move-lights-spoken']) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

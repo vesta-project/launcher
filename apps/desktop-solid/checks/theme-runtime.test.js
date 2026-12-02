@@ -187,7 +187,7 @@ test("Turf: flat charcoal, no frame, raised buttons and a green titlebar", () =>
   // The titlebar is one tint of the green accent, eased in from the open sidebar. The grass row
   // (turf.css) fades along the same ramp.
   expect(themeFrame(turf.values, turf.definition)).toMatchObject({ sidebar: 0, titlebar: 100, joint: "blend" });
-  expect(tokens["--vesta-theme-frame-fill"]).toContain("var(--vesta-accent-9)");
+  expect(tokens["--vesta-theme-frame-fill"]).toContain("var(--vesta-color-accent)");
   expect(readFileSync(resolve(import.meta.dir, "../src/styles/packs/turf.css"), "utf8").match(/mask: var\(--frame-mask\);/g)).toHaveLength(2);
   // Raised two-line buttons, not Sorbet's pixel edge.
   expect(tokens["--vesta-edge-raised"]).toContain("inset -2px -2px");

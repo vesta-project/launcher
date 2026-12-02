@@ -77,6 +77,39 @@ pub struct AuthorFileV2 {
         skip_serializing_if = "Option::is_none"
     )]
     background: Option<Background>,
+    /// How see-through pages are, and the frame's grain, 0 to 100.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    translucency: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    grain: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    weight: Option<Weight>,
+    /// The built-in this was made from: it keeps its spacing, corners, shadows and frame tint.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) base: Option<Base>,
+    /// The main colour the theme's colours were made from (theme-palette.ts).
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    palette: Option<Palette>,
     /// Personal tweaks this theme does not allow (theme-tweaks.ts): the Appearance page hides
     /// them and the store refuses them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -116,6 +149,20 @@ pub(super) enum StylePack {
     Turf,
 }
 
+/// The built-ins a theme can be made from (themeDefinitions in theme-model.ts).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Base {
+    Vesta,
+    Slate,
+    Mono,
+    Aurora,
+    Haze,
+    Sorbet,
+    Legacy,
+    Turf,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum PackVariant {
@@ -146,12 +193,30 @@ struct Variant {
     background: Option<Background>,
 }
 
-/// A hand-made background behind the frame: one to three hex stops (one is a solid colour), an
-/// angle and how the stops were picked (the Appearance page re-derives followers from the first).
+/// A background behind the frame: one to three lights, or one to three hex stops in a straight
+/// line (one is a solid colour). `harmony` is kept from older files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Background {
-    stops: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    lights: Option<Vec<Light>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    stops: Option<Vec<String>>,
+    /// Where each stop sits, in percent. Left out, they are spread evenly.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    positions: Option<Vec<f64>>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -166,10 +231,62 @@ struct Background {
     harmony: Option<Harmony>,
 }
 
+/// A soft light: its middle's colour, where that is, and how far it reaches, in percent of the
+/// window. The middle may sit a little outside it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Light {
+    color: String,
+    x: f64,
+    y: f64,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    size: Option<f64>,
+}
+
+impl Light {
+    fn valid(&self) -> bool {
+        is_hex(&self.color)
+            && [self.x, self.y]
+                .iter()
+                .all(|at| (-25. ..=125.).contains(at))
+            && self.size.is_none_or(|size| (5. ..=100.).contains(&size))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Palette {
+    hue: f64,
+    colour: f64,
+    mix: Mix,
+}
+
 impl Background {
     fn validate(&self) -> Result<(), String> {
-        if !(1..=3).contains(&self.stops.len()) || !self.stops.iter().all(|stop| is_hex(stop)) {
+        let stops = match (&self.lights, &self.stops) {
+            (Some(lights), None) => {
+                if !(1..=3).contains(&lights.len()) || !lights.iter().all(Light::valid) {
+                    return Err("Theme background needs one to three valid lights".into());
+                }
+                if self.angle.is_some() || self.positions.is_some() {
+                    return Err("Theme lights take no angle or positions".into());
+                }
+                return Ok(());
+            }
+            (None, Some(stops)) => stops,
+            _ => return Err("Theme background needs either lights or stops".into()),
+        };
+        if !(1..=3).contains(&stops.len()) || !stops.iter().all(|stop| is_hex(stop)) {
             return Err("Theme background needs one to three #RGB or #RRGGBB stops".into());
+        }
+        if self.positions.as_ref().is_some_and(|positions| {
+            positions.len() != stops.len() || !positions.iter().all(|at| (0. ..=100.).contains(at))
+        }) {
+            return Err("Theme background positions outside supported range".into());
         }
         if self
             .angle
@@ -199,6 +316,8 @@ preset!(Joint: Blend, Clean);
 preset!(Font: System, Tahoma);
 preset!(Harmony: Free, Close, Opposite, Spread);
 preset!(Pattern: None, Grain, Tiles);
+preset!(Weight: Light, Regular, Heavy);
+preset!(Mix: Own, Close, Warm, Cool, Opposite, Three);
 
 /// The frame: a named choice, or how strong the sidebar and titlebar are (0 to 100) and how they
 /// meet. A part left out is the theme's own. The same shape as Rail in theme-roles.ts.
@@ -282,6 +401,9 @@ pub(super) enum Lock {
     BoardEdgeWidth,
     Rail,
     Texture,
+    Translucency,
+    Grain,
+    Weight,
 }
 
 /// Personal tweaks kept beside a theme's file, never written into it (theme-tweaks.ts).
@@ -304,6 +426,12 @@ pub struct Tweaks {
     rail: Option<Rail>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     texture: Option<Pattern>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    translucency: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grain: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weight: Option<Weight>,
 }
 
 impl Tweaks {
@@ -316,6 +444,8 @@ impl Tweaks {
             (self.border, 3.),
             (self.frame_inset, 32.),
             (self.board_edge_width, 3.),
+            (self.translucency, 100.),
+            (self.grain, 100.),
         ] {
             if value.is_some_and(|v| !v.is_finite() || !(0. ..=max).contains(&v)) {
                 return Err("Theme tweak outside supported range".into());
@@ -335,6 +465,9 @@ impl Tweaks {
         if self.finish.is_some() {
             file.finish = self.finish;
         }
+        file.translucency = self.translucency.or(file.translucency);
+        file.grain = self.grain.or(file.grain);
+        file.weight = self.weight.or(file.weight);
         let shape = file.shape.get_or_insert(Shape {
             corners: None,
             bevel: None,
@@ -372,6 +505,9 @@ impl Tweaks {
                 Lock::BoardEdgeWidth => self.board_edge_width = None,
                 Lock::Rail => self.rail = None,
                 Lock::Texture => self.texture = None,
+                Lock::Translucency => self.translucency = None,
+                Lock::Grain => self.grain = None,
+                Lock::Weight => self.weight = None,
             }
         }
         self
@@ -599,6 +735,16 @@ impl AuthorFileV2 {
                 .is_some_and(|value| !(1..=3).contains(&value))
             {
                 return Err("Theme focus width outside supported range".into());
+            }
+        }
+        for (value, max) in [
+            (self.translucency, 100.),
+            (self.grain, 100.),
+            (self.palette.as_ref().map(|palette| palette.hue), 360.),
+            (self.palette.as_ref().map(|palette| palette.colour), 100.),
+        ] {
+            if value.is_some_and(|v| !(0. ..=max).contains(&v)) {
+                return Err("Theme value outside supported range".into());
             }
         }
         validate_roles(&self.roles)?;

@@ -916,6 +916,7 @@ impl Store {
                 recipe.settings.clone_from(&source.settings);
                 recipe.style_pack = source.style_pack;
                 recipe.variant = source.variant;
+                recipe.base = source.base;
             }
             file => {
                 recipe.css = match file {
@@ -1813,6 +1814,78 @@ mod tests {
                 before
             );
         }
+    }
+
+    #[test]
+    fn lights_and_a_built_ins_traits_are_checked_kept_and_exported() {
+        let file = |extra: serde_json::Value| {
+            let mut value = serde_json::json!({"type":"vesta-theme","formatVersion":2,"name":"Lit",
+                "colors":{"frame":"#101418","paper":"#161b20","ink":"#e8eef2","accent":"#3aa0c8"}});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<AuthorFileV2>(value)
+                .map_err(|error| error.to_string())
+                .and_then(|file| file.validate().map(|_| file))
+        };
+        let light = serde_json::json!({"color":"#123456","x":62.0,"y":108.0,"size":40.0});
+        let full = serde_json::json!({
+            "background":{"lights":[light, {"color":"#abc","x":-25.0,"y":125.0}]},
+            "light":{"background":{"lights":[light]}},
+            "dark":{"background":{"stops":["#123","#456","#789"],"positions":[0.0,25.0,55.0]}},
+            "translucency":60.0,"grain":20.0,"weight":"heavy","base":"turf",
+            "palette":{"hue":207.0,"colour":60.0,"mix":"close"},
+            "locks":["translucency","grain","weight"],
+        });
+        let saved = serde_json::to_value(file(full.clone()).unwrap()).unwrap();
+        for (key, value) in full.as_object().unwrap() {
+            assert_eq!(&saved[key], value, "{key}");
+        }
+        for bad in [
+            serde_json::json!({"background":{}}),
+            serde_json::json!({"background":{"lights":[]}}),
+            serde_json::json!({"background":{"lights":[light, light, light, light]}}),
+            serde_json::json!({"background":{"lights":[light],"stops":["#123"]}}),
+            serde_json::json!({"background":{"lights":[light],"angle":90}}),
+            serde_json::json!({"background":{"lights":[{"color":"red","x":0,"y":0}]}}),
+            serde_json::json!({"background":{"lights":[{"color":"#123","x":126,"y":0}]}}),
+            serde_json::json!({"background":{"lights":[{"color":"#123","x":0,"y":0,"size":101}]}}),
+            serde_json::json!({"background":{"lights":[{"color":"#123","x":0,"y":0,"blur":1}]}}),
+            serde_json::json!({"background":{"stops":["#123","#456"],"positions":[0]}}),
+            serde_json::json!({"background":{"stops":["#123"],"positions":[101]}}),
+            serde_json::json!({"translucency":101}),
+            serde_json::json!({"grain":-1}),
+            serde_json::json!({"weight":"bold"}),
+            serde_json::json!({"base":"nope"}),
+            serde_json::json!({"palette":{"hue":361,"colour":0,"mix":"own"}}),
+            serde_json::json!({"palette":{"hue":1,"colour":0,"mix":"triadic"}}),
+        ] {
+            assert!(file(bad.clone()).is_err(), "{bad}");
+        }
+        for id in Theme::BUILT_INS {
+            assert!(file(serde_json::json!({ "base": id })).is_ok(), "{id}");
+        }
+
+        // Painting again keeps the built-in a copy was made from, and its tweaks bake on export.
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::read(root.path()).unwrap();
+        let id = store.remix(DEFAULT_ID, Some("Vesta".into())).unwrap();
+        let mut painted = recipe("#1aa3b8");
+        painted.base = file(serde_json::json!({"base":"vesta"})).unwrap().base;
+        store.paint(&id, painted).unwrap();
+        store.paint(&id, recipe("#e9a23b")).unwrap();
+        let Some(AuthorFile::V2(source)) = store.entry(&id).unwrap().file() else {
+            panic!("expected a v2 remix")
+        };
+        let tweaks: super::super::author_theme_v2::Tweaks =
+            serde_json::from_value(serde_json::json!({"translucency":30.0,"weight":"light"}))
+                .unwrap();
+        tweaks.validate().unwrap();
+        let baked = serde_json::to_value(source.clone().with_tweaks(&tweaks)).unwrap();
+        assert_eq!(baked["base"], "vesta");
+        assert_eq!(baked["translucency"], 30.0);
+        assert_eq!(baked["weight"], "light");
     }
 
     #[test]

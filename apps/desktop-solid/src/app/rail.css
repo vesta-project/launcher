@@ -42,8 +42,8 @@
 
   :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
     --vesta-color-text: var(--vesta-color-rail-ink);
-    --vesta-color-text-muted: var(--vesta-color-rail-ink);
-    --vesta-color-text-subtle: var(--vesta-color-rail-ink);
+    --vesta-color-text-muted: var(--vesta-color-rail-ink-muted, var(--vesta-color-rail-ink));
+    --vesta-color-text-subtle: var(--vesta-color-rail-ink-muted, var(--vesta-color-rail-ink));
     color: var(--vesta-color-rail-ink);
   }
 

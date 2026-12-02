@@ -49,17 +49,35 @@
       "properties": { "ui": { "enum": ["system", "tahoma"] } }
     },
     "background": { "$ref": "#/$defs/background" },
+    "translucency": { "description": "How see-through pages are. Left out, the finish decides.", "type": "number", "minimum": 0, "maximum": 100 },
+    "grain": { "description": "Grain on the frame.", "type": "number", "minimum": 0, "maximum": 100 },
+    "weight": { "description": "How heavy text and spacing are.", "enum": ["light", "regular", "heavy"] },
+    "base": {
+      "description": "The built-in this was made from. It keeps its spacing, corners, shadows and frame tint.",
+      "enum": ["vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "turf"]
+    },
+    "palette": {
+      "description": "What the colours were made from: the main colour's hue, how colourful it is and what it goes with. Kept for the Appearance page. The colours themselves are in colors.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hue", "colour", "mix"],
+      "properties": {
+        "hue": { "type": "number", "minimum": 0, "maximum": 360 },
+        "colour": { "type": "number", "minimum": 0, "maximum": 100 },
+        "mix": { "enum": ["own", "close", "warm", "cool", "opposite", "three"] }
+      }
+    },
     "locks": {
       "description": "Personal tweaks this theme does not allow, because its look depends on them. The Appearance page hides these controls.",
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture"] }
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture", "translucency", "grain", "weight"] }
     },
     "settings": {
       "description": "The settings the Appearance page offers under the theme's name, in order. Left out, it offers a frame and corners where the theme sets neither. An empty list offers nothing. Locked ones are left out.",
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture"] }
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture", "translucency", "grain", "weight"] }
     },
     "stylePack": { "enum": ["turf"] },
     "variant": { "description": "How the style pack is drawn. \"plain\" leaves out Turf's grass.", "enum": ["plain"] },
@@ -109,14 +127,40 @@
       }
     },
     "background": {
-      "description": "A hand-made background behind the frame: one to three colours, in order across the window. One colour is solid.",
+      "description": "A background behind the frame: one to three soft lights, or one to three colours in order across the window (one is solid).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["stops"],
+      "oneOf": [
+        { "required": ["lights"], "not": { "anyOf": [{ "required": ["angle"] }, { "required": ["positions"] }] } },
+        { "required": ["stops"] }
+      ],
       "properties": {
+        "lights": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["color", "x", "y"],
+            "properties": {
+              "color": { "$ref": "#/$defs/hex" },
+              "x": { "type": "number", "minimum": -25, "maximum": 125, "description": "Percent of the window's width." },
+              "y": { "type": "number", "minimum": -25, "maximum": 125, "description": "Percent of the window's height." },
+              "size": { "type": "number", "minimum": 5, "maximum": 100, "description": "How far it reaches, in percent of the window. Default 48." }
+            }
+          }
+        },
+        "positions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "type": "number", "minimum": 0, "maximum": 100 },
+          "description": "Where each stop sits, in percent. Left out, they are spread evenly."
+        },
         "stops": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/hex" } },
         "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Degrees, like CSS linear-gradient. Default 135." },
-        "harmony": { "enum": ["free", "close", "opposite", "spread"], "description": "How the Appearance page keeps the later colours following the first." }
+        "harmony": { "enum": ["free", "close", "opposite", "spread"], "description": "Kept from older files. Nothing reads it." }
       }
     },
     "roles": {

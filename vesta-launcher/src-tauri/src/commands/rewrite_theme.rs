@@ -216,6 +216,9 @@ impl Theme {
                 Lock::FrameInset => self.frame_inset = own.frame_inset,
                 Lock::BoardEdgeWidth => self.board_edge_width = own.board_edge_width,
                 Lock::Rail => self.rail.clone_from(&own.rail),
+                Lock::Translucency => self.translucency = own.translucency,
+                Lock::Grain => self.grain = own.grain,
+                Lock::Weight => self.weight.clone_from(&own.weight),
                 Lock::Texture => {}
             }
         }

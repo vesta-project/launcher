@@ -1,5 +1,6 @@
 import { clampContrast, composite, fromOklch, fullHex, mix, onColor, toOklch } from './theme-colors';
-import { adaptBackground, backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
+import { adaptBackground, backdropColors, backgroundImage, cleanBackground, type ThemeBackground } from './theme-gradient';
+import type { ThemePalette } from './theme-palette';
 
 export type Scheme = 'light' | 'dark';
 export type ThemeModes = Scheme | 'both';
@@ -146,8 +147,17 @@ export interface ThemeRecipe {
   dark?: ThemeVariant;
   roles?: RoleOverrides;
   fonts?: { ui: 'system' | 'tahoma' };
-  /** A hand-made gradient behind the frame (theme-gradient.ts). A variant's own one wins. */
+  /** A hand-made background behind the frame (theme-gradient.ts). A variant's own one wins. */
   background?: ThemeBackground;
+  /** How see-through pages are, 0 to 100. Unset keeps the finish's own share (README). */
+  translucency?: number;
+  /** Grain on the frame, 0 to 100. */
+  grain?: number;
+  weight?: Weight;
+  /** The built-in this was made from. It keeps its spacing, corners, shadows and frame tint. */
+  base?: string;
+  /** The main colour the theme's colours were made from (theme-palette.ts). */
+  palette?: ThemePalette;
   stylePack?: 'turf';
   /** How the style pack is drawn. "plain" leaves out Turf's grass. */
   variant?: 'plain';
@@ -157,7 +167,18 @@ export interface ThemeRecipe {
   settings?: readonly RecipeTweak[];
 }
 
-type RecipeTweak = 'finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture';
+type RecipeTweak = 'finish' | 'corners' | 'bevel' | 'border' | 'frameInset' | 'boardEdgeWidth' | 'rail' | 'texture' | 'translucency' | 'grain' | 'weight';
+export type Weight = 'light' | 'regular' | 'heavy';
+
+/** What a built-in base or a translucency value changes about how a recipe is drawn (theme-model.ts). */
+export interface RecipeSurfaces {
+  /** Shares, 0 to 1: the page's paint, the card field's least paint, the frame's paint at full strength. */
+  panel?: number;
+  field?: number;
+  frame?: number;
+  /** The built-in's own frame. Its pages and frame may be painted apart. */
+  own?: FrameLook;
+}
 
 /** Also used by theme lists to choose each theme's initial preview scheme. */
 export function themeModes(recipe: ThemeRecipe): { modes: ThemeModes; defaultMode: Scheme } {
@@ -179,7 +200,7 @@ function packRoles(recipe: ThemeRecipe, variant: ThemeVariant | undefined): Role
   return { titlebar: bar, rail: bar };
 }
 
-export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(recipe).defaultMode) {
+export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(recipe).defaultMode, surfaces: RecipeSurfaces = {}) {
   const { modes } = themeModes(recipe);
   const mode = modes === 'both' ? scheme : modes;
   const variant = recipe[mode];
@@ -192,11 +213,12 @@ export function resolveThemeRecipe(recipe: ThemeRecipe, scheme = themeModes(reci
   };
   const result = resolveRoles(
     { ...recipe.colors, ...variant?.colors },
-    { ...recipe.shape, rail: frameChoice(recipeFrame(recipe)), finish: recipe.finish },
-    { ...packRoles(recipe, variant), ...recipe.roles, ...variant?.roles },
+    { ...recipe.shape, rail: surfaces.own ? recipe.shape?.rail : frameChoice(recipeFrame(recipe)), finish: recipe.finish },
+    { ...(surfaces.own ? {} : packRoles(recipe, variant)), ...recipe.roles, ...variant?.roles },
     mode,
     variant?.background ?? (shared && modes === 'both' ? adaptBackground(shared, frames, mode) : shared),
     recipe.contrast === 'clamp',
+    surfaces,
   );
   result.tokens['--vesta-pack-edge'] = recipe.variant === 'plain' ? '0' : '1';
   if (recipe.fonts?.ui === 'tahoma') {
@@ -268,7 +290,7 @@ export function gutterOf(frame: string, strength = 1): string {
 export const libraryFieldShare = 0.35;
 
 /** Derive concrete roles and the CSS token aliases used by the current UI. */
-export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme, background?: ThemeBackground, readable = false) {
+export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: RoleOverrides, scheme: Scheme, background?: ThemeBackground, readable = false, surfaces: RecipeSurfaces = {}) {
   const color = (key: ColorRole, fallback: string) => overrides[key] ?? fallback;
   const checked = (key: ColorRole, fallback: string, ratio: number, ...surfaces: string[]) =>
     readable ? clampContrast(color(key, fallback), ratio, ...surfaces) : color(key, fallback);
@@ -279,29 +301,30 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const accent = color('accent', base.accent);
   const sourceInk = color('ink', base.ink);
   const board = color('board', paper);
-  const boardAlpha = overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
+  const boardAlpha = surfaces.panel !== undefined ? Math.round(surfaces.panel * 255)
+    : overrides.board || finish === 'flat' ? 255 : finish === 'frosted' ? 224 : 194;
   const boardPaint = boardAlpha === 255 ? board : `${fullHex(board)}${boardAlpha.toString(16)}`;
-  const look = { ...frameLook(shape.rail) };
-  // A hand-made gradient sits behind the frame; text is checked against every stop as well.
+  const look = { ...frameLook(shape.rail, surfaces.own) };
+  // A hand-made background sits behind the frame; text is checked against all its colours as well.
   const gradient = cleanBackground(background);
   // The gutter round the page steps away from the frame (gutterOf), unless the frame is Library
   // only, sits on a gradient or is painted by the theme itself.
   const gutter = look.library || gradient || overrides.titlebar || overrides.rail
     ? frame : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
   const boardSurface = composite(board, gutter, boardAlpha / 255);
-  const stops = gradient?.stops ?? [];
+  const stops = gradient ? backdropColors(gradient, frame) : [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
   // The frame decides where the background shows. Unless it is solid, the library's card field is
   // a window onto it (board.css), so text there is checked against the background showing through.
-  const fieldShare = stops.length ? frameFieldShare(look, libraryFieldShare) : 1;
+  const fieldShare = stops.length ? frameFieldShare(look, surfaces.field ?? libraryFieldShare) : 1;
   const fieldOverStops = fieldShare < 1 ? stops.map((stop) => composite(board, stop, (boardAlpha / 255) * fieldShare)) : [];
   let card = color('card', mix(paper, sourceInk, 0.04));
   let raised = color('raised', mix(paper, sourceInk, 0.09));
   let raisedHover = color('raised-hover', mix(paper, sourceInk, 0.14));
   let well = color('well', mix(paper, deep, 0.28));
   let sidebar = color('sidebar', mix(paper, frame, 0.55));
-  const surfaces = [paper, card, boardSurface, ...boardOverStops, ...fieldOverStops, sidebar, raised, raisedHover, well];
-  const clampedInk = clampContrast(sourceInk, 4.5, ...surfaces);
+  const grounds = [paper, card, boardSurface, ...boardOverStops, ...fieldOverStops, sidebar, raised, raisedHover, well];
+  const clampedInk = clampContrast(sourceInk, 4.5, ...grounds);
   const ink = readable ? clampedInk : color('ink', clampedInk);
   if (readable) {
     // Shared text appears on several panels. Adjust a panel when the palette has
@@ -320,19 +343,20 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const titlebar = color('titlebar', frame);
   const rail = color('rail', look.library ? boardPaint : titlebar);
   // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
-  const splitFrame = fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
+  const splitFrame = !surfaces.own && fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
   if (splitFrame) look.joint = 'clean';
   const differ = look.sidebar !== look.titlebar;
   // Text is checked on its bar as it really shows: at its strength over whatever is behind it. A
   // blend runs from one strength to the other under the titlebar's text.
   const behind = stops.length ? stops : [gutter, frame];
   const over = (paint: string, strengths: number[]) => paint === 'transparent' ? [frame, ...stops]
-    : strengths.flatMap((strength) => strength === 100 ? [paint] : behind.map((under) => composite(paint, under, strength / 100)));
+    : strengths.map((strength) => strength * (look.library ? 1 : surfaces.frame ?? 1)).flatMap((strength) => strength === 100 ? [paint] : behind.map((under) => composite(paint, under, strength / 100)));
   const blend = differ && look.joint === 'blend' ? [0, 0.25, 0.5, 0.75].map((at) => look.sidebar + (look.titlebar - look.sidebar) * at) : [];
   const frameSurfaces = over(titlebar, [look.titlebar, ...blend]);
   const frameInk = checked('frame-ink', clampContrast(ink, 4.5, ...frameSurfaces), 4.5, ...frameSurfaces);
   const railSurfaces = rail === boardPaint ? [boardSurface, ...boardOverStops] : over(rail, [look.sidebar]);
   const railInk = checked('rail-ink', clampContrast(frameInk, 4.5, ...railSurfaces), 4.5, ...railSurfaces);
+  const muted = checked('ink-muted', clampContrast(mix(ink, paper, 0.32), 4.5, ...textSurfaces), 4.5, ...textSurfaces);
   const pattern = overrides['frame-pattern'] ?? 'none';
   const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
   const border = shape.border ?? 1;
@@ -370,7 +394,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     hover: readable ? clampContrast(color('hover', mix(paper, sourceInk, 0.06)), 4.5, ink) : color('hover', mix(paper, sourceInk, 0.06)),
     placeholder: color('placeholder', mix(paper, sourceInk, 0.1)),
     line, 'line-strong': lineStrong, ink,
-    'ink-muted': checked('ink-muted', clampContrast(mix(ink, paper, 0.32), 4.5, ...textSurfaces), 4.5, ...textSurfaces),
+    'ink-muted': muted,
     'ink-faint': checked('ink-faint', clampContrast(mix(ink, paper, 0.52), 3, ...textSurfaces), 3, ...textSurfaces),
     accent, 'accent-hover': checked('accent-hover', clampContrast(mix(accent, onAccent, 0.08), 4.5, onAccent), 4.5, onAccent),
     'accent-ink': accentInk, 'on-accent': onAccent, focus: color('focus', accentInk),
@@ -415,6 +439,10 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-color-text': ink,
     '--vesta-color-text-muted': roles['ink-muted'],
     '--vesta-color-text-subtle': roles['ink-faint'],
+    ...(surfaces.own ? {
+      '--vesta-color-frame-ink-muted': clampContrast(muted, 4.5, ...frameSurfaces),
+      '--vesta-color-rail-ink-muted': clampContrast(muted, 4.5, ...railSurfaces),
+    } : {}),
     '--vesta-color-track-text': readable ? clampContrast(ink, 4.5, roles.track) : ink,
     '--vesta-color-selected-text': roles['selected-ink'],
     '--vesta-color-accent-text': accentInk,

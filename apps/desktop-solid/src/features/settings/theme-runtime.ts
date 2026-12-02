@@ -6,12 +6,14 @@ import { setting, themeConfigSelection } from "./config";
 import {
   defaultTheme,
   lockedValues,
+  recipeValues,
+  resolveRecipe,
   resolveThemeTokens,
   themeDefinition,
   themeFields,
   type ThemeValues,
 } from "./theme-model";
-import { resolveThemeRecipe, themeModes, type Pattern, type ThemeRecipe } from './theme-roles';
+import { themeModes, type Pattern, type Scheme, type ThemeRecipe } from './theme-roles';
 import { applyBaseTweaks, applyTweaks } from './theme-tweaks';
 import "./theme-runtime.css";
 
@@ -55,14 +57,9 @@ function createTileImage(): string | null {
  * Every token a v2 theme sets, in one scheme. The app root, the Appearance stage and the shelf
  * tiles share this, so a preview is exactly what applying the theme will look like.
  */
-export function recipeTokens(recipe: ThemeRecipe, scheme?: 'light' | 'dark'): Record<string, string> {
-  const resolved = resolveThemeRecipe(recipe, scheme);
-  return {
-    ...resolveThemeTokens({ ...defaultTheme, material: recipe.finish ?? 'glass', gradient: false, grain: 0 }),
-    ...resolved.tokens,
-    ...framePatternTokens(resolved.roles['frame-pattern']),
-    '--vesta-theme-overlay-opacity': '100%',
-  };
+export function recipeTokens(recipe: ThemeRecipe, scheme?: Scheme): Record<string, string> {
+  const { roles, tokens } = resolveRecipe(recipe, scheme);
+  return { ...tokens, ...framePatternTokens(roles['frame-pattern']) };
 }
 
 /** The live built-in theme settings, in the shape the token resolver takes. */
@@ -122,7 +119,7 @@ export function useThemeRuntime() {
   };
   const theme = createMemo<ThemeValues>(() => {
     const v2 = recipe();
-    if (v2) return { ...defaultTheme, material: v2.finish ?? 'glass', gradient: false, grain: 0 };
+    if (v2) return recipeValues(v2);
     const entry = activeAuthor();
     if (entry?.css && entry.base) return applyBaseTweaks(entry.base, entry.tweaks, themeDefinition(entry.base.id).locks);
     const trial = authorThemePreview();
@@ -132,21 +129,14 @@ export function useThemeRuntime() {
     if (authorThemesAvailable && !snapshot && authorThemesError()) return defaultTheme;
     return themeFromSettings();
   }, { name: "resolvedThemeSettings" });
-  const resolvedRecipe = createMemo(() => {
-    const v2 = recipe();
-    return v2 && resolveThemeRecipe(v2, preferredScheme());
-  }, { name: 'resolvedAuthorRecipe' });
   let clearedInline = false;
   createEffect(
     () => {
-      const tokens = { ...resolveThemeTokens(theme()), '--vesta-accent-hue': String(theme().hue) };
-      const v2 = resolvedRecipe();
-      return generatedThemeStyles(v2 ? {
-        ...tokens,
-        ...v2.tokens,
-        ...framePatternTokens(v2.roles['frame-pattern']),
-        '--vesta-theme-overlay-opacity': '100%',
-      } : tokens);
+      const v2 = recipe();
+      return generatedThemeStyles({
+        ...(v2 ? recipeTokens(v2, preferredScheme()) : resolveThemeTokens(theme())),
+        '--vesta-accent-hue': String(theme().hue),
+      });
     },
     (text) => {
       if (!clearedInline) {
@@ -167,7 +157,8 @@ export function useThemeRuntime() {
       // Host-canonical output, already wrapped in the author layer. Never raw file text.
       const css = entry?.css ?? '';
       if (author.textContent !== css) author.textContent = css;
-      if (entry) root.dataset.vestaAuthorTheme = entry.id;
+      // A copy of a built-in that is not painted yet is drawn as the built-in itself.
+      if (entry?.css || entry?.recipe) root.dataset.vestaAuthorTheme = entry.id;
       else delete root.dataset.vestaAuthorTheme;
       if (entry?.recipe) {
         const { modes } = themeModes(entry.recipe);

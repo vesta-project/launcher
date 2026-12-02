@@ -1,4 +1,8 @@
-import { frameFieldShare, frameLook, frameTokens, solidFrame, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes } from './theme-roles';
+import { clampContrast, fromOklch, fullHex, toOklch } from './theme-colors';
+import {
+  frameFieldShare, frameLook, frameTokens, resolveThemeRecipe, solidFrame, themeModes,
+  type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe, type Weight,
+} from './theme-roles';
 
 /** New rewrite contract. No legacy theme IDs, CSS selectors, or theme_data conversion. */
 export const themeFields = {
@@ -364,7 +368,7 @@ export const themeDefinitions: readonly ThemeDefinition[] = [
     material: "flat",
     shadows: "crisp",
     weight: "heavy",
-    frame: { sidebar: 0, titlebar: 100, paint: "color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-accent-9) min(100%, calc(30% * var(--vesta-bg-strength, 1))))" },
+    frame: { sidebar: 0, titlebar: 100, paint: "color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-accent) min(100%, calc(30% * var(--vesta-bg-strength, 1))))" },
     bevel: "classic",
     frameInset: 0,
     stylePack: "turf",
@@ -470,7 +474,6 @@ function presetValues(definition: ThemeDefinition): ThemeValues {
   };
 }
 
-export type Weight = "light" | "regular" | "heavy";
 export const weights: readonly Weight[] = ["light", "regular", "heavy"];
 
 /** How much room things take at each weight: spacing and control heights scale by this. */
@@ -552,37 +555,16 @@ export function effectiveCoverage(...alphas: number[]): number {
   return (1 - alphas.reduce((rest, alpha) => rest * (1 - clamp(alpha, 0, 100) / 100), 1)) * 100;
 }
 
-/** Pure application token resolver. No UI library, DOM, native API or persistence dependency. */
-export function resolveThemeTokens(values: ThemeValues): Record<string, string> {
-  const own = themeDefinition(values.id);
-  const theme = lockedValues(values, own);
-  const def = variantLook(own, theme.variant);
-  const hue = effectiveHue(def, theme.hue);
-  const material = theme.material;
-  const flat = material === "flat";
-  const frosted = material === "frosted";
-  const { panel, overlay, chrome: surfaceChrome } = materialOpacities(theme);
-  // The frame (titlebar, sidebar, the gutter round the page) is not a surface, so neither the finish
-  // nor translucency changes it: its tint is the theme's own, scaled by the frame's strengths. Over a
-  // window effect a flat theme's frame tints like glass, so the effect shows for every theme, and the
-  // effect's own strength is the only control over how much (theme-runtime.css).
-  const translucency = def.translucency ?? defaultTheme.translucency;
-  const { chrome } = materialOpacities({ material: def.material, translucency });
-  const glassy = def.material === "flat" ? "glass" : def.material;
-  const { canvas, canvasLight } = materialOpacities({ material: glassy, translucency });
-  const { libraryScale: fieldShare } = materialOpacities({ material: glassy, translucency: theme.translucency });
-  const look = themeFrame(theme, def);
-  const backgroundShown = def.background !== "none" && theme.gradient;
-  const framePaint = look.library
-    ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
-    : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`;
-  const frost = def.material === "frosted" && !look.library;
-  const opaqueFramePaint = look.library || def.frame?.paint
-    ? framePaint
-    : `color-mix(in srgb, var(--vesta-color-chrome-solid) ${pct(chrome)}, var(--vesta-color-canvas))`;
+/** A built-in's own background: colours at a share (percent) of the canvas, and where each sits. */
+export type BuiltinArt =
+  | { kind: "spots"; spots: { color: string; strength: number; x: number; y: number; width: number; height: number; reach: number }[] }
+  | { kind: "linear" | "ellipse"; angle: number; stops: { color: string; strength: number; at?: number }[] };
 
-  // Colours of the three background accents.
-  const harmony = theme.gradientHarmony;
+export function builtinArt(values: ThemeValues): BuiltinArt | undefined {
+  const def = variantLook(themeDefinition(values.id), values.variant);
+  if (def.background === "none" || !values.gradient) return undefined;
+  const hue = effectiveHue(def, values.hue);
+  const harmony = values.gradientHarmony;
   const secondary =
     harmony === "complementary"
       ? hue + 180
@@ -604,28 +586,75 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
         vestaSignature ? "oklch(0.6 0.2 285)" : `oklch(0.6 0.12 ${wrap(secondary)})`,
         vestaSignature ? "oklch(0.76 0.15 60)" : `oklch(0.76 0.12 ${wrap(end)})`,
       ]);
+  const strengths: [number, number, number] =
+    def.backgroundStrengths ?? (def.gradientColors ? [100, 100, 100] : def.background === "gradient" ? [20, 18, 20] : [13, 13, 12]);
+  if (values.gradientType === "radial" && def.background === "spots") {
+    const turn = ((values.gradientAngle - 135) * Math.PI) / 180;
+    const spot = (index: number, x: number, y: number, width: number, height: number, reach: number) => ({
+      color: colors[index]!, strength: strengths[index]!, width, height, reach,
+      x: 50 + (x - 50) * Math.cos(turn) - (y - 50) * Math.sin(turn),
+      y: 50 + (x - 50) * Math.sin(turn) + (y - 50) * Math.cos(turn),
+    });
+    return { kind: "spots", spots: [spot(0, 0, 0, 55, 50, 72), spot(1, 100, 100, 50, 55, 72), spot(2, 62, 108, 30, 30, 75)] };
+  }
+  return {
+    kind: values.gradientType === "radial" ? "ellipse" : "linear",
+    angle: values.gradientAngle,
+    stops: colors.map((color, index) => ({ color, strength: strengths[index]!, at: def.gradientStops?.[index] })),
+  };
+}
+
+function artImage(art: BuiltinArt): string {
   // Strength scales with --vesta-bg-strength (stronger in light mode); see theme-runtime.css.
   // Capped at 100%: exact colours (strength 100) stay valid when light mode raises the strength.
   const mix = (color: string, strength: number) =>
     `color-mix(in oklab, ${color} min(100%, calc(${strength}% * var(--vesta-bg-strength, 1))), transparent)`;
-  const strengths: [number, number, number] =
-    def.backgroundStrengths ?? (def.gradientColors ? [100, 100, 100] : def.background === "gradient" ? [20, 18, 20] : [13, 13, 12]);
-  const spot = (x: number, y: number) => {
-    const angle = ((theme.gradientAngle - 135) * Math.PI) / 180;
-    return `${50 + (x - 50) * Math.cos(angle) - (y - 50) * Math.sin(angle)}% ${50 + (x - 50) * Math.sin(angle) + (y - 50) * Math.cos(angle)}%`;
-  };
-  const radians = (theme.gradientAngle * Math.PI) / 180;
-  // Where each colour sits along a linear gradient; evenly spread unless the preset says.
-  const at = (index: number) => (def.gradientStops ? ` ${def.gradientStops[index]}%` : "");
-  let background = "none";
-  if (def.background !== "none" && theme.gradient) {
-    background =
-      theme.gradientType === "radial"
-        ? def.background === "spots"
-          ? `radial-gradient(55% 50% at ${spot(0, 0)}, ${mix(colors[0], strengths[0])}, transparent 72%), radial-gradient(50% 55% at ${spot(100, 100)}, ${mix(colors[1], strengths[1])}, transparent 72%), radial-gradient(30% 30% at ${spot(62, 108)}, ${mix(colors[2], strengths[2])}, transparent 75%)`
-          : `radial-gradient(ellipse at ${50 + 40 * Math.cos(radians)}% ${50 + 40 * Math.sin(radians)}%, ${mix(colors[0], strengths[0])}, ${mix(colors[1], strengths[1] * 0.6)} 55%, ${mix(colors[2], strengths[2] * 0.4)} 100%)`
-        : `linear-gradient(${theme.gradientAngle}deg, ${mix(colors[0], strengths[0])}${at(0)}, ${mix(colors[1], strengths[1])}${at(1)}, ${mix(colors[2], strengths[2])}${at(2)})`;
+  if (art.kind === "spots") {
+    return art.spots
+      .map((spot) => `radial-gradient(${spot.width}% ${spot.height}% at ${spot.x}% ${spot.y}%, ${mix(spot.color, spot.strength)}, transparent ${spot.reach}%)`)
+      .join(", ");
   }
+  if (art.kind === "ellipse") {
+    const radians = (art.angle * Math.PI) / 180;
+    const share = [["", 1], [" 55%", 0.6], [" 100%", 0.4]] as const;
+    const stops = art.stops.map((stop, index) => `${mix(stop.color, stop.strength * share[index]![1])}${share[index]![0]}`);
+    return `radial-gradient(ellipse at ${50 + 40 * Math.cos(radians)}% ${50 + 40 * Math.sin(radians)}%, ${stops.join(", ")})`;
+  }
+  return `linear-gradient(${art.angle}deg, ${art.stops.map((stop) => `${mix(stop.color, stop.strength)}${stop.at === undefined ? "" : ` ${stop.at}%`}`).join(", ")})`;
+}
+
+/**
+ * Pure application token resolver. No UI library, DOM, native API or persistence dependency.
+ * `background` is the CSS image of a theme made from this built-in, instead of the built-in's own.
+ */
+export function resolveThemeTokens(values: ThemeValues, background?: string): Record<string, string> {
+  const own = themeDefinition(values.id);
+  const theme = lockedValues(values, own);
+  const def = variantLook(own, theme.variant);
+  const hue = effectiveHue(def, theme.hue);
+  const material = theme.material;
+  const flat = material === "flat";
+  const frosted = material === "frosted";
+  const { panel, overlay, chrome: surfaceChrome } = materialOpacities(theme);
+  // The frame (titlebar, sidebar, the gutter round the page) is not a surface, so neither the finish
+  // nor translucency changes it: its tint is the theme's own, scaled by the frame's strengths. Over a
+  // window effect a flat theme's frame tints like glass, so the effect shows for every theme, and the
+  // effect's own strength is the only control over how much (theme-runtime.css).
+  const translucency = def.translucency ?? defaultTheme.translucency;
+  const { chrome } = materialOpacities({ material: def.material, translucency });
+  const glassy = def.material === "flat" ? "glass" : def.material;
+  const { canvas, canvasLight } = materialOpacities({ material: glassy, translucency });
+  const { libraryScale: fieldShare } = materialOpacities({ material: glassy, translucency: theme.translucency });
+  const look = themeFrame(theme, def);
+  const ownArt = builtinArt(theme);
+  const image = background ?? (ownArt ? artImage(ownArt) : "none");
+  const framePaint = look.library
+    ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
+    : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`;
+  const frost = def.material === "frosted" && !look.library;
+  const opaqueFramePaint = look.library || def.frame?.paint
+    ? framePaint
+    : `color-mix(in srgb, var(--vesta-color-chrome-solid) ${pct(chrome)}, var(--vesta-color-canvas))`;
 
   const neutralHue = def.neutral.hue === "accent" ? hue : def.neutral.hue;
   const shadows =
@@ -662,7 +691,7 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     // The frame decides where the background shows. Unless it is solid, the library and server card
     // fields keep only a share of the page tint (board.css). Whatever the finish, and only when there
     // is a background.
-    "--vesta-theme-field-scale": pct(backgroundShown ? frameFieldShare(look, fieldShare / 100) * 100 : 100),
+    "--vesta-theme-field-scale": pct(image !== "none" ? frameFieldShare(look, fieldShare / 100) * 100 : 100),
     ...(frost ? {
       "--vesta-frame-veil": "light-dark(color-mix(in oklab, white 34%, transparent), color-mix(in oklab, white 5%, transparent))",
     } : {}),
@@ -684,7 +713,7 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
     "--vesta-theme-grain-opacity": flat
       ? "0"
       : String(Math.round(clamp(theme.grain, 0, 100) * 8) / 10000),
-    "--vesta-theme-background": background,
+    "--vesta-theme-background": image,
     "--vesta-theme-shadow-sm": shadows[0]!,
     "--vesta-theme-shadow-md": shadows[1]!,
     "--vesta-theme-shadow-lg": shadows[2]!,
@@ -700,6 +729,93 @@ export function resolveThemeTokens(values: ThemeValues): Record<string, string> 
       "--vesta-rail-fillet": "none",
       "--vesta-board-gutter-corners": '""',
     } : {}),
+  };
+}
+
+/**
+ * The built-in values a v2 theme draws with. With a `base` they are that built-in's own (spacing,
+ * corners, shadows, frame tint) under what the file sets. Without one, the shared defaults.
+ */
+export function recipeValues(recipe: ThemeRecipe): ThemeValues {
+  if (!recipe.base) {
+    return {
+      ...defaultTheme, material: recipe.finish ?? "glass", gradient: false, weight: recipe.weight ?? defaultTheme.weight,
+      grain: recipe.grain ?? 0, translucency: recipe.translucency ?? defaultTheme.translucency,
+    };
+  }
+  const definition = themeDefinition(recipe.base);
+  const own = presetValues(definition);
+  const shape = recipe.shape ?? {};
+  return {
+    ...own,
+    hue: definition.hueAdjustable ? toOklch(fullHex(recipe.colors.accent))[2] : own.hue,
+    material: recipe.finish ?? own.material,
+    weight: recipe.weight ?? own.weight,
+    grain: recipe.grain ?? own.grain,
+    translucency: recipe.translucency ?? own.translucency,
+    borderWidth: shape.border ?? own.borderWidth,
+    frameInset: shape.frameInset ?? own.frameInset,
+    boardEdgeWidth: shape.boardEdgeWidth ?? own.boardEdgeWidth,
+    corners: shape.corners ?? "auto",
+    bevel: shape.bevel ?? "auto",
+    rail: shape.rail ?? "auto",
+    variant: recipe.variant ?? "auto",
+  };
+}
+
+/** The colours a theme with a `base` sets. Everything else is built the way the built-in builds it. */
+const baseColors = [
+  "canvas", "canvas-fill", "surface", "surface-sunken", "surface-raised", "text", "text-muted", "text-subtle",
+  "border", "border-strong", "fill", "fill-hover", "fill-active", "focus", "accent", "on-accent", "accent-text",
+  "overlay", "overlay-text", "tooltip", "tooltip-text", "frame-ink", "frame-ink-muted", "rail-ink", "rail-ink-muted",
+] as const;
+
+/** The UI library's own status text (dark, light), which a theme with a `base` keeps where it is readable. */
+const statusText = {
+  danger: { dark: [0.74, 0.14, 25], light: [0.5, 0.17, 25] },
+  warning: { dark: [0.83, 0.13, 85], light: [0.5, 0.11, 70] },
+  success: { dark: [0.76, 0.13, 155], light: [0.48, 0.12, 155] },
+} as const;
+
+/** Every token a v2 theme sets in one scheme, before its frame texture (theme-runtime.ts). */
+export function resolveRecipe(recipe: ThemeRecipe, scheme: Scheme = themeModes(recipe).defaultMode) {
+  const values = recipeValues(recipe);
+  const definition = themeDefinition(values.id);
+  const { modes } = themeModes(recipe);
+  const mode = modes === "both" ? scheme : modes;
+  const translucent = recipe.base !== undefined || recipe.translucency !== undefined;
+  const glassy = (material: string) => (material === "flat" ? "glass" : material);
+  const { roles, tokens: colors } = resolveThemeRecipe(recipe, scheme, {
+    ...(translucent ? {
+      panel: materialOpacities(values).panel / 100,
+      field: materialOpacities({ ...values, material: glassy(recipe.base ? definition.material : values.material) }).libraryScale / 100,
+    } : {}),
+    ...(recipe.base ? {
+      frame: materialOpacities({ material: definition.material, translucency: definition.translucency ?? defaultTheme.translucency }).chrome / 100,
+      own: ownFrame(definition),
+    } : {}),
+  });
+  if (!recipe.base) {
+    const tokens = { ...resolveThemeTokens(values), ...colors };
+    return { roles, tokens: translucent ? tokens : { ...tokens, "--vesta-theme-overlay-opacity": "100%" } };
+  }
+  const tokens = resolveThemeTokens(values, colors["--vesta-theme-background"] ?? "none");
+  for (const key of baseColors) tokens[`--vesta-color-${key}`] = colors[`--vesta-color-${key}`]!;
+  for (const [tone, text] of Object.entries(statusText))
+    tokens[`--vesta-color-${tone}-text`] = clampContrast(fromOklch(text[mode]), 4.5, colors["--vesta-color-surface"]!, roles.raised);
+  const board = roles.board.slice(0, 7);
+  return {
+    roles,
+    tokens: {
+      ...tokens,
+      "--vesta-color-chrome-solid": roles.titlebar,
+      "--vesta-color-chrome": `color-mix(in oklab, ${roles.titlebar} var(--vesta-theme-chrome-opacity, 100%), transparent)`,
+      "--vesta-color-panel": `color-mix(in oklab, ${board} var(--vesta-theme-panel-opacity, 100%), transparent)`,
+      "--vesta-board-edge-width": `${clamp(values.boardEdgeWidth, 0, 3)}px`,
+      "--vesta-theme-canvas-floor": colors["--vesta-theme-canvas-floor"]!,
+      "--vesta-art-backdrop-opacity": colors["--vesta-art-backdrop-opacity"]!,
+      ...(colors["--vesta-font-sans"] ? { "--vesta-font-sans": colors["--vesta-font-sans"] } : {}),
+    },
   };
 }
 

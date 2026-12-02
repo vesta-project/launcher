@@ -18,17 +18,19 @@ import { drainSettings, flushSettings, refreshConfig, setting, themeConfigSelect
 import { fromOklch } from '../../../features/settings/theme-colors';
 import { portableTheme } from '../../../features/settings/theme-export';
 import {
-  cornerRadius, lockedValues, presetUpdates, resolveThemeTokens, themeChanged, themeDefinition, themeFields, themeFrame, themePresets,
+  lockedValues, presetUpdates, recipeValues, resolveThemeTokens, themeChanged, themeDefinition, themeFields, themeFrame, themePresets,
   themeSettings, weights, type SettingKey, type ThemeValues, type TweakKey,
 } from '../../../features/settings/theme-model';
+import { backgroundOf, coloursOf, paintStop, paletteOf, withColour, withPalette, type Paint } from '../../../features/settings/theme-paint';
+import { lightColor, mixes, mixHues, paletteColors, type ThemePalette } from '../../../features/settings/theme-palette';
 import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, offeredSettings, type ThemeTweaks } from '../../../features/settings/theme-tweaks';
-import { recipeFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeColors, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
+import { recipeFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
 import { supportedWindowEffects } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
-import { adaptBackground, cleanBackground, hueTrack, settleStop, type ThemeBackground } from '../../../features/settings/theme-gradient';
+import { hueTrack } from '../../../features/settings/theme-gradient';
 import { SettingsSection, SettingRow } from '../../../components/setting-row';
-import { GradientBuilder } from './gradient-builder';
+import { LightsRow } from './move-lights';
 import '../../../app/frame.css';
 import './appearance.css';
 
@@ -69,7 +71,8 @@ const tweakSettings: Partial<Record<TweakKey, keyof typeof themeFields>> = {
 const controlLabels: Record<ControlKey, string> = {
   hue: 'prefs.appearance.colour',
   gradient: 'prefs.appearance.gradient',
-  rotation: 'prefs.appearance.rotation',
+  mainColour: 'prefs.appearance.main-colour',
+  colourful: 'prefs.appearance.colourful',
   variant: 'prefs.appearance.variant',
   rail: 'prefs.appearance.rail',
   sidebar: 'prefs.appearance.frame-sidebar',
@@ -87,8 +90,7 @@ const controlLabels: Record<ControlKey, string> = {
   grain: 'prefs.appearance.grain',
 };
 
-const paints = ['frame', 'paper', 'ink', 'accent'] as const;
-type Paint = (typeof paints)[number];
+const paints: readonly Paint[] = ['frame', 'paper', 'ink', 'accent'];
 const finishes = ['glass', 'frosted', 'flat'] as const;
 const cornerChoices = ['square', 'soft', 'round'] as const;
 const bevels = ['flat', 'soft', 'classic', 'pixel'] as const;
@@ -147,6 +149,8 @@ const previewBase: Record<string, string> = {
   '--vesta-color-rail-edge': 'initial',
   '--vesta-color-rail-ink': 'initial',
   '--vesta-color-frame-ink': 'initial',
+  '--vesta-color-frame-ink-muted': 'initial',
+  '--vesta-color-rail-ink-muted': 'initial',
   '--vesta-color-card': 'initial',
   '--vesta-color-selected': 'initial',
   '--vesta-color-selected-text': 'initial',
@@ -217,71 +221,10 @@ function sourceLabel(theme: ShelfTheme): string {
     : theme.source === 'vscode' ? 'prefs.appearance.source-vscode' : 'prefs.appearance.source-file');
 }
 
-/** A theme with v1 values as a v2 recipe, keeping its shape. */
-function recipeFromValues(values: ThemeValues, name: string): ThemeRecipe {
-  const { type: _type, formatVersion: _version, name: _name, ...recipe } = portableTheme(values, name, false);
-  return {
-    ...recipe,
-    shape: {
-      ...recipe.shape,
-      frameInset: values.frameInset,
-      boardEdgeWidth: values.boardEdgeWidth,
-      ...(values.corners in cornerRadius ? { corners: values.corners as keyof typeof cornerRadius } : {}),
-      ...(bevels.includes(values.bevel as never) ? { bevel: values.bevel as (typeof bevels)[number] } : {}),
-    },
-  };
-}
-
-function variantKey(recipe: ThemeRecipe, scheme: Scheme): Scheme {
-  const { modes } = themeModes(recipe);
-  return modes === 'both' ? scheme : modes;
-}
-
-function coloursOf(recipe: ThemeRecipe, scheme: Scheme): ThemeColors {
-  return { ...recipe.colors, ...recipe[variantKey(recipe, scheme)]?.colors };
-}
-
-function withColour(recipe: ThemeRecipe, paint: Paint, hex: string, scheme: Scheme): ThemeRecipe {
-  const key = variantKey(recipe, scheme);
-  const variant = recipe[key];
-  const painted: ThemeRecipe = variant?.colors && paint in variant.colors
-    ? { ...recipe, [key]: { ...variant, colors: { ...variant.colors, [paint]: hex } } }
-    : { ...recipe, colors: { ...recipe.colors, [paint]: hex } };
-  // A new frame colour carries the gradient with it, so its colours stay readable on it.
-  const background = backgroundOf(painted, scheme);
-  return paint === 'frame' && background
-    ? withBackground(painted, { ...background, stops: background.stops.map((stop) => settleStop(stop, hex)) })
-    : painted;
-}
-
-/**
- * The gradient for a colour mode: the mode's own one (older files), else the theme's one gradient
- * as it adapts to this mode's frame (the same adaptation the theme applies, theme-roles.ts).
- */
-function backgroundOf(recipe: ThemeRecipe, scheme: Scheme): ThemeBackground | undefined {
-  const own = recipe[variantKey(recipe, scheme)]?.background;
-  if (own) return own;
-  const shared = cleanBackground(recipe.background);
-  if (!shared || themeModes(recipe).modes !== 'both') return shared;
-  return adaptBackground(shared, { light: coloursOf(recipe, 'light').frame, dark: coloursOf(recipe, 'dark').frame }, scheme);
-}
-
-/**
- * Set or clear the theme's gradient. There is one gradient for both colour modes: it is kept as
- * seen in the mode being painted and adapts to the other mode's frame. Older per-mode gradients
- * fold into it on the first edit.
- */
-function withBackground(recipe: ThemeRecipe, background: ThemeBackground | undefined): ThemeRecipe {
-  const { background: _old, ...rest } = recipe;
-  const next: ThemeRecipe = background ? { ...rest, background } : rest;
-  for (const key of ['light', 'dark'] as const) {
-    const variant = next[key];
-    if (variant?.background) {
-      const { background: _own, ...own } = variant;
-      next[key] = own;
-    }
-  }
-  return next;
+/** A theme with v1 values as a v2 recipe. */
+function recipeFromValues(values: ThemeValues, name: string, css = false): ThemeRecipe {
+  const { type: _type, formatVersion: _version, name: _name, ...recipe } = portableTheme(values, name, css);
+  return recipe;
 }
 
 /**
@@ -502,7 +445,7 @@ const tabs = ['colour', 'frame', 'pages', 'details'] as const;
 type TabName = (typeof tabs)[number];
 
 /** Every control the page has. Themes offer some of them; a custom theme's tabs hold the rest. */
-type ControlKey = SettingKey | 'rotation' | 'sidebar' | 'titlebar' | 'joint';
+type ControlKey = SettingKey | 'mainColour' | 'colourful' | 'sidebar' | 'titlebar' | 'joint';
 
 export function AppearanceSettings(props: { dropElement: () => HTMLElement | undefined }) {
   let disposed = false;
@@ -510,7 +453,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   onCleanup(() => { disposed = true; });
   const [busy, setBusy] = createSignal(false, { name: 'appearanceBusy' });
   const [packages, setPackages] = createSignal<ThemePackageChoices[]>([], { name: 'themePackageChoices' });
-  const [openPaint, setOpenPaint] = createSignal<Paint | undefined>(undefined, { name: 'appearanceOpenPaint' });
+  const [openPaint, setOpenPaint] = createSignal<Paint | number | undefined>(undefined, { name: 'appearanceOpenPaint' });
+  const [exact, setExact] = createSignal(false, { name: 'appearanceExactColours' });
 
   // The theme the page shows: always the applied one, with a change being dragged on it.
   const current = createMemo<ShelfTheme>(() => {
@@ -546,11 +490,11 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   // from a styled probe (theme-export.ts). Reading while a new theme is still unstyled forces a style
   // pass over the whole page, so after a switch the read waits until the theme has been painted.
   const recipeSource = createMemo(
-    () => ({ values: custom() && !entry()?.recipe ? (inPlace() ? values() : fileBase()) : undefined, name: current().name }),
+    () => ({ values: custom() && !entry()?.recipe ? (inPlace() ? values() : fileBase()) : undefined, name: current().name, css: !inPlace() }),
     { name: 'appearanceRecipeSource', equals: (a, b) => a.name === b.name && JSON.stringify(a.values) === JSON.stringify(b.values) },
   );
-  const readSource = (source: { values?: ThemeValues; name: string }) =>
-    source.values ? recipeFromValues(source.values, source.name) : undefined;
+  const readSource = (source: { values?: ThemeValues; name: string; css: boolean }) =>
+    source.values ? recipeFromValues(source.values, source.name, source.css) : undefined;
   const [readRecipe, setReadRecipe] = createSignal(untrack(() => readSource(recipeSource())), { name: 'appearanceReadRecipe' });
   let firstRead = true;
   createEffect(recipeSource, (source) => {
@@ -590,6 +534,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       .finally(() => settleDraft('recipe', next));
   };
   const paint = (key: Paint, hex: string, commit: boolean) => edit((recipe) => withColour(recipe, key, hex, untrack(scheme)), commit);
+  const palette = createMemo(() => paletteOf(paintBase(), scheme()), { name: 'appearancePalette', lazy: true });
+  const setPalette = (change: Partial<ThemePalette>, commit = true) =>
+    edit((recipe) => withPalette(recipe, { ...untrack(palette), ...change }), commit);
   const write = <K extends keyof typeof themeFields>(key: K, value: unknown, commit = true) => {
     updateSetting(key, value as never);
     if (commit) flushSettings();
@@ -659,12 +606,13 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     finally { if (!disposed) setBusy(false); }
   };
 
-  // Values each control shows: a built-in's own settings, a CSS theme's base, or the v2 recipe.
-  const tuned = (): ThemeValues | undefined => (inPlace() ? lockedValues(values()) : fileBase());
   const recipe = createMemo(() => {
     const own = entry()?.recipe;
     return own && applyTweaks(own, tweaks());
   }, { name: 'appearanceRecipe' });
+  // Values each control shows: a built-in's own settings, a CSS theme's base, or the v2 recipe.
+  const tuned = (): ThemeValues | undefined => (inPlace() ? lockedValues(values())
+    : recipe()?.base ? recipeValues(recipe()!) : fileBase());
   const shape = () => recipe()?.shape ?? {};
   const finish = () => tuned()?.material ?? recipe()?.finish ?? 'glass';
   const corners = () => {
@@ -679,7 +627,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     return own ? themeFrame(own, themeDefinition(own.id)) : recipeFrame(recipe() ?? {});
   }, { name: 'appearanceFrame', equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const frameHasBackground = () => {
-    const own = tuned();
+    const own = recipe() ? undefined : tuned();
     return own ? themeDefinition(own.id).background !== 'none' && own.gradient : !!backgroundOf(recipe()!, scheme());
   };
   /** Strengths keep the joint the person or the file chose. A joint keeps the strengths shown. */
@@ -704,8 +652,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const tuneOff = () => !!authorThemePreview() || (!inPlace() && !canPaint());
 
   const label = (key: ControlKey): string => t(((inPlace() && definition().labels?.[key as SettingKey]) || controlLabels[key]) as never);
-  const Range = (own: { name: ControlKey; max: number; step?: number; unit: string; value: number; hues?: boolean; set: (value: number, commit: boolean) => void }) => (
-    <Knob label={label(own.name)} value={own.hues ? undefined : `${own.value}${own.unit}`}>
+  const Range = (own: { name: ControlKey; max: number; step?: number; unit: string; value: number; track?: string; set: (value: number, commit: boolean) => void }) => (
+    <Knob label={label(own.name)} value={own.track ? undefined : `${own.value}${own.unit}`}>
       <Slider
         showValue={false}
         size="sm"
@@ -717,7 +665,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         value={[own.value]}
         onChange={([next]) => own.set(next!, false)}
         onChangeEnd={([next]) => own.set(next!, true)}
-        style={own.hues ? { '--slider-track-bg': hueTrack(scheme() === 'dark' ? '#000000' : '#ffffff'), '--slider-fill-bg': 'transparent' } : undefined}
+        style={own.track ? { '--slider-track-bg': own.track, '--slider-fill-bg': 'transparent' } : undefined}
       />
     </Knob>
   );
@@ -729,16 +677,21 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const named = (prefix: string, names: readonly string[]) =>
     names.map((value) => ({ value, label: t(`prefs.appearance.${prefix}-${value}` as never) }));
 
+  const hues = () => hueTrack(scheme() === 'dark' ? '#000000' : '#ffffff');
+  /** The accent from grey to as colourful as it gets. */
+  const strengths = () => `linear-gradient(90deg, ${[0, 50, 100].map((colour) => fromOklch([scheme() === 'dark' ? 0.62 : 0.76, colour * 0.0014, palette().hue])).join(', ')})`;
   const controls: Record<ControlKey, () => JSX.Element> = {
+    mainColour: () => <Range name="mainColour" track={hues()} max={359} unit="°" value={palette().hue} set={(next, commit) => setPalette({ hue: next }, commit)} />,
+    colourful: () => <Range name="colourful" track={strengths()} max={100} unit="%" value={palette().colour} set={(next, commit) => setPalette({ colour: next }, commit)} />,
     hue: () => (
       <Show
         when={definition().hues}
-        fallback={<Range name="hue" hues max={359} unit="°" value={Math.round(values().hue) % 360} set={(next, commit) => write('theme_primary_hue', next, commit)} />}
+        fallback={<Range name="hue" track={hues()} max={359} unit="°" value={Math.round(values().hue) % 360} set={(next, commit) => write('theme_primary_hue', next, commit)} />}
       >
-        {(hues) => (
+        {(ready) => (
           <Knob label={label('hue')}>
             <div data-vesta="appearance-hues" role="group" aria-label={label('hue')}>
-              <For each={hues()}>
+              <For each={ready()}>
                 {(choice) => (
                   <button
                     type="button"
@@ -761,7 +714,6 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         <Switch size="sm" aria-label={label('gradient')} disabled={tuneOff()} checked={values().gradient} onChange={(on) => write('theme_gradient_enabled', on)} />
       </Knob>
     ),
-    rotation: () => <Range name="rotation" max={360} unit="°" value={values().gradientAngle} set={(next, commit) => write('theme_gradient_angle', next, commit)} />,
     variant: () => (
       <Choice
         name="variant"
@@ -780,21 +732,21 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => setFrame({ joint: next as Joint })} />,
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
-    translucency: () => <Range name="translucency" max={100} unit="%" value={values().translucency} set={(next, commit) => setTweak('translucency', next, commit)} />,
+    translucency: () => <Range name="translucency" max={100} unit="%" value={tuned()?.translucency ?? recipe()?.translucency ?? (finish() === 'frosted' ? 90 : 100)} set={(next, commit) => setTweak('translucency', next, commit)} />,
     corners: () => <Choice name="corners" value={corners()} options={named('corners', cornerChoices)} set={(next) => setTweak('corners', next)} />,
     border: () => <Range name="border" max={inPlace() ? 6 : 3} step={0.5} unit="px" value={tuned()?.borderWidth ?? shape().border ?? 1} set={(next, commit) => setTweak('border', next, commit)} />,
     boardEdgeWidth: () => <Range name="boardEdgeWidth" max={3} unit="px" value={tuned()?.boardEdgeWidth ?? shape().boardEdgeWidth ?? 1} set={(next, commit) => setTweak('boardEdgeWidth', next, commit)} />,
-    weight: () => <Choice name="weight" value={values().weight} options={named('weight', weights)} set={(next) => setTweak('weight', next)} />,
+    weight: () => <Choice name="weight" value={tuned()?.weight ?? recipe()?.weight ?? 'regular'} options={named('weight', weights)} set={(next) => setTweak('weight', next)} />,
     bevel: () => (
       <Choice
         name="bevel"
         value={tuned()?.bevel ?? shape().bevel ?? 'soft'}
-        options={[...(inPlace() ? [{ value: 'auto', label: t('prefs.appearance.default-choice') }] : []), ...named('bevel', bevels)]}
-        set={(next) => setTweak('bevel', next)}
+        options={[...(inPlace() || recipe()?.base ? [{ value: 'auto', label: t('prefs.appearance.default-choice') }] : []), ...named('bevel', bevels)]}
+        set={(next) => setTweak('bevel', next === 'auto' && !inPlace() ? undefined : next)}
       />
     ),
     texture: () => <Choice name="texture" value={recipe()?.roles?.['frame-pattern'] ?? 'none'} options={named('texture', textures)} set={(next) => setTweak('texture', next)} />,
-    grain: () => <Range name="grain" max={100} unit="%" value={values().grain} set={(next, commit) => setTweak('grain', next, commit)} />,
+    grain: () => <Range name="grain" max={100} unit="%" value={tuned()?.grain ?? recipe()?.grain ?? 0} set={(next, commit) => setTweak('grain', next, commit)} />,
   };
   /** Whether a control does something for this theme. */
   const applies = (key: ControlKey): boolean => {
@@ -802,12 +754,13 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     switch (key) {
       case 'hue': return inPlace() && definition().hueAdjustable;
       case 'gradient': return inPlace() && definition().settings.includes('gradient');
-      case 'rotation': return inPlace() && definition().background === 'spots' && values().gradient;
       case 'variant': return inPlace() && !!definition().variants;
       case 'joint': return frame().sidebar !== frame().titlebar;
-      case 'weight': return inPlace();
-      case 'translucency': case 'grain': return inPlace() && finish() !== 'flat';
-      case 'texture': return !!entry()?.recipe;
+      case 'weight': return inPlace() || !!recipe();
+      case 'translucency': return (inPlace() || !!recipe()) && finish() !== 'flat';
+      // A copy of a built-in has the built-in's grain. Other files have a texture.
+      case 'grain': return (inPlace() || recipe()?.grain !== undefined) && finish() !== 'flat';
+      case 'texture': return !!recipe() && recipe()!.grain === undefined;
       default: return true;
     }
   };
@@ -824,7 +777,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   }, { name: 'appearanceOffered', equals: (a, b) => a.join() === b.join() });
   const tabControls = (tab: TabName): ControlKey[] => ({
     // Aurora's variants are skies; Turf's are its titlebar's edge.
-    colour: ['hue', ...(definition().fixedHues ? ['variant' as const] : []), 'gradient', 'rotation'],
+    colour: definition().fixedHues ? ['variant' as const] : [],
     frame: ['rail', 'sidebar', 'titlebar', 'joint', 'frameInset', ...(definition().fixedHues ? [] : ['variant' as const])],
     pages: ['finish', 'translucency', 'corners', 'border', 'boardEdgeWidth'],
     details: ['weight', 'bevel', 'texture', 'grain'],
@@ -859,9 +812,48 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const effects = supportedWindowEffects;
   const effect = () => (effects().includes(setting('theme_window_effect') as never) ? setting('theme_window_effect') : 'none');
 
-  /** The colours of a custom theme: its four paints and its background. */
-  const palette = () => (
+  const pickerLabels = () => ({
+    hexLabel: t('prefs.appearance.paint-hex'),
+    shadeLabel: t('prefs.appearance.paint-shade'),
+    hueLabel: t('prefs.appearance.paint-hue'),
+  });
+  /** What each mix makes of the main colour: two of its lights and its accent. */
+  const mixDots = (mix: ThemePalette['mix']) => {
+    const { hue, colour } = palette();
+    const light = (index: 1 | 2) => lightColor(mixHues(hue, mix).lights[index], colour, scheme(), index);
+    return [light(2), light(1), paletteColors({ hue, colour, mix }, scheme()).accent];
+  };
+  /** The colours of a custom theme: the palette, its lights, and its exact colours on request. */
+  const colourControls = () => (
     <>
+      {controls.mainColour()}
+      {controls.colourful()}
+      <Knob label={t('prefs.appearance.goes-with')}>
+        <div data-vesta="appearance-mixes" role="group" aria-label={t('prefs.appearance.goes-with')}>
+          <For each={mixes}>
+            {(mix) => (
+              <button
+                type="button"
+                data-vesta="appearance-mix"
+                aria-pressed={paintBase().palette?.mix === mix ? 'true' : 'false'}
+                disabled={tuneOff()}
+                onClick={() => setPalette({ mix })}
+              >
+                <span aria-hidden="true">
+                  <For each={mixDots(mix)} keyed={false}>{(color) => <i style={{ '--mix-colour': color() }} />}</For>
+                </span>
+                {t(`prefs.appearance.mix-${mix}`)}
+              </button>
+            )}
+          </For>
+        </div>
+      </Knob>
+      <LightsRow recipe={paintBase()} scheme={scheme()} edit={edit} disabled={!canPaint()} />
+      <button type="button" data-vesta="appearance-exact" aria-expanded={exact() ? 'true' : 'false'} onClick={() => setExact((open) => !open)}>
+        {t('prefs.appearance.exact-colours')}
+        <Icon name="icons/controls/chevron-down" size={14} />
+      </button>
+      <Show when={exact()}>
       <div data-vesta="appearance-wells">
         <For each={paints}>
           {(key) => (
@@ -884,24 +876,29 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                 },
               } : {})}
               resetLabel={t('prefs.appearance.paint-reset')}
-              hexLabel={t('prefs.appearance.paint-hex')}
-              shadeLabel={t('prefs.appearance.paint-shade')}
-              hueLabel={t('prefs.appearance.paint-hue')}
+              {...pickerLabels()}
+              placement="top"
+            />
+          )}
+        </For>
+        {/* A background of its own (older themes and copies of built-ins with one). */}
+        <For each={backgroundOf(paintBase(), scheme())?.stops ?? []} keyed={false}>
+          {(stop, index) => (
+            <ColourPicker
+              label={t('prefs.appearance.paint-background', { number: index + 1 })}
+              value={stop()}
+              disabled={!canPaint()}
+              open={openPaint() === index}
+              onOpenChange={(open) => setOpenPaint(open ? index : undefined)}
+              onChange={(hex) => edit((recipe) => paintStop(recipe, index, hex, untrack(scheme)), false)}
+              onCommit={(hex) => edit((recipe) => paintStop(recipe, index, hex, untrack(scheme)))}
+              {...pickerLabels()}
               placement="top"
             />
           )}
         </For>
       </div>
-      <GradientBuilder
-        background={backgroundOf(paintBase(), scheme())}
-        frame={colours().frame}
-        accent={colours().accent}
-        disabled={!canPaint()}
-        onChange={(next, commit) => edit((recipe) => {
-          const painted = next.background === undefined ? recipe : withBackground(recipe, next.background ?? undefined);
-          return next.frame ? withColour(painted, 'frame', next.frame, untrack(scheme)) : painted;
-        }, commit)}
-      />
+      </Show>
     </>
   );
 
@@ -995,7 +992,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
                     {(tab) => (
                       <TabPanel value={tab}>
                         <For each={tabControls(tab)}>{(key) => controls[key]()}</For>
-                        <Show when={tab === 'colour'}>{palette()}</Show>
+                        <Show when={tab === 'colour'}>{colourControls()}</Show>
                       </TabPanel>
                     )}
                   </For>
