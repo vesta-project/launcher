@@ -129,8 +129,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Buttons sit above the row-wide title link. */
-  :where([data-vesta='activity-row-line'], [data-vesta='activity-recent-row']) :where(button:not([data-vesta='activity-row-title'])) {
+  /* Buttons sit above the row-wide title link, including More on a long error. */
+  :where([data-vesta='activity-row-line'], [data-vesta='activity-recent-row'], [data-vesta='activity-row-status']) :where(button:not([data-vesta='activity-row-title'])) {
     position: relative;
     z-index: 1;
   }
