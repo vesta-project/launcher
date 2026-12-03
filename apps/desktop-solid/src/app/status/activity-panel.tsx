@@ -18,6 +18,7 @@ import { findInstance, playInstance } from '../../features/instances/catalog';
 import { EmptyLine } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
 import { locale, t } from '../../localization';
+import { taskFailureMessage } from '../../features/servers/errors';
 import { transitionTo } from '../transition';
 import { ActivityIcon } from './activity-icon';
 import { percentText } from './format';
@@ -43,6 +44,12 @@ function stepText(activity: Activity): string {
   if (activity.step) return activity.step;
   if (activity.totalSteps) return t('activity.step-count', { count: activity.currentStep ?? 0, max: activity.totalSteps });
   return t('activity.working');
+}
+
+/** A task error as the user should read it: its own message when it has one, else as reported. */
+function failureText(error: string): string {
+  const message = taskFailureMessage(error);
+  return message ? t(message) : error;
 }
 
 /** Keep diagnostics on one line until the user asks to read the full message. */
@@ -237,7 +244,7 @@ function FailedRow(props: { activity: Activity; onNavigate: () => void; animateR
       </div>
       <div data-vesta="activity-row-status">
         <Icon name="icons/status/error" size={11} />
-        <ActivityError message={props.activity.error || t('activity.failed')} />
+        <ActivityError message={props.activity.error ? failureText(props.activity.error) : t('activity.failed')} />
       </div>
     </li>
   );

@@ -166,3 +166,16 @@ export function hasExplicitServerErrorPresentation(code: string): boolean {
     || Object.hasOwn(providerFailureMessages, code) || reasonMessage(code) !== null
     || ['content_provider_not_configured', 'content_provider_unavailable'].includes(code);
 }
+
+/**
+ * Tasks report a closed server error as text, like "Conflict (pack_incompatible_runtime)". When
+ * its reason has its own message, that message; otherwise undefined and the text stays as it is.
+ */
+export function taskFailureMessage(error: string): MessageId | undefined {
+  const match = /^([A-Za-z]+) \(([a-z0-9_]+)\)$/.exec(error.trim());
+  if (!match) return undefined;
+  const code = match[1]!.toLowerCase();
+  const reason = match[2]!;
+  if (!Object.hasOwn(errorPresentation, code) || !hasExplicitServerErrorPresentation(reason)) return undefined;
+  return errorMessage({ code, reason } as ServerCommandError);
+}

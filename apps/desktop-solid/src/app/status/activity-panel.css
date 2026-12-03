@@ -179,14 +179,24 @@
     color: var(--vesta-color-warning-text);
   }
 
+  /* The error reads as one line with its icon: icon and text centred and close together. An
+     expanded message wraps, so the icon then stays by its first line. */
   :where([data-vesta='activity-row'][data-state='failed']) :where([data-vesta='activity-row-status']) {
-    align-items: flex-start;
+    align-items: center;
+    column-gap: 5px;
     color: var(--vesta-color-danger-text);
+  }
+
+  :where([data-vesta='activity-row'][data-state='failed']) :where([data-vesta='activity-row-status']):has([data-expanded]) {
+    align-items: flex-start;
   }
 
   :where([data-vesta='activity-row-status']) > :where([data-vesta='icon']) {
     flex: none;
-    margin-block-start: 1px;
+  }
+
+  :where([data-vesta='activity-row-status']:has([data-expanded])) > :where([data-vesta='icon']) {
+    margin-block-start: 2px;
   }
 
   /* Recent: finished work as a short receipt. */
