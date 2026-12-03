@@ -31,6 +31,19 @@ fn io(_: impl std::fmt::Display) -> Error {
 fn conflict(reason: &str) -> Error {
     failure(reason)
 }
+/// The Modrinth project in a CDN download URL (`cdn.modrinth.com/data/<project>/versions/...`).
+fn modrinth_cdn_project(url: &str) -> Option<String> {
+    let url = reqwest::Url::parse(url).ok()?;
+    if url.host_str() != Some("cdn.modrinth.com") {
+        return None;
+    }
+    let mut segments = url.path_segments()?;
+    (segments.next() == Some("data"))
+        .then(|| segments.next())
+        .flatten()
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Runtime {
@@ -621,18 +634,16 @@ impl ServerManager {
                 .map(|entry| match entry {
                     piston_lib::game::modpack::types::ModpackMod::Modrinth {
                         path, urls, ..
-                    } => PackResourceDetails {
-                        path: path.clone(),
-                        platform: urls
-                            .iter()
-                            .any(|url| {
-                                reqwest::Url::parse(url)
-                                    .ok()
-                                    .is_some_and(|url| url.host_str() == Some("cdn.modrinth.com"))
-                            })
-                            .then(|| "modrinth".into()),
-                        project_id: None,
-                    },
+                    } => {
+                        // As for a pack installed from Browse: the project comes from the CDN
+                        // path, so the review can show each resource's name and icon.
+                        let project_id = urls.iter().find_map(|url| modrinth_cdn_project(url));
+                        PackResourceDetails {
+                            path: path.clone(),
+                            platform: project_id.is_some().then(|| "modrinth".into()),
+                            project_id,
+                        }
+                    }
                     piston_lib::game::modpack::types::ModpackMod::CurseForge {
                         project_id,
                         file_id,
@@ -1566,6 +1577,22 @@ impl ServerManager {
 #[cfg(test)]
 mod path_regressions {
     use super::*;
+    #[test]
+    fn modrinth_resources_keep_their_project() {
+        assert_eq!(
+            modrinth_cdn_project("https://cdn.modrinth.com/data/AANobbMI/versions/x/sodium.jar")
+                .as_deref(),
+            Some("AANobbMI")
+        );
+        for url in [
+            "https://example.com/data/AANobbMI/versions/x/sodium.jar",
+            "https://cdn.modrinth.com/other/AANobbMI/sodium.jar",
+            "https://cdn.modrinth.com/data/",
+            "not a url",
+        ] {
+            assert_eq!(modrinth_cdn_project(url), None, "{url}");
+        }
+    }
     #[test]
     fn aged_paths_and_traversal_boundaries() {
         for path in [

@@ -762,4 +762,3 @@ fn with_identity(
     }
     metadata
 }
-
