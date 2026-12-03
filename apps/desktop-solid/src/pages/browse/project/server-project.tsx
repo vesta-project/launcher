@@ -1,6 +1,6 @@
 import type { JSX } from '@solidjs/web';
 import { Button, IconButton } from '@vesta/ui';
-import { createMemo, onSettled, Show } from 'solid-js';
+import { createMemo, createSignal, onCleanup, onSettled, Show } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { Notice } from '../../../components/notice';
 import {
@@ -23,26 +23,39 @@ import type { ProjectData } from './project-data';
 import { openVersion } from './project-versions';
 import { ProjectIcon } from './project-shared';
 
-const copyAddress = (address: string) =>
-  void copyText(address).then(
-    () => setNotice({ tone: 'neutral', text: t('browse.server-address-copied') }),
-    () => undefined,
+/**
+ * The whole address is the copy button, like a server page's header: one click copies it and
+ * the icon turns into a check for a moment.
+ */
+function CopyAddress(props: { address: string }) {
+  const [copied, setCopied] = createSignal(false, { name: 'browse-server:address-copied' });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  const copy = () =>
+    void copyText(props.address).then(
+      () => {
+        setCopied(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => setCopied(false), 1500);
+        setNotice({ tone: 'neutral', text: t('browse.server-address-copied') });
+      },
+      () => undefined,
+    );
+  return (
+    <button type="button" data-vesta="project-server-address" data-copied={copied() ? '' : undefined}
+      aria-label={t('browse.server-copy-address')} data-tip={copied() ? undefined : t('browse.server-copy-address')}
+      onClick={copy}>
+      <code>{props.address}</code>
+      <Icon name={copied() ? 'icons/controls/check' : 'icons/actions/copy'} size={12} />
+    </button>
   );
+}
 
-/** The header's meta line for a listing: address with Copy, live players, what it plays, region. */
+/** The header's meta line for a listing: address (click to copy), live players, what it plays, region. */
 export function ServerMeta(props: { listing: ServerListing }) {
   return (
     <>
-      <span data-vesta="project-server-address">
-        <code data-tip={t('browse.server-address')}>{props.listing.address}</code>
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={t('browse.server-copy-address')}
-          icon={<Icon name="icons/actions/copy" size={12} />}
-          onClick={() => copyAddress(props.listing.address)}
-        />
-      </span>
+      <CopyAddress address={props.listing.address} />
       <ServerPlayers ping={props.listing.ping} hook="project-stat" />
       <ServerContentLabel listing={props.listing} hook="project-stat" />
       <ServerRegion region={props.listing.region} hook="project-stat" />
