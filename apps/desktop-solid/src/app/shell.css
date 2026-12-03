@@ -159,7 +159,8 @@
 
   @container app (max-width: 640px) {
     :where([data-vesta='shell-body'], [data-vesta='shell'] > [data-vesta='titlebar']) {
-      --shell-sheet-inset: min(clamp(0px, var(--vesta-frame-inset, 16px), 32px), 8px);
+      /* Half the theme's gutter, so the frame setting still shows when narrow (16px default -> 8px). */
+      --shell-sheet-inset: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) / 2);
     }
 
     :where([data-vesta='rail']) {

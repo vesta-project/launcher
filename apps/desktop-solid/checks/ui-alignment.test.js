@@ -152,3 +152,15 @@ test('a narrow activity bar shows the progress ring alone, not over the instance
   expect(base).toBeGreaterThan(-1);
   expect(base).toBeLessThan(narrow);
 });
+
+test('a narrow window halves the frame gutter, and toasts follow it clear of the sidebar', () => {
+  // A fixed cap hid the theme's frame setting in narrow windows.
+  const shell = read('src/app/shell.css');
+  expect(shell).toContain('--shell-sheet-inset: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) / 2);');
+  expect(shell).not.toMatch(/--shell-sheet-inset: min\(/);
+  // The toast region lives outside the shell's container, so it follows the window instead.
+  const runtime = read('src/features/settings/theme-runtime.css');
+  const narrow = runtime.slice(runtime.indexOf('@media (max-width: 640px)'));
+  expect(narrow).toContain('var(--vesta-frame-inset, 16px), 32px) / 2');
+  expect(narrow).toContain('max-inline-size: calc(100% - 52px - var(--toast-margin) * 2)');
+});

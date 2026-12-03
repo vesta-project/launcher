@@ -29,7 +29,16 @@
 
   /* Toasts sit inside the page, clear of the frame round it. */
   :where([data-vesta='toast-region']) {
-    --toast-margin: calc(var(--vesta-frame-inset, 16px) + var(--vesta-space-4));
+    --toast-margin: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) + var(--vesta-space-4));
+  }
+
+  /* Narrow windows halve the gutter (shell.css) and slim the sidebar; the region sits outside the
+     shell, so it follows the window. Toasts stay within the page, clear of the sidebar. */
+  @media (max-width: 640px) {
+    :where([data-vesta=toast-region]) {
+      --toast-margin: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) / 2 + var(--vesta-space-3));
+      max-inline-size: calc(100% - 52px - var(--toast-margin) * 2);
+    }
   }
 
   /*
