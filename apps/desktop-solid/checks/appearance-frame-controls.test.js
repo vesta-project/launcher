@@ -11,7 +11,11 @@ test('the frame controls lead with Library only and end with where the bars meet
   // Library only: the bars are switches, and where they meet needs both of them on.
   expect(appearance).toContain("case 'sidebar': case 'titlebar': return frame().library || (shownFrame() === 'custom' && applies('rail'));");
   expect(appearance).toContain("case 'joint': return frame().library ? frame().sidebar !== 0 && frame().titlebar !== 0");
-  expect(appearance).toContain("frame().library ? <BarSwitch name=\"sidebar\" />");
+  // The row picks the switch or the slider itself, so a row that stays on screen follows Library only.
+  for (const bar of ["sidebar", "titlebar"]) {
+    expect(appearance).toContain(`<Show when={frame().library} fallback={<Range name="${bar}"`);
+    expect(appearance).toContain(`<BarSwitch name="${bar}" />`);
+  }
 });
 
 test('a Library only joint is a valid tweak and draws its own gutter', () => {
