@@ -669,6 +669,7 @@ mod tests {
                 icon_url: None,
                 format: "vestapack".into(),
                 resources: vec![],
+                project_id: None,
             };
             crate::modpack::update::begin(&handle, &instance, root.path(), "2").unwrap();
             let task = crate::tasks::installers::modpack::InstallModpackTask::from_server(

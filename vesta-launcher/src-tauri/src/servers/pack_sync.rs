@@ -32,6 +32,11 @@ fn conflict(reason: &str) -> Error {
     failure(reason)
 }
 /// The Modrinth project in a CDN download URL (`cdn.modrinth.com/data/<project>/versions/...`).
+/// The provider project a catalogue release points at.
+fn catalogue_project(archive: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(archive).ok()?;
+    value["content"]["projectId"].as_str().map(str::to_owned)
+}
 fn modrinth_cdn_project(url: &str) -> Option<String> {
     let url = reqwest::Url::parse(url).ok()?;
     if url.host_str() != Some("cdn.modrinth.com") {
@@ -129,6 +134,9 @@ pub struct PackDetails {
     pub icon_url: Option<String>,
     pub format: String,
     pub resources: Vec<PackResourceDetails>,
+    /// The provider project of a catalogue pack (its platform is `format`), so the review can link to it.
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ProviderPackIdentity {
@@ -535,11 +543,15 @@ impl ServerManager {
         static DETAILS_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _details_guard = DETAILS_GATE.lock().await;
         let (release, _) = self.verified_release(connection, None).await?;
-        // Version the cache schema: old summaries contained fabricated zero counts and revision labels.
+        // Version the cache schema: v2 and v3 summaries list Modrinth resources without their
+        // project, so the review showed bare file names and no icons. They are rebuilt.
+        for old in ["metadata-v2", "metadata-v3"] {
+            let _ = std::fs::remove_dir_all(self.root.join("pack-sync").join(old));
+        }
         let cache = self
             .root
             .join("pack-sync")
-            .join("metadata-v3")
+            .join("metadata-v4")
             .join(format!("{}.json", release.sha256));
         if let Ok(Some(mut details)) = read_json::<PackDetails>(&cache) {
             let preview = &mut details.preview;
@@ -553,29 +565,14 @@ impl ServerManager {
                 return Ok(details);
             }
         }
-        // Reuse the previous complete metadata schema; only consent policy changed.
-        let previous = self
-            .root
-            .join("pack-sync/metadata-v2")
-            .join(format!("{}.json", release.sha256));
-        if let Ok(Some(mut details)) = read_json::<PackDetails>(&previous) {
-            if details.preview.server_id == release.server_id
-                && details.preview.fingerprint == release.fingerprint
-                && details.preview.artifact_sha256 == release.sha256
-            {
-                details.preview.connection_id = connection.into();
-                details.preview.revision = release.revision;
-                details.preview.minimum_revision = release.minimum_revision;
-                details.preview.consent_required = release.format != "catalogue";
-                write_json(&cache, &details)?;
-                return Ok(details);
-            }
-        }
         let archive = self
             .client(connection)
             .await?
             .pack_sync_download(&release)
             .await?;
+        let project_id = (release.format == "catalogue")
+            .then(|| catalogue_project(&archive))
+            .flatten();
         let (name, runtime, version, author, description, icon_url, format, resources) = if release
             .format
             == "vestapack"
@@ -712,6 +709,7 @@ impl ServerManager {
             icon_url,
             format,
             resources,
+            project_id,
         };
         write_json(&cache, &details)?;
         Ok(details)
@@ -1738,6 +1736,23 @@ mod path_regressions {
         ] {
             assert_eq!(modrinth_cdn_project(url), None, "{url}");
         }
+    }
+    #[test]
+    fn a_catalogue_review_names_its_project() {
+        let catalogue = br#"{"schemaVersion":1,"content":{"mode":"platform","platform":"modrinth","projectId":"aged","versionId":"v4"}}"#;
+        assert_eq!(catalogue_project(catalogue).as_deref(), Some("aged"));
+        assert_eq!(catalogue_project(b"PK"), None);
+        // Summaries cached before the field existed still read.
+        let details: PackDetails = serde_json::from_value(serde_json::json!({
+            "reviewId": "", "connectionId": "c", "instanceId": null, "serverId": "s",
+            "fingerprint": "f", "revision": "1", "minimumRevision": "1", "artifactSha256": "a",
+            "name": "Aged", "runtime": { "minecraftVersion": "1.21.1", "loader": "fabric", "loaderVersion": "0.16" },
+            "changes": [], "leftOut": [], "executableChanges": [], "consentRequired": false,
+            "version": null, "author": null, "description": null, "iconUrl": null,
+            "format": "modrinth", "resources": []
+        }))
+        .unwrap();
+        assert_eq!(details.project_id, None);
     }
     #[test]
     fn aged_paths_and_traversal_boundaries() {
