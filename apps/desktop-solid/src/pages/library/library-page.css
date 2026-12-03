@@ -10,6 +10,13 @@
  * Knobs: --library-grid-min, --library-grid-gap, --library-grid-padding, --library-folder-hue,
  *        --library-ghost-scale, --library-ghost-tilt (written while carrying)
  */
+
+/* How much of its colour a group tile shows; typed so a hover can fade it. */
+@property --library-folder-tint {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 12%;
+}
 @layer launcher {
   :where([data-vesta='library-background']) {
     min-block-size: 100%;
@@ -140,7 +147,7 @@
   /* ---- Group tile: a 3x3 grid of member art, labelled like an instance card ---- */
   :where([data-vesta='library-folder']) {
     --library-folder-hue: 205;
-    --library-folder-fill: color-mix(in oklab, var(--vesta-color-surface-raised), hsl(var(--library-folder-hue) 45% 50%) 12%);
+    --library-folder-fill: color-mix(in oklab, var(--vesta-color-surface-raised), hsl(var(--library-folder-hue) 45% 50%) var(--library-folder-tint));
 
     position: relative;
     display: block;
@@ -162,18 +169,20 @@
     cursor: default;
     transition:
       box-shadow var(--vesta-duration-normal) var(--vesta-ease-out),
-      transform var(--vesta-duration-normal) var(--vesta-ease-out);
+      transform var(--vesta-duration-normal) var(--vesta-ease-out),
+      --library-folder-tint var(--vesta-duration-normal) var(--vesta-ease-out);
   }
 
-  /* Like an instance card, hover lifts the tile and grows the art in it. */
+  /* Like an instance card, hover lifts the tile. Its colour is its art, so that deepens; the
+     pictures inside stay as they are. */
   @media (hover: hover) and (pointer: fine) {
     :where([data-vesta='library-folder']:not([data-arranging], [data-drop-state]):hover) {
       box-shadow: var(--vesta-shadow-lg);
       transform: translateY(calc(var(--vesta-motion-lift) * -1));
     }
 
-    :where([data-vesta='library-folder']:not([data-arranging]):hover) {
-      --library-folder-grow: 1.5%;
+    :where([data-vesta='library-folder']:not([data-arranging], [data-drop-state]):hover) {
+      --library-folder-tint: 22%;
     }
   }
 
@@ -201,14 +210,12 @@
   /* The grid is the tile's background and fills from the top left. */
   :where([data-vesta='library-folder-preview']) {
     position: absolute;
-    inset: calc(-1 * var(--library-folder-grow, 0%));
+    inset: 0;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: var(--vesta-space-1);
     padding: var(--vesta-space-2);
-    /* Grows by its box like a card's art, so the pictures stay sharp while it moves. */
-    transition: inset var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   :where([data-vesta='library-folder-mini'], [data-vesta='library-folder-extra']) {
@@ -467,9 +474,6 @@
       transform: none;
     }
 
-    :where([data-vesta='library-folder-preview']) {
-      inset: 0;
-    }
   }
 
   html[data-vesta-reduced-motion] :where([data-vesta='library-grid'][data-arranging] > [data-library-item]) > :where([data-vesta='library-card-slot'], [data-vesta='library-folder']),
@@ -486,9 +490,6 @@
     transform: none;
   }
 
-  html[data-vesta-reduced-motion] :where([data-vesta='library-folder-preview']) {
-    inset: 0;
-  }
 
   /* ---- First run: a heading, then one tile per way in, where cards will sit ---- */
   :where([data-vesta='library-empty']) > h2 {
