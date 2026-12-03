@@ -1037,7 +1037,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
             <Show when={authorThemesAvailable}>
               <Show
                 when={custom()}
-                fallback={<IconButton size="sm" variant="outline" disabled={busy()} label={t('prefs.appearance.make-own')} icon={<Icon name="icons/actions/edit" />} onClick={() => void makeOwn()} />}
+                fallback={<IconButton size="sm" variant="outline" disabled={busy()} label={t('prefs.appearance.make-own')} icon={<Icon name="icons/actions/duplicate" />} onClick={() => void makeOwn()} />}
               >
                 <IconButton size="sm" variant="outline" disabled={busy()} label={t('prefs.appearance.rename-theme')} icon={<Icon name="icons/actions/edit" />} onClick={() => startRename(untrack(current))} />
               </Show>
