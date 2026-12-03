@@ -101,7 +101,7 @@ tauri-plugin-fs = "2.5"
 hex = "0.4.3"
 rand = "0.10.1"
 window-vibrancy = "0.7.1"
-zip = "8.2.0"
+zip = "=9.6.1"
 tauri-plugin-devtools = { version = "2.1.0", optional = true }
 
 [features]
