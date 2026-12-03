@@ -202,7 +202,11 @@ pub async fn server_icon(
     connection_id: String,
 ) -> Result<Option<String>> {
     manager
-        .management_read(&app, &connection_id, |c| async move { c.display_icon().await })
+        .management_read(
+            &app,
+            &connection_id,
+            |c| async move { c.display_icon().await },
+        )
         .await
 }
 #[tauri::command]

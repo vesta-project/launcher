@@ -42,7 +42,11 @@ pub async fn server_file_image_preview(
     connection_id: String,
     path: String,
 ) -> Result<String> {
-    manager.files_client(&connection_id).await?.file_image_preview(&path).await
+    manager
+        .files_client(&connection_id)
+        .await?
+        .file_image_preview(&path)
+        .await
 }
 #[tauri::command]
 pub async fn server_file_write_text(

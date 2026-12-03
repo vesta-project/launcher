@@ -111,8 +111,15 @@ dto!(RoleDeleteOutcome {
     version: String,
     id: String
 });
-dto!(ServerEnabled { version: String, enabled: bool, can_manage: bool });
-dto!(ServerEnabledOutcome { version: String, enabled: bool });
+dto!(ServerEnabled {
+    version: String,
+    enabled: bool,
+    can_manage: bool
+});
+dto!(ServerEnabledOutcome {
+    version: String,
+    enabled: bool
+});
 dto!(RoleDraft { name: String, rank: i32, capabilities: Vec<RoleCapability> });
 dto!(RolePatch { name: Option<String>, rank: Option<i32>, capabilities: Option<Vec<RoleCapability>> });
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1113,9 +1120,17 @@ mod access_tests {
             "anonymous":"public", "new_user":"public", "whitelist":"player",
             "whitelist_enabled": true, "password":"player", "sync_whitelist": true
         });
-        assert_eq!(access(document(settings.clone())).unwrap().auto_whitelist_roles, ["*"]);
+        assert_eq!(
+            access(document(settings.clone()))
+                .unwrap()
+                .auto_whitelist_roles,
+            ["*"]
+        );
         settings["auto_whitelist_roles"] = json!(["viewer"]);
-        assert_eq!(access(document(settings)).unwrap().auto_whitelist_roles, ["viewer"]);
+        assert_eq!(
+            access(document(settings)).unwrap().auto_whitelist_roles,
+            ["viewer"]
+        );
     }
 }
 #[cfg(test)]

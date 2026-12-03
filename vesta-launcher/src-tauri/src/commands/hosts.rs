@@ -445,7 +445,10 @@ async fn dispatch(
         Some(purge_body(body.as_ref())?)
     } else if matches!(action, ServerRestore) {
         Some(restore_body(body.as_ref())?)
-    } else if matches!(action, StorageMeasure | UpdateCheck | UpdateApply | UpdateCancel) {
+    } else if matches!(
+        action,
+        StorageMeasure | UpdateCheck | UpdateApply | UpdateCancel
+    ) {
         Some(json!({}))
     } else {
         body

@@ -338,12 +338,20 @@ impl Client {
     /// Read a supported image into memory for the Files preview.
     pub async fn file_image_preview(&self, path: &str) -> Result<String> {
         validate_path(path, false)?;
-        let response = self.file_request(request(
-            Method::GET, route("files/image-preview", &[("path", path)]), None, false,
-        )?).await?;
+        let response = self
+            .file_request(request(
+                Method::GET,
+                route("files/image-preview", &[("path", path)]),
+                None,
+                false,
+            )?)
+            .await?;
         binary_version(&response)?;
         let mime = response.header("content-type")?.to_owned();
-        if !matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp") {
+        if !matches!(
+            mime.as_str(),
+            "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+        ) {
             return Err(unsupported());
         }
         let bytes = response.bytes(8 * CHUNK_BYTES).await?;

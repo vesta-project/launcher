@@ -365,10 +365,7 @@ async fn route(
         "/api/v3/manage/lifecycle/start" => {
             state.starts.fetch_add(1, Ordering::SeqCst);
             if state.busy_start.load(Ordering::SeqCst) {
-                return Ok(error(
-                    StatusCode::CONFLICT,
-                    "server_busy",
-                ));
+                return Ok(error(StatusCode::CONFLICT, "server_busy"));
             }
             state.start_keys.lock().unwrap().push(
                 req.headers()["idempotency-key"]
@@ -710,10 +707,17 @@ async fn transient_overload_retries_reads_but_preserves_job_refusals() {
     agent.state.busy_status.store(3, Ordering::SeqCst);
     assert_eq!(client.status(true).await.unwrap().state, "stopped");
     assert_eq!(agent.state.status_reads.load(Ordering::SeqCst), 4);
-    agent.state.files.busy_properties.store(true, Ordering::SeqCst);
+    agent
+        .state
+        .files
+        .busy_properties
+        .store(true, Ordering::SeqCst);
     assert!(!client.properties_get().await.unwrap().values.is_empty());
     agent.state.busy_start.store(true, Ordering::SeqCst);
-    let error = client.lifecycle("start", None, "busy-no-replay").await.unwrap_err();
+    let error = client
+        .lifecycle("start", None, "busy-no-replay")
+        .await
+        .unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
     assert_eq!(error.reason.as_deref(), Some("server_busy"));
     assert_eq!(agent.state.starts.load(Ordering::SeqCst), 1);

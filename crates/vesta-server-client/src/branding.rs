@@ -41,7 +41,9 @@ impl BrandingPatch {
             .parse::<i64>()
             .ok()
             .filter(|n| *n >= 0 && n.to_string() == expected);
-        if revision.is_none() || (self.name.is_none() && self.description.is_none() && self.icon_source.is_none()) {
+        if revision.is_none()
+            || (self.name.is_none() && self.description.is_none() && self.icon_source.is_none())
+        {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         let mut value = json!({"expected_revision":expected});
@@ -128,7 +130,10 @@ impl Client {
         Ok(Some((STANDARD.encode(bytes), etag)))
     }
     pub async fn icon(&self) -> Result<Option<String>> {
-        Ok(self.icon_read("/api/v3/manage/server/icon").await?.map(|(png, _)| png))
+        Ok(self
+            .icon_read("/api/v3/manage/server/icon")
+            .await?
+            .map(|(png, _)| png))
     }
     /// Prefer a user-supplied game icon, with compatibility for older servers.
     pub async fn display_icon(&self) -> Result<Option<String>> {
@@ -138,7 +143,10 @@ impl Client {
         self.icon().await
     }
     pub async fn game_icon(&self) -> Result<Option<String>> {
-        Ok(self.icon_read("/api/v3/manage/server/game-icon").await?.map(|(png, _)| png))
+        Ok(self
+            .icon_read("/api/v3/manage/server/game-icon")
+            .await?
+            .map(|(png, _)| png))
     }
     pub async fn icon_set(&self, png: &str, intent: &str) -> Result<()> {
         let bytes = decode_icon(png)?;

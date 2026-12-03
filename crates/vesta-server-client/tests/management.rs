@@ -563,10 +563,10 @@ async fn asynchronous_operation_completion_retires_native_list_cache_once() {
 }
 #[path = "support/automation.rs"]
 mod automation_tests;
-#[path = "support/management_extensions.rs"]
-mod management_extensions;
 #[path = "support/host_access.rs"]
 mod host_access_tests;
+#[path = "support/management_extensions.rs"]
+mod management_extensions;
 #[path = "support/presence.rs"]
 mod presence_tests;
 #[derive(Clone, Debug)]
@@ -743,7 +743,10 @@ async fn route(
         }
         let etag = if method == "DELETE" {
             etag.or_else(|| {
-                state.game_icon.as_ref().map(|icon| format!("\"{}\"", leaf_fingerprint(icon)))
+                state
+                    .game_icon
+                    .as_ref()
+                    .map(|icon| format!("\"{}\"", leaf_fingerprint(icon)))
             })
         } else {
             etag

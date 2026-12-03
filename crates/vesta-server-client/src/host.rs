@@ -247,12 +247,12 @@ impl Connection {
                     .get("retry-after")
                     .and_then(|h| h.to_str().ok()),
             );
-            let overload = |body: &Value| response_overload(self.scheduler.as_deref(), status, retry, body);
+            let overload =
+                |body: &Value| response_overload(self.scheduler.as_deref(), status, retry, body);
             let mut bytes = Vec::new();
             while let Some(chunk) = response.body_mut().data().await {
-                let chunk = chunk.map_err(|error| {
-                    overload(&Value::Null).unwrap_or_else(|| network(error))
-                })?;
+                let chunk = chunk
+                    .map_err(|error| overload(&Value::Null).unwrap_or_else(|| network(error)))?;
                 if bytes.len() + chunk.len() > 1024 * 1024 {
                     return Err(overload(&Value::Null).unwrap_or_else(invalid));
                 }
@@ -261,9 +261,8 @@ impl Connection {
             let v: Value = if bytes.is_empty() {
                 Value::Null
             } else {
-                serde_json::from_slice(&bytes).map_err(|_| {
-                    overload(&Value::Null).unwrap_or_else(invalid)
-                })?
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| overload(&Value::Null).unwrap_or_else(invalid))?
             };
             if !(200..300).contains(&status) {
                 if let Some(error) = overload(&v) {

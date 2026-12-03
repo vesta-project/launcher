@@ -401,10 +401,13 @@ fn review_overrides<R: Read + std::io::Seek>(
             }
         }
     }
-    Ok(left_out.into_iter().map(|path| LeftOut {
-        path,
-        reason: "unsupported_override_path".into(),
-    }).collect())
+    Ok(left_out
+        .into_iter()
+        .map(|path| LeftOut {
+            path,
+            reason: "unsupported_override_path".into(),
+        })
+        .collect())
 }
 
 /// Stream one archive member to disk, enforcing the per-file bound and hashing it.
@@ -601,19 +604,34 @@ mod tests {
         fn zip(names: &[&str]) -> zip::ZipArchive<Cursor<Vec<u8>>> {
             let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
             for name in names {
-                out.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                out.start_file(*name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
             }
             zip::ZipArchive::new(out.finish().unwrap()).unwrap()
         }
-        let left_out = review_overrides(&mut zip(&[
-            "overrides/questz/chapters/x.json",
-            "client-overrides/questz/chapters/x.json",
-            "overrides/config/example.json",
-            "overrides/danger.exe",
-        ]), "overrides").unwrap();
+        let left_out = review_overrides(
+            &mut zip(&[
+                "overrides/questz/chapters/x.json",
+                "client-overrides/questz/chapters/x.json",
+                "overrides/config/example.json",
+                "overrides/danger.exe",
+            ]),
+            "overrides",
+        )
+        .unwrap();
         assert!(left_out.is_empty());
-        for name in ["overrides/questz/../x.json", "overrides//x.json", "overrides/C:/x.json"] {
-            assert_eq!(review_overrides(&mut zip(&[name]), "overrides").unwrap_err().reason.as_deref(), Some("pack_unsafe_path"));
+        for name in [
+            "overrides/questz/../x.json",
+            "overrides//x.json",
+            "overrides/C:/x.json",
+        ] {
+            assert_eq!(
+                review_overrides(&mut zip(&[name]), "overrides")
+                    .unwrap_err()
+                    .reason
+                    .as_deref(),
+                Some("pack_unsafe_path")
+            );
         }
     }
     #[test]
@@ -681,7 +699,10 @@ pub(super) async fn details(
             )
             .await;
             if let Ok(metadata) = metadata {
-                return Ok((with_identity(metadata, identity), overrides.into_iter().collect()));
+                return Ok((
+                    with_identity(metadata, identity),
+                    overrides.into_iter().collect(),
+                ));
             }
         }
         download_provider_to(&version.download_url, PROVIDER_ARCHIVE_LIMIT, &source)

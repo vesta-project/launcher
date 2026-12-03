@@ -700,10 +700,17 @@ pub async fn server_auto_whitelist_roles_update(
     intent_id: String,
 ) -> Result<AccessSources> {
     server_access_sources_update(
-        app, manager, connection_id,
-        AccessPatch { auto_whitelist_roles: Some(roles), ..AccessPatch::default() },
-        expected_version, intent_id,
-    ).await
+        app,
+        manager,
+        connection_id,
+        AccessPatch {
+            auto_whitelist_roles: Some(roles),
+            ..AccessPatch::default()
+        },
+        expected_version,
+        intent_id,
+    )
+    .await
 }
 
 #[tauri::command]

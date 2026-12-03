@@ -513,7 +513,9 @@ fn inspect_index_cancellable(
         }
         let name = std::str::from_utf8(entry.name_raw())
             .map_err(|_| "Archive entry name is not UTF-8.")?;
-        let decoded = entry.name().map_err(|_| "Archive entry name is not UTF-8.")?;
+        let decoded = entry
+            .name()
+            .map_err(|_| "Archive entry name is not UTF-8.")?;
         if decoded != name {
             return Err("Archive entry name has an ambiguous encoding.".into());
         }

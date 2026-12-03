@@ -93,7 +93,10 @@ struct Entry {
 }
 
 /// The root manifest listed in the central directory, Modrinth's before CurseForge's.
-fn find_manifest(directory: &[u8], mut member: impl FnMut(&str)) -> Result<Option<(&'static str, Entry)>> {
+fn find_manifest(
+    directory: &[u8],
+    mut member: impl FnMut(&str),
+) -> Result<Option<(&'static str, Entry)>> {
     let mut found: Vec<(&'static str, Entry)> = Vec::new();
     let mut at = 0;
     while at + 46 <= directory.len() && directory[at..at + 4] == [0x50, 0x4b, 0x01, 0x02] {
@@ -239,7 +242,8 @@ pub async fn metadata_and_members_from_url(
             .await?
             .0
     };
-    let (name, entry) = find_manifest(&directory, member)?.ok_or_else(|| anyhow!("manifest_missing"))?;
+    let (name, entry) =
+        find_manifest(&directory, member)?.ok_or_else(|| anyhow!("manifest_missing"))?;
     let bytes = read_entry(url, &entry).await?;
     metadata_from_manifest(name, &bytes)
 }
@@ -277,7 +281,9 @@ mod tests {
             locate_central_directory(&bytes[tail_start..], tail_start as u64).unwrap();
         let directory = &bytes[offset as usize..(offset + size) as usize];
         let mut names = Vec::new();
-        let (name, entry) = find_manifest(directory, |name| names.push(name.to_owned())).unwrap().unwrap();
+        let (name, entry) = find_manifest(directory, |name| names.push(name.to_owned()))
+            .unwrap()
+            .unwrap();
         assert!(names.iter().any(|name| name == "overrides/config/a.toml"));
         assert_eq!(name, "manifest.json");
         let data = entry_data(&bytes[entry.local_header as usize..], &entry).unwrap();
