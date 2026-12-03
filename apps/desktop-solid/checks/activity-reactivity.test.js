@@ -66,7 +66,23 @@ test('reactive store coalesces deltas, preserves terminal transitions and wakes 
     store.advance(60_000);
     expect(store.snapshot().pill.state).toBe('ready');
     expect(store.timerCount()).toBe(0);
-    store.markInstancesPlayed(['7']);
+    store.setActivityRunningInstances(['unrelated']);
+    store.advance(0);
+    expect(store.snapshot().pill.state).toBe('ready');
+    store.setActivityRunningInstances(['7', '8']);
+    store.advance(0);
+    expect(store.snapshot().pill.state).toBe('idle');
+    // The running snapshot can arrive before the install completion.
+    store.receiveActivity({ id: 'recovered', title: 'Recovered', state: 'done', action: 'play', target: { instanceId: '8' } });
+    store.advance(0);
+    expect(store.snapshot().rows.find((row) => row.id === 'recovered')?.played).toBe(true);
+    expect(store.snapshot().pill.state).toBe('idle');
+    // After the instance stops, a later install can wait again.
+    store.setActivityRunningInstances([]);
+    store.receiveActivity({ id: 'later', title: 'Later install', state: 'done', action: 'play', target: { instanceId: '8' } });
+    store.advance(0);
+    expect(store.snapshot().pill.state).toBe('ready');
+    store.dismissActivity('later');
     store.advance(0);
     expect(store.snapshot().pill.state).toBe('idle');
     store.receiveActivity({ id: 'quiet', kind: 'background', title: 'Index', state: 'running' });

@@ -88,12 +88,9 @@ export function retireHostActivities(ids: readonly string[]) {
 }
 /** Ready installs only show while `live` (a reactive catalog lookup) says their instance exists. */
 export function configureActivityTargets(live: TargetLive) { setTargets({ live }); }
-/** Instances that just started playing, from any launch path, stop waiting in the pill. */
-export function markInstancesPlayed(instanceIds: readonly string[]) {
-  if (!instanceIds.length) return;
-  flushActivityProgress();
-  ledger.markPlayed(instanceIds);
-  publish();
+/** Reconcile the Catalog's confirmed running state before publishing activity. */
+export function setActivityRunningInstances(instanceIds: readonly string[]) {
+  if (ledger.setRunningInstances(instanceIds)) publish();
 }
 export function clearFinished() { flushActivityProgress(); ledger.clearFinished(); publish(); }
 /** Used by the simulator to remove only its own terminal history. */

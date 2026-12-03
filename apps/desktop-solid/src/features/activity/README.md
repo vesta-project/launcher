@@ -70,8 +70,11 @@ failures. `clearFinished` explicitly removes all terminal rows, including failur
 Success expires from the pill 2500ms after completion, independently of panel history.
 A finished install with action `'play'` and a target instance is the exception: it stays
 ready (in memory only) until that instance starts running from any launch path
-(`markInstancesPlayed`), the user dismisses it, or the app restarts. It is hidden while
+(`setActivityRunningInstances`), the user dismisses it, or the app restarts. It is hidden while
 its instance is missing (`configureActivityTargets`) and is never evicted from history.
+The status Adapter supplies confirmed running instances. The activity ledger reconciles
+completions in either arrival order, including snapshot recovery. Failed or ignored Play requests
+leave the install ready.
 The pill is an activity bar for things that are happening. Only `pillWorthy` rows
 (foreground, and not a quick kind such as `instance_delete`) run or flash in it as the user's
 own work: installs, updates, downloads, imports, exports, copies and long Host jobs.

@@ -5,9 +5,9 @@ import {
   activities,
   backgroundActivities,
   configureActivityTargets,
-  markInstancesPlayed,
   markSeen,
   pillState,
+  setActivityRunningInstances,
   type Activity,
   type PillState,
 } from '../../features/activity';
@@ -279,14 +279,9 @@ export function StatusPill() {
     return state?.state === 'ready' ? state.activities[0] : undefined;
   };
 
-  // A successful launch from anywhere (pill, panel, card, shortcut) ends the wait; a failed
-  // launch never reaches "running", so the install stays ready.
-  let runningIds: readonly string[] = untrack(playingInstanceIds);
   createEffect(playingInstanceIds, (ids) => {
-    const started = ids.filter((id) => !runningIds.includes(id));
-    runningIds = ids;
     setPlayOrder((order) => nextPlayOrder(order, ids));
-    markInstancesPlayed(started);
+    setActivityRunningInstances(ids);
   });
 
   const fit = (isCollapsed: boolean) => {
