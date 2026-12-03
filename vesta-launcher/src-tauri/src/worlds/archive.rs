@@ -306,7 +306,11 @@ fn inspect_archive_contents(archive_path: &Path) -> Result<(ArchiveInspection, u
     let mut declared_size = 0_u64;
     let mut declared_compressed_size = 0_u64;
     for index in 0..archive.len() {
-        let path = safe_entry_path(archive.name_for_index(index).ok_or("Missing ZIP entry")?)?;
+        let name = archive
+            .name_for_index(index)
+            .ok_or("Missing ZIP entry")?
+            .map_err(|error| error.to_string())?;
+        let path = safe_entry_path(&name)?;
         let is_level = !is_wrapper_noise(&path)
             && path
                 .file_name()
@@ -500,7 +504,8 @@ where
         fs::create_dir(&staged_world).map_err(|error| error.to_string())?;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
-            let entry_path = safe_entry_path(entry.name())?;
+            let name = entry.name().map_err(|error| error.to_string())?;
+            let entry_path = safe_entry_path(&name)?;
             if belongs_to_descendant_candidate(&entry_path, &candidate.root, &all_candidate_roots) {
                 continue;
             }

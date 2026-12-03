@@ -341,7 +341,7 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
 
     for i in 0..archive.len() {
         let file = archive.by_index(i)?;
-        let name = file.name().to_owned();
+        let name = file.name()?;
 
         if name.starts_with(&folder_prefix) && name != folder_prefix {
             let relative_path_str = name.strip_prefix(&folder_prefix).unwrap();
@@ -532,7 +532,8 @@ fn detect_modpack_root_prefix<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
 ) -> Result<String> {
     for i in 0..archive.len() {
-        let name = archive.by_index(i)?.name().to_owned();
+        let file = archive.by_index(i)?;
+        let name = file.name()?;
         if name == "modrinth.index.json" || name.ends_with("/modrinth.index.json") {
             return Ok(name
                 .strip_suffix("modrinth.index.json")
@@ -568,7 +569,7 @@ fn list_folder_entries<R: Read + std::io::Seek>(
 
     for i in 0..archive.len() {
         let file = archive.by_index(i)?;
-        let name = file.name().to_owned();
+        let name = file.name()?;
         if !name.starts_with(&folder_prefix) || name == folder_prefix {
             continue;
         }

@@ -175,7 +175,7 @@ pub fn create_classpath_jar(paths: &[String], temp_dir: &Path) -> Result<PathBuf
     let file = File::create(&jar_path)?;
     let mut zip: zip::ZipWriter<File> = zip::ZipWriter::new(file);
 
-    let options: FileOptions<'_, ExtendedFileOptions> = FileOptions::default()
+    let options: FileOptions<'_, '_, ExtendedFileOptions> = FileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .unix_permissions(0o755);
 

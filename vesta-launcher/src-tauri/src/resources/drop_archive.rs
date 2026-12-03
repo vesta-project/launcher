@@ -476,7 +476,11 @@ fn inspect_index_cancellable(
     for index in 0..archive.len() {
         check_cancel(cancelled)?;
         timing.entries += 1;
-        let path = safe_entry_path(archive.name_for_index(index).ok_or("Missing ZIP entry")?)
+        let name = archive
+            .name_for_index(index)
+            .ok_or("Missing ZIP entry")?
+            .map_err(|_| "Archive entry name is not UTF-8.")?;
+        let path = safe_entry_path(&name)
             .map_err(|_| "Archive contains an unsafe or non-portable path.")?;
         let json = evidence
             && !noise(&path)
@@ -509,7 +513,8 @@ fn inspect_index_cancellable(
         }
         let name = std::str::from_utf8(entry.name_raw())
             .map_err(|_| "Archive entry name is not UTF-8.")?;
-        if entry.name() != name {
+        let decoded = entry.name().map_err(|_| "Archive entry name is not UTF-8.")?;
+        if decoded != name {
             return Err("Archive entry name has an ambiguous encoding.".into());
         }
 
@@ -1383,7 +1388,14 @@ mod tests {
     fn archive_names(path: &Path) -> Vec<String> {
         let mut archive = open_archive(path).unwrap();
         (0..archive.len())
-            .map(|index| archive.by_index(index).unwrap().name().to_string())
+            .map(|index| {
+                archive
+                    .by_index(index)
+                    .unwrap()
+                    .name()
+                    .unwrap()
+                    .into_owned()
+            })
             .collect()
     }
     #[test]

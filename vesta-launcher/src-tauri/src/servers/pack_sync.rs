@@ -780,7 +780,7 @@ impl ServerManager {
             let mut members = HashSet::new();
             for n in 0..zip.len() {
                 let f = zip.by_index(n).map_err(io)?;
-                if !members.insert(f.name().to_lowercase())
+                if !members.insert(f.name().map_err(io)?.to_lowercase())
                     || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
                 {
                     return Err(conflict("pack_unsafe_archive"));
