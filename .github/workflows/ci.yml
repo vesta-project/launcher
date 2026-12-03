@@ -110,6 +110,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-rust-${{ env.RUST_TOOLCHAIN }}-
 
+      - name: Build sandbox sidecar
+        run: cargo build -p vesta-sandbox --bin vesta-sandbox-exec --locked
+
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
