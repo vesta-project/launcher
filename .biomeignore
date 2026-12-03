@@ -2,7 +2,7 @@ dist
 node_modules
 target
 src-tauri/target
-vesta-launcher/dist
+apps/desktop/dist
 build/
 .next/
 .nuxt/

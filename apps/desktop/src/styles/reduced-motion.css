@@ -1,0 +1,92 @@
+/* User accessibility preferences take precedence over normal author-theme rules. */
+@layer preferences {
+  html[data-vesta-theme-swap],
+  html[data-vesta-theme-swap] *,
+  html[data-vesta-theme-swap] *::before,
+  html[data-vesta-theme-swap] *::after {
+    transition-duration: 0s;
+    transition-delay: 0s;
+  }
+  html[data-vesta-theme-swap]::view-transition {
+    pointer-events: none;
+  }
+  html[data-vesta-theme-swap]::view-transition-group(root) {
+    animation: none;
+  }
+  html[data-vesta-theme-swap]:not([data-vesta-reduced-motion])::view-transition-old(root),
+  html[data-vesta-theme-swap]:not([data-vesta-reduced-motion])::view-transition-new(root) {
+    animation: var(--vesta-theme-fade) 160ms ease both;
+    mix-blend-mode: plus-lighter;
+  }
+  html[data-vesta-theme-swap]::view-transition-old(root) {
+    --vesta-theme-fade: vesta-theme-fade-out;
+  }
+  html[data-vesta-theme-swap]::view-transition-new(root) {
+    --vesta-theme-fade: vesta-theme-fade-in;
+  }
+  @keyframes vesta-theme-fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes vesta-theme-fade-in {
+    from { opacity: 0; }
+  }
+  html[data-vesta-reduced-motion] {
+    --vesta-duration-press: 0ms;
+    --vesta-duration-fast: 0ms;
+    --vesta-duration-normal: 140ms;
+    --vesta-duration-slow: 160ms;
+    --vesta-duration-toast: 200ms;
+    --vesta-duration-page: 0ms;
+    --vesta-ease-enter: ease;
+    --vesta-motion-distance: 0px;
+    --vesta-motion-enter-scale: 1;
+    --vesta-motion-press-scale: 1;
+    --vesta-motion-stagger: 0ms;
+    --vesta-motion-lift: 0px;
+  }
+  html[data-vesta-reduced-motion]::view-transition-group(*),
+  html[data-vesta-reduced-motion]::view-transition-old(*),
+  html[data-vesta-reduced-motion]::view-transition-new(*) {
+    animation-duration: 0.01ms;
+    animation-delay: 0ms;
+  }
+  /* Specificity wins over component motion rules in the same layer. Keep animation
+     completion events firing, since presence primitives use them to release content.
+     Transitions are switched off, not shortened: transition-property defaults to all, so a
+     0.01ms duration gave every element a transition, and a theme change started one for
+     every changed colour on the page. Nothing here waits for transitionend. */
+  html[data-vesta-reduced-motion] *,
+  html[data-vesta-reduced-motion] *::before,
+  html[data-vesta-reduced-motion] *::after {
+    animation-duration: 0.01ms;
+    animation-delay: 0ms;
+    animation-iteration-count: 1;
+    transition-duration: 0s;
+    transition-delay: 0s;
+    scroll-behavior: auto;
+  }
+  /* Keep an opacity cue on surfaces that appear or leave. */
+  html[data-vesta-reduced-motion] :is([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'], [data-vesta='dialog'], [data-vesta='dialog-backdrop'])[data-expanded],
+  html[data-vesta-reduced-motion] [data-vesta='toast'][data-opened],
+  html[data-vesta-reduced-motion] [data-vesta='prefs-page'][data-section] {
+    animation-name: vesta-fade-enter;
+    animation-duration: var(--vesta-duration-normal);
+    animation-timing-function: ease;
+  }
+  /* A closing toast can still carry data-opened. */
+  html[data-vesta-reduced-motion] :is([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='tooltip'], [data-vesta='dialog'], [data-vesta='dialog-backdrop'], [data-vesta='toast'])[data-closed] {
+    animation-name: vesta-fade-exit;
+    animation-duration: 100ms;
+    animation-timing-function: ease;
+    animation-fill-mode: forwards;
+  }
+  /* Busy spinners are the only sign that work is still going, so they keep turning, just
+     slowly. Without this the rule above stops every spinner after one frame (Windows turns
+     on reduced motion when "Animation effects" is off). */
+  html[data-vesta-reduced-motion] :is([data-vesta$="spinner"], .install-import-spinner),
+  html[data-vesta-reduced-motion] :is([data-vesta="status-pill"], [data-vesta="titlebar-status-item"])[data-indeterminate]
+    :is([data-vesta="status-pill-ring-value"], [data-vesta="titlebar-update-ring-value"]) {
+    animation-duration: 2.4s;
+    animation-iteration-count: infinite;
+  }
+}

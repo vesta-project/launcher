@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Vesta author theme v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "formatVersion", "name", "colors"],
+  "properties": {
+    "type": { "const": "vesta-theme" },
+    "formatVersion": { "const": 2 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$" },
+    "colors": { "allOf": [{ "$ref": "#/$defs/colors" }, { "required": ["frame", "paper", "ink", "accent"] }] },
+    "modes": { "enum": ["light", "dark", "both"] },
+    "defaultMode": { "enum": ["light", "dark"] },
+    "finish": { "enum": ["glass", "frosted", "flat"] },
+    "contrast": { "const": "clamp" },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "corners": { "enum": ["square", "soft", "round"] },
+        "bevel": { "enum": ["flat", "soft", "classic", "pixel", "none"] },
+        "border": { "$ref": "#/$defs/border" },
+        "focusWidth": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "frameInset": { "type": "number", "minimum": 0, "maximum": 32 },
+        "boardEdgeWidth": { "$ref": "#/$defs/border" },
+        "rail": {
+          "oneOf": [
+            { "enum": ["transparent", "solid", "content"] },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sidebar": { "type": "number", "minimum": 0, "maximum": 100 },
+                "titlebar": { "type": "number", "minimum": 0, "maximum": 100 },
+                "joint": { "enum": ["blend", "clean"] }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "roles": { "$ref": "#/$defs/roles" },
+    "light": { "$ref": "#/$defs/variant" },
+    "dark": { "$ref": "#/$defs/variant" },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ui"],
+      "properties": { "ui": { "enum": ["system", "tahoma"] } }
+    },
+    "background": { "$ref": "#/$defs/background" },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "template": { "enum": ["classic", "brisk", "drift", "spring"] },
+        "speed": { "type": "number", "minimum": 0.75, "maximum": 1.25 },
+        "distance": { "type": "number", "minimum": 0, "maximum": 12 },
+        "enterScale": { "type": "number", "minimum": 0.9, "maximum": 1 },
+        "pressScale": { "type": "number", "minimum": 0.95, "maximum": 1 },
+        "stagger": { "type": "number", "minimum": 0, "maximum": 60 },
+        "lift": { "type": "number", "minimum": 0, "maximum": 3 },
+        "easing": { "enum": ["out", "smooth", "spring"] }
+      }
+    },
+    "translucency": { "description": "How see-through pages are. Left out, the finish decides.", "type": "number", "minimum": 0, "maximum": 100 },
+    "grain": { "description": "Grain on the frame.", "type": "number", "minimum": 0, "maximum": 100 },
+    "weight": { "description": "How heavy text and spacing are.", "enum": ["light", "regular", "heavy"] },
+    "base": {
+      "description": "The built-in this was made from. It keeps its spacing, corners, shadows and frame tint.",
+      "enum": ["vesta", "slate", "mono", "aurora", "haze", "sorbet", "legacy", "turf"]
+    },
+    "palette": {
+      "description": "What the colours were made from: the main colour's hue, how colourful it is and what it goes with. Kept for the Appearance page. The colours themselves are in colors.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hue", "colour", "mix"],
+      "properties": {
+        "hue": { "type": "number", "minimum": 0, "maximum": 360 },
+        "colour": { "type": "number", "minimum": 0, "maximum": 100 },
+        "mix": { "enum": ["own", "close", "warm", "cool", "opposite", "three"] }
+      }
+    },
+    "locks": {
+      "description": "Personal tweaks this theme does not allow, because its look depends on them. The Appearance page hides these controls.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture", "translucency", "grain", "weight"] }
+    },
+    "settings": {
+      "description": "The settings the Appearance page offers under the theme's name, in order. Left out, it offers a frame and corners where the theme sets neither. An empty list offers nothing. Locked ones are left out.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["finish", "corners", "bevel", "border", "frameInset", "boardEdgeWidth", "rail", "texture", "translucency", "grain", "weight"] }
+    },
+    "stylePack": { "enum": ["turf"] },
+    "variant": { "description": "How the style pack is drawn. \"plain\" leaves out Turf's grass.", "enum": ["plain"] },
+    "css": { "type": "string", "minLength": 1, "maxLength": 131072 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["modes"], "properties": { "modes": { "const": "light" } } },
+          { "required": ["light"], "not": { "anyOf": [{ "required": ["dark"] }, { "required": ["modes"] }] } }
+        ]
+      },
+      "then": { "not": { "required": ["dark"] }, "properties": { "defaultMode": { "const": "light" } } }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["modes"], "properties": { "modes": { "const": "dark" } } },
+          { "required": ["dark"], "not": { "anyOf": [{ "required": ["light"] }, { "required": ["modes"] }] } }
+        ]
+      },
+      "then": { "not": { "required": ["light"] }, "properties": { "defaultMode": { "const": "dark" } } }
+    }
+  ],
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
+    "paint": { "anyOf": [{ "$ref": "#/$defs/hex" }, { "const": "transparent" }] },
+    "border": { "type": "number", "minimum": 0, "maximum": 3 },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": { "$ref": "#/$defs/hex" },
+        "paper": { "$ref": "#/$defs/hex" },
+        "ink": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colors": { "$ref": "#/$defs/colors" },
+        "roles": { "$ref": "#/$defs/roles" },
+        "background": { "$ref": "#/$defs/background" }
+      }
+    },
+    "background": {
+      "description": "A background behind the frame: one to three soft lights, or one to three colours in order across the window (one is solid).",
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["lights"], "not": { "anyOf": [{ "required": ["angle"] }, { "required": ["positions"] }] } },
+        { "required": ["stops"] }
+      ],
+      "properties": {
+        "lights": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["color", "x", "y"],
+            "properties": {
+              "color": { "$ref": "#/$defs/hex" },
+              "x": { "type": "number", "minimum": -25, "maximum": 125, "description": "Percent of the window's width." },
+              "y": { "type": "number", "minimum": -25, "maximum": 125, "description": "Percent of the window's height." },
+              "size": { "type": "number", "minimum": 5, "maximum": 100, "description": "How far it reaches, in percent of the window. Default 48." }
+            }
+          }
+        },
+        "positions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "type": "number", "minimum": 0, "maximum": 100 },
+          "description": "Where each stop sits, in percent. Left out, they are spread evenly."
+        },
+        "stops": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/hex" } },
+        "angle": { "type": "number", "minimum": 0, "maximum": 360, "description": "Degrees, like CSS linear-gradient. Default 135." },
+        "harmony": { "enum": ["free", "close", "opposite", "spread"], "description": "Kept from older files. Nothing reads it." }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": { "$ref": "#/$defs/hex" },
+        "frame-ink": { "$ref": "#/$defs/hex" },
+        "frame-pattern": { "enum": ["none", "grain", "tiles"] },
+        "board": { "$ref": "#/$defs/hex" },
+        "board-edge": {
+          "type": "string",
+          "pattern": "^(?:#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|transparent)(?: (?:#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|transparent)){0,3}$"
+        },
+        "sidebar": { "$ref": "#/$defs/hex" },
+        "card": { "$ref": "#/$defs/hex" },
+        "raised": { "$ref": "#/$defs/hex" },
+        "raised-hover": { "$ref": "#/$defs/hex" },
+        "well": { "$ref": "#/$defs/hex" },
+        "track": { "$ref": "#/$defs/hex" },
+        "thumb": { "$ref": "#/$defs/hex" },
+        "selected": { "$ref": "#/$defs/hex" },
+        "selected-ink": { "$ref": "#/$defs/hex" },
+        "selected-border": { "$ref": "#/$defs/paint" },
+        "hover": { "$ref": "#/$defs/hex" },
+        "placeholder": { "$ref": "#/$defs/hex" },
+        "line": { "$ref": "#/$defs/hex" },
+        "line-strong": { "$ref": "#/$defs/hex" },
+        "ink": { "$ref": "#/$defs/hex" },
+        "ink-muted": { "$ref": "#/$defs/hex" },
+        "ink-faint": { "$ref": "#/$defs/hex" },
+        "accent": { "$ref": "#/$defs/hex" },
+        "accent-hover": { "$ref": "#/$defs/hex" },
+        "accent-ink": { "$ref": "#/$defs/hex" },
+        "on-accent": { "$ref": "#/$defs/hex" },
+        "focus": { "$ref": "#/$defs/hex" },
+        "overlay": { "$ref": "#/$defs/hex" },
+        "overlay-ink": { "$ref": "#/$defs/hex" },
+        "raised-ink": { "$ref": "#/$defs/hex" },
+        "well-line": { "$ref": "#/$defs/hex" },
+        "placeholder-ink": { "$ref": "#/$defs/hex" },
+        "progress": { "$ref": "#/$defs/hex" },
+        "rail-marker": { "$ref": "#/$defs/hex" },
+        "badge": { "$ref": "#/$defs/hex" },
+        "badge-ink": { "$ref": "#/$defs/hex" },
+        "console": { "$ref": "#/$defs/hex" },
+        "console-ink": { "$ref": "#/$defs/hex" },
+        "console-error": { "$ref": "#/$defs/hex" },
+        "console-warning": { "$ref": "#/$defs/hex" },
+        "console-info": { "$ref": "#/$defs/hex" },
+        "console-muted": { "$ref": "#/$defs/hex" },
+        "console-selection": { "$ref": "#/$defs/hex" },
+        "shadow": { "$ref": "#/$defs/hex" },
+        "tooltip": { "$ref": "#/$defs/hex" },
+        "danger": { "$ref": "#/$defs/hex" },
+        "warning": { "$ref": "#/$defs/hex" },
+        "success": { "$ref": "#/$defs/hex" },
+        "info": { "$ref": "#/$defs/hex" },
+        "on-danger": { "$ref": "#/$defs/hex" },
+        "on-warning": { "$ref": "#/$defs/hex" },
+        "on-success": { "$ref": "#/$defs/hex" },
+        "on-info": { "$ref": "#/$defs/hex" },
+        "danger-ink": { "$ref": "#/$defs/hex" },
+        "warning-ink": { "$ref": "#/$defs/hex" },
+        "success-ink": { "$ref": "#/$defs/hex" },
+        "info-ink": { "$ref": "#/$defs/hex" },
+        "art-scrim": { "$ref": "#/$defs/hex" },
+        "art-backdrop": { "enum": ["on", "off"] },
+        "titlebar": { "$ref": "#/$defs/paint" },
+        "rail": { "$ref": "#/$defs/paint" },
+        "rail-ink": { "$ref": "#/$defs/hex" },
+        "rail-edge": { "$ref": "#/$defs/paint" }
+      }
+    }
+  }
+}

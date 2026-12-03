@@ -284,5 +284,5 @@ both Modules and pull unused OS code into every build.
 - Domain vocabulary: `CONTEXT.md` (Sandbox Policy, Sandbox Adapter)
 - Prior seams: ADR-0002, ADR-0003
 - Sandbox crate: `crates/vesta-sandbox`
-- Launch adaptation: `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
+- Launch adaptation: `crates/vesta-launcher/src/instance/launch_preparation.rs`
 - Spawn Adapter: `crates/piston-lib/src/game/launcher/process.rs`

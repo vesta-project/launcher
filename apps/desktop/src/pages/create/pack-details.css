@@ -1,0 +1,164 @@
+@layer launcher {
+  :where([data-vesta="install-pack-details"]) {
+    align-self: start;
+    min-inline-size: 0;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-card, var(--vesta-color-surface));
+    overflow: hidden;
+  }
+  :where([data-vesta="install-pack-identity"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-pack-identity"]) > div:last-child {
+    min-inline-size: 0;
+  }
+  :where([data-vesta="install-pack-identity"]) h2 {
+    margin: 0;
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: var(--vesta-leading-tight);
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="install-pack-identity"]) p {
+    margin: var(--vesta-space-1) 0 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="install-pack-art"]) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 56px;
+    block-size: 56px;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-placeholder);
+    color: var(--vesta-color-text);
+    overflow: hidden;
+  }
+  :where([data-vesta="install-pack-art"]) img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+  :where([data-vesta="install-pack-platform"]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-2);
+    padding: 0 var(--vesta-space-4) var(--vesta-space-4);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="install-pack-page"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+  }
+  :where([data-vesta="install-pack-page"]) > :where(:last-child) {
+    color: var(--vesta-color-text-muted);
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-out);
+  }
+  :where([data-vesta="install-pack-page"]:hover) > :where(span) {
+    text-decoration: underline;
+  }
+  :where([data-vesta="install-pack-page"]:hover) > :where(:last-child) {
+    transform: translateX(2px);
+  }
+  :where([data-vesta="install-pack-page"]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+    border-radius: var(--vesta-radius-control);
+  }
+  :where([data-vesta="install-pack-origin"]) {
+    margin-inline-start: auto;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="install-pack-facts"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+    margin: 0;
+    padding: var(--vesta-space-4);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="install-pack-facts"]) > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--vesta-space-3);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="install-pack-facts"]) dt {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+  }
+  :where([data-vesta="install-pack-facts"]) dd {
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="install-pack-description"]) {
+    margin: 0;
+    padding: var(--vesta-space-4);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="install-pack-matching"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0 var(--vesta-space-4) var(--vesta-space-3);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="install-pack-file"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="install-pack-file"]) span {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="install-resource-list"]) { padding: var(--vesta-space-4); border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="install-resource-list"]) ul { list-style: none; padding: 0; margin-block: var(--vesta-space-3); max-block-size: 24rem; overflow: auto; }
+  :where([data-vesta="install-resource-list"]) li { display: flex; align-items: center; gap: var(--vesta-space-2); padding-block: var(--vesta-space-2); }
+  :where([data-vesta="install-resource-list"]) li > :where(a, span) { min-inline-size: 0; overflow-wrap: anywhere; flex: 1; }
+  :where([data-vesta="install-resource-list"]) small { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="install-source-warning"]) { display: flex; align-items: start; gap: var(--vesta-space-2); border-inline-start: var(--vesta-border-width) solid var(--vesta-color-warning-border); padding-inline-start: var(--vesta-space-3); margin: var(--vesta-space-4); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+}
+
+@layer launcher {
+  :where([data-vesta="install-resource-list"]) ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); column-gap: var(--vesta-space-4); }
+}
+
+@layer launcher {
+  /* Server packs list their contents in the main column. Stretch to its full width (a column
+     flex item with align-self: start shrinks to one tile) so the grid gets the Browse layout. */
+  :where([data-vesta="install-pack-details"][data-resources-only]) { border: 0; background: transparent; overflow: visible; align-self: stretch; }
+}

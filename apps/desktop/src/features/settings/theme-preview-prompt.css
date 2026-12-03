@@ -1,0 +1,50 @@
+/* The theme's checked colours (theme-preview-prompt.ts), or a fixed dark palette without them. */
+:host {
+  all: initial !important;
+  box-sizing: border-box !important;
+  position: fixed !important;
+  inset: auto var(--prompt-margin, 32px) var(--prompt-margin, 32px) auto !important;
+  z-index: 2147483647 !important;
+  display: grid !important;
+  gap: 8px !important;
+  inline-size: min(320px, calc(100vw - 32px)) !important;
+  padding: 16px !important;
+  border: 1px solid color-mix(in oklab, var(--prompt-ink, oklch(0.95 0.004 260)) 18%, transparent) !important;
+  border-radius: 12px !important;
+  background: var(--prompt-surface, oklch(0.205 0.007 260)) !important;
+  color: var(--prompt-ink, oklch(0.95 0.004 260)) !important;
+  box-shadow: 0 12px 32px oklch(0 0 0 / 0.45) !important;
+  font: 14px/1.4 'Segoe UI Variable Text', system-ui, sans-serif !important;
+}
+
+span { color: var(--prompt-muted, oklch(0.74 0.01 260)); }
+
+progress {
+  inline-size: 100%;
+  block-size: 6px;
+  accent-color: var(--prompt-accent, oklch(0.72 0.14 250));
+}
+
+div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button {
+  min-block-size: 32px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in oklab, var(--prompt-ink, oklch(0.95 0.004 260)) 18%, transparent);
+  border-radius: 6px;
+  background: var(--prompt-raised, oklch(0.24 0.008 260));
+  color: var(--prompt-raised-ink, oklch(0.95 0.004 260));
+  font: inherit;
+  cursor: default;
+}
+
+button:first-child {
+  background: var(--prompt-accent, oklch(0.45 0.13 250));
+  color: var(--prompt-on-accent, oklch(0.95 0.004 260));
+}
+
+button:focus-visible { outline: 2px solid var(--prompt-ink, oklch(0.72 0.14 250)); outline-offset: 2px; }

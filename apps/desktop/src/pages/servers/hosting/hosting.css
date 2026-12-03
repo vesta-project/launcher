@@ -1,0 +1,209 @@
+/*
+ * World, software and SFTP surfaces. Built on the server settings panels and callouts.
+ * Hooks: [data-vesta=server-hosting-form|hint|review|warnings|job|keys|actions|server-sftp-link|server-sftp-key-add]
+ */
+@layer launcher {
+  :where([data-vesta="server-hosting-form"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); min-inline-size: 0; }
+  :where([data-vesta="server-hosting-hint"]) { margin: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.45; }
+  :where([data-vesta="settings-panel-body"]) > :where([data-vesta="server-hosting-hint"]) { padding-inline: var(--vesta-space-4); padding-block-end: var(--vesta-space-3); }
+
+  :where([data-vesta="server-hosting-review"]) {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--vesta-space-1-5, 6px) var(--vesta-space-4);
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-hosting-review"]) dt { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-hosting-review"]) dd { margin: 0; overflow-wrap: anywhere; }
+
+  :where([data-vesta="server-hosting-warnings"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-1-5, 6px);
+    margin: 0;
+    padding-inline-start: var(--vesta-space-4);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    line-height: 1.45;
+  }
+
+  :where([data-vesta="server-hosting-job"]) { padding: 0 var(--vesta-space-4) var(--vesta-space-3); }
+
+  :where([data-vesta="server-hosting-form"]) :where([data-vesta="setting-row"]) { padding-inline: 0; }
+  :where([data-vesta="server-hosting-actions"]) { display: flex; align-items: center; justify-content: flex-end; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-hosting-actions"]) > :where([data-vesta="field"]) { flex: 1; }
+
+  :where([data-vesta="server-hosting-keys"]) { display: flex; flex-direction: column; margin: 0; padding: 0 var(--vesta-space-4); list-style: none; }
+  :where([data-vesta="server-hosting-keys"]) li + li { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="server-sftp-key-add"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4); }
+  :where([data-vesta="settings-panel-body"]) > :where([data-vesta="server-hosting-actions"]) { padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-3); }
+  :where([data-vesta="server-sftp-link"]) { display: flex; padding: var(--vesta-space-2) var(--vesta-space-3); border: var(--vesta-border-width) solid var(--vesta-color-border); border-radius: var(--vesta-radius-control, 6px); background: var(--vesta-color-surface-sunken, transparent); }
+  :where([data-vesta="server-sftp-link"]) :where([data-vesta="server-copy-value"]) { flex: 1; justify-content: space-between; }
+  :where([data-vesta="server-sftp-link"]) code { overflow-wrap: anywhere; white-space: normal; }
+  :where([data-vesta="server-hosting-keys"]) li {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding-block: var(--vesta-space-1-5, 6px);
+  }
+  :where([data-vesta="server-hosting-key-copy"]) { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-hosting-key-copy"]) code {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+}
+
+/*
+ * Software page: the running software as a hero card, then the inline change flow.
+ * Hooks: [data-vesta=server-software-hero|-hero-main|-hero-copy|-eyebrow|-meta|-java|-previous|
+ *        -restore|-mark|-flow|-field|-versions|-fixed|-actions|-review|-compare|-side]
+ * States: hero/mark: data-software=<id>|original; mark: data-size=sm|lg; side: data-to
+ */
+@layer launcher {
+  /* ---- Hero: what runs now ---- */
+  :where([data-vesta="server-software-hero"]) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background:
+      radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--software-tint) 16%, transparent), transparent 60%),
+      var(--vesta-color-surface-raised);
+  }
+  :where([data-vesta="server-software-hero-main"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-4);
+    padding: var(--vesta-space-4);
+  }
+  :where([data-vesta="server-software-hero-copy"]) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-inline-size: 0; }
+  :where([data-vesta="server-software-eyebrow"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="server-software-hero-copy"]) h2 {
+    margin: 0;
+    font-size: var(--vesta-text-xl, 1.25rem);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: 1.2;
+  }
+  :where([data-vesta="server-software-meta"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--vesta-space-1-5, 6px);
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="server-software-java"]) { display: flex; flex: none; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-software-hero"]) > :where([data-vesta="server-hosting-job"]) { padding: 0 var(--vesta-space-4) var(--vesta-space-3); }
+
+  /* ---- Change flow: fields like the instance Versions tab ---- */
+  :where([data-vesta="server-software-flow"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+  }
+  :where([data-vesta="server-software-field"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); min-inline-size: 0; }
+  :where([data-vesta="server-software-field"]) > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-medium);
+  }
+  :where([data-vesta="server-software-versions"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--vesta-space-4);
+  }
+  :where([data-vesta="server-software-fixed"]) {
+    display: flex;
+    align-items: center;
+    min-block-size: 32px;
+    padding-inline: var(--vesta-space-3);
+    border: var(--vesta-border-width) dashed var(--vesta-color-border);
+    border-radius: var(--vesta-radius-control, 6px);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="server-software-actions"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-software-actions"]) > :where([data-vesta="progress"]) { flex: 1; min-inline-size: 160px; }
+
+  /* ---- Review, in place ---- */
+  :where([data-vesta="server-software-review"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+    padding-block-start: var(--vesta-space-4);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-software-review"]:first-child) { padding-block-start: 0; border-block-start: 0; }
+  :where([data-vesta="server-software-review"]) h4 { margin: 0; font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-software-compare"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-3); color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-software-side"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    min-inline-size: 200px;
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-lg, 10px);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="server-software-side"][data-to]) { border-color: color-mix(in srgb, var(--vesta-color-accent) 50%, var(--vesta-color-border)); }
+  :where([data-vesta="server-software-side"]) > div { display: flex; align-items: center; gap: var(--vesta-space-2); color: var(--vesta-color-text); font-size: var(--vesta-text-sm); }
+}
+
+@layer launcher {
+  :where([data-vesta="server-software-summary"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-software-versions"]) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: start; }
+}
+
+@layer launcher {
+  :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: 0 var(--vesta-space-4) var(--vesta-space-4); }
+  /* Why the pickers are hidden right now, under what runs. */
+  /* Icon, sentence and Stop share one centre line; the button drops below only when it can't fit. */
+  :where([data-vesta="server-software-locked"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    margin: 0;
+    padding: 0 var(--vesta-space-4) var(--vesta-space-4);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+  }
+  :where([data-vesta="server-software-locked"]) > [data-vesta="icon"] { flex: none; margin-inline-end: calc(var(--vesta-space-1) * -1); }
+  :where([data-vesta="server-software-locked"]) > span { flex: 0 1 auto; min-inline-size: 0; }
+  :where([data-vesta="server-software-locked"]) > [data-vesta="button"] { flex: none; }
+}
+
+/* Custom JAR: what the agent reported, and a folder browser limited to .jar files. */
+@layer launcher {
+  :where([data-vesta="server-custom-jar-facts"]) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--vesta-space-1-5) var(--vesta-space-4); margin: 0; font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-custom-jar-facts"]) dt { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-custom-jar-facts"]) dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+  :where([data-vesta="server-jar-picker"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-jar-picker-path"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-1); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-jar-picker-path"]) button { padding: 0 var(--vesta-space-1); border: 0; border-radius: var(--vesta-radius-sm); background: none; color: inherit; font: inherit; cursor: default; }
+  :where([data-vesta="server-jar-picker-path"]) button:hover { background: var(--vesta-color-fill); color: var(--vesta-color-text); }
+  :where([data-vesta="server-jar-picker-list"]) { display: flex; flex-direction: column; max-block-size: 320px; margin: 0; padding: var(--vesta-space-1); overflow-y: auto; border: var(--vesta-border-width) solid var(--vesta-color-border); border-radius: var(--vesta-radius-lg, 10px); list-style: none; }
+  :where([data-vesta="server-jar-picker-row"]) { display: flex; align-items: center; gap: var(--vesta-space-2); inline-size: 100%; min-block-size: 30px; padding: 0 var(--vesta-space-2); border: 0; border-radius: var(--vesta-radius-sm); background: none; color: var(--vesta-color-text); font: inherit; font-size: var(--vesta-text-sm); text-align: start; cursor: default; }
+  :where([data-vesta="server-jar-picker-row"]):hover { background: var(--vesta-color-fill); }
+  :where([data-vesta="server-jar-picker-row"][aria-selected="true"]) { background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent); color: var(--vesta-color-accent-text); }
+  :where([data-vesta="server-jar-picker-row"]) > :where([data-vesta="icon"]) { color: var(--vesta-color-text-muted); }
+}

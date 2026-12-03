@@ -1,0 +1,76 @@
+/* Sign-in presentation belongs to the application; Dialog remains independent.
+ * Public hooks: account-login, account-login-status,
+ * account-login-spinner, account-login-feedback, account-login-error.
+ */
+@layer launcher {
+  .account-login-dialog {
+    --dialog-width: 480px;
+    --dialog-gap: var(--vesta-space-4);
+  }
+  .account-login-dialog :where([data-vesta="dialog-description"]) {
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+  }
+  .account-login-dialog :where([data-vesta="dialog-footer"]) > :first-child {
+    margin-inline-end: auto;
+  }
+  .account-login-dialog :where([data-vesta="dialog-body"]) {
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--vesta-color-border-strong) transparent;
+  }
+  .account-login-dialog :where([data-vesta="welcome-auth-code"]) { animation: none; }
+  :where([data-vesta="account-login-loading"]) {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: var(--vesta-space-4);
+    min-block-size: 126px;
+  }
+  :where([data-vesta="account-login-tiles"]) {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 38px));
+    gap: var(--vesta-space-1-5);
+    inline-size: min(346px, 100%);
+  }
+  :where([data-vesta="account-login"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+  :where([data-vesta="account-login"]) p { margin: 0; }
+  :where([data-vesta="account-login-status"]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="account-login-spinner"]) {
+    flex: none;
+    inline-size: 12px;
+    block-size: 12px;
+    border: calc(var(--vesta-border-width) * 2) solid var(--vesta-color-border-strong);
+    border-block-start-color: var(--vesta-color-accent-text);
+    border-radius: 50%;
+    animation: account-login-spin 1s linear infinite;
+  }
+  :where([data-vesta="account-login-feedback"]) {
+    color: var(--vesta-color-danger-text);
+    font-size: var(--vesta-text-sm);
+    text-align: center;
+  }
+  :where([data-vesta="account-login-error"]) {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vesta-space-2);
+    padding-block: var(--vesta-space-2);
+    color: var(--vesta-color-text);
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="account-login-error"]) > :where([data-vesta="icon"]) { color: var(--vesta-color-danger-text); }
+  @keyframes account-login-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta="account-login-spinner"]) { animation: none; }
+  }
+}

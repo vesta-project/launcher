@@ -121,7 +121,7 @@ flate2 = "1.0"
 tar = "0.4"
 ```
 
-### vesta-launcher (`vesta-launcher/src-tauri/Cargo.toml`)
+### vesta-launcher (`crates/vesta-launcher/Cargo.toml`)
 - Added: `futures = "0.3"`
 
 ## Testing

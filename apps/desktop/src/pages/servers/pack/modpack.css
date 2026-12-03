@@ -1,0 +1,1941 @@
+/*
+ * Server → Modpack: two sidebar entries (Server modpack, Client pack). The server modpack reads like
+ * an instance linked to a modpack (link card, pending, owned content). The custom client pack
+ * has one row of sections like an instance's tabs, and panes that reuse the instance
+ * Resources table and the server Files list.
+ * Hooks: [data-vesta=modpack] -section -tabbar -draft(-dot) -scroll
+ *        -first -choices -choice -card -facts -overview -panel -install -versions -diff
+ *        -server -link-card(-identity -icon -title -name -meta -status -error) -client
+ *        -modes -mode(-icon -copy -title -description -note) -mode-save -offer
+ * States: modpack-section, modpack-first: data-section; modpack-mode: data-selected, data-disabled;
+ *         modpack-install-section: data-change; modpack-link-card: data-phase
+ * Knobs: --modpack-panel-bg
+ */
+@layer launcher {
+  /* The pack UI also renders inside Settings → Software, outside the Modpack page. */
+  :where([data-vesta="software-modpack"], [data-vesta="modpack-first"]) {
+    --modpack-panel-bg: var(--vesta-color-surface-raised);
+  }
+
+  :where([data-vesta="modpack"]) {
+    --modpack-panel-bg: var(--vesta-color-surface-raised);
+
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  :where([data-vesta="server-callout"][data-tone="accent"]) { --tone: var(--vesta-color-accent); }
+
+  /* ---- Section row: one row of client pack sections, unpublished changes at its end ---- */
+  .modpack-tabs {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  :where([data-vesta="modpack-tabbar"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding-inline: calc(var(--instance-gutter) - var(--tab-padding-x, var(--vesta-space-3))) var(--instance-gutter);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--instance-bar-bg);
+  }
+
+  /* The server workspace's sidebar rules reach nested tabs; the sections stay a horizontal row. */
+  .instance-tabs[data-orientation] .modpack-tabs [data-vesta="tab-list"] {
+    flex: 1;
+    inline-size: auto;
+    min-inline-size: 0;
+    gap: var(--vesta-space-1);
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .instance-tabs[data-orientation] .modpack-tabs [data-vesta="tab"] {
+    --tab-height: 40px;
+
+    border-radius: 0;
+  }
+
+  .instance-tabs[data-orientation] .modpack-tabs [data-vesta="tab"][data-selected] {
+    background: transparent;
+  }
+
+  .instance-tabs[data-orientation] .modpack-tabs [data-vesta="tab"][data-selected]::after {
+    inset-inline: var(--tab-padding-x);
+    inset-block: auto -1px;
+    inline-size: auto;
+    block-size: 2px;
+    border-radius: var(--vesta-radius-sm) var(--vesta-radius-sm) 0 0;
+  }
+
+  :where([data-vesta="modpack-draft"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="modpack-draft-dot"]) {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: var(--vesta-color-accent);
+  }
+
+  /* No panel padding: a pane's toolbar continues the tab row's strip with no gap, and
+     scrolling panes bring their own gutter (modpack-scroll). */
+  .modpack-pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  :where([data-vesta="modpack-scroll"]) {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: var(--instance-gutter);
+    scrollbar-width: thin;
+  }
+
+  :where([data-vesta="modpack"]) .modpack-note {
+    margin: var(--vesta-space-2) var(--instance-gutter) 0;
+  }
+
+  :where([data-vesta="modpack"]) :where([data-vesta="server-muted"]) {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  /* ---- First run ---- */
+  :where([data-vesta="modpack-first"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+    max-inline-size: 980px;
+    margin-inline: auto;
+  }
+
+  :where([data-vesta="modpack-first-head"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-first-head"] h2) {
+    margin: 0;
+    font-size: var(--vesta-text-xl);
+    font-weight: var(--vesta-weight-heavy);
+  }
+
+  :where([data-vesta="modpack-first-head"] p) {
+    margin: var(--vesta-space-1) 0 0;
+    color: var(--vesta-color-text-muted);
+  }
+
+
+  :where([data-vesta="modpack-choice-icon"]) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-accent-text);
+  }
+
+  /* ---- Client pack starting points: three compact tiles, each one action ---- */
+  :where([data-vesta="modpack-first"][data-section="client"]) {
+    gap: var(--vesta-space-3);
+    inline-size: 100%;
+    max-inline-size: none;
+    margin-inline: 0;
+  }
+
+  :where([data-vesta="modpack-first"][data-section="client"]) :where([data-vesta="modpack-first-head"] h2) {
+    font-size: var(--vesta-text-lg);
+  }
+
+  :where([data-vesta="modpack-starts"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-start"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+    color: var(--vesta-color-text);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+    transition:
+      border-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  /* The file tile is also where a pack can be dropped. */
+  :where([data-vesta="modpack-start"][data-choice="upload"]) { border-style: dashed; }
+
+  :where([data-vesta="modpack-start"]:not(:disabled)):hover,
+  :where([data-vesta="modpack-start"][data-drop-target="active"]) {
+    border-color: var(--vesta-color-accent-border);
+    background: color-mix(in oklab, var(--vesta-color-fill-hover) 60%, var(--modpack-panel-bg));
+  }
+
+  :where([data-vesta="modpack-start"]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+  }
+
+  :where([data-vesta="modpack-start"]:disabled) { opacity: var(--vesta-opacity-disabled); }
+
+  :where([data-vesta="modpack-start-icon"]) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta="modpack-start-text"]) {
+    display: grid;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-start-text"] strong) {
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-start-text"] span) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ---- Cards (upload result, scratch, sync review) ---- */
+  :where([data-vesta="modpack-card"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+  }
+
+  :where([data-vesta="modpack-card-head"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-card-head"]) > div {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-card-head"] h3) {
+    margin: 0;
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-heavy);
+  }
+
+  :where([data-vesta="modpack-card-head"] img) {
+    border-radius: var(--vesta-radius-md);
+  }
+
+  :where([data-vesta="modpack-eyebrow"]) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    color: var(--vesta-color-accent-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-card-title"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-card-actions"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-facts"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--vesta-space-2);
+    margin: 0;
+  }
+
+  :where([data-vesta="modpack-facts"]) > div {
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="modpack-facts"] dt) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="modpack-facts"] dd) {
+    margin: 2px 0 0;
+    font-weight: var(--vesta-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta="modpack-unresolved"]) {
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-unresolved"] summary) {
+    color: var(--vesta-color-text-muted);
+    cursor: default;
+  }
+
+  :where([data-vesta="modpack-unresolved"] ul),
+  :where([data-vesta="modpack-install-list"]),
+  :where([data-vesta="modpack-diff-group"] ul) {
+    display: grid;
+    gap: 2px;
+    max-block-size: 200px;
+    margin: var(--vesta-space-1) 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-install-list"]) > li {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack"], [data-vesta="modpack-install"]) code {
+    overflow-wrap: anywhere;
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="modpack-pick-list"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* ---- Overview ---- */
+  :where([data-vesta="modpack-overview"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+    align-items: start;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta="modpack-overview"]:not(:has(> [data-vesta="modpack-overview-side"]))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @container pane (max-width: 760px) {
+    :where([data-vesta="modpack-overview"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  :where([data-vesta="modpack-overview-main"], [data-vesta="modpack-overview-side"], [data-vesta="modpack-versions"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta="modpack-panel"]) {
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+  }
+
+  /* Panels read like the settings cards (Card): a plain title, then the body, no divider. */
+  :where([data-vesta="modpack-panel-head"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+    min-block-size: 0;
+    padding: var(--vesta-space-3) var(--vesta-space-4) 0;
+  }
+
+  :where([data-vesta="modpack-panel-head"] h3) {
+    margin: 0;
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-panel-count"]) {
+    margin-inline-start: var(--vesta-space-2);
+    color: var(--vesta-color-text-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Resources a server modpack installed: two columns of icon + name, the rest as "+N more". */
+  :where([data-vesta="modpack-owned"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--vesta-space-1) var(--vesta-space-3);
+    margin: 0;
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    list-style: none;
+  }
+
+  :where([data-vesta="modpack-owned"]) > li {
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-owned-item"]) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    min-block-size: 32px;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where(button[data-vesta="modpack-owned-item"], a[data-vesta="modpack-owned-item"]) {
+    margin-inline: calc(var(--vesta-space-1) * -1);
+    padding: 0 var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    text-align: start;
+    cursor: default;
+  }
+
+  /* Resource tiles read as content; only the "+N more" tile is muted. */
+  :where(button[data-vesta="modpack-owned-item"]:not([data-more]), a[data-vesta="modpack-owned-item"]) { color: var(--vesta-color-text); text-decoration: none; }
+  :where(button[data-vesta="modpack-owned-item"], a[data-vesta="modpack-owned-item"]):hover { background: var(--vesta-color-fill); color: var(--vesta-color-text); }
+  :where(button[data-vesta="modpack-owned-item"], a[data-vesta="modpack-owned-item"]):focus-visible { outline: 2px solid var(--vesta-color-accent); outline-offset: 1px; }
+
+  :where([data-vesta="modpack-owned-item"] img),
+  :where([data-vesta="modpack-owned-placeholder"]) {
+    flex: none;
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: var(--vesta-radius-sm);
+  }
+
+  :where([data-vesta="modpack-owned-item"] img) {
+    object-fit: cover;
+  }
+
+  :where([data-vesta="modpack-owned-placeholder"]) {
+    display: grid;
+    place-items: center;
+    background: var(--vesta-color-fill);
+    box-shadow: 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="modpack-owned-name"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="modpack-panel-actions"]) {
+    display: flex;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-panel-body"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+  }
+
+  :where([data-vesta="modpack-panel-body"]) > button {
+    justify-self: start;
+  }
+
+  :where([data-vesta="modpack-identity"]) {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vesta-space-4);
+  }
+
+  :where([data-vesta="modpack-icon-pick"]) {
+    position: relative;
+    flex: none;
+    padding: 0;
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: none;
+    color: inherit;
+    cursor: default;
+  }
+
+  :where([data-vesta="modpack-icon-pick"] img) {
+    display: block;
+    inline-size: 72px;
+    block-size: 72px;
+    object-fit: cover;
+  }
+
+  :where([data-vesta="modpack-icon-pick"] span) {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 2px;
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 60%, transparent);
+    color: var(--vesta-color-media-text);
+    font-size: 10px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  :where([data-vesta="modpack-icon-pick"]):is(:hover, :focus-visible) span {
+    opacity: 1;
+  }
+
+  :where([data-vesta="modpack-identity-fields"]) {
+    display: grid;
+    flex: 1;
+    gap: var(--vesta-space-3);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-field-row"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-source"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-source-row"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-source-row"] a) {
+    color: inherit;
+    cursor: default;
+  }
+
+  :where([data-vesta="modpack-source-provider"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-source-actions"], [data-vesta="modpack-inline-actions"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-check-line"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-check-line"]) :where([data-vesta="icon"], svg) {
+    color: var(--vesta-color-success);
+  }
+
+  :where([data-vesta="modpack-bullets"]) {
+    display: grid;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    padding-inline-start: var(--vesta-space-4);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-sync-review"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-sync-review"] p) {
+    margin: 0;
+  }
+
+  /* ---- Content suggestions ---- */
+  :where([data-vesta="modpack-suggestions"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    margin: var(--vesta-space-2) var(--instance-gutter) 0;
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-accent) 30%, transparent);
+    border-radius: var(--vesta-radius-md);
+    background: color-mix(in oklab, var(--vesta-color-accent) 8%, transparent);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-suggestions-title"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-suggestions"] ul) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="modpack-suggestions"] li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-suggestions"] li > span) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  /* ---- Files ---- */
+  :where([data-modpack-files]) :where([data-vesta="server-file-list"][data-columns="2"]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+    grid-template-columns: minmax(0, 1fr) 32px;
+  }
+
+  :where([data-modpack-files]) .modpack-root-hint {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin-block-end: var(--vesta-space-2);
+  }
+
+  /* ---- Install review ---- */
+  :where([data-vesta="modpack-install"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-install-runtime"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-5);
+    padding: var(--vesta-space-3);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="modpack-install-runtime"]) > span:not([data-vesta]) {
+    display: grid;
+  }
+
+  :where([data-vesta="modpack-install-runtime"] small) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="modpack-install-section"] h4, [data-vesta="modpack-install-section"] > summary, [data-vesta="modpack-diff-group"] h4) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-conflict"]) {
+    justify-content: space-between;
+    padding: var(--vesta-space-1) 0;
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="modpack-conflict"]) > span {
+    display: grid;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-conflict"] small) {
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="modpack-warnings"]) {
+    display: grid;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--vesta-color-warning-text, var(--vesta-color-text-muted));
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-warnings"] li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+  }
+
+  :where([data-vesta="modpack-install-done"]) {
+    display: grid;
+    justify-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-4);
+    text-align: center;
+  }
+
+  :where([data-vesta="modpack-install-done"] h4) {
+    margin: 0;
+    font-size: var(--vesta-text-lg);
+  }
+
+  :where([data-vesta="modpack-install-done"] p) {
+    margin: 0;
+  }
+
+  :where([data-vesta="modpack-done-mark"]) {
+    display: grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--vesta-color-success) 20%, transparent);
+    color: var(--vesta-color-success);
+  }
+
+  :where([data-vesta="modpack-install-loading"], [data-vesta="modpack-pick"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+
+  /* ---- Versions ---- */
+  :where([data-vesta="modpack-diff"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-diff-group"]) {
+    --tone: var(--vesta-color-text-muted);
+
+    padding-inline-start: var(--vesta-space-3);
+    border-inline-start: 3px solid var(--tone);
+  }
+
+  :where([data-vesta="modpack-diff-group"][data-tone="success"]) { --tone: var(--vesta-color-success); }
+  :where([data-vesta="modpack-diff-group"][data-tone="accent"]) { --tone: var(--vesta-color-accent); }
+  :where([data-vesta="modpack-diff-group"][data-tone="danger"]) { --tone: var(--vesta-color-danger); }
+
+  :where([data-vesta="modpack-publish-mode"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-version-list"]) {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="modpack-version"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-2) 0;
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="modpack-version"][data-active]) {
+    margin-inline: calc(var(--vesta-space-2) * -1);
+    padding-inline: var(--vesta-space-2);
+    border-radius: var(--vesta-radius-md);
+    background: color-mix(in oklab, var(--vesta-color-success) 8%, transparent);
+  }
+
+  :where([data-vesta="modpack-version-copy"]) {
+    display: grid;
+    flex: 1;
+    min-inline-size: 160px;
+  }
+
+  :where([data-vesta="modpack-switch"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  /* ---- Sections: the sidebar entry picks one; it fills the pane ---- */
+  :where([data-vesta="modpack-section"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* ---- Server modpack ---- */
+  :where([data-vesta="modpack-server"], [data-vesta="modpack-client"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+    max-inline-size: 1100px;
+  }
+
+  /* The server's modpack is optional: unlinked, it is one card like the settings around it,
+     with its two ways in at the end of the title row. The whole card takes a dropped pack. */
+  :where([data-vesta="modpack-first"][data-section="server"]) {
+    gap: var(--vesta-space-3);
+    max-inline-size: none;
+    margin-inline: 0;
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+    transition: border-color var(--vesta-duration-fast, 120ms) var(--vesta-ease-standard, ease);
+  }
+
+  :where([data-vesta="modpack-first"][data-section="server"][data-drop-target="active"]) {
+    border-color: var(--vesta-color-accent-border, var(--vesta-color-accent));
+    background: color-mix(in oklab, var(--vesta-color-accent) 8%, var(--modpack-panel-bg));
+  }
+
+  :where([data-vesta="modpack-first"][data-section="server"]) :where([data-vesta="modpack-first-head"]) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  :where([data-vesta="modpack-first"][data-section="server"]) :where([data-vesta="modpack-first-head"] > div) {
+    flex: 1 1 240px;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-first"][data-section="server"]) :where([data-vesta="modpack-first-head"] h2) {
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-first"][data-section="server"]) :where([data-vesta="modpack-first-head"] p) {
+    margin-block-start: 2px;
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="modpack-first-actions"]) {
+    display: flex;
+    flex: none;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-link-card"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+  }
+
+  :where([data-vesta="modpack-link-identity"]) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    min-inline-size: 240px;
+    border-radius: var(--vesta-radius-sm);
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+  }
+
+  :where([data-vesta="modpack-link-identity"][href]):hover strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  :where([data-vesta="modpack-link-identity"]):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-space-1);
+  }
+
+  :where([data-vesta="modpack-link-icon"]) {
+    flex: none;
+    inline-size: 56px;
+    block-size: 56px;
+    border-radius: var(--vesta-radius-lg);
+    object-fit: cover;
+    box-shadow: inset 0 0 0 var(--vesta-border-width) var(--vesta-color-border);
+  }
+
+  :where([data-vesta="modpack-link-title"]) {
+    display: grid;
+    gap: 3px;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-link-name"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-link-name"] strong) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-heavy);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="modpack-link-meta"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--vesta-space-1-5, 6px);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta="modpack-link-status"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-1);
+  }
+
+  :where([data-vesta="modpack-link-checking"]) {
+    inline-size: 160px;
+  }
+
+  :where([data-vesta="modpack-link-error"]) {
+    flex-basis: 100%;
+  }
+
+  /* Source tags carry the platform's colour (same scheme as instance pack links). */
+  :where([data-vesta="modpack"]) :where([data-vesta="source-tag"]) {
+    --source-hue: 250;
+
+    flex: none;
+    padding: 0 6px;
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-accent) 18%, transparent);
+    color: var(--vesta-color-accent-text);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: 18px;
+  }
+
+  :where([data-vesta="modpack"]) :where([data-vesta="source-tag"][data-source="modrinth"]) { --source-hue: 155; }
+  :where([data-vesta="modpack"]) :where([data-vesta="source-tag"][data-source="curseforge"]) { --source-hue: 45; }
+  :where([data-vesta="modpack"]) :where([data-vesta="source-tag"][data-source="upload"], [data-vesta="source-tag"][data-source="vesta"]) { --source-hue: 250; }
+
+  :where([data-vesta-scheme="light"]) :where([data-vesta="modpack"]) :where([data-vesta="source-tag"]) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta="modpack"]) :where([data-vesta="pack-current"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    padding-inline: var(--vesta-space-2);
+    color: var(--vesta-color-success-text);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-pending-copy"]) {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+  }
+
+  /* ---- Client pack mode ---- */
+  :where([data-vesta="modpack-modes"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-mode"]) {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface);
+    cursor: default;
+    transition: border-color var(--vesta-duration-fast, 120ms) var(--vesta-ease-standard, ease);
+  }
+
+  :where([data-vesta="modpack-mode"]):hover:not([data-disabled]) {
+    border-color: var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta="modpack-mode"][data-selected]) {
+    border-color: var(--vesta-color-accent);
+    background: color-mix(in oklab, var(--vesta-color-accent) 8%, var(--vesta-color-surface));
+  }
+
+  :where([data-vesta="modpack-mode"][data-disabled]) {
+    opacity: 0.62;
+  }
+
+  :where([data-vesta="modpack-mode"]):has(input:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+  }
+
+  :where([data-vesta="modpack-mode"] input) {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :where([data-vesta="modpack-mode-icon"]) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="modpack-mode"][data-selected]) :where([data-vesta="modpack-mode-icon"]) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta="modpack-mode-copy"]) {
+    display: grid;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="modpack-mode-title"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-mode-description"], [data-vesta="modpack-mode-note"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    line-height: 1.45;
+  }
+
+  :where([data-vesta="modpack-mode-note"]) {
+    color: var(--vesta-color-text-subtle, var(--vesta-color-text-muted));
+  }
+
+  :where([data-vesta="modpack-mode-save"]), :where([data-vesta="modpack-offer"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-2) var(--vesta-space-2) var(--vesta-space-3);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="modpack-mode-save"]) > span:first-child {
+    flex: 1;
+  }
+
+  :where([data-vesta="modpack-offer"]) {
+    inline-size: 100%;
+    margin-block-start: var(--vesta-space-2);
+    text-align: start;
+  }
+
+  :where([data-vesta="modpack-offer-copy"]) {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+  }
+
+  :where([data-vesta="modpack-offer-copy"]) > span {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* ---- Link review groups ---- */
+  :where([data-vesta="modpack-install-section"][data-change="success"] h4, [data-vesta="modpack-install-section"][data-change="success"] > summary) { color: var(--vesta-color-success-text); }
+  :where([data-vesta="modpack-install-section"][data-change="accent"] h4, [data-vesta="modpack-install-section"][data-change="accent"] > summary) { color: var(--vesta-color-accent-text); }
+  :where([data-vesta="modpack-install-section"][data-change="danger"] h4, [data-vesta="modpack-install-section"][data-change="danger"] > summary) { color: var(--vesta-color-danger-text, var(--vesta-color-danger)); }
+}
+
+@layer vesta.components {
+  :where([data-vesta="modpack-install-section"] > summary) {
+    display: list-item;
+    cursor: default;
+    padding-block: var(--vesta-space-1);
+  }
+}
+
+/* ---- Install / link / update review ----
+ * Hooks: [data-vesta=pack-review] -title -name -summary -version(-static -meta) -switch -changes
+ *        -counts -count -unchanged -conflicts -notes -note -loading
+ * States: pack-review-title: data-summary; pack-review-switch: data-acknowledged; pack-review-count: data-kind, aria-expanded
+ */
+@layer launcher {
+  /* Set on the title too: the inline install panel has no dialog class to carry it. */
+  :where(.pack-review-dialog, [data-vesta="pack-review-title"]) {
+    --pack-review-art: 40px;
+  }
+
+  /* The panel head's small-caps label style is for section names, not the pack title. */
+  :where([data-vesta="modpack-panel-head"] h3:has(> [data-vesta="pack-review-title"])) {
+    flex: 1;
+    min-inline-size: 0;
+    padding-block: var(--vesta-space-3);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-md);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  /* Art on the left; name + source tag over the summary beside it. The close button keeps the
+     header's right edge, so nothing sits under it. */
+  :where([data-vesta="pack-review-title"]) {
+    display: grid;
+    grid-template-columns: var(--pack-review-art) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--vesta-space-3);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="pack-review-title"]) > img {
+    grid-row: span 2;
+    max-inline-size: none;
+    inline-size: var(--pack-review-art);
+    block-size: var(--pack-review-art);
+    border-radius: var(--vesta-radius-md);
+    object-fit: cover;
+  }
+
+  :where([data-vesta="pack-review-title"]:not([data-summary])) > img {
+    grid-row: auto;
+  }
+
+  :where([data-vesta="pack-review-name"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="pack-review-name"]) > span:not([data-vesta]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="pack-review-name"]) > [data-vesta="source-tag"] {
+    flex: none;
+  }
+
+  /* Muted relative to the title, so it reads on any title bar a theme draws. */
+  :where([data-vesta="pack-review-summary"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: color-mix(in oklab, currentColor 72%, transparent);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-regular, 400);
+    line-height: var(--vesta-leading-tight);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Read as the description; shown in the title. */
+  :where(.pack-review-dialog [data-vesta="dialog-description"]) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="pack-review"]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="pack-review-version"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg, var(--vesta-color-surface-raised));
+  }
+
+  :where([data-vesta="pack-review-version"]) > [data-vesta="field"] {
+    flex: none;
+    min-inline-size: 180px;
+  }
+
+  :where([data-vesta="pack-review-version-static"]) {
+    display: grid;
+  }
+
+  :where([data-vesta="pack-review-version-static"] small) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="pack-review-version-meta"]) {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-1) var(--vesta-space-3);
+    min-inline-size: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta="pack-review-version-meta"] > span) { display: grid; gap: var(--vesta-space-1); margin-inline-end: var(--vesta-space-3); }
+  :where([data-vesta="pack-review-version-meta"] small) { font-size: var(--vesta-text-xs); }
+  :where([data-vesta="pack-review-version-meta"] strong) { color: var(--vesta-color-text); font-weight: var(--vesta-weight-medium); }
+
+  :where([data-vesta="pack-review-switch"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-warning) 45%, transparent);
+    border-radius: var(--vesta-radius-container);
+    background: color-mix(in oklab, var(--vesta-color-warning) 10%, transparent);
+  }
+
+  :where([data-vesta="pack-review-switch"][data-acknowledged]) {
+    border-color: var(--vesta-color-border);
+    background: transparent;
+  }
+
+  :where([data-vesta="pack-review-switch"] p) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="pack-review-switch"] p) > svg {
+    color: var(--vesta-color-warning);
+  }
+
+  :where([data-vesta="pack-review-switch"] small) {
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="pack-review-changes"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="pack-review-counts"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="pack-review-count"]) {
+    --tone: var(--vesta-color-text-muted);
+
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 26px;
+    padding: 0 var(--vesta-space-2);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-full);;
+    background: transparent;
+    color: var(--vesta-color-text);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    cursor: default;
+  }
+
+  :where([data-vesta="pack-review-count"]) > svg:first-child { color: var(--tone); }
+  :where([data-vesta="pack-review-count"]) > svg:last-child { color: var(--vesta-color-text-muted); transition: rotate 120ms ease; }
+  :where([data-vesta="pack-review-count"][aria-expanded="true"]) { border-color: var(--tone); background: color-mix(in oklab, var(--tone) 10%, transparent); }
+  :where([data-vesta="pack-review-count"][aria-expanded="true"]) > svg:last-child { rotate: 180deg; }
+  :where([data-vesta="pack-review-count"]):hover { background: var(--vesta-color-fill); }
+  :where([data-vesta="pack-review-count"]):focus-visible { outline: 2px solid var(--vesta-color-accent); outline-offset: 1px; }
+  :where([data-vesta="pack-review-count"][data-kind="added"]) { --tone: var(--vesta-color-success); }
+  :where([data-vesta="pack-review-count"][data-kind="updated"]) { --tone: var(--vesta-color-accent); }
+  :where([data-vesta="pack-review-count"][data-kind="removed"]) { --tone: var(--vesta-color-danger); }
+
+  :where([data-vesta="pack-review-unchanged"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="pack-review-changes"] [data-vesta="modpack-install-list"]) {
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="pack-review-conflicts"]) {
+    display: grid;
+    gap: var(--vesta-space-1);
+  }
+
+  :where([data-vesta="pack-review-conflicts"] h4) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    color: var(--vesta-color-warning-text, var(--vesta-color-text));
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="pack-review-conflicts"] ul) {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="pack-review-conflicts"] li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="pack-review"] code) {
+    overflow-wrap: anywhere;
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="pack-review-notes"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="pack-review-notes"] ul) {
+    margin: var(--vesta-space-1) 0 0;
+    padding-inline-start: var(--vesta-space-4);
+  }
+
+  :where([data-vesta="pack-review-loading"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    padding-block: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="pack-review-note"]) {
+    flex: 1;
+    align-self: center;
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+
+/* ---- Play on this server: one row on Overview and Client pack ----
+ * Hooks: [data-vesta=server-play] -copy -actions
+ */
+@layer launcher {
+  :where([data-vesta="server-play"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+
+  :where([data-vesta="server-play"]) > img {
+    flex: none;
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: var(--vesta-radius-md);
+    object-fit: cover;
+  }
+
+  :where([data-vesta="server-play-copy"]) {
+    display: flex;
+    flex: 1 1 160px;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="server-play-copy"]) > h2 {
+    margin: 0;
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="server-play-copy"]) > p {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="server-play-actions"]) {
+    display: flex;
+    flex: none;
+    gap: var(--vesta-space-2);
+    margin-inline-start: auto;
+  }
+}
+
+/*
+ * Install job: one panel for a modpack install wherever it is opened from, plus the shared live
+ * progress line (also used by the review while preparing) and a one-line banner elsewhere.
+ * Hooks: [data-vesta=pack-job] -head -heading -sub -mark -steps -step-mark -progress(-line)
+ *        -stage -counter -elapsed -hint -help -actions -spacer -inline-actions -banner(-stage)
+ * States: pack-job: data-phase; steps li: data-state (done current upcoming failed);
+ *         pack-job-mark: data-tone
+ */
+@layer launcher {
+  :where([data-vesta="pack-job"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+    padding: var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--modpack-panel-bg);
+  }
+
+  :where([data-vesta="pack-job-head"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="pack-job-head"] img) {
+    flex: none;
+    border-radius: var(--vesta-radius-control);
+    object-fit: cover;
+  }
+
+  :where([data-vesta="pack-job-heading"]) {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+    gap: 2px;
+  }
+
+  :where([data-vesta="pack-job-heading"] h3) {
+    margin: 0;
+    min-inline-size: 0;
+    overflow: clip visible;
+    font-size: var(--vesta-text-md);
+    font-weight: var(--vesta-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="pack-job-sub"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="pack-job-mark"]) {
+    --tone: var(--vesta-color-danger);
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--tone) 18%, transparent);
+    color: var(--tone);
+  }
+  :where([data-vesta="pack-job-mark"][data-tone="success"]) { --tone: var(--vesta-color-success); }
+  :where([data-vesta="pack-job-mark"][data-tone="warning"]) { --tone: var(--vesta-color-warning); }
+
+  /* Steps read left to right like a short journey, wrapping on narrow panes. */
+  :where([data-vesta="pack-job-steps"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-2) var(--vesta-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="pack-job-steps"] li) {
+    --step: var(--vesta-color-border-strong);
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-job-steps"] li[data-state="done"]) { --step: var(--vesta-color-success); color: var(--vesta-color-text-muted); }
+  :where([data-vesta="pack-job-steps"] li[data-state="current"]) { --step: var(--vesta-color-accent); color: var(--vesta-color-text); font-weight: var(--vesta-weight-medium); }
+  :where([data-vesta="pack-job-steps"] li[data-state="failed"]) { --step: var(--vesta-color-danger); color: var(--vesta-color-danger-text); }
+
+  :where([data-vesta="pack-job-step-mark"]) {
+    display: grid;
+    place-items: center;
+    inline-size: 18px;
+    block-size: 18px;
+    border: 2px solid var(--step);
+    border-radius: 50%;
+    color: var(--vesta-color-surface);
+  }
+  :where([data-vesta="pack-job-steps"] li:is([data-state="done"], [data-state="failed"]) [data-vesta="pack-job-step-mark"]) { background: var(--step); }
+  :where([data-vesta="pack-job-steps"] li[data-state="current"] [data-vesta="pack-job-step-mark"]) {
+    background: color-mix(in oklab, var(--step) 25%, transparent);
+    animation: pack-job-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes pack-job-pulse {
+    50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--vesta-color-accent) 20%, transparent); }
+  }
+
+  :where([data-vesta="pack-job-progress"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="pack-job-progress-line"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--vesta-space-2);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="pack-job-stage"]) { color: var(--vesta-color-text); }
+  :where([data-vesta="pack-job-counter"], [data-vesta="pack-job-elapsed"]) {
+    color: var(--vesta-color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta="pack-job-spacer"]) { flex: 1; }
+
+  :where([data-vesta="pack-job-hint"], [data-vesta="pack-job-help"]) {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-job-help"]) { color: var(--vesta-color-text); }
+
+  :where([data-vesta="pack-job-actions"], [data-vesta="pack-job-inline-actions"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+  :where([data-vesta="pack-job-inline-actions"]) { justify-content: flex-end; }
+
+}
+
+/*
+ * Settings → Software with the server's modpack: the modpack panels sit in the settings column,
+ * which already scrolls and pads, so their own scroll wrapper is flattened here.
+ * Hooks: [data-vesta=software-modpack]; States: data-linked
+ */
+@layer launcher {
+  :where([data-vesta="software-modpack"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+    min-inline-size: 0;
+  }
+  :where([data-vesta="software-modpack"] [data-vesta="modpack-scroll"]) {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+  }
+}
+
+/* Client pack overview: the pack on the left, what players are offered on the right. */
+@layer launcher {
+  :where([data-vesta="modpack-overview"][data-wide]) {
+    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+    max-inline-size: var(--content-wide-max-width, 1160px);
+  }
+  :where([data-vesta="modpack-overview-side"] [data-vesta="modpack-modes"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The section row's end: unpublished changes, then "Use a modpack". */
+  :where([data-vesta="modpack-tabbar"] > [data-vesta="button"]) {
+    flex: none;
+  }
+}
+@layer launcher {
+  @container pane (max-width: 760px) {
+    :where([data-vesta="modpack-overview"][data-wide]) { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+/*
+ * Versions as a git history. One lane carries the published revisions, newest first; the draft
+ * sits in a second lane and curves into the revision it is based on. Nodes: live = filled
+ * accent, required = warning ring, older than the minimum = faded and dashed.
+ */
+@layer launcher {
+  :where([data-vesta="pack-graph"]) {
+    --graph-line: var(--vesta-color-border-strong, var(--vesta-color-border));
+    --graph-lane: 12px;
+    --graph-fork: 28px;
+    --graph-node: 12px;
+    --graph-node-top: 9px;
+
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="pack-commit"]) {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    column-gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="pack-graph-lane"]) {
+    position: relative;
+  }
+
+  /* The main line, from the row above to the row below. */
+  :where([data-vesta="pack-graph-lane"])::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--graph-lane) - 1px);
+    inline-size: 2px;
+    background: var(--graph-line);
+    content: "";
+  }
+
+  :where([data-vesta="pack-graph"] > [data-vesta="pack-commit"]:first-child) > :where([data-vesta="pack-graph-lane"])::before {
+    inset-block-start: calc(var(--graph-node-top) + var(--graph-node) / 2);
+  }
+
+  :where([data-vesta="pack-graph"] > [data-vesta="pack-commit"]:last-child) > :where([data-vesta="pack-graph-lane"])::before {
+    inset-block-end: auto;
+    block-size: calc(var(--graph-node-top) + var(--graph-node) / 2);
+  }
+
+  :where([data-vesta="pack-graph"] > [data-vesta="pack-commit"]:only-child) > :where([data-vesta="pack-graph-lane"])::before,
+  :where([data-vesta="pack-commit"][data-kind="draft"], [data-vesta="pack-commit"][data-kind="empty"]) > :where([data-vesta="pack-graph-lane"])::before {
+    display: none;
+  }
+
+  :where([data-vesta="pack-graph-node"]) {
+    position: absolute;
+    inset-block-start: var(--graph-node-top);
+    inset-inline-start: calc(var(--graph-lane) - var(--graph-node) / 2);
+    box-sizing: border-box;
+    inline-size: var(--graph-node);
+    block-size: var(--graph-node);
+    border: 2px solid var(--graph-line);
+    border-radius: 50%;
+    background: var(--modpack-panel-bg, var(--vesta-color-surface-raised));
+  }
+
+  :where([data-vesta="pack-commit"][data-live]) :where([data-vesta="pack-graph-node"]) {
+    border-color: var(--vesta-color-accent);
+    background: var(--vesta-color-accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--vesta-color-accent) 25%, transparent);
+  }
+
+  :where([data-vesta="pack-commit"][data-required]:not([data-live])) :where([data-vesta="pack-graph-node"]) {
+    border-color: var(--vesta-color-warning, var(--graph-line));
+  }
+
+
+  :where([data-vesta="pack-commit"][data-expired]) > :where([data-vesta="pack-commit-body"]) {
+    opacity: 0.6;
+  }
+
+  /* The draft: its own lane, an accent ring while it holds unpublished changes. */
+  :where([data-vesta="pack-commit"][data-kind="draft"]) :where([data-vesta="pack-graph-node"]) {
+    inset-inline-start: calc(var(--graph-fork) - var(--graph-node) / 2);
+  }
+
+  :where([data-vesta="pack-commit"][data-kind="draft"][data-state="pending"]) :where([data-vesta="pack-graph-node"]) {
+    border-color: var(--vesta-color-accent);
+  }
+
+  :where([data-vesta="pack-commit"][data-kind="draft"]:not(:has(> [data-fork]))) :where([data-vesta="pack-graph-node"]) {
+    inset-inline-start: calc(var(--graph-lane) - var(--graph-node) / 2);
+  }
+
+  /* Its branch: down from the draft, curving into the main line above the revision it is based on. */
+  :where([data-vesta="pack-graph-lane"][data-fork])::after {
+    position: absolute;
+    inset-block: calc(var(--graph-node-top) + var(--graph-node)) 0;
+    inset-inline-start: calc(var(--graph-lane) - 1px);
+    box-sizing: border-box;
+    inline-size: calc(var(--graph-fork) - var(--graph-lane) + 2px);
+    border-block-end: 2px dashed var(--graph-line);
+    border-inline-end: 2px dashed var(--graph-line);
+    border-end-end-radius: 10px;
+    content: "";
+  }
+
+  :where([data-vesta="pack-commit-body"]) {
+    display: grid;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    padding-block: var(--vesta-space-1) var(--vesta-space-4);
+  }
+
+  :where([data-vesta="pack-commit-head"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 28px;
+  }
+
+  :where([data-vesta="pack-commit-head"] strong) {
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="pack-commit-head"] [data-vesta="server-muted"]) {
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="pack-commit-minimum"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin: var(--vesta-space-1) 0 0;
+    color: var(--vesta-color-warning-text, var(--vesta-color-text-muted));
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="pack-commit"][data-kind="draft"]) :where([data-vesta="modpack-diff"]) {
+    margin-block-start: var(--vesta-space-2);
+  }
+}
+
+/* Player modpack Content: the instance Resources table without its Size column (a pack entry
+   has no local file). Required sits where Enabled does. */
+@layer launcher {
+  [data-vesta="resources"][data-modpack-content] .resource-table [data-vesta="table-row"] {
+    grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 128px 72px calc(var(--instance-gutter) + 32px);
+  }
+
+  @container pane (max-width: 480px) {
+    [data-vesta="resources"][data-modpack-content] .resource-table [data-vesta="table-row"] {
+      grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 72px calc(var(--instance-gutter) + 32px);
+    }
+  }
+}
+
+@layer launcher {
+  /* The server changed Minecraft version: one notice beside the sections, with the fix. */
+  :where([data-vesta="modpack-drift"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-warning-text, var(--vesta-color-text-muted));
+    font-size: var(--vesta-text-sm);
+    white-space: nowrap;
+  }
+}
+
+@layer launcher {
+  /* A server modpack install running elsewhere: the header's notice strip, in the accent, at the
+     top of the pane. Edge to edge like the strips above it, so no corners of its own. */
+  :where([data-vesta="instance-notice"][data-notice="pack-job"]) {
+    flex: none;
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: color-mix(in oklab, var(--vesta-color-accent) 12%, var(--vesta-color-surface));
+  }
+  :where([data-vesta="instance-notice"][data-notice="pack-job"]) > :where([data-vesta="icon"]) {
+    color: var(--vesta-color-accent-text);
+  }
+  :where([data-vesta="instance-notice"][data-notice="pack-job"]) > p > span {
+    color: var(--vesta-color-text-muted);
+  }
+}
+
+/* Install result: what changed, grouped and folded, left aligned under the centred result. */
+@layer launcher {
+  :where([data-vesta="pack-changes"]) {
+    display: grid;
+    justify-items: center;
+    gap: var(--vesta-space-2);
+    inline-size: min(100%, 560px);
+    text-align: start;
+  }
+  :where([data-vesta="pack-changes-groups"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    inline-size: 100%;
+    max-block-size: 360px;
+    overflow-y: auto;
+    padding: var(--vesta-space-1);
+  }
+  :where([data-vesta="pack-changes-group"]) {
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 36px;
+    padding: var(--vesta-space-1) var(--vesta-space-3);
+    cursor: default;
+    list-style: none;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary)::-webkit-details-marker { display: none; }
+  :where([data-vesta="pack-changes-group"]) > :where(summary):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+    border-radius: var(--vesta-radius-md);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(summary) > :where([data-vesta="icon"]) {
+    color: var(--vesta-color-text-muted);
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="pack-changes-group"][open]) > :where(summary) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
+  :where([data-vesta="pack-changes-title"]) { font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="pack-changes-count"]) {
+    min-inline-size: 22px;
+    padding: 0 var(--vesta-space-2);
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="pack-changes-spacer"]) { flex: 1; }
+  :where([data-vesta="pack-changes-help"]) {
+    margin: 0;
+    padding: 0 var(--vesta-space-3) var(--vesta-space-2) calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) {
+    display: grid;
+    margin: 0;
+    padding: 0 0 var(--vesta-space-1);
+    list-style: none;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 32px;
+    padding: 0 var(--vesta-space-2) 0 calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
+  }
+  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li:hover) { background: var(--vesta-color-fill); }
+  :where([data-vesta="pack-changes-file"]) {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-name"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :where([data-vesta="pack-changes-folder"]) {
+    flex: none;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+}

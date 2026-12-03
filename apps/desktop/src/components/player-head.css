@@ -1,0 +1,35 @@
+/*
+ * Player head (player-head.tsx): the face, or the first letter until it is available.
+ *
+ * Hooks:  [data-vesta=player-head] (data-online)
+ * Knobs:  --player-head-size
+ */
+@layer launcher {
+  :where([data-vesta='player-head']) {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--player-head-size, 36px);
+    block-size: var(--player-head-size, 36px);
+    overflow: hidden;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+    font-size: calc(var(--player-head-size, 36px) * 0.4);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: 1;
+  }
+
+  :where([data-vesta='player-head']) > img {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    image-rendering: pixelated;
+  }
+
+  /* Someone on the server right now: a whole-pixel ring with a gap, centred on the face. */
+  :where([data-vesta='player-head'][data-online]) {
+    outline: 2px solid var(--vesta-color-success);
+    outline-offset: 2px;
+  }
+}

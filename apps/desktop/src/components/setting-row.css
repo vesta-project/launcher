@@ -1,0 +1,138 @@
+/*
+ * Settings layout primitives.
+ * Hooks: [data-vesta=settings-section] (data-folded) -header -heading -title -actions -description -body
+ *        [data-vesta=setting-row] -copy -label -description -control
+ * Knobs: --settings-max-width, --setting-row-gap
+ */
+@layer launcher {
+  :root {
+    /* Forms read best narrow; lists and dashboards use the room. */
+    --content-max-width: 680px;
+    --content-wide-max-width: 1160px;
+  }
+  :where([data-vesta='settings-section']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    max-inline-size: var(--settings-max-width, var(--content-max-width));
+  }
+
+  :where([data-vesta='settings-section'] + [data-vesta='settings-section']) {
+    margin-block-start: var(--vesta-space-6);
+  }
+
+  /* The title line: the title, then any actions at its end. */
+  :where([data-vesta='settings-section-heading']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta='settings-section-heading']:has(> [data-vesta='settings-section-actions'])) {
+    min-block-size: var(--vesta-size-control-sm);
+  }
+
+  :where([data-vesta='settings-section-actions']) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta='settings-section-title']) {
+    font-size: var(--vesta-text-md);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta='settings-section-description']) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  /* Rows sit on one raised surface, separated by hairlines. */
+  :where([data-vesta='settings-section-body']) {
+    display: flex;
+    flex-direction: column;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: color-mix(in oklab, var(--vesta-color-surface) 88%, transparent);
+  }
+
+  :where([data-vesta='setting-row']) {
+    --setting-row-gap: var(--vesta-space-4);
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--setting-row-gap);
+    min-block-size: 48px;
+    padding: var(--vesta-space-2) var(--vesta-space-4);
+  }
+
+  :where([data-vesta='setting-row'] + [data-vesta='setting-row']) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta='setting-row-copy']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-0-5);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='setting-row-label']) {
+    font-weight: var(--vesta-weight-medium);
+  }
+
+  :where([data-vesta='setting-row-description']) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta='setting-row-description'][data-tone='warning']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    color: var(--vesta-color-warning-text);
+  }
+
+  :where([data-vesta='setting-row-control']) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  /*
+   * Narrow containers: the control drops under its label, left-aligned at its own width
+   * (fields fill the line). The control's flex basis is reset so it never turns into a
+   * tall empty column. A lone switch or checkbox stays beside its label.
+   */
+  @container (max-width: 520px) {
+    :where([data-vesta='setting-row']) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--vesta-space-2);
+      padding-block: var(--vesta-space-3);
+    }
+
+    :where([data-vesta='setting-row'] > [data-vesta='setting-row-control']) {
+      flex: none;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      min-inline-size: 0;
+    }
+
+    :where(
+      [data-vesta='setting-row']:has(
+          > [data-vesta='setting-row-control'] > :is([data-vesta='switch'], [data-vesta='checkbox']):only-child
+        )
+    ) {
+      flex-direction: row;
+      align-items: center;
+      padding-block: var(--vesta-space-2);
+    }
+  }
+}

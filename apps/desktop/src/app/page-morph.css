@@ -1,0 +1,183 @@
+/*
+ * Page morphs (src/app/page-morph.ts sets data-vesta-page-morph while one runs).
+ * Kinds: open, close (a card and its page), settings-open, settings-close (the page header folds).
+ * Names: vesta-lead (card art and header art), vesta-board (the sheet), vesta-body (under the
+ *        header), vesta-card-*, vesta-header-*, vesta-toasts
+ *
+ * One timing family: --morph-duration, with --vesta-ease-drawer for what travels, --vesta-ease-out
+ * for what leaves and --vesta-ease-enter for what arrives. Ways back are shorter. Everything outside
+ * the board is left out of the snapshots: it stays live, takes clicks, and a see-through window
+ * stays as it is.
+ */
+@layer launcher {
+  html[data-vesta-page-morph] {
+    view-transition-name: none;
+  }
+
+  /* Inherited properties go on the overlay, never on the root: there they would restyle the whole
+     window before the first frame. Clicks reach the shell, and the page under its own pictures
+     (transition.ts). */
+  html[data-vesta-page-morph]::view-transition {
+    --morph-duration: var(--vesta-duration-page);
+    pointer-events: none;
+  }
+
+  html:is([data-vesta-page-morph='close'], [data-vesta-page-morph='settings-close'])::view-transition {
+    --morph-duration: calc(var(--vesta-duration-page) * 0.75);
+  }
+
+  html[data-vesta-page-morph]::view-transition-old(vesta-toasts) {
+    display: none;
+  }
+
+  html[data-vesta-page-morph]::view-transition-new(vesta-toasts) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  html[data-vesta-page-morph]::view-transition-group(*) {
+    animation-duration: var(--morph-duration);
+    animation-timing-function: var(--vesta-ease-drawer);
+  }
+
+  html[data-vesta-page-morph]::view-transition-group(vesta-board),
+  html[data-vesta-page-morph]::view-transition-group(vesta-body),
+  html[data-vesta-page-morph]::view-transition-group(vesta-toasts) {
+    animation-name: none;
+  }
+
+  /* The sheet's paint, and the cards on it, crossfade evenly: the two always add up to one sheet,
+     whether it is solid or see-through. */
+  html[data-vesta-page-morph]::view-transition-old(vesta-board),
+  html[data-vesta-page-morph]::view-transition-new(vesta-board) {
+    animation-duration: calc(var(--morph-duration) * 0.3);
+    animation-timing-function: linear;
+  }
+
+  html[data-vesta-page-morph='close']::view-transition-old(vesta-board),
+  html[data-vesta-page-morph='close']::view-transition-new(vesta-board) {
+    animation-duration: calc(var(--morph-duration) * 0.5);
+    animation-delay: calc(var(--morph-duration) * 0.12);
+  }
+
+  /* Words that only one side has: the ones leaving go at once, in place; the ones arriving rise in
+     as the art lands. */
+  html[data-vesta-page-morph]::view-transition-old(*):only-child {
+    animation: vesta-page-leave calc(var(--morph-duration) * 0.25) var(--vesta-ease-out) both;
+  }
+
+  html[data-vesta-page-morph]::view-transition-new(*):only-child {
+    animation: vesta-page-rise calc(var(--morph-duration) * 0.6) var(--vesta-ease-enter) calc(var(--morph-duration) * 0.4) both;
+  }
+
+  /* The lead is a clip box; page-morph.ts moves the pictures in it, which never stretch. */
+  html[data-vesta-page-morph]::view-transition-group(vesta-lead) {
+    transform-origin: 0 0;
+    overflow: clip;
+  }
+
+  html[data-vesta-page-morph]::view-transition-old(vesta-lead),
+  html[data-vesta-page-morph]::view-transition-new(vesta-lead) {
+    inset: 0 auto auto 0;
+    inline-size: auto;
+    block-size: auto;
+    transform-origin: 0 0;
+    mix-blend-mode: normal;
+  }
+
+  /* The picture leaving stays solid underneath; the one arriving fades in over it. */
+  html[data-vesta-page-morph]::view-transition-old(vesta-lead) {
+    animation: none;
+  }
+
+  html[data-vesta-page-morph]::view-transition-new(vesta-lead) {
+    animation: vesta-page-appear calc(var(--morph-duration) * 0.4) linear calc(var(--morph-duration) * 0.1) both;
+  }
+
+  /* Landing in a card: the header's picture goes once the card's covers it, so the corners are the card's. */
+  html[data-vesta-page-morph='close']::view-transition-old(vesta-lead) {
+    animation: vesta-page-leave calc(var(--morph-duration) * 0.3) linear calc(var(--morph-duration) * 0.5) both;
+  }
+
+  /* Unfolding: the taller art is there from the start and the bar fades off it. */
+  html[data-vesta-page-morph='settings-close']::view-transition-new(vesta-lead) {
+    animation: none;
+  }
+
+  html[data-vesta-page-morph='settings-close']::view-transition-old(vesta-lead) {
+    z-index: 1;
+    animation: vesta-page-leave calc(var(--morph-duration) * 0.35) linear both;
+  }
+
+  /* What is under the header hands over while the header is still moving. */
+  html[data-vesta-page-morph]::view-transition-old(vesta-body),
+  html[data-vesta-page-morph]::view-transition-new(vesta-body) {
+    block-size: auto;
+    mix-blend-mode: normal;
+  }
+
+  html[data-vesta-page-morph]::view-transition-old(vesta-body) {
+    animation: vesta-page-leave calc(var(--morph-duration) * 0.22) var(--vesta-ease-out) both;
+  }
+
+  html[data-vesta-page-morph]::view-transition-new(vesta-body) {
+    animation: vesta-page-rise calc(var(--morph-duration) * 0.75) var(--vesta-ease-enter) calc(var(--morph-duration) * 0.15) both;
+  }
+
+  html[data-vesta-page-morph='open']::view-transition-new(vesta-body):only-child {
+    animation-duration: calc(var(--morph-duration) * 0.75);
+    animation-delay: calc(var(--morph-duration) * 0.25);
+  }
+
+  /* Settings: the header's icon, words, buttons and notices are the same things on both sides, so
+     they only travel. Two pictures of the same words are never shown at once. */
+  html[data-vesta-page-morph]::view-transition-group(vesta-header-icon) {
+    transform-origin: 0 0;
+  }
+
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-copy),
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-actions),
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-notice-0),
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-notice-1),
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-notice-2),
+  html[data-vesta-page-morph^='settings']::view-transition-old(vesta-header-notice-3) {
+    display: none;
+  }
+
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-copy),
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-actions),
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-notice-0),
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-notice-1),
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-notice-2),
+  html[data-vesta-page-morph^='settings']::view-transition-new(vesta-header-notice-3) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  @keyframes vesta-page-leave {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes vesta-page-appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes vesta-page-rise {
+    from {
+      opacity: 0;
+      transform: translateY(var(--vesta-motion-distance));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none;
+    }
+  }
+}

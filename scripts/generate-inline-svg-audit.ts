@@ -7,8 +7,8 @@ const repositoryRoot = path.resolve(
 	"..",
 );
 const sourceRoots = [
-	path.join(repositoryRoot, "vesta-launcher", "src"),
-	path.join(repositoryRoot, "vesta-launcher", "ui"),
+	path.join(repositoryRoot, "apps", "desktop", "src"),
+	path.join(repositoryRoot, "apps", "desktop", "ui"),
 ];
 const outputPath = path.join(
 	repositoryRoot,
@@ -49,24 +49,16 @@ async function findTsxFiles(directory: string): Promise<string[]> {
 }
 
 function classify(file: string): Pick<AuditEntry, "priority" | "area"> {
-	if (file.startsWith("vesta-launcher/ui/")) {
+	if (file.startsWith("apps/desktop/ui/")) {
 		return { priority: 1, area: "Core UI primitive" };
 	}
-	if (
-		file.startsWith("vesta-launcher/src/components/page-root/") ||
-		file.startsWith("vesta-launcher/src/components/page-sidebar/") ||
-		file.startsWith("vesta-launcher/src/components/page-viewer/")
-	) {
+	if (file.startsWith("apps/desktop/src/app/")) {
 		return { priority: 2, area: "Application shell" };
 	}
-	if (
-		file.startsWith("vesta-launcher/src/components/auth/") ||
-		file.startsWith("vesta-launcher/src/components/instances/") ||
-		file.startsWith("vesta-launcher/src/components/worlds/")
-	) {
+	if (file.startsWith("apps/desktop/src/components/")) {
 		return { priority: 3, area: "Shared application component" };
 	}
-	if (file.startsWith("vesta-launcher/src/components/pages/init/")) {
+	if (file.startsWith("apps/desktop/src/pages/welcome/")) {
 		return { priority: 4, area: "Onboarding page" };
 	}
 	return { priority: 5, area: "Feature page" };
@@ -85,7 +77,7 @@ function makePreview(source: string): string | null {
 }
 
 function extractEntries(file: string, content: string): AuditEntry[] {
-	const relativeFile = path.relative(repositoryRoot, file);
+	const relativeFile = path.relative(repositoryRoot, file).split(path.sep).join("/");
 	const matches = content.matchAll(/<svg\b[\s\S]*?<\/svg>/g);
 	return [...matches].map((match, index) => {
 		const source = match[0];

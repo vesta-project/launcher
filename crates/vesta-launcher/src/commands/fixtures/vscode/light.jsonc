@@ -1,0 +1,13 @@
+{
+  "name": "Apricot Paper",
+  "colors": {
+    "editor.background": "#fff6e8",
+    "editor.foreground": "#2f2026",
+    "titleBar.activeBackground": "#ebc9ad",
+    "sideBar.background": "#f1dfd1",
+    "button.background": "#934364",
+    "input.background": "#fffaf4",
+    "list.activeSelectionBackground": "#eed1df",
+    "textLink.foreground": "#7e3553"
+  }
+}

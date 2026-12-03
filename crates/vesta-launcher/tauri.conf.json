@@ -1,0 +1,17 @@
+{
+  "productName": "Vesta Launcher Tests",
+  "identifier": "com.vesta.launcher.test",
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": {
+      "assetProtocol": { "enable": true }
+    }
+  },
+  "bundle": {
+    "icon": [
+      "../../apps/desktop/src-tauri/icons/icon.ico",
+      "../../apps/desktop/src-tauri/icons/icon.png"
+    ]
+  }
+}

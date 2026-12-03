@@ -112,6 +112,6 @@ table's scroll state.
 - ADR-0004: Installed Resource Ledger
 - Domain vocabulary: `CONTEXT.md`
 - Reconciliation Module:
-  `vesta-launcher/src-tauri/src/resources/reconciliation.rs`
-- Retained frontend slice:
-  `vesta-launcher/src/stores/instance-resource-overview.ts`
+  `crates/vesta-launcher/src/resources/reconciliation.rs`
+- Desktop instance features:
+  `apps/desktop/src/features/instances/`

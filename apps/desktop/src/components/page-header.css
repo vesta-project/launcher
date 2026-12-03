@@ -1,0 +1,287 @@
+/*
+ * Page header (instance details and servers, see page-header.tsx): a compact art band with
+ * identity and actions in one row. The hooks keep their instance-header names.
+ * Hooks: [data-vesta=instance-header] -art -main -icon -copy -title -meta -loader -playtime -actions
+ *        -status -dot
+ *        [data-vesta=page-header-primary] (the primary action slot), [data-vesta=page-header-note]
+ *        [data-vesta=instance-notice]
+ * States: notice: data-tone (danger | warning); status: data-tone
+ * Knobs: --header-height, --header-icon-size, --header-art-opacity
+ *
+ * One height whatever the window size, so resizing never moves the actions. Only the
+ * compact band (settings) changes it, and app/page-morph.ts animates that. All inline spacing comes
+ * from --instance-gutter, shared with the tabs and panels below.
+ */
+@layer launcher {
+  :where([data-vesta="instance-header"]) {
+    --header-height: 132px;
+    --header-icon-size: 56px;
+
+    position: relative;
+    flex: none;
+    overflow: hidden;
+    background: var(--vesta-color-media-shade);
+    color: var(--vesta-color-media-text);
+    text-shadow: var(--vesta-shadow-text);
+  }
+
+  /* Keep art behind the header identity and controls. */
+  :where([data-vesta="instance-header-art"]) {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background:
+      linear-gradient(to left, color-mix(in oklab, var(--vesta-color-media-shade) 45%, transparent), transparent 45%),
+      linear-gradient(to top, color-mix(in oklab, var(--vesta-color-media-shade) 78%, transparent), color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent) 80%),
+      var(--header-image, none) center 35% / cover no-repeat;
+  }
+
+  :where([data-vesta="instance-header-main"]) {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--vesta-space-3);
+    min-block-size: var(--header-height);
+    padding: var(--vesta-space-4) var(--instance-gutter);
+  }
+
+  :where([data-vesta="instance-header-icon"]) {
+    flex: none;
+    inline-size: var(--header-icon-size);
+    block-size: var(--header-icon-size);
+    display: block;
+    aspect-ratio: 1;
+    object-fit: cover;
+    object-position: center;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-placeholder);
+    box-shadow: var(--vesta-shadow-md);
+  }
+
+  :where([data-vesta="instance-header-copy"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="instance-header-title"]) {
+    margin: 0;
+    min-inline-size: 0;
+    overflow: clip visible;
+    font-size: var(--vesta-text-xl);
+    font-weight: var(--vesta-weight-heavy);
+    line-height: var(--vesta-leading-tight);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="instance-header-meta"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1) var(--vesta-space-3);
+    margin: 0;
+    color: color-mix(in oklab, var(--vesta-color-media-text) 85%, transparent);
+    font-size: var(--vesta-text-sm);
+  }
+
+  /* Every fact is one line box, so a trailing control (copy address) never moves the title. */
+  :where([data-vesta="instance-header-meta"]) > * {
+    display: inline-flex;
+    align-items: center;
+    block-size: 1lh;
+  }
+
+  :where([data-vesta="instance-header-loader"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    text-transform: capitalize;
+  }
+
+  :where([data-vesta="instance-header-actions"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  /* The primary action (Play, Stop, Start, Wake, Turn on) at its natural width, like any button. */
+  :where([data-vesta="page-header-primary"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-1);
+  }
+
+  /* A split chevron (Continue playing) keeps its own size. */
+  :where([data-vesta="page-header-primary"]) > :where([data-split]) {
+    flex: none;
+  }
+
+  :where([data-vesta="page-header-note"]) {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent);
+    font-size: var(--vesta-text-sm);
+    text-align: center;
+  }
+
+  /* Live state beside the actions, in the same place in full and compact headers. */
+  :where([data-vesta="instance-header-status"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    block-size: var(--vesta-size-control-md);
+    padding-inline: var(--vesta-space-3);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 20%, transparent);
+    border-radius: var(--vesta-radius-full);
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 55%, transparent);
+    color: var(--vesta-color-media-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="instance-header-status"]) small {
+    margin-inline-start: var(--vesta-space-2);
+    color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent);
+    font-size: inherit;
+    font-weight: var(--vesta-weight-regular, 400);
+  }
+
+  :where([data-vesta="instance-header-dot"]) {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: var(--vesta-color-media-text);
+  }
+
+  /* Header controls sit on art, so ghost icon buttons get a legible light tint. */
+  :where([data-vesta="instance-header-actions"])
+    :where([data-vesta="button"][data-variant="ghost"]) {
+    --button-fg: var(--vesta-color-media-text);
+    --button-bg-hover: color-mix(in oklab, var(--vesta-color-media-text) 16%, transparent);
+    --button-bg-active: color-mix(in oklab, var(--vesta-color-media-text) 22%, transparent);
+  }
+
+  /* Outline actions sit on the art in both themes, so they keep light text and a light edge. */
+  :where([data-vesta="instance-header-actions"])
+    :where([data-vesta="button"][data-variant="outline"]:not([data-tone="danger"])) {
+    --button-fg: var(--vesta-color-media-text);
+    --button-border-color: color-mix(in oklab, var(--vesta-color-media-text) 35%, transparent);
+    --button-bg-hover: color-mix(in oklab, var(--vesta-color-media-text) 16%, transparent);
+    --button-bg-active: color-mix(in oklab, var(--vesta-color-media-text) 22%, transparent);
+  }
+
+  /* Problem strip: sits under the art, in the same gutter. */
+  :where([data-vesta="instance-notice"]) {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-2) var(--instance-gutter);
+    background: color-mix(
+      in oklab,
+      var(--vesta-color-danger) 24%,
+      color-mix(in oklab, var(--vesta-color-media-shade) 65%, transparent)
+    );
+    font-size: var(--vesta-text-sm);
+    text-shadow: none;
+  }
+
+  :where([data-vesta="instance-notice"][data-tone="warning"]) {
+    background: color-mix(
+      in oklab,
+      var(--vesta-color-warning) 20%,
+      color-mix(in oklab, var(--vesta-color-media-shade) 65%, transparent)
+    );
+  }
+
+  /* Neutral news (a restart to apply settings) is not an alarm: a plain shaded strip. */
+  :where([data-vesta="instance-notice"][data-tone="neutral"]) {
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 55%, transparent);
+  }
+
+  :where([data-vesta="instance-notice"]) > :where([data-vesta="icon"]) {
+    color: var(--vesta-color-danger-text);
+  }
+
+  :where([data-vesta="instance-notice"][data-tone="neutral"]) > :where([data-vesta="icon"]) {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent);
+  }
+
+  :where([data-vesta="instance-notice"][data-tone="warning"])
+    > :where([data-vesta="icon"]) {
+    color: var(--vesta-color-warning);
+  }
+
+  :where([data-vesta="instance-notice"]) > p {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 0 var(--vesta-space-2);
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  :where([data-vesta="instance-notice"]) span {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 85%, transparent);
+  }
+
+  :where([data-vesta="instance-header"][data-compact]) {
+    --header-height: 72px;
+    --header-icon-size: 40px;
+  }
+  :where([data-vesta="instance-header"][data-compact])
+    [data-vesta="instance-header-main"] {
+    align-items: center;
+    padding-block: var(--vesta-space-2);
+  }
+  :where([data-vesta="instance-header-actions"]) {
+    text-shadow: none;
+  }
+
+  /* Narrow: labels drop out of the actions and the playtime fact goes. */
+  @container app (max-width: 720px) {
+    :where([data-vesta="instance-header-playtime"]) {
+      display: none;
+    }
+
+    /* The dot stays; the state's words remain for assistive technology. */
+    :where([data-vesta="instance-header-status"]) {
+      padding-inline: var(--vesta-space-2);
+    }
+
+    :where([data-vesta="instance-header-status"]) > span:last-child {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* Very narrow: the actions take their own row at the end, so the name never squeezes. */
+  @container app (max-width: 600px) {
+    :where([data-vesta="instance-header-main"]) {
+      flex-wrap: wrap;
+      align-content: flex-end;
+      row-gap: var(--vesta-space-2);
+    }
+
+    :where([data-vesta="instance-header-actions"]) {
+      flex: 1 1 100%;
+      justify-content: flex-end;
+    }
+  }
+
+  @container app (max-width: 520px) {
+    :where([data-vesta="instance-header-icon"]) {
+      display: none;
+    }
+  }
+}

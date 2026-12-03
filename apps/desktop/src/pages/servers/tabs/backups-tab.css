@@ -1,0 +1,197 @@
+/*
+ * Server → Backups: profiles, then storage and recent jobs; a profile's settings in two columns.
+ * Hooks: [data-vesta=backups-layout] -main -side; backup-form(-row -label -body -name -wide -help -actions)
+ *        backup-keep(-row -lead -sizer), backup-advanced, backup-location
+ * States: backup-advanced: aria-expanded
+ */
+@layer launcher {
+  /* Inside the shared content width: profiles first, then storage and recent jobs. */
+  :where([data-vesta="backups-layout"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--vesta-space-4);
+  }
+  /* Wide panes: profiles beside storage and recent jobs instead of one long column. */
+  @container pane (min-width: 940px) {
+    :where([data-vesta="backups-layout"]) { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); }
+  }
+
+  :where([data-vesta="backups-main"], [data-vesta="backups-side"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+    min-inline-size: 0;
+  }
+
+  /* The form: one row per question, a shared label column and the controls beside it. */
+  :where([data-vesta="backup-form"]) {
+    --backup-label-width: 11rem;
+    --backup-lead-width: 13rem;
+    --backup-count-width: 88px;
+    --backup-unit-width: 72px;
+    display: flex;
+    flex-direction: column;
+    padding: 0 var(--vesta-space-4);
+  }
+
+  :where([data-vesta="backup-form-row"]) {
+    display: grid;
+    grid-template-columns: var(--backup-label-width) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--vesta-space-2) var(--vesta-space-6);
+    padding-block: var(--vesta-space-4);
+  }
+
+  :where([data-vesta="backup-form-row"] + [data-vesta="backup-form-row"]) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  /* Narrow panes: the label sits above its controls. */
+  @container pane (max-width: 640px) {
+    :where([data-vesta="backup-form-row"]) { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  :where([data-vesta="backup-form-body"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="backup-form-name"], [data-vesta="backup-form-wide"]) {
+    align-self: stretch;
+    max-inline-size: 26rem;
+  }
+
+  :where([data-server-panel="backup-setup"]) {
+    max-inline-size: 53rem;
+  }
+
+  :where([data-server-panel="backup-setup"] [data-vesta="backup-form-actions"]) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-server-panel="backup-setup"] [data-vesta="backup-location"]) {
+    flex-wrap: wrap;
+  }
+
+  :where([data-server-panel="backup-setup"] [data-vesta="backup-location"] code) {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  /* Centred on the first control's line, whatever that control is. */
+  :where([data-vesta="backup-form-label"]) {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--vesta-size-control-sm);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-medium, 500);
+  }
+
+  :where([data-vesta="backup-form-help"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* Retention: "lead [count] unit" rows in one grid, so the counts share a column. */
+  :where([data-vesta="backup-keep"]) {
+    display: grid;
+    grid-template-columns: var(--backup-lead-width) var(--backup-count-width) minmax(0, max-content);
+    align-items: center;
+    gap: var(--vesta-space-2);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="backup-keep-row"]) {
+    display: contents;
+  }
+
+  /* The visible lead and the hidden ones share one cell; the widest sets the column. */
+  :where([data-vesta="backup-keep-lead"]) {
+    display: grid;
+  }
+
+  :where([data-vesta="backup-keep-lead"]) > * {
+    grid-area: 1 / 1;
+  }
+
+  :where([data-vesta="backup-keep-sizer"]) {
+    visibility: hidden;
+  }
+
+  :where([data-vesta="backup-advanced"]) {
+    display: inline-flex;
+    grid-column: 1 / -1;
+    justify-self: start;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    min-block-size: 24px;
+    margin-inline: calc(var(--vesta-space-1) * -1);
+    padding: 0 var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    cursor: default;
+  }
+
+  :where([data-vesta="backup-advanced"]):hover { color: var(--vesta-color-text); }
+  :where([data-vesta="backup-advanced"]):focus-visible { outline: 2px solid var(--vesta-color-accent); outline-offset: 1px; }
+  :where([data-vesta="backup-advanced"]) > :first-child { transition: rotate var(--vesta-duration-fast) var(--vesta-ease-standard); }
+  :where([data-vesta="backup-advanced"][aria-expanded="true"]) > :first-child { rotate: 90deg; }
+
+  :where([data-vesta="backup-form-actions"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+  }
+
+  :where([data-vesta="backup-location"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta="backup-location"] code) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    max-inline-size: 360px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="backup-form-body"] > [data-vesta="segmented-field"]) {
+    align-self: flex-start;
+  }
+}
+
+/* Size limits: a switch per limit, with its size and unit beside it while on, in the same
+   columns as the counts above so the boxes line up. */
+@layer launcher {
+  :where([data-vesta="backup-size-limits"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="backup-size-limit"]) {
+    display: grid;
+    grid-template-columns: var(--backup-lead-width) var(--backup-count-width) var(--backup-unit-width);
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: var(--vesta-size-control-sm);
+  }
+  :where([data-vesta="backup-size-input"]) { display: contents; }
+  :where([data-vesta="backup-form-body"]) > :where([data-vesta="server-backup-meter"]) { align-self: stretch; }
+  :where([data-vesta="setting-row-copy"]) > :where([data-vesta="server-backup-meter"]) { max-inline-size: 280px; }
+  :where([data-vesta="server-backup-meter-track"][data-full]) > span { background: var(--vesta-color-warning); }
+}

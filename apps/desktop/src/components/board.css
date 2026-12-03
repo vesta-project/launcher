@@ -1,0 +1,167 @@
+/*
+ * Board: the recessed content panel inside the scene.
+ * Hooks: [data-vesta=board-frame] [data-vesta=board]
+ * Knobs: --board-bg, --board-radius, --board-inset
+ * Theme tokens: --vesta-color-frame (gutter), --vesta-color-board-edge and
+ * --vesta-board-edge-width (the sheet's edge line), --vesta-frame-inset (gutter width, shell.css)
+ */
+@layer launcher {
+  :where([data-vesta='board-frame']) {
+    --board-inset: var(--shell-sheet-inset, 16px);
+
+    position: absolute;
+    inset: 0;
+    padding: var(--board-inset);
+    /*
+     * The frame's edge: a quiet hairline where the titlebar and sidebar meet the gutter, so the frame
+     * reads as one bar even when it and the page are the same colour. It runs along the top, round the
+     * junction fillet (rail.css, same radius) and down the side, on the gutter's side of the seam, as
+     * strong as the bar beside it (frame.css). Themes set --vesta-frame-edge; it is transparent when
+     * the frame is clean-edged or split.
+     * Under that, the gutter: transparent shows the shell canvas behind it. Library only paints it as
+     * a ring round the page (--vesta-board-ring), never under it, so the background shows through the
+     * page; Blend's rounded joint (--vesta-board-fillet-fill) sits in the ring's corner.
+     */
+    --board-fillet: calc(var(--vesta-radius-container) + var(--board-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
+    --board-frame-edge: var(--frame-edge-side, transparent);
+    --board-ring: var(--vesta-board-ring, transparent);
+    --board-ring-radius: min(var(--vesta-radius-container), calc(var(--board-inset) * 1000));
+    --board-ring-box: calc(var(--board-inset) + var(--board-ring-radius));
+    --board-ring-corner: transparent calc(var(--board-ring-radius) - 0.5px), var(--board-ring) var(--board-ring-radius);
+    --board-ring-layers:
+      radial-gradient(circle at 100% 100%, var(--board-ring-corner)) 0 0 / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 0 100%, var(--board-ring-corner)) 100% 0 / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 100% 0, var(--board-ring-corner)) 0 100% / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 0 0, var(--board-ring-corner)) 100% 100% / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 0 / 100% var(--board-inset) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 100% / 100% var(--board-inset) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 0 / var(--board-inset) 100% no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 100% 0 / var(--board-inset) 100% no-repeat;
+    background:
+      radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
+        0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--frame-edge-top) var(--board-fillet) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 0 var(--board-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--board-ring-layers),
+      var(--vesta-frame-gutter, var(--vesta-color-frame));
+  }
+
+  :where([dir='rtl'] [data-vesta='board-frame']) {
+    background:
+      radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
+        100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--frame-edge-top) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 100% var(--board-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--board-ring-layers),
+      var(--vesta-frame-gutter, var(--vesta-color-frame));
+  }
+
+  :where([data-vesta='board']) {
+    --board-bg: var(--vesta-color-panel);
+    --board-radius: var(--vesta-radius-container);
+
+    block-size: 100%;
+    overflow-y: auto;
+    /* The edge sits on the board's border box, so content never covers it, and it still shows
+       with no gutter at all. */
+    border: var(--vesta-board-edge-width) solid;
+    border-color: var(--vesta-color-board-edge);
+    /* The inner corner, where the sidebar meets the titlebar, always follows the theme radius.
+       The other three sit against the window edges once the frame is 0px thick, so they turn
+       square there (any gutter at all, even 1px, keeps them round). */
+    --board-outer-radius: min(var(--board-radius), calc(var(--board-inset, 16px) * 1000));
+    border-radius: var(--board-outer-radius);
+    border-start-start-radius: var(--board-radius);
+    /* The finish's veil (frosted) lies over the sheet; its edge is the finish's highlight. */
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--board-bg);
+    box-shadow: var(--vesta-edge-highlight, inset 0 0 0 0 transparent);
+    scrollbar-width: thin;
+    scrollbar-color: var(--vesta-color-border-strong) transparent;
+  }
+
+  /*
+   * Built-in presets keep the sheet edge-free: their gradient frame or chrome already separates it.
+   * A preset can opt in by setting the width inline. Author themes keep the 1px default.
+   */
+  :where(:root:not([data-vesta-author-theme])) {
+    --vesta-board-edge-width: 0px;
+  }
+
+  /*
+   * Showcase (the library and server card fields). The frame decides where the background shows:
+   * unless it is solid, and when the theme has a background, the field keeps only a share of the
+   * panel tint (less the weaker the frame), so the background reads as the field's backdrop. With
+   * Library only that is the only place it shows. Otherwise `--vesta-theme-field-scale` is 100%.
+   * The finish has no say. Cards are opaque; loose text needs local backing. CSS file themes keep their own panel.
+   */
+  :root:is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2']) :where([data-vesta='board'][data-showcase]) {
+    --board-bg: color-mix(in oklab, var(--board-field-paint, var(--vesta-color-panel)) var(--vesta-theme-field-scale, 100%), transparent);
+  }
+
+  /*
+   * Split frame (the theme's titlebar and rail colours differ, see app/frame-split.ts): the gutter
+   * around the sheet continues the titlebar colour, so the frame has only two colours. ::after is a
+   * ring whose inner edge is the sheet's rounded edge (outer radius = sheet radius + inset); ::before
+   * fills the ring's four outer corners, so the rail meets the titlebar colour with a straight seam. Nothing overlaps the sheet; neighbours share only the 1px
+   * anti-aliased arc (the corner fills reach under the ring there so no canvas seam shows).
+   */
+  :where([data-vesta='shell'][data-frame='split'] [data-vesta='board-frame']) {
+    --board-gutter-content: "";
+  }
+
+  :where([data-vesta='board-frame'])::before,
+  :where([data-vesta='board-frame'])::after {
+    --board-gutter-radius: calc(var(--vesta-radius-container) + var(--board-inset));
+    --board-gutter-fill: var(--vesta-board-gutter-fill, var(--vesta-color-titlebar, var(--shell-titlebar-fill, transparent)));
+
+    content: var(--vesta-board-gutter-corners, var(--board-gutter-content, none));
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  :where([data-vesta='board-frame'])::after {
+    border: var(--board-inset) solid var(--board-gutter-fill);
+    border-radius: var(--board-gutter-radius);
+  }
+
+  :where([data-vesta='board-frame'])::before {
+    --board-gutter-corner: transparent calc(var(--board-gutter-radius) - 1.5px), var(--board-gutter-fill) calc(var(--board-gutter-radius) - 0.5px);
+    /* Library only, blend: the corner where the sidebar meets the titlebar is the frame's rounded joint. */
+    --board-junction-corner: transparent calc(var(--board-gutter-radius) - 1.5px), var(--vesta-board-fillet-fill, var(--board-gutter-fill)) calc(var(--board-gutter-radius) - 0.5px);
+
+    background:
+      radial-gradient(circle at 0 100%, var(--board-gutter-corner)) right top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 0 0, var(--board-gutter-corner)) right bottom / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 100% 0, var(--board-gutter-corner)) left bottom / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 100% 100%, var(--board-junction-corner)) left top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat;
+  }
+
+  :where([dir='rtl'] [data-vesta='board-frame'])::before {
+    background:
+      radial-gradient(circle at 100% 100%, var(--board-gutter-corner)) left top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 100% 0, var(--board-gutter-corner)) left bottom / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 0 0, var(--board-gutter-corner)) right bottom / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat,
+      radial-gradient(circle at 0 100%, var(--board-junction-corner)) right top / var(--board-gutter-radius) var(--board-gutter-radius) no-repeat;
+  }
+
+  /* The shell owns page grain; do not paint another texture over board content. */
+
+  /* Less framing as the window narrows, like the demo. */
+  @container app (max-width: 640px) {
+    :where([data-vesta='board-frame']) {
+      --board-inset: var(--shell-sheet-inset, 8px);
+    }
+  }
+
+  /* Fixed boards lay their children out as a column that never scrolls itself. */
+  :where([data-vesta='board'][data-fixed]) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}

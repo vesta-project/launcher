@@ -1,0 +1,331 @@
+/*
+ * Overview: every world as the same square card (the latest marked), screenshots under them, and
+ * the linked pack plus a few details beside them.
+ * Hooks: [data-vesta=overview] -main -side -start -world-grid -world-card -world-name -world-meta
+ *        -facts -facts-link -panel -panel-header -quiet; .overview-world-play; [data-vesta=shot-grid] [data-vesta=shot]
+ * Knobs: --overview-panel-bg
+ *
+ * Everything is tinted from the theme's accent and surfaces, so every theme gets its own scene.
+ */
+@layer launcher {
+  :where([data-vesta="overview"]) {
+    --overview-panel-bg: var(--vesta-color-surface-raised);
+
+    display: grid;
+    gap: var(--vesta-space-5);
+  }
+
+  :where([data-vesta="overview"] h2) {
+    margin: 0;
+    font-size: var(--vesta-text-md, var(--vesta-text-sm));
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="overview-quiet"]) {
+    margin: 0;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="overview-panel"]) {
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--overview-panel-bg);
+  }
+
+  :where([data-vesta="overview-panel-header"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+    min-block-size: var(--vesta-size-control-sm);
+    margin-block-end: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="overview-eyebrow"]) {
+    color: var(--vesta-color-accent-text);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  /* ---- Layout: worlds and screenshots, with the pack and details beside them ---- */
+  :where([data-vesta="overview"]) {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    align-items: start;
+  }
+
+  :where([data-vesta="overview-main"], [data-vesta="overview-side"]) {
+    display: grid;
+    gap: var(--vesta-space-5);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="overview-side"]) {
+    position: sticky;
+    inset-block-start: 0;
+    gap: var(--vesta-space-3);
+  }
+
+  /* No worlds yet: one calm line with the way to make one, the same weight as a panel. */
+  :where([data-vesta="overview-start"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--overview-panel-bg);
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="overview-start"]) > div {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-inline-size: 0;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="overview-start"] strong) {
+    color: var(--vesta-color-text);
+  }
+
+  /* ---- Details: label and value on one line, like the instance settings ---- */
+  :where([data-vesta="overview-facts"]) {
+    display: grid;
+    margin: 0;
+  }
+
+  :where([data-vesta="overview-facts"] > div) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+    padding-block: var(--vesta-space-1-5, 6px);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="overview-facts"] > div + div) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="overview-facts"] dt) {
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="overview-facts"] dd) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    font-weight: var(--vesta-weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :where([data-vesta="overview-facts-link"]) {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--vesta-color-accent-text);
+    font: inherit;
+    font-size: var(--vesta-text-xs);
+    cursor: default;
+  }
+
+  :where([data-vesta="overview-facts-link"]):hover { text-decoration: underline; }
+  :where([data-vesta="overview-facts-link"]):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+  }
+
+  /* ---- Worlds: one square card for every world ---- */
+  :where([data-vesta="overview-world-grid"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--vesta-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="overview-world-grid"] > li) {
+    position: relative;
+  }
+
+  :where([data-vesta="overview-world-card"]) {
+    display: grid;
+    gap: var(--vesta-space-1);
+    inline-size: 100%;
+    padding: var(--vesta-space-2) var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--overview-panel-bg);
+    color: var(--vesta-color-text);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+    transition:
+      border-color var(--vesta-duration-normal, 180ms) var(--vesta-ease-standard, ease),
+      background-color var(--vesta-duration-normal, 180ms) var(--vesta-ease-standard, ease);
+  }
+
+  :where([data-vesta="overview-world-card"]):hover {
+    border-color: var(--vesta-color-border-strong);
+    background: var(--vesta-color-fill-hover);
+  }
+
+  :where([data-vesta="overview-world-card"]):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+  }
+
+  /* The world you were last in: the accent edge, not a different card. */
+  :where([data-vesta="overview-world-grid"] > li[data-latest]) > :where([data-vesta="overview-world-card"]) {
+    border-color: color-mix(in oklab, var(--vesta-color-accent) 55%, var(--vesta-color-border));
+  }
+
+  :where([data-vesta="overview-world-card"] > img) {
+    inline-size: 100%;
+    aspect-ratio: 1;
+    margin-block-end: var(--vesta-space-1);
+    border-radius: var(--vesta-radius-md);
+    object-fit: cover;
+    image-rendering: pixelated;
+  }
+
+  :where([data-vesta="overview-world-name"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    padding-inline: var(--vesta-space-1);
+    font-weight: var(--vesta-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="overview-world-meta"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding-inline: var(--vesta-space-1);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* Shared card-play.css reveals every world action on hover, focus or running. */
+  .overview-world-play {
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    position: absolute;
+    inset-block-start: var(--vesta-space-4);
+    inset-inline-end: var(--vesta-space-4);
+  }
+
+  .overview-world-play:not(:disabled):active {
+    transform: none;
+    box-shadow: inset 0 0 0 2px var(--vesta-color-media-shade);
+  }
+
+  /* ---- Screenshots: the newest large, the next four around it ---- */
+  :where([data-vesta="shot-grid"]) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="shot-item"]) {
+    position: relative;
+  }
+
+  :where([data-vesta="shot-item"]:first-child) {
+    grid-column: span 2;
+    grid-row: span 2;
+  }
+
+  :where([data-vesta="shot"]) {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    aspect-ratio: 16 / 9;
+    padding: 0;
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface-sunken);
+    cursor: default;
+  }
+
+  :where([data-vesta="shot"] img) {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    transition: opacity var(--vesta-duration-normal, 180ms) var(--vesta-ease-standard, ease);
+  }
+
+
+  :where([data-vesta="shot"] span:not([data-vesta])) {
+    position: absolute;
+    inset: auto 0 0;
+    padding: var(--vesta-space-1-5) var(--vesta-space-2);
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 85%, transparent);
+    color: var(--vesta-color-media-text);
+    font-size: var(--vesta-text-xs);
+    text-align: start;
+  }
+
+  :where(.shot-copy) {
+    position: absolute;
+    inset: var(--vesta-space-2) var(--vesta-space-2) auto auto;
+    opacity: 0;
+    --button-bg: color-mix(in oklab, var(--vesta-color-media-shade) 85%, transparent);
+    --button-bg-hover: var(--vesta-color-media-shade);
+    --button-bg-active: var(--vesta-color-media-shade);
+    --button-fg: var(--vesta-color-media-text);
+  }
+
+  :where(
+    [data-vesta="shot-item"]:hover .shot-copy,
+    [data-vesta="shot-item"]:focus-within .shot-copy
+  ) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    :where(.shot-copy) {
+      opacity: 1;
+    }
+  }
+
+  :where([data-vesta="screenshot-copy-status"]) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Narrow panes: the side column follows the worlds. */
+  @container pane (max-width: 860px) {
+    :where([data-vesta="overview"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where([data-vesta="overview-side"]) {
+      position: static;
+    }
+  }
+
+  @container pane (max-width: 480px) {
+
+    :where([data-vesta="shot-grid"]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

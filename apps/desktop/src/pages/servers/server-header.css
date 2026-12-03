@@ -1,0 +1,91 @@
+/*
+ * Server header additions over the shared instance header.
+ * Hooks: [data-server-header] [data-header-fact] (status | address | secondary), [data-vesta=server-header-state] (data-power-off),
+ *        [data-vesta=server-header-address] (data-copied), [data-vesta=server-header-copied],
+ *        [data-power-change] on the on and off strip while a switch is on its way
+ *
+ * Narrow headers keep the name, what the server is doing, its address and the actions.
+ * Secondary facts drop out. Layout (actions, narrow row) is the shared page header.
+ */
+@layer launcher {
+  /* The whole address is the copy button. */
+  [data-server-header] [data-vesta="server-header-address"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    margin-inline: calc(var(--vesta-space-1) * -1);
+    padding: 0 var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-shadow: inherit;
+    cursor: default;
+    transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"]:hover {
+    background: color-mix(in oklab, var(--vesta-color-media-text) 14%, transparent);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"]:focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+  }
+
+  [data-server-header] [data-vesta="server-header-address"] > [data-vesta="icon"] {
+    flex: none;
+    opacity: 0.75;
+  }
+
+  [data-server-header] [data-vesta="server-header-address"][data-copied] > [data-vesta="icon"] {
+    color: var(--vesta-color-success-text);
+    opacity: 1;
+  }
+
+  [data-server-header] [data-header-fact="address"] {
+    gap: var(--vesta-space-2);
+  }
+
+  [data-server-header] [data-vesta="server-header-copied"] {
+    color: var(--vesta-color-media-text);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+    animation: server-header-copied var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+
+  @keyframes server-header-copied {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* The state line: the sidebar's badge mark, then the state in words. */
+  [data-server-header] [data-vesta="server-header-state"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-media-text);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  /* A switch still on its way: the strip draws the eye once as it appears. */
+  [data-server-header] [data-vesta="instance-notice"][data-power-change] {
+    animation: server-header-copied var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+
+  @container app (max-width: 720px) {
+    [data-server-header] [data-header-fact="secondary"] {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-server-header] [data-vesta="server-header-copied"],
+    [data-server-header] [data-vesta="instance-notice"][data-power-change] {
+      animation: none;
+    }
+  }
+}

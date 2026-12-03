@@ -1,0 +1,223 @@
+/*
+ * Segmented control — choose one value among a few options. A recessed track
+ * holds the items; a raised thumb fills the selected item.
+ *
+ * Hooks:   [data-vesta=segmented-field] [data-vesta=field-label]
+ *          [data-vesta=segmented-control] (the track) [data-vesta=segmented-thumb]
+ *          [data-vesta=segmented-item] [data-vesta=segmented-icon]
+ *          [data-vesta=segmented-label]
+ * States:  data-size, data-fill, data-icon-only; on items: data-checked, data-disabled,
+ *          :hover, and the item containing a :focus-visible input
+ * Knobs:   --segmented-height, --segmented-padding, --segmented-radius,
+ *          --segmented-track-bg, --segmented-thumb-bg, --segmented-thumb-shadow,
+ *          --segmented-item-fg, --segmented-item-fg-hover, --segmented-item-fg-selected,
+ *          --segmented-item-padding-x, --segmented-item-gap, --segmented-font-size,
+ *          --segmented-icon-size
+ *
+ * The thumb lives inside its item, so selected backgrounds stay aligned during
+ * label changes, resets and resizes without asynchronous indicator measurements.
+ * Its hairline is drawn inside its own box-shadow.
+ */
+/* Repeated so the order holds even if this file loads first. */
+@layer ui.tokens, ui.base, ui.components;
+
+@layer ui.components {
+  :where([data-vesta='segmented-field']) {
+    --segmented-height: var(--vesta-size-control-md);
+    --segmented-padding: 2px;
+    --segmented-radius: var(--vesta-radius-control);
+    --segmented-track-bg: var(--vesta-color-track);
+    --segmented-thumb-bg: var(--vesta-color-selected, var(--vesta-color-raised));
+    --segmented-thumb-shadow: var(--vesta-edge-selected, var(--vesta-shadow-sm), inset 0 0 0 var(--vesta-border-width) var(--vesta-color-border));
+    --segmented-item-fg: var(--vesta-color-text-muted);
+    --segmented-item-fg-hover: var(--vesta-color-text);
+    --segmented-item-fg-selected: var(--vesta-color-selected-text, var(--vesta-color-text));
+    --segmented-item-padding-x: var(--vesta-space-2);
+    --segmented-item-gap: var(--vesta-space-1-5);
+    --segmented-font-size: var(--vesta-text-sm);
+    --segmented-icon-size: var(--vesta-size-icon-md);
+
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    align-self: center;
+    gap: var(--vesta-space-1-5);
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='segmented-field'][data-size='sm']) {
+    --segmented-height: var(--vesta-size-control-sm);
+    --segmented-item-padding-x: var(--vesta-space-1-5);
+    --segmented-item-gap: var(--vesta-space-1);
+    --segmented-icon-size: var(--vesta-size-icon-sm);
+  }
+
+  :where([data-vesta='segmented-field'][data-size='lg']) {
+    --segmented-height: var(--vesta-size-control-lg);
+    --segmented-item-padding-x: var(--vesta-space-3);
+    --segmented-font-size: var(--vesta-text-md);
+    --segmented-icon-size: var(--vesta-size-icon-lg);
+  }
+
+  /* md sits beside md buttons (12px padding); 10px items keep the labels from crowding
+   * each other while the group still reads as one control. */
+  :where([data-vesta='segmented-field'][data-size='md']) {
+    --segmented-item-padding-x: calc(var(--vesta-space-unit) * 2.5);
+    --segmented-font-size: var(--vesta-text-md);
+  }
+
+  :where([data-vesta='segmented-field'][data-fill]) {
+    display: flex;
+    align-items: stretch;
+    align-self: auto;
+    inline-size: 100%;
+  }
+
+  /* The root is the track; it is also the thumb's offset parent. */
+  :where([data-vesta='segmented-control']) {
+    position: relative;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0;
+    box-sizing: border-box;
+    min-block-size: var(--segmented-height);
+    max-inline-size: 100%;
+    overflow: clip;
+    padding: var(--segmented-padding);
+    border-radius: var(--segmented-radius);
+    background: var(--segmented-track-bg);
+    box-shadow: var(--vesta-edge-sunken);
+    color: var(--segmented-item-fg);
+    font-size: var(--segmented-font-size);
+    line-height: var(--vesta-leading-tight);
+  }
+
+  :where([data-vesta='segmented-control'][data-fill]) {
+    display: flex;
+    inline-size: 100%;
+  }
+
+  :where([data-vesta='segmented-thumb']) {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: calc(var(--segmented-radius) - var(--segmented-padding));
+    background: var(--segmented-thumb-bg);
+    box-shadow: var(--segmented-thumb-shadow);
+    transform-origin: 0 0;
+    pointer-events: none;
+    transition-property: background-color;
+    transition-duration: var(--vesta-duration-normal);
+    transition-timing-function: var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='segmented-item']:not([data-checked]) > [data-vesta='segmented-thumb']) { display: none; }
+
+  /* Retained for themes using the resize state hook. */
+  :where([data-vesta='segmented-thumb'][data-resizing='true']) {
+    transition-duration: 0ms;
+  }
+
+  :where([data-vesta='segmented-item']) {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    align-self: stretch;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--segmented-item-gap);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    min-block-size: calc(var(--segmented-height) - var(--segmented-padding) * 2);
+    padding-inline: var(--segmented-item-padding-x);
+    border-radius: calc(var(--segmented-radius) - var(--segmented-padding));
+    color: var(--segmented-item-fg);
+    font-weight: var(--vesta-weight-medium);
+    cursor: default;
+    user-select: none;
+    transition: color var(--vesta-duration-fast) var(--vesta-ease-standard), background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='segmented-control'][data-fill] [data-vesta='segmented-item']) {
+    flex: 1 1 auto;
+  }
+
+  :where([data-vesta='segmented-item']:not([data-disabled], [data-checked])):hover {
+    --segmented-item-fg: var(--segmented-item-fg-hover);
+    background-color: color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
+  }
+
+  /* Below its siblings, so the thumb slides under their labels. */
+  :where([data-vesta='segmented-item'][data-checked]) {
+    z-index: 0;
+    --segmented-item-fg: var(--segmented-item-fg-selected);
+  }
+
+  /* The native radio is visually hidden, so the ring moves to the item. */
+  :where([data-vesta='segmented-item']:has(input:focus-visible)) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta='segmented-icon']) {
+    display: inline-flex;
+    flex: none;
+    inline-size: var(--segmented-icon-size);
+    block-size: var(--segmented-icon-size);
+  }
+
+  :where([data-vesta='segmented-icon']) > :where(svg) {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  :where([data-vesta='segmented-label']) {
+    display: inline-flex;
+    gap: var(--vesta-space-2);
+    align-items: center;
+    justify-content: center;
+    line-height: var(--vesta-leading-normal);
+    padding-block: 0.15em;
+    min-inline-size: 0;
+    cursor: inherit;
+  }
+
+  /* Small controls are exactly one sm control tall, like the fields and buttons beside them:
+     the label's breathing room would otherwise push the track a pixel past it. */
+  :where([data-vesta='segmented-field'][data-size='sm']) :where([data-vesta='segmented-label']) {
+    padding-block: 0;
+  }
+
+  :where([data-vesta='segmented-text']) {
+    display: block;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  /* The label is what Kobalte selects on click, so it reaches over the whole item:
+   * icon and padding included. */
+  :where([data-vesta='segmented-label'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Icon-only: the label stays as the accessible name and the click target, text unseen. */
+  :where([data-vesta='segmented-control'][data-icon-only] [data-vesta='segmented-label']) {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: transparent;
+    font-size: 0;
+  }
+
+  :where([data-vesta='segmented-control'][data-icon-only] [data-vesta='segmented-item']) {
+    min-inline-size: calc(var(--segmented-height) - var(--segmented-padding) * 2);
+    padding-inline: var(--vesta-space-1-5);
+  }
+}

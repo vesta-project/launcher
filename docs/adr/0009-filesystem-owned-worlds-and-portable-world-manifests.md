@@ -113,8 +113,8 @@ backups, restore, and staged creation of worlds are outside this decision.
 ## Related
 
 - Domain vocabulary: `CONTEXT.md`
-- World Module: `vesta-launcher/src-tauri/src/worlds/`
-- Command Adapters: `vesta-launcher/src-tauri/src/commands/worlds.rs`
-- Task Adapters: `vesta-launcher/src-tauri/src/tasks/world_install.rs`
-  and `vesta-launcher/src-tauri/src/tasks/world_transfer.rs`
+- World Module: `crates/vesta-launcher/src/worlds/`
+- Command Adapters: `crates/vesta-launcher/src/commands/worlds.rs`
+- Task Adapters: `crates/vesta-launcher/src/tasks/world_install.rs`
+  and `crates/vesta-launcher/src/tasks/world_transfer.rs`
 - Installed Resource Ledger: ADR-0004

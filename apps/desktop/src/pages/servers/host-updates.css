@@ -1,0 +1,51 @@
+@layer launcher {
+  [data-vesta='host-updates'] {
+    container: host-updates / inline-size;
+  }
+
+  .host-update-status {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--vesta-space-3);
+    box-sizing: border-box;
+    block-size: 5.5rem;
+    padding: var(--vesta-space-2) var(--vesta-space-4);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  .host-update-copy {
+    display: grid;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    max-block-size: 100%;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .host-update-copy p,
+  .host-update-copy ul {
+    margin-block: 0;
+  }
+
+  .host-update-copy ul {
+    padding-inline-start: var(--vesta-space-5);
+  }
+
+  .host-update-action {
+    justify-self: end;
+  }
+
+  @container host-updates (max-width: 520px) {
+    .host-update-status {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) 2rem;
+      block-size: 7.5rem;
+    }
+
+    .host-update-action {
+      justify-self: start;
+    }
+  }
+}

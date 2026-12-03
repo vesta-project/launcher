@@ -36,14 +36,19 @@ pub const DEFAULT_ARTIFACT_CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 /// Progress reporter trait for installer operations
 /// Implementations forward updates to the UI/notification system
 pub trait ProgressReporter: Send + Sync {
+    /// Stable stage key for localized consumers, independent of legacy messages.
+    fn set_stage(&self, _stage: &str) {}
     /// Start a new step with optional total steps
     fn start_step(&self, name: &str, total_steps: Option<u32>);
 
     /// Update bytes transferred for download progress
     fn update_bytes(&self, transferred: u64, total: Option<u64>);
 
-    /// Set overall percentage (0-100, or -1 for indeterminate)
+    /// Set current-stage percentage (0-100, or -1 for indeterminate)
     fn set_percent(&self, percent: i32);
+
+    /// Estimated progress across the complete operation, independent of stage-local percent.
+    fn set_overall_percent(&self, _percent: i32) {}
 
     /// Set a short status message
     fn set_message(&self, message: &str);

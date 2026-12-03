@@ -1,0 +1,13 @@
+{
+  "label": "Signal Contrast",
+  "type": "hc-black",
+  "colors": {
+    "editor.background": "#000",
+    "editor.foreground": "#fff",
+    "contrastBorder": "#cfebff",
+    "input.border": "#8797a0",
+    "focusBorder": "#ffdc19",
+    "list.activeSelectionBackground": "#003345",
+    "activityBar.activeBorder": "#ffdc19"
+  }
+}

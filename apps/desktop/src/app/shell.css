@@ -1,0 +1,173 @@
+/*
+ * Shell frame.
+ * Hooks: [data-vesta=shell] -body, [data-vesta=scene]
+ * Theme background and static grain are resolved by the application theme engine.
+ *
+ * The background is the solid canvas with soft spots of the three brand colours;
+ * a theme can retune the strength or the brand stops.
+ *
+ * The shell is a size container: below 640px the rail narrows to 52px and the frame thins. The
+ * rail stays at every width, so the titlebar keeps its breadcrumb and never shows navigation.
+ */
+@layer launcher {
+  :where([data-vesta='shell']) {
+    position: relative;
+    isolation: isolate;
+
+    container: app / inline-size;
+    /*
+     * Rail spine: the rail column runs the full height (its account cell shares the titlebar row)
+     * and the titlebar starts beside it. The rail sets the column width (64px, 52px narrow).
+     */
+    --shell-titlebar-height: 32px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'rail titlebar'
+      'rail scene';
+    block-size: 100dvh;
+    background: var(--vesta-theme-background, none), var(--vesta-color-canvas-fill, var(--vesta-color-canvas));
+  }
+
+  /*
+   * Grain is texture, not tint: one static noise layer blended over the canvas (the token is 0 for
+   * flat material). It sits behind content inside the shell's isolated group.
+   */
+  :where([data-vesta='shell'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--vesta-frame-pattern-opacity, var(--vesta-theme-grain-opacity, 0));
+    background-image: var(--vesta-frame-pattern-image, var(--vesta-theme-grain-image, none));
+    background-size: 128px 128px;
+    mix-blend-mode: soft-light;
+  }
+
+
+  /*
+   * With a native window effect the page itself must not paint: the shell draws the one
+   * translucent canvas so the effect shows through. Effect 'none' stays opaque. The finish has no
+   * say here: a flat theme lets the effect through its frame like any other.
+   */
+  :where(
+    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']),
+    :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']) body
+  ) {
+    background: transparent;
+  }
+
+  /*
+   * The frame (titlebar, sidebar, the gutter round the page) belongs to the theme's frame strengths
+   * alone (frame.css). Finish and translucency only treat surfaces, so nothing here reads them.
+   */
+  [data-vesta='titlebar'] {
+    background:
+      linear-gradient(var(--frame-seam-line), var(--frame-seam-line)) 0 100% / 100% 1px no-repeat,
+      var(--frame-band, var(--frame-flat));
+  }
+
+  [data-vesta='rail'] {
+    --rail-bg: var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)));
+  }
+
+  /* macOS: the titlebar spans the row above the sidebar, so its ramp starts past the traffic lights. */
+  [data-vesta='shell'][data-platform='macos'] :where([data-vesta='titlebar']) {
+    --frame-ramp-start: 78px;
+  }
+
+  /* Only the shell canvas reveals the native material. The bars and field keep their own
+     strengths, using an opaque equivalent of their paint where it would let the desktop through. */
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='shell']) {
+    background: none;
+    --board-field-paint: var(--vesta-theme-opaque-panel);
+  }
+
+  /* The whole background, gradient included, is see-through by one amount, so a theme whose
+     gradient is opaque still lets the effect through. */
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='shell'])::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--vesta-theme-background, none), var(--vesta-color-canvas);
+    opacity: var(--vesta-canvas-alpha, 100%);
+  }
+
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='titlebar'], [data-vesta='board-frame']) {
+    --vesta-color-titlebar: var(--vesta-theme-opaque-titlebar);
+  }
+
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='titlebar'], [data-vesta='rail']) {
+    --vesta-theme-frame-fill: var(--vesta-theme-opaque-frame);
+    --vesta-frame-veil: transparent;
+  }
+
+  :root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])
+    :where([data-vesta='rail']) {
+    --rail-bg: var(--vesta-theme-opaque-rail, var(--vesta-color-rail, var(--vesta-theme-frame-fill, var(--vesta-color-chrome))));
+  }
+
+  /* macOS: the native traffic lights own the top-left corner, so the titlebar keeps the full row. */
+  :where([data-vesta='shell'][data-platform='macos']) {
+    grid-template-areas:
+      'titlebar titlebar'
+      'rail scene';
+  }
+
+  :where([data-vesta='shell']) > :where([data-vesta='titlebar']) {
+    grid-area: titlebar;
+  }
+
+  :where([data-vesta='shell-body']) {
+    /* The content sheet's inset in the frame (the board's gutter); the junction fillet follows it.
+       Themes set --vesta-frame-inset, from 0px (no frame) up to 32px. The default is 16px. */
+    --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
+
+    display: contents;
+  }
+
+  :where([data-vesta='shell-body']) > :where([data-vesta='rail']) {
+    /* The account cell sits in the titlebar row, inset from the window's top edge by the same
+     * distance as from its left edge (the rail's tile inset, see rail.css), so it straddles the
+     * row's bottom edge and is never resized. */
+    grid-area: rail;
+    /* Where the titlebar's bottom edge meets the rail (the fillet's top). */
+    --rail-junction-top: var(--shell-titlebar-height);
+  }
+
+  :where([data-vesta='shell'][data-platform='macos']) :where([data-vesta='rail']) {
+    --rail-account-top: 12px;
+    --rail-junction-top: 0px;
+  }
+
+  :where([data-vesta='scene']) {
+    grid-area: scene;
+    position: relative;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+    outline: none;
+  }
+
+  @container app (max-width: 640px) {
+    :where([data-vesta='shell-body'], [data-vesta='shell'] > [data-vesta='titlebar']) {
+      /* Half the theme's gutter, so the frame setting still shows when narrow (16px default -> 8px). */
+      --shell-sheet-inset: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) / 2);
+    }
+
+    :where([data-vesta='rail']) {
+      --rail-width: 52px;
+      --rail-button-size: 36px;
+      --rail-gap: 4px;
+      padding-inline: 6px;
+    }
+  }
+}

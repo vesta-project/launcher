@@ -1,0 +1,52 @@
+{
+  "name": "vesta-desktop",
+  "version": "0.2.0-alpha.1",
+  "description": "Vesta Launcher rewrite using Solid 2 and Tauri 2",
+  "type": "module",
+  "packageManager": "bun@1.3.10",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "serve": "vite preview",
+    "workbench": "vite --config workbench/vite.config.ts",
+    "lint": "oxlint src ui workbench",
+    "typecheck": "tsc",
+    "check": "bun run typecheck && bun run lint",
+    "i18n:check": "bun scripts/validate-locales.ts",
+    "format": "bunx --package @biomejs/biome@2.6.4 biome format --write src ui workbench checks",
+    "test": "bun test --conditions development",
+    "tauri": "bun scripts/tauri.mjs",
+    "tauri:dev": "bun scripts/tauri.mjs dev",
+    "tauri:build": "bun scripts/tauri.mjs build"
+  },
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@solidjs/diagnostics": "^2.0.3",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/node": "^26.6.6",
+    "eslint-plugin-solid": "~0.20.0",
+    "oxlint": "~1.90.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.5"
+  },
+  "dependencies": {
+    "@fluent/bundle": "^0.19.1",
+    "@kobalte/core": "2.0.0-alpha.2",
+    "@solid-primitives/props": "4.0.0",
+    "@solidjs/web": "^2.0.3",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-shell": "^2.6.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
+    "dompurify": "^3.4.17",
+    "marked": "^18.1.2",
+    "skinview3d": "^3.4.2",
+    "solid-js": "^2.0.3"
+  },
+  "patchedDependencies": {
+    "@kobalte/core@2.0.0-alpha.2": "patches/@kobalte%2Fcore@2.0.0-alpha.2.patch"
+  }
+}

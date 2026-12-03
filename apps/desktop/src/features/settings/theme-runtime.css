@@ -1,0 +1,133 @@
+/*
+ * Application integration of the UI token contract. Portals inherit from the document root.
+ * Materials are structural, not an opacity number:
+ *   glass   clear, light blur, translucent, bright top edge, stronger borders, grain texture
+ *   frosted heavy diffusion, milky tint, softer borders, grain texture
+ *   flat    opaque, crisp border, small shadow, no blur or grain
+ */
+@layer launcher {
+  /* Background accents are a little stronger on light canvases. */
+  :where(:root) {
+    --vesta-bg-strength: 1;
+    --vesta-edge-highlight: inset 0 0 0 0 transparent;
+  }
+  :where([data-vesta-scheme='dark']) {
+    --vesta-bg-strength: 1;
+  }
+  :where([data-vesta-scheme='light']) {
+    --vesta-bg-strength: 1.25;
+  }
+
+  /* The app-wide effect strength sets canvas alpha. Themes supply the base tint and, for v2,
+     a contrast floor. Light Mica uses a denser tint to keep labels readable. */
+  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])) {
+    --vesta-canvas-alpha: max(var(--vesta-theme-canvas-floor, 0%), min(100%, var(--vesta-canvas-opacity, var(--vesta-theme-canvas-opacity, 100%)) * var(--vesta-window-effect-cover, 1)));
+  }
+  :where(:root[data-vesta-window-effect]:not([data-vesta-window-effect='none']):is(:not([data-vesta-author-theme]), [data-vesta-theme-contract='2'])[data-vesta-scheme='light']) {
+    --vesta-canvas-opacity: var(--vesta-theme-canvas-opacity-light, var(--vesta-theme-canvas-opacity, 100%));
+  }
+
+  /* Toasts sit inside the page, clear of the frame round it. */
+  :where([data-vesta='toast-region']) {
+    --toast-margin: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) + var(--vesta-space-4));
+  }
+
+  /* Narrow windows halve the gutter (shell.css) and slim the sidebar; the region sits outside the
+     shell, so it follows the window. Toasts stay within the page, clear of the sidebar. */
+  @media (max-width: 640px) {
+    :where([data-vesta=toast-region]) {
+      --toast-margin: calc(clamp(0px, var(--vesta-frame-inset, 16px), 32px) / 2 + var(--vesta-space-3));
+      max-inline-size: calc(100% - 52px - var(--toast-margin) * 2);
+    }
+  }
+
+  /*
+   * Finish on the main surfaces (page sheet, settings cards, menus), so the three read apart
+   * everywhere, not only on overlays. Never on the frame: titlebar, sidebar and gutter follow the
+   * frame strengths alone. The Appearance previews carry data-material, so they match.
+   *   --vesta-edge-highlight  the sheet's and cards' own edge
+   *   --vesta-finish-veil     a tint laid over sheet and cards (transparent for none)
+   *   --vesta-finish-sheen    light caught across the top of cards (an image, none for none)
+   * Glass: clear. A thin bright edge at the top of surfaces and a sheen down cards, nothing laid over.
+   */
+  :where(:root, [data-material]) {
+    --vesta-finish-veil: transparent;
+    --vesta-finish-sheen: none;
+  }
+  :where(:root[data-vesta-material='glass'], [data-material='glass']) {
+    --vesta-edge-highlight: inset 0 1px 0 color-mix(in oklab, var(--vesta-color-text) 8%, transparent);
+    --vesta-finish-sheen: linear-gradient(180deg, color-mix(in oklab, white 6%, transparent), transparent 55%);
+  }
+  /* Light glass: the edge is a white sheen; the text colour is dark there and drew a black line. */
+  :where(:root[data-vesta-material='glass'][data-vesta-scheme='light'], [data-material='glass'][data-vesta-scheme='light']) {
+    --vesta-edge-highlight: inset 0 1px 0 color-mix(in oklab, white 70%, transparent);
+    --vesta-finish-sheen: linear-gradient(180deg, color-mix(in oklab, white 55%, transparent), transparent 55%);
+  }
+  /* Frosted: milky. A pale veil over every surface and a soft light rim all round, no top sheen. */
+  :where(:root[data-vesta-material='frosted'], [data-material='frosted']) {
+    --vesta-finish-veil: color-mix(in oklab, white 5%, transparent);
+    --vesta-edge-highlight: inset 0 0 0 1px color-mix(in oklab, white 7%, transparent), inset 0 0 18px color-mix(in oklab, white 3%, transparent);
+  }
+  :where(:root[data-vesta-material='frosted'][data-vesta-scheme='light'], [data-material='frosted'][data-vesta-scheme='light']) {
+    --vesta-finish-veil: color-mix(in oklab, white 34%, transparent);
+    --vesta-edge-highlight: inset 0 0 0 1px color-mix(in oklab, white 75%, transparent), inset 0 0 18px color-mix(in oklab, white 40%, transparent);
+  }
+  /* Flat: no edge and nothing laid over; surfaces are opaque (theme-model.ts) and carry no grain. */
+  :where(:root[data-vesta-material='flat'], [data-material='flat']) {
+    --vesta-edge-highlight: inset 0 0 0 0 transparent;
+  }
+
+  :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    --overlay-backdrop: var(--vesta-theme-overlay-blur, none);
+    --overlay-bg: color-mix(in oklab, var(--vesta-color-overlay) var(--vesta-theme-overlay-opacity, 100%), transparent);
+    -webkit-backdrop-filter: var(--overlay-backdrop);
+  }
+
+  /* Glass: clear and light, with a bright edge and a stronger border. */
+  :root[data-vesta-material='glass'] :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    --overlay-border-color: color-mix(in oklab, var(--vesta-color-border-strong) 70%, transparent);
+    --overlay-shadow: var(--vesta-edge-highlight), var(--vesta-shadow-lg);
+  }
+
+  /* Frosted: milky diffusion, soft border. Grain (all but flat) stays behind the overlay content below. */
+  :root[data-vesta-material='frosted'] :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    --overlay-bg: color-mix(
+      in oklab,
+      color-mix(in oklab, var(--vesta-color-overlay), var(--vesta-neutral-12) 4%) var(--vesta-theme-overlay-opacity, 100%),
+      transparent
+    );
+    --overlay-border-color: color-mix(in oklab, var(--vesta-color-border) 55%, transparent);
+    --overlay-shadow: var(--vesta-shadow-lg);
+  }
+  :root[data-vesta-material='frosted'][data-vesta-scheme='light'] :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    --overlay-bg: color-mix(
+      in oklab,
+      color-mix(in oklab, var(--vesta-color-overlay), white 30%) var(--vesta-theme-overlay-opacity, 100%),
+      transparent
+    );
+  }
+  :root:not([data-vesta-material='flat']) :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    position: relative;
+    isolation: isolate;
+  }
+  :root:not([data-vesta-material='flat']) :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--vesta-theme-grain-opacity, 0);
+    background-image: var(--vesta-theme-grain-image, none);
+    background-size: 128px 128px;
+    mix-blend-mode: soft-light;
+  }
+
+  /* Flat: opaque, crisp 1px border, small shadow. */
+  :root[data-vesta-material='flat'] :where([data-vesta='popover'], [data-vesta='menu'], [data-vesta='select-content'], [data-vesta='dialog']) {
+    --overlay-bg: var(--vesta-color-overlay);
+    --overlay-border-color: var(--vesta-color-border-strong);
+    --overlay-shadow: var(--vesta-shadow-md);
+    border-width: 1px;
+  }
+}

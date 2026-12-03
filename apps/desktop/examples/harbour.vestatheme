@@ -1,0 +1,11 @@
+{
+  "type": "vesta-theme",
+  "formatVersion": 2,
+  "name": "Harbour",
+  "colors": {
+    "frame": "#0d171c",
+    "paper": "#111d22",
+    "ink": "#e6eef0",
+    "accent": "#1aa3b8"
+  }
+}

@@ -1,0 +1,315 @@
+/*
+ * Log view (instance and server consoles): toolbar, a terminal surface that runs edge
+ * to edge, and a status bar.
+ * Hooks: [data-vesta=console] -toolbar -log -status
+ *        -empty; [data-vesta=log-line] (data-level) log-level log-thread log-text
+ *        log-truncated; [data-vesta=log-gap] log-gap-detail
+ * States: console: data-metadata, data-threads; log: data-wrap
+ * Knobs: --console-bg, --console-fg
+ *
+ * Lines are flush rows with no gaps or stripes, like a real terminal. Only warnings and
+ * errors are marked: a coloured rail on the left and a faint wash across the line.
+ */
+@layer launcher {
+  :where([data-vesta="console"]) {
+    --console-bg: var(--vesta-color-console, var(--vesta-color-well));
+    --console-fg: var(--vesta-color-console-ink, var(--vesta-color-text));
+
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  :where([data-vesta="console-toolbar"]) {
+    flex-wrap: nowrap;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="console-search-group"]) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-inline-size: 0;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-surface-sunken);
+    /* Segment highlights stay inside the field's rounded edge. */
+    overflow: hidden;
+  }
+
+  :where([data-vesta="console-search-group"]) :where(.console-search, .console-source) {
+    /* The group draws the border, so its controls give up those pixels: the whole group is
+       one sm control tall, the same as every other tab toolbar (Resources, Worlds, Browse). */
+    --field-height: calc(var(--vesta-size-control-sm) - 2 * var(--vesta-border-width));
+    --field-bg: transparent;
+    --field-border-color: transparent;
+    --field-border-color-hover: transparent;
+    --field-radius: 0;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="console-search-group"]) :where(.console-source, .console-level-filter) {
+    border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: 0;
+  }
+
+  /* The level filter is a full-height segment at the end of the field, like Browse's filters. */
+  :where([data-vesta="console-search-group"]) .console-level-filter {
+    align-self: stretch;
+    block-size: auto;
+    inline-size: auto;
+    min-inline-size: 32px;
+    padding-inline: var(--vesta-space-2);
+    border-inline-end: 0;
+    border-inline-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="console-search-group"]) .console-level-filter:focus-visible {
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta="console-level-option"]) {
+    --log-level-color: var(--vesta-color-info-text, color-mix(in oklab, var(--vesta-color-accent-text) 55%, var(--vesta-color-danger-text)));
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="console-level-option"][data-level="WARN"]) { --log-level-color: var(--vesta-color-warning-text); }
+  :where([data-vesta="console-level-option"][data-level="ERROR"]) { --log-level-color: var(--vesta-color-danger-text); }
+  :where([data-vesta="console-level-option"][data-level="DEBUG"]) { --log-level-color: var(--vesta-color-text-muted); }
+  :where([data-vesta="console-level-option"]) > i { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--log-level-color); }
+  :where([data-vesta="console-level-option"]) > small { color: var(--vesta-color-text-muted); }
+
+  .console-source {
+    flex: 0 1 200px;
+    min-inline-size: 140px;
+  }
+
+  .console-source :where([data-vesta="field-control"]):is(:hover, [data-expanded]) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where(.console-source, .console-search) :where([data-vesta="field-control"]):is(:focus-visible, :has(:focus-visible)) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  .console-search {
+    flex: 1 1 auto;
+    min-inline-size: 120px;
+  }
+
+  .console-actions {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  /* ---- Terminal surface ---- */
+  :where([data-vesta="console-log"]) {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    padding-block: var(--vesta-space-2);
+    background: var(--console-bg);
+    color: var(--console-fg);
+    font-family: var(--vesta-font-mono);
+    font-size: 12px;
+    line-height: 20px;
+    user-select: text;
+    scrollbar-width: thin;
+    scrollbar-color: var(--vesta-color-border-strong) transparent;
+  }
+
+  :where([data-vesta="log-line"]) {
+    display: grid;
+    grid-template-columns: 8ch minmax(0, 1fr);
+    column-gap: 2ch;
+    min-inline-size: max-content;
+    padding-inline: calc(var(--instance-gutter) - 3px) var(--instance-gutter);
+    border-inline-start: 3px solid transparent;
+    white-space: pre;
+  }
+
+  :where([data-vesta="console-log"]) ::selection {
+    background-color: var(--vesta-color-console-selection, Highlight);
+    color: var(--vesta-color-console-selection-ink, HighlightText);
+  }
+
+  :where([data-vesta="console-log"]:not([data-wrap]) [data-vesta="log-line"]) {
+    block-size: 20px;
+    overflow-y: clip;
+  }
+
+  :where([data-vesta="log-line"]:hover) {
+    background: color-mix(in oklab, var(--vesta-color-text) 4%, transparent);
+  }
+
+  :where([data-vesta="console-log"][data-wrap] [data-vesta="log-line"]) {
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="console-log"][data-wrap] [data-vesta="log-text"]) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  :where([data-vesta="log-line"] > time, [data-vesta="log-thread"]) {
+    color: var(--vesta-color-text-subtle);
+  }
+
+  :where([data-vesta="log-level"], [data-vesta="log-thread"]) {
+    display: none;
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="log-level"]) {
+    color: var(--vesta-color-console-muted, var(--vesta-color-text-muted));
+  }
+
+  /* Formats without threads (Paper, Spigot, Velocity) show only the level column. */
+  :where([data-vesta="console"][data-metadata] [data-vesta="log-line"]) {
+    grid-template-columns: 8ch 5ch minmax(0, 1fr);
+  }
+
+  :where([data-vesta="console"][data-metadata][data-threads] [data-vesta="log-line"]) {
+    grid-template-columns: 8ch 5ch 16ch minmax(0, 1fr);
+  }
+
+  :where(
+      [data-vesta="console"][data-metadata] [data-vesta="log-level"],
+      [data-vesta="console"][data-metadata][data-threads] [data-vesta="log-thread"]
+    ) {
+    display: block;
+  }
+
+  :where([data-vesta="log-line"][data-level="WARN"] [data-vesta="log-level"]) {
+    color: var(--vesta-color-console-warning, var(--vesta-color-warning-text));
+  }
+
+  :where([data-vesta="log-line"]:is([data-level="ERROR"], [data-level="FATAL"]) [data-vesta="log-level"]) {
+    color: var(--vesta-color-console-error, var(--vesta-color-danger-text));
+  }
+
+  :where([data-vesta="log-line"][data-level="WARN"]) {
+    border-inline-start-color: var(--vesta-color-warning);
+    background: color-mix(in oklab, var(--vesta-color-warning) 7%, transparent);
+  }
+
+  :where([data-vesta="log-line"][data-level="WARN"] [data-vesta="log-text"]) {
+    color: var(--vesta-color-console-warning, var(--vesta-color-warning-text));
+  }
+
+  :where([data-vesta="log-line"][data-level="ERROR"], [data-vesta="log-line"][data-level="FATAL"]) {
+    border-inline-start-color: var(--vesta-color-danger);
+    background: color-mix(in oklab, var(--vesta-color-danger) 8%, transparent);
+  }
+
+  :where(
+      [data-vesta="log-line"][data-level="ERROR"] [data-vesta="log-text"],
+      [data-vesta="log-line"][data-level="FATAL"] [data-vesta="log-text"]
+    ) {
+    color: var(--vesta-color-console-error, var(--vesta-color-danger-text));
+  }
+
+  :where([data-vesta="log-line"][data-level="DEBUG"] [data-vesta="log-text"]) {
+    color: var(--vesta-color-console-muted, var(--vesta-color-text-muted));
+  }
+
+  :where([data-vesta="log-line"][data-level="INFO"] [data-vesta="log-text"]) {
+    color: var(--vesta-color-console-info, var(--console-fg));
+  }
+
+  /* A line the source cut short ends in a muted marker. */
+  :where([data-vesta="log-truncated"]) {
+    margin-inline-start: 1ch;
+    color: var(--vesta-color-text-subtle);
+  }
+
+  /* Skipped output: a dashed rule and a note, one row tall, never a log line. */
+  :where([data-vesta="log-gap"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    block-size: 20px;
+    overflow: hidden;
+    padding-inline: var(--instance-gutter);
+    color: var(--vesta-color-warning-text);
+    font-family: var(--vesta-font-sans);
+    font-size: var(--vesta-text-xs);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="log-gap"])::before {
+    content: "";
+    flex: 0 0 24px;
+    border-block-start: var(--vesta-border-width) dashed currentColor;
+  }
+
+  :where([data-vesta="log-gap-detail"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-subtle);
+    text-overflow: ellipsis;
+  }
+
+  :where([data-vesta="console-empty"]) {
+    margin: 0;
+    padding: var(--vesta-space-4) var(--instance-gutter);
+    color: var(--vesta-color-text-muted);
+    font-family: var(--vesta-font-sans);
+  }
+
+
+  /* Older lines on their way: a note pinned to the top that takes no room, so nothing shifts. */
+  :where([data-vesta="console-earlier"]) {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: 0;
+    block-size: 0;
+    margin: 0;
+    overflow: visible;
+    text-align: center;
+  }
+
+  :where([data-vesta="console-earlier"]) > span {
+    display: inline-block;
+    margin-block-start: var(--vesta-space-2);
+    padding: 2px var(--vesta-space-2);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-full);
+    background: var(--vesta-color-overlay);
+    color: var(--vesta-color-text-muted);
+    font-family: var(--vesta-font-sans);
+    font-size: var(--vesta-text-xs);
+  }
+
+  /* ---- Status bar ---- */
+  :where([data-vesta="console-status"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+    min-block-size: 30px;
+    padding: 2px var(--instance-gutter);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--instance-bar-bg);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+  }
+
+  @container pane (max-width: 720px) {
+    :where([data-vesta="console"][data-metadata][data-threads] [data-vesta="log-line"]) {
+      grid-template-columns: 8ch 5ch minmax(0, 1fr);
+    }
+
+    :where([data-vesta="console"][data-metadata] [data-vesta="log-thread"]) {
+      display: none;
+    }
+  }
+}

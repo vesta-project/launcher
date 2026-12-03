@@ -200,6 +200,18 @@ pub async fn launch_prepared_game(
     );
 
     let manifest = plan.manifest;
+    super::targets::validate_target(&spec, &manifest)?;
+    if super::arguments::build_game_arguments(&spec, &manifest, os)
+        .iter()
+        .any(|arg| arg == "--quickPlayPath")
+    {
+        super::targets::prepare_quick_play_log(&spec)?;
+    }
+
+    // HotSpot can fail to locate its module image when launched through a
+    // Windows verbatim path. Keep canonical paths for policy checks, and use
+    // the equivalent Win32 spelling for every JVM invocation in this command.
+    let java_path = dunce::simplified(&spec.java_path);
 
     // 2. Verify Java installation. Sandboxed launches have already validated
     // Java during host launch preparation; executing `java -version` here would
@@ -213,7 +225,7 @@ pub async fn launch_prepared_game(
             anyhow::bail!("Java executable not found: {:?}", spec.java_path);
         }
     } else {
-        verify_java(&spec.java_path).context("Java verification failed")?;
+        verify_java(java_path).context("Java verification failed")?;
     }
 
     if let Err(e) = crate::utils::stop_intent::clear_stop_requested(&spec.game_dir) {
@@ -303,7 +315,7 @@ pub async fn launch_prepared_game(
 
     // Build the "core" game command arguments (java path and all args)
     let mut game_base_command: Vec<String> = Vec::new();
-    game_base_command.push(spec.java_path.to_string_lossy().to_string());
+    game_base_command.push(java_path.to_string_lossy().into_owned());
     game_base_command.extend(jvm_args.clone());
     game_base_command.push(main_class.clone());
     game_base_command.extend(game_args.clone());
@@ -326,12 +338,12 @@ pub async fn launch_prepared_game(
         let parts = shlex::split(wrapper)
             .unwrap_or_else(|| wrapper.split_whitespace().map(|s| s.to_string()).collect());
         if parts.is_empty() {
-            (spec.java_path.to_string_lossy().to_string(), Vec::new())
+            (java_path.to_string_lossy().into_owned(), Vec::new())
         } else {
             (parts[0].clone(), parts[1..].to_vec())
         }
     } else {
-        (spec.java_path.to_string_lossy().to_string(), Vec::new())
+        (java_path.to_string_lossy().into_owned(), Vec::new())
     };
 
     let delegate_sandbox_to_exit_handler = spec.exit_handler_jar.is_some()
@@ -371,11 +383,12 @@ pub async fn launch_prepared_game(
         command.args(&initial_args);
 
         if has_user_wrapper {
-            command.arg(&spec.java_path);
+            command.arg(java_path);
         }
 
         command.arg("-jar");
-        command.arg(exit_handler_jar);
+        // Java cannot resolve JAR entries through Windows verbatim paths (\\?\).
+        command.arg(dunce::simplified(exit_handler_jar));
         command.arg("--instance-id");
         command.arg(&spec.instance_id);
         command.arg("--exit-file");
@@ -407,7 +420,7 @@ pub async fn launch_prepared_game(
         command.args(&initial_args);
 
         if has_user_wrapper {
-            command.arg(&spec.java_path);
+            command.arg(java_path);
         }
 
         command.args(&jvm_args);
@@ -424,8 +437,9 @@ pub async fn launch_prepared_game(
         // Exit handler writes the session log itself. Leaving stdout/stderr piped
         // to the launcher caused SIGPIPE / sticky PrintStream errors that killed
         // console streaming (and sometimes the wrapper JVM) under sandbox.
-        command.stdout(Stdio::null());
-        command.stderr(Stdio::null());
+        // Preserve JVM/bootstrap errors before ExitHandler.main can open its
+        // own log or register its shutdown hook. File handles survive app exit.
+        preserve_supervisor_stdio(&mut command, &log_file)?;
     } else {
         command.stdout(Stdio::piped());
         command.stderr(Stdio::piped());
@@ -623,6 +637,16 @@ pub async fn launch_prepared_game(
         handle,
         console_from_log_file: use_exit_handler,
     })
+}
+
+fn preserve_supervisor_stdio(command: &mut tokio::process::Command, log_file: &Path) -> Result<()> {
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_file)?;
+    command.stdout(Stdio::from(log.try_clone()?));
+    command.stderr(Stdio::from(log));
+    Ok(())
 }
 
 fn validate_sandbox_command_graph(
@@ -834,6 +858,20 @@ pub async fn kill_instance(instance_id: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn supervisor_failure_before_main_retains_diagnostics_and_os_exit_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("launch.log");
+        let mut command = tokio::process::Command::new("cmd.exe");
+        command.args(["/D", "/C", "echo JVM startup failure 1>&2 & exit /b 23"]);
+        super::preserve_supervisor_stdio(&mut command, &log).unwrap();
+        let status = command.status().await.unwrap();
+        assert_eq!(status.code(), Some(23));
+        assert!(std::fs::read_to_string(log)
+            .unwrap()
+            .contains("JVM startup failure"));
+    }
     use super::*;
 
     #[test]

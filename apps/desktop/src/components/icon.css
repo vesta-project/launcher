@@ -1,0 +1,53 @@
+/* Launcher icon wrapper. Icons take the surrounding colour and size. */
+@layer launcher {
+  :where([data-vesta='icon']) {
+    display: inline-flex;
+    flex: none;
+    inline-size: var(--icon-size, 16px);
+    block-size: var(--icon-size, 16px);
+    color: inherit;
+    line-height: 0;
+  }
+
+  :where([data-vesta='icon']) > :where(svg) {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  /* Scale UI outlines with their rendered size. Branding uses its authored SVG strokes. */
+  :where([data-vesta='icon'][data-scale-stroke]) {
+    container-type: size;
+  }
+
+  :where([data-vesta='icon'][data-scale-stroke]) > :where(svg[stroke]),
+  :where([data-vesta='icon'][data-scale-stroke]) > :where(svg[stroke]) :where(*) {
+    stroke-width: clamp(var(--vesta-icon-stroke-min, 1px), var(--vesta-icon-stroke-scale, 7.5cqi), var(--vesta-icon-stroke-max, 3px));
+    vector-effect: non-scaling-stroke;
+  }
+
+  /* Preserve each asset's fill/stroke contract, especially fill="none" outlines.
+     Legacy filled SVGs without an explicit fill still inherit the UI colour. */
+  :where([data-vesta='icon']) > :where(svg:not([fill])) {
+    fill: currentColor;
+  }
+
+  /* Inside a library icon slot the icon takes the slot's size, so it is always centred
+     and scales with the control (button size, menu density) instead of a fixed number. */
+  :where(
+      [data-vesta='button-icon'],
+      [data-vesta='menu-item-icon'],
+      [data-vesta='tab-icon'],
+      [data-vesta='segmented-icon'],
+      [data-vesta='field-icon'],
+      [data-vesta='badge-icon']
+    )
+    > :where([data-vesta='icon']) {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+}
+
+@layer launcher {
+  :where([data-vesta='icon'][data-brand='modrinth']) { color:var(--vesta-brand-modrinth); }
+  :where([data-vesta='icon'][data-brand='curseforge']) { color:var(--vesta-brand-curseforge); }
+}

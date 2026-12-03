@@ -1,0 +1,627 @@
+/*
+ * Browse search box and filter panel.
+ * Hooks: [data-vesta=browse-search-wrap] -search -search-icon -search-spinner -chips -chip -chip-body
+ *        -chip-remove -search-input -scope -search-count -filters-slot -filters-button
+ *        -filters-count -url-hint
+ *        -panel -panel-body -section -section-head -section-title -section-note -row -pair
+ *        -creator -groups -group -group-head -group-title -group-toggle -grid -panel-foot
+ *        -panel-count (toggles share browse.css hooks); popover class: .browse-filters-popover
+ * States: chip: data-kind (version | … | more); filters button: data-active, aria-expanded;
+ *         group-head: data-active; group-title: aria-pressed; group-toggle: aria-expanded;
+ *         grid: data-nested
+ * Knobs: --browse-search-height, --browse-panel-width
+ *
+ * The box borrows the ui field's tokens (height, border, radius, focus ring) so it sits
+ * beside real fields. A few chips show; more collapse into a "+N" chip that opens the panel.
+ * The box is segmented: the install target (scope) first, then the query, then the result
+ * count and the Filters segment, whose panel hangs from the whole box like the old launcher's
+ * search group.
+ */
+@layer launcher {
+  :where([data-vesta='browse-search-wrap']) {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='browse-search']) {
+    --browse-search-height: var(--vesta-size-control-md);
+
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    box-sizing: border-box;
+    min-block-size: var(--browse-search-height);
+    padding-inline-start: var(--vesta-space-2);
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-surface-sunken);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-md);
+    transition: border-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='browse-search']):hover {
+    border-color: var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta='browse-search']):has([data-vesta='browse-search-input']:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+  }
+
+  :where([data-vesta='browse-search-icon']) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: 14px;
+    block-size: 14px;
+    color: var(--vesta-color-text-muted);
+  }
+
+  /* ---- Loading: a spinner in place of the glyph, and a line sweeping the bottom edge ---- */
+  :where([data-vesta='browse-search']) {
+    position: relative;
+  }
+
+  :where([data-vesta='browse-search-spinner']) {
+    inline-size: 12px;
+    block-size: 12px;
+    border: 2px solid color-mix(in oklab, var(--vesta-color-accent) 25%, transparent);
+    border-block-start-color: var(--vesta-color-accent);
+    border-radius: 50%;
+    animation: browse-search-spin 0.7s linear infinite;
+  }
+
+  :where([data-vesta='browse-search'][data-pending])::after {
+    position: absolute;
+    inset: auto 0 0;
+    block-size: 2px;
+    background: linear-gradient(90deg, transparent, var(--vesta-color-accent), transparent);
+    background-repeat: no-repeat;
+    background-size: 40% 100%;
+    content: '';
+    pointer-events: none;
+    animation: browse-search-sweep 1.2s var(--vesta-ease-standard) infinite;
+  }
+
+  @keyframes browse-search-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @keyframes browse-search-sweep {
+    from {
+      background-position: -60% 0;
+    }
+
+    to {
+      background-position: 160% 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta='browse-search-spinner']),
+    :where([data-vesta='browse-search'][data-pending])::after {
+      animation: none;
+    }
+
+    :where([data-vesta='browse-search'][data-pending])::after {
+      background-position: 50% 0;
+    }
+  }
+
+  :where([data-vesta='browse-chips']) {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    max-inline-size: 65%;
+    overflow: hidden;
+  }
+
+  :where([data-vesta='browse-chip']) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    box-sizing: border-box;
+    min-block-size: 20px;
+    border: var(--vesta-border-width) solid transparent;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    line-height: var(--vesta-leading-normal);
+    animation: browse-chip-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
+  }
+
+  :where([data-vesta='browse-chip'][data-kind='more']) {
+    padding-inline: var(--vesta-space-1-5);
+    border-color: var(--vesta-color-border-strong);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+  }
+
+  :where([data-vesta='browse-chip'][data-kind='more']):hover {
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='browse-chip'][data-kind='more']):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  /* The server Browse was opened for: accent-tinted, so it reads as the target, not a filter. */
+  :where([data-vesta='browse-chip'][data-kind='server']) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent);
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta='browse-chip'][data-kind='server'] [data-vesta='browse-chip-body']) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    max-inline-size: 24ch;
+  }
+
+  @keyframes browse-chip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+  }
+
+  :where([data-vesta='browse-chip-body']) {
+    max-inline-size: 18ch;
+    min-inline-size: 0;
+    overflow: clip visible;
+    padding: 0 var(--vesta-space-0-5) 0 var(--vesta-space-1-5);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  :where([data-vesta='browse-chip-remove']) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    /* Inset evenly inside the chip, so the hover square never rides its edge. */
+    inline-size: 14px;
+    block-size: 14px;
+    margin-inline: 1px 2px;
+    padding: 0;
+    border: 0;
+    border-radius: calc(var(--vesta-radius-sm) - 1px);
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: default;
+    transition-property: background-color, opacity;
+    transition-duration: var(--vesta-duration-fast);
+    transition-timing-function: var(--vesta-ease-standard);
+  }
+
+  /* Tinted from the chip's own text colour: a fill layer on the chip's fill barely showed. */
+  :where([data-vesta='browse-chip-remove']):hover {
+    background: color-mix(in oklab, currentColor 18%, transparent);
+    opacity: 1;
+  }
+
+  :where([data-vesta='browse-chip-remove']):active {
+    background: color-mix(in oklab, currentColor 26%, transparent);
+  }
+
+  :where([data-vesta='browse-chip-body'], [data-vesta='browse-chip-remove']):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta='browse-search-input']) {
+    flex: 1 1 8rem;
+    align-self: stretch;
+    min-inline-size: 6rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: var(--vesta-leading-tight);
+    appearance: none;
+  }
+
+  :where([data-vesta='browse-search-input'])::placeholder {
+    color: var(--vesta-color-text-subtle);
+  }
+
+  :where([data-vesta='browse-search-input'])::-webkit-search-cancel-button,
+  :where([data-vesta='browse-search-input'])::-webkit-search-decoration {
+    display: none;
+    appearance: none;
+  }
+
+  :where([data-vesta='browse-url-hint']) {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--vesta-space-1);
+    max-inline-size: 100%;
+    padding: var(--vesta-space-0-5) var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    color: var(--vesta-color-accent-text);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    cursor: default;
+  }
+
+  :where([data-vesta='browse-url-hint'] > span:not([data-vesta])) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta='browse-url-hint']):hover {
+    background: var(--vesta-color-fill);
+  }
+
+  /* ---- Scope: the install target as the box's first segment ("search … for this instance") ---- */
+  :where([data-vesta='browse-scope']) {
+    display: flex;
+    flex: none;
+    align-self: stretch;
+    margin-inline-start: calc(var(--vesta-space-2) * -1);
+    border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where(.browse-scope-select) {
+    --field-bg: transparent;
+    --field-border-color: transparent;
+    --field-border-color-hover: transparent;
+    --field-radius: 0;
+    --field-padding-x: var(--vesta-space-2);
+    --field-gap: var(--vesta-space-1-5);
+  }
+
+  :where(.browse-scope-select) :where([data-vesta='field-control']) {
+    block-size: 100%;
+    color: var(--vesta-color-text-muted);
+    transition:
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where(.browse-scope-select) :where([data-vesta='field-control']):hover {
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+  }
+
+  /* A chosen instance reads as a scope, not a placeholder. */
+  :where([data-vesta='browse-scope']:has(img[data-vesta='browse-target-icon'])) :where([data-vesta='field-control']) {
+    color: var(--vesta-color-text);
+  }
+
+  :where(.browse-scope-select) :where([data-vesta='select-value-text']) {
+    max-inline-size: 16ch;
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where(.browse-scope-select) :where([data-vesta='field-icon']) {
+    display: inline-flex;
+  }
+
+  /* Narrow panes keep the instance as its icon alone. */
+  @container browse (max-width: 560px) {
+    :where(.browse-scope-select) :where([data-vesta='select-value-text']) {
+      display: none;
+    }
+  }
+
+  /* ---- End of the box: count, clear, then the Filters segment ---- */
+  :where([data-vesta='browse-search-count']) {
+    flex: none;
+    padding-inline: var(--vesta-space-1);
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  @container browse (max-width: 480px) {
+    :where([data-vesta='browse-search-count']) {
+      display: none;
+    }
+  }
+
+  :where([data-vesta='browse-filters-slot']) {
+    display: flex;
+    flex: none;
+    align-self: stretch;
+  }
+
+  /* The funnel segment; while filters apply their count sits beside it, not on top of it. */
+  :where([data-vesta='browse-filters-button']) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--vesta-space-1);
+    box-sizing: border-box;
+    min-inline-size: calc(var(--browse-search-height) + 2px);
+    padding: 0 var(--vesta-space-2);
+    border: 0;
+    border-inline-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    cursor: default;
+    transition:
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='browse-filters-button']):hover,
+  :where([data-vesta='browse-filters-button'][aria-expanded='true']) {
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='browse-filters-button'][data-active]) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta='browse-filters-button']):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta='browse-filters-count']) {
+    box-sizing: border-box;
+    min-inline-size: 16px;
+    block-size: 16px;
+    padding-inline: 4px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-accent);
+    color: var(--vesta-color-on-accent);
+    font-size: 10px;
+    font-weight: var(--vesta-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    text-align: center;
+    animation: browse-chip-in var(--vesta-duration-normal) var(--vesta-ease-out) both;
+  }
+
+  /* ---- Filter panel ---- */
+  .browse-filters-popover {
+    --overlay-padding: 0;
+    --popover-width: var(--browse-panel-width, 340px);
+    --popover-gap: 0;
+  }
+
+  :where([data-vesta='browse-panel']) {
+    display: flex;
+    flex-direction: column;
+    max-block-size: min(70vh, var(--kb-popper-content-available-height, 70vh));
+    min-block-size: 0;
+  }
+
+  :where([data-vesta='browse-panel-body']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+    min-block-size: 0;
+    padding: var(--vesta-space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  :where([data-vesta='browse-section']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-1-5);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta='browse-section-head']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+    min-block-size: 18px;
+  }
+
+  :where([data-vesta='browse-section-title']) {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta='browse-section-note']) {
+    margin: 0;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+
+  :where([data-vesta='browse-section'] > [data-vesta='field']) {
+    inline-size: 100%;
+  }
+
+  :where([data-vesta='browse-row']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta='browse-creator']) {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta='browse-pair']) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--vesta-space-1-5);
+  }
+
+  :where([data-vesta='browse-pair'] > [data-vesta='browse-toggle']) {
+    justify-content: center;
+  }
+
+  /* ---- Category groups ---- */
+  :where([data-vesta='browse-groups']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta='browse-group']) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-1-5);
+  }
+
+  /* A CurseForge parent: one bar, the name selects the parent and the chevron expands it. */
+  :where([data-vesta='browse-group-head']) {
+    display: flex;
+    align-items: stretch;
+    block-size: var(--vesta-size-control-sm);
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    transition:
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      border-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='browse-group-head']):hover {
+    border-color: var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta='browse-group-head'][data-active]) {
+    border-color: var(--vesta-color-accent-border);
+    background: color-mix(in oklab, var(--vesta-color-accent) var(--vesta-state-soft), transparent);
+  }
+
+  :where([data-vesta='browse-group-title']) {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    padding-inline: var(--vesta-space-2);
+    border: 0;
+    background: transparent;
+    color: var(--vesta-color-text);
+    font: inherit;
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-medium);
+    text-align: start;
+    cursor: default;
+  }
+
+  :where([data-vesta='browse-group-head'][data-active] [data-vesta='browse-group-title']) {
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta='browse-group-title']):hover {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta='browse-group-toggle']) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--vesta-size-control-sm);
+    border: 0;
+    border-inline-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    cursor: default;
+  }
+
+  :where([data-vesta='browse-group-toggle']):hover {
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta='browse-group-title'], [data-vesta='browse-group-toggle']):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta='browse-group-toggle'] > [data-vesta='icon']) {
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta='browse-group-toggle'][aria-expanded='true'] > [data-vesta='icon']) {
+    transform: rotate(180deg);
+  }
+
+  :where([data-vesta='browse-grid']) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--vesta-space-1-5);
+  }
+
+  :where([data-vesta='browse-grid'][data-nested]) {
+    padding-inline-start: var(--vesta-space-2);
+    animation: browse-group-open var(--vesta-duration-fast) var(--vesta-ease-out);
+  }
+
+  @keyframes browse-group-open {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta='browse-grid'][data-nested]) {
+      animation: none;
+    }
+  }
+
+  :where([data-vesta='browse-grid'] > [data-vesta='browse-toggle']) {
+    justify-content: flex-start;
+  }
+
+  :where([data-vesta='browse-panel-foot']) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-1-5) var(--vesta-space-3);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta='browse-panel-count']) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+}

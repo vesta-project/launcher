@@ -1,0 +1,215 @@
+@layer launcher {
+  :where([data-vesta="instance-install"]) {
+    --install-content-width: 760px;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    block-size: 100%;
+  }
+  :where([data-vesta="instance-install"][data-modpack]) {
+    --install-content-width: 1100px;
+  }
+  :where([data-vesta="install-header"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-4);
+    padding-block: var(--vesta-space-4);
+    padding-inline: max(var(--vesta-space-5), calc((100% - var(--install-content-width)) / 2));
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="install-header"]) h1 {
+    margin: 0;
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="install-header"]) p {
+    margin: var(--vesta-space-1) 0 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="install-header"]) > div:last-child {
+    display: flex;
+    gap: var(--vesta-space-2);
+  }
+  :where([data-vesta="install-scroll"]) {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    padding: var(--vesta-space-5);
+    scrollbar-width: thin;
+  }
+  :where([data-vesta="install-columns"]) {
+    max-inline-size: 760px;
+    margin-inline: auto;
+  }
+  :where([data-vesta="install-columns"][data-modpack]) {
+    max-inline-size: 1100px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.65fr);
+    align-items: start;
+    gap: var(--vesta-space-5);
+  }
+  :where([data-vesta="install-main"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-5);
+    min-inline-size: 0;
+  }
+  :where([data-vesta="install-section"]) {
+    padding: var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-card, var(--vesta-color-surface));
+  }
+  :where([data-vesta="install-section"]) h2 {
+    margin: 0 0 var(--vesta-space-4);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+    color: var(--vesta-color-text-muted);
+  }
+  :where([data-vesta="install-section"]) p {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="install-identity"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-5);
+  }
+  :where([data-vesta="install-identity"]) [data-vesta="field"] {
+    flex: 1;
+    min-inline-size: 0;
+  }
+  :where([data-vesta="install-identity"]) [data-vesta="icon-picker-trigger"] {
+    inline-size: calc(var(--vesta-size-control-md) * 2);
+    block-size: calc(var(--vesta-size-control-md) * 2);
+    flex: none;
+  }
+  :where([data-vesta="install-field"]) {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    gap: var(--vesta-space-2);
+    margin-block-end: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-field"]:last-child) {
+    margin-block-end: 0;
+  }
+  :where([data-vesta="install-field"]) > label {
+    font-size: var(--vesta-text-sm);
+    color: var(--vesta-color-text);
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-field"]) {
+    --segmented-item-fg: var(--vesta-color-track-text, var(--vesta-color-text));
+    --segmented-item-fg-hover: var(--segmented-item-fg);
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-item"][data-checked]) {
+    --segmented-item-fg-selected: var(--vesta-color-selected-text, var(--vesta-color-raised-ink, var(--vesta-color-text)));
+  }
+  :where([data-vesta="install-field"] [data-vesta="option-cards"] [data-vesta="segmented-thumb"]) {
+    --segmented-thumb-bg: var(--vesta-color-selected, var(--vesta-color-raised));
+    --segmented-thumb-shadow: var(--vesta-edge-selected, inset 0 0 0 var(--vesta-border-width) var(--vesta-color-accent));
+  }
+  :where([data-vesta="install-field"] [data-vesta="software-mark"]) {
+    background: transparent;
+    color: inherit;
+  }
+  :where([data-vesta="install-version-row"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: end;
+    gap: var(--vesta-space-4);
+    margin-block-end: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-version-row"]) > [data-vesta="install-field"] {
+    margin-block-end: 0;
+  }
+  :where([data-vesta="install-version-row"]) > [data-vesta="switch"] {
+    min-block-size: var(--vesta-size-control-md);
+    align-items: center;
+  }
+  :where([data-vesta="install-footer"]) {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--vesta-space-2);
+    padding-block: var(--vesta-space-3);
+    padding-inline: max(var(--vesta-space-5), calc((100% - var(--install-content-width)) / 2));
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--vesta-color-raised);
+    color: var(--vesta-color-raised-ink, var(--vesta-color-text));
+  }
+  :where([data-vesta="install-error"]) {
+    max-inline-size: var(--install-content-width);
+    margin: var(--vesta-space-5) auto 0;
+  }
+  :where([data-vesta="install-section"]) > :where([data-vesta="notice"]) {
+    margin-block-start: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-pack-engine"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--vesta-space-5);
+    margin: 0;
+  }
+  :where([data-vesta="install-pack-engine"]) dt {
+    font-size: var(--vesta-text-xs);
+    color: var(--vesta-color-text-muted);
+  }
+  :where([data-vesta="install-pack-engine"]) dd {
+    margin: var(--vesta-space-1) 0 0;
+    overflow-wrap: anywhere;
+  }
+  @container app (max-width: 800px) {
+    :where([data-vesta="install-columns"][data-modpack]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    :where([data-vesta="install-scroll"]) {
+      padding: var(--vesta-space-3);
+    }
+    :where([data-vesta="install-version-row"]) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--vesta-space-2);
+    }
+    :where([data-vesta="install-header"], [data-vesta="install-footer"]) {
+      padding-inline: var(--vesta-space-3);
+    }
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="install-identity"]) .install-name-field {
+    --field-height: calc(var(--vesta-size-control-md) * 2);
+    --field-font-size: var(--vesta-text-xl);
+    --field-padding-x: var(--vesta-space-4);
+  }
+  :where([data-vesta="install-identity"]) .install-name-field [data-vesta="field-input"]::placeholder {
+    color: var(--vesta-color-placeholder-ink, var(--vesta-color-text-muted));
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="install-scroll"]:has([data-vesta="install-loading"])) {
+    display: grid;
+    place-items: center;
+  }
+  :where([data-vesta="install-loading"]) {
+    display: grid;
+    justify-items: center;
+    gap: var(--vesta-space-4);
+    padding: var(--vesta-space-5);
+    color: var(--vesta-color-text-muted);
+    text-align: center;
+  }
+  :where([data-vesta="install-loading"]) p {
+    margin: 0;
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-lg);
+    font-weight: var(--vesta-weight-semibold);
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="install-footer"]) { align-items: center; flex-wrap: wrap; }
+  :where([data-vesta="install-consent"]) { margin-inline-end: auto; min-inline-size: 0; }
+}

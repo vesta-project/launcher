@@ -19,3 +19,6 @@ mod tests {
         assert_eq!(result, 4);
     }
 }
+
+pub mod artifact_http;
+pub mod public_address;

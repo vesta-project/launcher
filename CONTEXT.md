@@ -19,11 +19,10 @@ installation status, and optional modpack links.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/instances.ts`
-- `vesta-launcher/src/stores/instances.ts`
-- `vesta-launcher/src-tauri/src/models/instance.rs`
-- `vesta-launcher/src-tauri/src/commands/instances.rs`
-- `vesta-launcher/src-tauri/src/instance/`
+- `apps/desktop/src/features/instances/`
+- `crates/vesta-launcher/src/models/instance.rs`
+- `crates/vesta-launcher/src/commands/instances.rs`
+- `crates/vesta-launcher/src/instance/`
 
 ### Instance Lifecycle
 
@@ -35,10 +34,10 @@ app-specific lifecycle policy around the running process.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/instance/lifecycle.rs`
-- `vesta-launcher/src-tauri/src/commands/instances.rs`
-- `vesta-launcher/src-tauri/src/setup.rs`
-- `vesta-launcher/src-tauri/src/utils/process_state.rs`
+- `crates/vesta-launcher/src/instance/lifecycle.rs`
+- `crates/vesta-launcher/src/commands/instances.rs`
+- `crates/vesta-launcher/src/setup.rs`
+- `crates/vesta-launcher/src/utils/process_state.rs`
 - `crates/piston-lib/src/game/launcher/`
 
 ### Runtime Preparation
@@ -55,11 +54,11 @@ Primary modules:
 
 - `crates/piston-lib/src/game/runtime_preparation.rs`
 - `crates/piston-lib/src/game/runtime_plan.rs`
-- `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
-- `vesta-launcher/src-tauri/src/tasks/installers/`
-- `vesta-launcher/src-tauri/src/tasks/maintenance.rs`
-- `vesta-launcher/src-tauri/src/tasks/update_modpack.rs`
-- `vesta-launcher/src-tauri/src/tasks/installers/external_import_resync.rs`
+- `crates/vesta-launcher/src/instance/launch_preparation.rs`
+- `crates/vesta-launcher/src/tasks/installers/`
+- `crates/vesta-launcher/src/tasks/maintenance.rs`
+- `crates/vesta-launcher/src/tasks/update_modpack.rs`
+- `crates/vesta-launcher/src/tasks/installers/external_import_resync.rs`
 
 ### Sandbox Policy
 
@@ -97,8 +96,8 @@ sidecars, playtime, kill, and crash handling from outside.
 Primary modules:
 
 - `crates/vesta-sandbox`
-- `vesta-launcher/src-tauri/src/utils/sandbox_policy.rs`
-- `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
+- `crates/vesta-launcher/src/utils/sandbox_policy.rs`
+- `crates/vesta-launcher/src/instance/launch_preparation.rs`
 - `docs/adr/0010-instance-os-sandbox-vesta-sandbox-crate.md`
 
 ### Sandbox Adapter
@@ -173,11 +172,11 @@ Instance offline-launch notification instead.
 
 Primary modules:
 
+- `apps/desktop/src/features/accounts/`
 - `crates/piston-lib/src/auth/mod.rs`
 - `crates/piston-lib/src/api/mojang.rs`
-- `vesta-launcher/src-tauri/src/auth/mod.rs`
-- `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
-- `vesta-launcher/src/utils/auth.ts`
+- `crates/vesta-launcher/src/auth/mod.rs`
+- `crates/vesta-launcher/src/instance/launch_preparation.rs`
 
 ### Startup Orchestrator
 
@@ -194,15 +193,15 @@ restores use the existing resumable `interrupted` Instance lifecycle with
 
 Current phases:
 
-- `vesta-launcher/src-tauri/src/setup.rs`
-- `vesta-launcher/src-tauri/src/startup/accounts.rs`
-- `vesta-launcher/src-tauri/src/startup/metadata.rs`
-- `vesta-launcher/src-tauri/src/startup/processes.rs`
-- `vesta-launcher/src-tauri/src/startup/recovery.rs`
-- `vesta-launcher/src-tauri/src/startup/resources.rs`
-- `vesta-launcher/src-tauri/src/startup/shell.rs`
-- `vesta-launcher/src-tauri/src/startup/updates.rs`
-- `vesta-launcher/src-tauri/src/logging.rs`
+- `crates/vesta-launcher/src/setup.rs`
+- `crates/vesta-launcher/src/startup/accounts.rs`
+- `crates/vesta-launcher/src/startup/metadata.rs`
+- `crates/vesta-launcher/src/startup/processes.rs`
+- `crates/vesta-launcher/src/startup/recovery.rs`
+- `crates/vesta-launcher/src/startup/resources.rs`
+- `crates/vesta-launcher/src/startup/shell.rs`
+- `crates/vesta-launcher/src/startup/updates.rs`
+- `crates/vesta-launcher/src/logging.rs`
 
 ### Modpack
 
@@ -211,8 +210,9 @@ Modrinth, CurseForge, or a local archive.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/tasks/installers/modpack.rs`
-- `vesta-launcher/src-tauri/src/tasks/update_modpack.rs`
+- `apps/desktop/src/platform/desktop.ts`
+- `crates/vesta-launcher/src/tasks/installers/modpack.rs`
+- `crates/vesta-launcher/src/tasks/update_modpack.rs`
 - `crates/piston-lib/src/game/modpack/`
 
 ### Modpack Instance State
@@ -256,13 +256,13 @@ is not rolled back solely because derived Ledger reconciliation fails.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/modpack/state.rs`
-- `vesta-launcher/src-tauri/src/modpack/update.rs`
-- `vesta-launcher/src-tauri/src/modpack/engine.rs`
-- `vesta-launcher/src-tauri/src/sync/manifest_bootstrap.rs`
-- `vesta-launcher/src-tauri/src/sync/manifest.rs`
-- `vesta-launcher/src-tauri/src/tasks/installers/modpack.rs`
-- `vesta-launcher/src-tauri/src/tasks/update_modpack.rs`
+- `crates/vesta-launcher/src/modpack/state.rs`
+- `crates/vesta-launcher/src/modpack/update.rs`
+- `crates/vesta-launcher/src/modpack/engine.rs`
+- `crates/vesta-launcher/src/sync/manifest_bootstrap.rs`
+- `crates/vesta-launcher/src/sync/manifest.rs`
+- `crates/vesta-launcher/src/tasks/installers/modpack.rs`
+- `crates/vesta-launcher/src/tasks/update_modpack.rs`
 
 ### Resource
 
@@ -271,10 +271,9 @@ resourcepack, shader, datapack, modpack, or world.
 
 Primary modules:
 
-- `vesta-launcher/src/stores/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/`
-- `vesta-launcher/src-tauri/src/resources/`
-- `vesta-launcher/src-tauri/src/models/resource.rs`
+- `apps/desktop/src/features/browse/`
+- `crates/vesta-launcher/src/resources/`
+- `crates/vesta-launcher/src/models/resource.rs`
 
 ### Installed Resource Ledger
 
@@ -299,10 +298,10 @@ Generic Instance Resource actions cannot remove or disable a linked companion.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/resources/ledger.rs`
-- `vesta-launcher/src-tauri/src/resources/update_policy.rs`
-- `vesta-launcher/src-tauri/src/resources/watcher.rs`
-- `vesta-launcher/src-tauri/src/tasks/resource_download.rs`
+- `crates/vesta-launcher/src/resources/ledger.rs`
+- `crates/vesta-launcher/src/resources/update_policy.rs`
+- `crates/vesta-launcher/src/resources/watcher.rs`
+- `crates/vesta-launcher/src/tasks/resource_download.rs`
 
 ### World
 
@@ -315,10 +314,9 @@ not create Vesta metadata.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/worlds/level_dat.rs`
-- `vesta-launcher/src-tauri/src/worlds/mod.rs`
-- `vesta-launcher/src/stores/worlds.ts`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/tabs/WorldsTab.tsx`
+- `apps/desktop/src/pages/library/instance/`
+- `crates/vesta-launcher/src/worlds/level_dat.rs`
+- `crates/vesta-launcher/src/worlds/mod.rs`
 
 ### World Manifest
 
@@ -330,8 +328,8 @@ and bundle identities; copy and duplicate regenerate them.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/worlds/manifest.rs`
-- `vesta-launcher/src-tauri/src/resources/ledger.rs`
+- `crates/vesta-launcher/src/worlds/manifest.rs`
+- `crates/vesta-launcher/src/resources/ledger.rs`
 - `docs/adr/0009-filesystem-owned-worlds-and-portable-world-manifests.md`
 
 ### World Management
@@ -361,14 +359,13 @@ counts/expansion, compression-ratio limits, and regular file/directory entries.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/worlds/archive.rs`
-- `vesta-launcher/src-tauri/src/worlds/datapacks.rs`
-- `vesta-launcher/src-tauri/src/worlds/transfer.rs`
-- `vesta-launcher/src-tauri/src/tasks/world_install.rs`
-- `vesta-launcher/src-tauri/src/tasks/world_transfer.rs`
-- `vesta-launcher/src-tauri/src/commands/worlds.rs`
-- `vesta-launcher/src/components/worlds/WorldSelectionDialog.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/tabs/WorldDatapacksView.tsx`
+- `apps/desktop/src/pages/library/instance/`
+- `crates/vesta-launcher/src/worlds/archive.rs`
+- `crates/vesta-launcher/src/worlds/datapacks.rs`
+- `crates/vesta-launcher/src/worlds/transfer.rs`
+- `crates/vesta-launcher/src/tasks/world_install.rs`
+- `crates/vesta-launcher/src/tasks/world_transfer.rs`
+- `crates/vesta-launcher/src/commands/worlds.rs`
 
 ### Resource Reconciliation
 
@@ -389,12 +386,11 @@ notification policy.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/resources/reconciliation.rs`
-- `vesta-launcher/src-tauri/src/tasks/resource_reconciliation.rs`
-- `vesta-launcher/src-tauri/src/resources/watcher.rs`
-- `vesta-launcher/src-tauri/src/resources/manager.rs`
-- `vesta-launcher/src/stores/instance-resource-overview.ts`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/`
+- `apps/desktop/src/features/instances/`
+- `crates/vesta-launcher/src/resources/reconciliation.rs`
+- `crates/vesta-launcher/src/tasks/resource_reconciliation.rs`
+- `crates/vesta-launcher/src/resources/watcher.rs`
+- `crates/vesta-launcher/src/resources/manager.rs`
 
 ### Manual Resource Drop
 
@@ -431,12 +427,11 @@ consent and operation policy remain outside the Installed Resource Ledger.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/resources/drop_archive.rs`
-- `vesta-launcher/src-tauri/src/resources/manual_drop.rs`
-- `vesta-launcher/src-tauri/src/resources/source_enrichment.rs`
-- `vesta-launcher/src-tauri/src/resources/manual_dependencies.rs`
-- `vesta-launcher/src/stores/manual-resource-drops.ts`
-- `vesta-launcher/src/components/resources/ManualResourceDropDialog.tsx`
+- `apps/desktop/src/features/file-drop/`
+- `crates/vesta-launcher/src/resources/drop_archive.rs`
+- `crates/vesta-launcher/src/resources/manual_drop.rs`
+- `crates/vesta-launcher/src/resources/source_enrichment.rs`
+- `crates/vesta-launcher/src/resources/manual_dependencies.rs`
 - `docs/features/FILE_DROP.md`
 
 ### Resource Browse Session
@@ -482,18 +477,10 @@ work and never gates submission.
 
 Primary modules:
 
-- `vesta-launcher/src/stores/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-browser.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-toolbar.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/filter-popover.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details-loading.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details-loading-state.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-version-focus.tsx`
-- `vesta-launcher/src/utils/resource-install-progress.ts`
-- `vesta-launcher/src/utils/resource-task-id.ts`
-- `vesta-launcher/src-tauri/src/resources/sources/mod.rs`
-- `vesta-launcher/src-tauri/src/resources/manager.rs`
+- `apps/desktop/src/features/browse/`
+- `apps/desktop/src/pages/browse/`
+- `crates/vesta-launcher/src/resources/sources/mod.rs`
+- `crates/vesta-launcher/src/resources/manager.rs`
 
 ### Resource Install Intent
 
@@ -520,12 +507,7 @@ another World creates an independent installation.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/resource-install-intent.ts`
-- `vesta-launcher/src/utils/datapack-compatibility-confirm.ts`
-- `vesta-launcher/src/utils/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-card.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-instance-selection-dialog.tsx`
+- `apps/desktop/src/features/browse/`
 
 ### Instance Draft
 
@@ -541,10 +523,8 @@ parallel global modpack-dialog state.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/instance-draft.ts`
-- `vesta-launcher/src/components/pages/mini-pages/install/components/InstallForm.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/instance-details.tsx`
-- `vesta-launcher/src/components/pages/init/steps/first-instance-step.tsx`
+- `apps/desktop/src/features/installation/`
+- `apps/desktop/src/pages/create/`
 
 ### Task
 
@@ -554,9 +534,9 @@ pausable.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/tasks/manager.rs`
-- `vesta-launcher/src-tauri/src/tasks/`
-- `vesta-launcher/src-tauri/src/notifications/`
+- `crates/vesta-launcher/src/tasks/manager.rs`
+- `crates/vesta-launcher/src/tasks/`
+- `crates/vesta-launcher/src/notifications/`
 
 ### Notification Action
 
@@ -570,27 +550,25 @@ rather than inside Notification Manager.
 
 Primary modules:
 
-- `vesta-launcher/src-tauri/src/notifications/manager.rs`
-- `vesta-launcher/src-tauri/src/tasks/notification_actions.rs`
-- `vesta-launcher/src-tauri/src/instance/notification_actions.rs`
-- `vesta-launcher/src-tauri/src/startup/update_actions.rs`
-- `vesta-launcher/src-tauri/src/auth/notification_actions.rs`
+- `crates/vesta-launcher/src/notifications/manager.rs`
+- `crates/vesta-launcher/src/tasks/notification_actions.rs`
+- `crates/vesta-launcher/src/instance/notification_actions.rs`
+- `crates/vesta-launcher/src/startup/update_actions.rs`
+- `crates/vesta-launcher/src/auth/notification_actions.rs`
 
 ### Localization
 
 The shared user-language boundary for frontend and native launcher surfaces.
-Fluent catalogs are repo-owned release inputs synchronized through Crowdin.
-The frontend Module owns reactive language application, document direction,
-browser formatting, and English fallback. The Tauri Module embeds the same
-catalogs for native shell text and owns persisted preference validation and
-system-locale negotiation.
+The Solid app owns its Fluent catalogs, reactive language selection, document
+direction, browser formatting, and English fallback. The Tauri module embeds
+separate native catalogs for shell text and owns native language preferences.
+Crowdin targets the native catalogs.
 
 Primary modules:
 
-- `vesta-launcher/locales/`
-- `vesta-launcher/src/localization/`
-- `vesta-launcher/src-tauri/src/localization/`
-- `vesta-launcher/src/components/pages/mini-pages/settings/general/GeneralTab.tsx`
+- `apps/desktop/src/localization/`
+- `crates/vesta-launcher/locales/`
+- `crates/vesta-launcher/src/localization/`
 - `crowdin.yml`
 
 ### Keyboard Command Catalog
@@ -606,10 +584,36 @@ page or control Module rather than the global Keyboard Command Catalog.
 
 Primary modules:
 
-- `vesta-launcher/src/keybindings/`
-- `vesta-launcher/src/components/pages/mini-pages/settings/keyboard/`
-- `vesta-launcher/src-tauri/src/commands/keybindings.rs`
-- `vesta-launcher/src-tauri/migrations/config/`
+- `apps/desktop/src/features/settings/shortcut-runtime.ts`
+- `apps/desktop/src/pages/settings/sections/shortcuts.tsx`
+- `crates/vesta-launcher/src/commands/keybindings.rs`
+- `crates/vesta-launcher/migrations/config/`
+
+### Server Connection
+
+A saved, profile-scoped association with a verified Vesta server identity and
+an explicit HTTPS endpoint/trust policy. Connection availability, device access
+and the remote Minecraft lifecycle are separate facts. Endpoint addresses and
+certificate fingerprints do not appoint an owner or replace stable server IDs.
+
+### Server Client
+
+The framework-independent `crates/vesta-server-client` owns per-server protocol,
+sessions, bounded scheduling, streams and operation reconciliation. The
+`crates/vesta-host-client` crate owns Host discovery and Host-scoped requests.
+
+### Server Manager
+
+The profile-scoped Tauri adapter shares client connections across
+windows and owns saved connections, native credential/signing adapters, tasks,
+notifications and scoped IPC subscriptions. Solid owns user interaction and
+presentation. Local client-game installation remains in the existing Instance
+and `piston-lib` modules; server processes remain owned by the remote agent.
+
+Implementation and ownership:
+
+- `docs/adr/0011-server-client-crate-and-native-host-adapters.md`
+- `docs/architecture/SERVERS.md`
 
 ### Architecture Memory
 

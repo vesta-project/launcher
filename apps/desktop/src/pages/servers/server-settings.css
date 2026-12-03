@@ -1,0 +1,574 @@
+/*
+ * Server settings sections: panels with a header, collapsible groups, search, the MOTD
+ * editor and the player manager. Built on the instance settings panel (settings-tab.css).
+ * Hooks: [data-server-settings-page] [data-vesta=server-panel-head|server-group-toggle|
+ *        server-settings-search|server-copy-value|server-motd*|server-player*]
+ */
+@layer launcher {
+  .server-player-manager { --content-max-width: var(--content-wide-max-width); }
+  .server-player-manager :where([data-server-player-directory]) {
+    display: grid;
+    gap: var(--vesta-space-3);
+  }
+  .server-player-manager :where([data-server-player-toolbar]) {
+    gap: var(--vesta-space-2);
+  }
+  .server-player-manager :where([data-server-player-add]) {
+    margin-inline-start: auto;
+  }
+  .server-player-manager :where([data-server-player-results] > [data-vesta="empty-state"]) {
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+  /* ---- Page: fills the pane; room for the save bar is always reserved ---- */
+  :where([data-server-settings-page]) { block-size: 100%; }
+  :where([data-server-settings-page]) > :where([data-vesta="instance-settings-scroll"]) { padding-block-end: 76px; }
+
+  /* ---- Columns: controls stay one readable column; secondary panels sit beside them on
+   * wide panes. Narrow panes flatten both into the page's single column. ---- */
+  :where([data-vesta="settings-columns"]) { display: flex; flex-direction: column; gap: var(--vesta-space-4); min-inline-size: 0; }
+  :where([data-vesta="settings-columns-main"], [data-vesta="settings-columns-aside"]) { display: contents; }
+  :where([data-vesta="settings-columns"][data-aside-first]) > :where([data-vesta="settings-columns-aside"]) > * { order: -1; }
+  @container pane (min-width: 860px) {
+    [data-vesta="settings-columns"] {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+      align-items: start;
+      max-inline-size: var(--content-wide-max-width, 1160px);
+      column-gap: var(--vesta-space-5, var(--vesta-space-4));
+    }
+    /* Nothing beside it: the main column keeps its readable width. */
+    [data-vesta="settings-columns"]:has(> [data-vesta="settings-columns-aside"]:empty) {
+      grid-template-columns: minmax(0, var(--content-max-width));
+    }
+    :where([data-vesta="settings-columns-main"], [data-vesta="settings-columns-aside"]) { display: flex; flex-direction: column; gap: var(--vesta-space-4); min-inline-size: 0; }
+    :where([data-vesta="settings-columns-aside"]:empty) { display: none; }
+    :where([data-vesta="settings-columns"][data-aside-first]) > :where([data-vesta="settings-columns-aside"]) > * { order: 0; }
+  }
+
+  /* ---- Panel header: uppercase title, optional help, action on the right ---- */
+  :where([data-vesta="server-panel-head"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-1);
+  }
+  :where([data-vesta="server-panel-head"]) > div:first-child { flex: 1; min-inline-size: 0; }
+  :where([data-vesta="server-panel-head"] h3),
+  :where([data-vesta="server-group-toggle"] h3) {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  :where([data-vesta="server-panel-head"] p) {
+    margin: var(--vesta-space-1) 0 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    line-height: 1.45;
+  }
+  :where([data-vesta="server-panel-head-action"]) { display: flex; flex: none; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-panel-foot"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-3);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-panel-foot"]) > :where([data-vesta="button"]) { margin-inline-start: auto; }
+
+  /* ---- Collapsible groups ---- */
+  :where([data-vesta="server-group-toggle"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding: 0 var(--vesta-space-4);
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: var(--vesta-color-text);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+  :where([data-vesta="server-group-toggle"]:hover) { background: var(--vesta-color-fill); }
+  :where([data-vesta="server-group-toggle"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: -2px; }
+  :where([data-vesta="server-group-toggle"]) > :where([data-vesta="icon"]) { transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard); }
+  :where([data-server-group][data-open]) > :where([data-vesta="server-group-toggle"]) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
+  :where([data-server-group][data-open]) > :where([data-vesta="server-group-toggle"]) { border-end-start-radius: 0; border-end-end-radius: 0; }
+  :where([data-vesta="server-group-summary"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin-inline-start: auto;
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Search and the toolbar above a section's panels ---- */
+  :where([data-vesta="server-settings-bar"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+  }
+  :where([data-vesta="server-settings-search"]) { position: relative; display: flex; flex: 1 1 220px; align-items: center; max-inline-size: 420px; }
+  /* The bar's trailing group: search grows, the action keeps its size at the end of the row. */
+  :where([data-vesta="server-settings-bar-end"]) {
+    display: flex;
+    flex: 1 1 320px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+  }
+  :where([data-vesta="server-settings-bar-end"]) > :where([data-vesta="server-settings-search"]) { flex: 1 1 160px; min-inline-size: 0; }
+  :where([data-vesta="server-settings-bar-end"]) > :where([data-vesta="button"]) { flex: none; }
+  :where([data-vesta="server-settings-search"]) > :where([data-vesta="field"]) { flex: 1; }
+  :where([data-vesta="server-settings-search"]) > :where([data-vesta="icon-button"], [data-vesta="button"]) { position: absolute; inset-inline-end: 4px; }
+  :where([data-vesta="server-settings-bar"]) > :where([data-vesta="switch"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin-inline-start: auto;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-settings-footnote"]) { margin: 0; padding-inline: var(--vesta-space-1); color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+
+  /* ---- Nav search across every settings section ---- */
+  :where([data-vesta="instance-settings-nav"]) > :where([data-vesta="server-settings-search"]) {
+    flex: none;
+    max-inline-size: none;
+    margin-block-end: var(--vesta-space-2);
+  }
+  :where([data-vesta="server-settings-narrow-search"]) {
+    padding: var(--vesta-space-2) var(--vesta-space-3) 0;
+  }
+  :where([data-vesta="server-settings-narrow-search"]) > :where([data-vesta="server-settings-search"]) {
+    max-inline-size: none;
+  }
+  :where([data-vesta="server-settings-results"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    min-block-size: 0;
+  }
+  :where([data-vesta="server-settings-results"][data-narrow]) {
+    padding: var(--vesta-space-2) var(--vesta-space-3) var(--vesta-space-3);
+    overflow-y: auto;
+  }
+  :where([data-vesta="server-settings-hit-copy"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-inline-size: 0;
+  }
+  :where([data-vesta="server-settings-hit-copy"]) > small {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    text-overflow: ellipsis;
+  }
+
+  /* ---- Property rows: unsaved mark and the file key ---- */
+  /* Join rules: Default access rows lead the panel, so the next rows keep the row divider. */
+  :where([data-server-panel="default-access"] ~ [data-vesta="settings-panel-body"]) > :where([data-vesta="setting-row"]:first-child) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  /* The settings search lands on a row or panel: the same brief highlight as a property row. */
+  :where([data-search-flash]) {
+    border-radius: var(--vesta-radius-sm);
+    outline: 2px solid color-mix(in oklab, var(--vesta-color-accent) 70%, transparent);
+    outline-offset: 2px;
+    background: color-mix(in oklab, var(--vesta-color-accent) 10%, transparent);
+    transition: outline-color var(--vesta-duration-normal) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="prefs-card"][data-search-flash]) {
+    border-radius: var(--vesta-radius-container);
+    background: none;
+  }
+  :where([data-vesta="setting-row"][data-flash]) {
+    border-radius: var(--vesta-radius-sm);
+    outline: 2px solid color-mix(in oklab, var(--vesta-color-accent) 70%, transparent);
+    outline-offset: 2px;
+    background: color-mix(in oklab, var(--vesta-color-accent) 10%, transparent);
+  }
+  :where([data-vesta="setting-row"][data-edited]) :where([data-vesta="setting-row-label"])::after {
+    content: "";
+    display: inline-block;
+    inline-size: 6px;
+    block-size: 6px;
+    margin-inline-start: var(--vesta-space-2);
+    border-radius: 50%;
+    background: var(--vesta-color-warning);
+    vertical-align: middle;
+  }
+  :where([data-vesta="server-setting-key"]) {
+    align-self: flex-start;
+    margin-block-start: 2px;
+    padding: 0 5px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-subtle);
+    font-family: var(--vesta-font-mono);
+    font-size: 11px;
+  }
+  :where([data-vesta="setting-row-copy"]) { display: flex; flex-direction: column; }
+
+  /* ---- Weakening confirmation: what gets less safe, and to what ---- */
+  :where([data-vesta="server-weakening-list"]) { display: flex; flex-direction: column; gap: var(--vesta-space-1-5); margin: 0; padding: 0; list-style: none; }
+  :where([data-vesta="server-weakening-list"] li) { display: flex; align-items: center; gap: var(--vesta-space-2); color: var(--vesta-color-warning-text); }
+  :where([data-vesta="server-weakening-list"] li code) { margin-inline-start: auto; color: var(--vesta-color-text); }
+
+  /* ---- Copyable monospace value ---- */
+  :where([data-vesta="server-copy-value"]) { display: inline-flex; align-items: center; gap: 2px; min-inline-size: 0; }
+  :where([data-vesta="server-copy-value"]) code {
+    padding: 2px 6px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-surface-sunken);
+    font-family: var(--vesta-font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---- Minecraft server-list entry, drawn like the multiplayer screen ---- */
+  :where([data-vesta="server-motd"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-4); }
+  :where([data-vesta="server-motd-entry"]) {
+    --mc-gray: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent);
+
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 8px;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent);
+    border-radius: var(--vesta-radius-md);
+    background: linear-gradient(color-mix(in oklab, var(--vesta-color-media-shade) 92%, transparent), color-mix(in oklab, var(--vesta-color-media-shade) 92%, transparent)), var(--vesta-color-media-shade);
+    color: var(--mc-gray);
+    font-family: var(--vesta-font-mono);
+    font-size: 13px;
+    line-height: 18px;
+    text-shadow: var(--vesta-shadow-text);
+  }
+  :where([data-vesta="server-motd-entry"]) > img {
+    inline-size: 64px;
+    block-size: 64px;
+    border-radius: var(--vesta-radius-sm);
+    object-fit: cover;
+    image-rendering: pixelated;
+  }
+  :where([data-vesta="server-motd-entry-body"]) { display: flex; flex-direction: column; min-inline-size: 0; }
+  :where([data-vesta="server-motd-entry-title"]) { display: flex; align-items: center; gap: var(--vesta-space-3); color: var(--vesta-color-media-text); }
+  :where([data-vesta="server-motd-entry-title"]) > span:first-child { flex: 1; min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="server-motd-entry-players"]) { display: inline-flex; align-items: center; gap: 8px; color: var(--mc-gray); white-space: nowrap; }
+  :where([data-vesta="server-motd-entry-version"]) { color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; min-inline-size: 0; overflow: clip visible; white-space: pre; text-overflow: ellipsis; }
+  /* Signal bars, like the list's ping indicator. */
+  :where([data-vesta="server-motd-ping"]) { display: inline-flex; align-items: flex-end; gap: 1px; block-size: 10px; }
+  :where([data-vesta="server-motd-ping"]) > i { inline-size: 2px; background: var(--vesta-color-success-text); box-shadow: var(--vesta-shadow-md); }
+  :where([data-vesta="server-motd-ping"]) > i:nth-child(1) { block-size: 2px; }
+  :where([data-vesta="server-motd-ping"]) > i:nth-child(2) { block-size: 4px; }
+  :where([data-vesta="server-motd-ping"]) > i:nth-child(3) { block-size: 6px; }
+  :where([data-vesta="server-motd-ping"]) > i:nth-child(4) { block-size: 8px; }
+  :where([data-vesta="server-motd-ping"]) > i:nth-child(5) { block-size: 10px; }
+
+  /* ---- MOTD editor: toolbar over a coloured input ---- */
+  :where([data-vesta="server-motd-current"]) {
+    inline-size: 12px;
+    block-size: 12px;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-text) 30%, transparent);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--swatch, var(--vesta-color-text-muted));
+  }
+  :where([data-vesta="server-motd-swatches"]) { display: grid; grid-template-columns: repeat(8, 24px); gap: 6px; }
+  :where([data-vesta="server-motd-swatch"]) {
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-text) 25%, transparent);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--swatch);
+    cursor: default;
+  }
+  :where([data-vesta="server-motd-swatch"]:hover) { outline: 2px solid var(--vesta-color-border-strong); outline-offset: 1px; }
+  :where([data-vesta="server-motd-swatch"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: 1px; }
+
+  /* The textarea's own text is invisible; the mirror under it draws the same characters in colour. */
+  :where([data-vesta="server-motd-field"]) {
+    position: relative;
+    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-media-shade);
+    font-family: var(--vesta-font-mono);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  :where([data-vesta="server-motd-field"]:focus-within) { border-color: var(--vesta-color-focus); box-shadow: 0 0 0 1px var(--vesta-color-focus); }
+  :where([data-vesta="server-motd-field"][data-invalid]) { border-color: var(--vesta-color-danger); }
+
+  /*
+   * The editor is one instrument in one frame: a strip (which message, then the tools), the text
+   * you type, and the entry players see, drawn live from it. The parts drop their own borders and
+   * radii and are split by hairlines only; focus and problems mark the whole frame.
+   */
+  :where([data-vesta="server-motd-frame"]) {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-media-shade);
+  }
+  :where([data-vesta="server-motd-frame"]:focus-within) { border-color: var(--vesta-color-focus); box-shadow: 0 0 0 1px var(--vesta-color-focus); }
+  :where([data-vesta="server-motd-frame"][data-invalid]) { border-color: var(--vesta-color-danger); }
+  :where([data-vesta="server-motd-frame"]) > :where(* + *) { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+
+  :where([data-vesta="server-motd-head"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-1);
+    background: var(--vesta-color-surface-raised);
+  }
+  /* The switch leads and is set apart by a rule, so it reads as "what", the tools as "how". */
+  :where([data-vesta="server-motd-switch"]) {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--vesta-space-1);
+    border-inline-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-motd-switch"]:last-child) { border-inline-end: 0; }
+  :where([data-vesta="server-motd-switch"]) :where([data-motd-state]) { font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-motd-tools"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+  :where([data-vesta="server-motd-tools"]) :where(.server-motd-format) { inline-size: var(--vesta-size-control-sm); min-inline-size: var(--vesta-size-control-sm); padding-inline: 0; justify-content: center; font-family: var(--vesta-font-mono); }
+
+  /* The text you type sits a shade lighter than the entry it draws, so source and result never look like two copies. */
+  :where([data-vesta="server-motd-frame"]) > :where([data-vesta="server-motd-field"]) {
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 90%, var(--vesta-color-media-text));
+  }
+  :where([data-vesta="server-motd-frame"]) > :where([data-vesta="server-motd-entry"]) {
+    max-inline-size: none;
+    padding: var(--vesta-space-3);
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: 0;
+  }
+
+  :where([data-vesta="server-motd-field"]) > :where(textarea, [data-vesta="server-motd-mirror"]) {
+    box-sizing: border-box;
+    inline-size: 100%;
+    margin: 0;
+    padding: 8px 10px;
+    border: 0;
+    font: inherit;
+    letter-spacing: normal;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
+  :where([data-vesta="server-motd-mirror"]) {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: var(--vesta-color-media-text);
+    pointer-events: none;
+    text-shadow: var(--vesta-shadow-text);
+  }
+  :where([data-vesta="server-motd-field"]) > textarea {
+    position: relative;
+    display: block;
+    resize: none;
+    overflow: hidden;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--vesta-color-media-text);
+    outline: none;
+  }
+  :where([data-vesta="server-motd-field"]) > textarea::selection { background: color-mix(in oklab, var(--vesta-color-accent) 45%, transparent); color: transparent; }
+  :where([data-vesta="server-motd-field"]) > textarea::placeholder { color: color-mix(in oklab, var(--vesta-color-media-text) 35%, transparent); }
+  :where([data-vesta="server-motd-mirror"]) [data-code] { color: color-mix(in oklab, var(--vesta-color-media-text) 28%, transparent); text-shadow: none; font-weight: var(--vesta-weight-regular); font-style: normal; text-decoration: none; }
+  :where([data-vesta="server-motd-mirror"]) [data-placeholder] { border-radius: var(--vesta-radius-sm); background: color-mix(in oklab, var(--vesta-color-media-text) 10%, transparent); }
+  /* Under the input: the hint, note or problem on the left, an optional action on the right, one centre line. */
+  :where([data-vesta="server-motd-meta"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    min-block-size: var(--vesta-size-control-sm);
+    margin-block-start: calc(-1 * var(--vesta-space-2));
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    line-height: var(--vesta-leading-normal);
+  }
+  :where([data-vesta="server-motd-meta"]) > p { flex: 1; min-inline-size: 0; margin: 0; }
+  :where([data-vesta="server-motd-meta"]) > :not(p) { flex: none; }
+  :where([data-vesta="server-motd-meta"][data-tone="danger"]) > p { color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-motd-real"]) { color: var(--vesta-color-text-muted); }
+
+  :where([data-vesta="server-motd-fields"]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--vesta-space-3); }
+
+  /* ---- Player manager ---- */
+  :where([data-vesta="server-player-list"]) {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+    list-style: none;
+    overflow: hidden;
+  }
+  :where([data-vesta="server-player"] + [data-vesta="server-player"]) { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="server-player-row"]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    inline-size: 100%;
+    min-block-size: 52px;
+    padding: var(--vesta-space-2) var(--vesta-space-4);
+    border: 0;
+    background: none;
+    color: var(--vesta-color-text);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+  :where([data-vesta="server-player-row"]:hover) { background: var(--vesta-color-fill); }
+  :where([data-vesta="server-player-row"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: -2px; }
+  :where([data-vesta="server-player-row"]) > :where([data-vesta="icon"]) { color: var(--vesta-color-text-subtle); transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard); }
+  :where([data-vesta="server-player"][data-open]) > :where([data-vesta="server-player-row"]) { background: var(--vesta-color-fill); }
+  :where([data-vesta="server-player"][data-open]) > :where([data-vesta="server-player-row"]) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
+  :where([data-vesta="server-player-name"]) { display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
+  :where([data-vesta="server-player-name"]) > strong { min-inline-size: 0; overflow: clip visible; font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  :where([data-vesta="server-player-chips"]) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--vesta-space-1); }
+  :where([data-vesta="server-activity-avatar"][data-online]) { box-shadow: 0 0 0 2px var(--vesta-color-surface-raised), 0 0 0 3.5px var(--vesta-color-success); }
+
+  :where([data-vesta="server-player-detail"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4) calc(var(--vesta-space-4) + 28px + var(--vesta-space-3));
+    background: var(--vesta-color-fill);
+    animation: settings-reveal 160ms var(--vesta-ease-out) both;
+  }
+  :where([data-vesta="server-player-detail-bar"]) { display: flex; align-items: center; justify-content: space-between; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-player-uuid"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-1) var(--vesta-space-2); min-inline-size: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); overflow-wrap: anywhere; }
+  :where([data-vesta="server-player-facts"]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--vesta-space-2); }
+  :where([data-vesta="server-player-fact"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface-raised);
+  }
+  :where([data-vesta="server-player-fact"]) > span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); font-weight: var(--vesta-weight-semibold); letter-spacing: normal; text-transform: none; }
+  :where([data-vesta="server-player-fact"]) > p { flex: 1; margin: 0; font-size: var(--vesta-text-sm); line-height: 1.45; }
+  :where([data-vesta="server-player-fact"]) > p > small { display: block; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-player-fact"][data-tone="danger"]) { border-color: color-mix(in oklab, var(--vesta-color-danger) 40%, transparent); }
+
+  /* ---- Access: people rows ---- */
+  :where([data-vesta="server-person"]) { display: flex; flex: 1; align-items: center; gap: var(--vesta-space-3); min-inline-size: 0; }
+  :where([data-vesta="server-person-copy"]) { display: grid; gap: 2px; min-inline-size: 0; }
+  :where([data-vesta="server-person-name"]) { display: flex; align-items: baseline; gap: var(--vesta-space-2); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-person-name"]) > small { color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-regular); }
+  /* Role, then devices, as one quiet line of facts. */
+  :where([data-vesta="server-person-meta"]) { display: flex; flex-wrap: wrap; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-person-meta"]) > span + span::before { content: '\00b7'; margin-inline: var(--vesta-space-1-5); color: var(--vesta-color-text-subtle); }
+  :where([data-vesta="server-person-meta"]) > [data-rank="high"] { color: var(--vesta-color-accent-text); }
+  :where([data-vesta="setting-row"][data-revoked]) { opacity: 0.6; }
+  :where([data-vesta="setting-row-label"]) :where([data-vesta="badge"]) { margin-inline-start: var(--vesta-space-2); }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta="server-player-detail"]) { animation: none; }
+  }
+}
+
+/*
+ * Access: each person with their devices nested beneath.
+ * Hooks: [data-vesta=server-access-people|server-access-person|server-access-devices]
+ * States: person: data-self; device row: data-revoked
+ */
+@layer launcher {
+  :where([data-vesta="server-access-people"]) { display: flex; flex-direction: column; }
+  :where([data-server-panel="access-machine-devices"] [data-vesta="prefs-card-header"]) {
+    padding-block-end: var(--vesta-space-3);
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="server-access-person"]) + :where([data-vesta="server-access-person"]) {
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+  :where([data-vesta="server-access-person"]) > :where([data-vesta="setting-row"]) { border: 0; }
+  /* Devices line up under the person's name (past the 40px face), so they read as theirs. */
+  :where([data-vesta="server-access-devices"]) {
+    display: flex;
+    flex-direction: column;
+    margin-block: calc(-1 * var(--vesta-space-2)) var(--vesta-space-3);
+    margin-inline: calc(var(--vesta-space-4) + 40px + var(--vesta-space-3) - var(--vesta-space-2)) var(--vesta-space-4);
+    padding: 0;
+    list-style: none;
+  }
+  :where([data-vesta="server-access-devices"]) li {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-block-size: 36px;
+    padding: var(--vesta-space-1) var(--vesta-space-2);
+    border-radius: var(--vesta-radius-sm);
+    color: var(--vesta-color-text-muted);
+  }
+  :where([data-vesta="server-access-devices"]) li:hover { background: var(--vesta-color-fill); }
+  :where([data-vesta="server-access-devices"]) li > div { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 var(--vesta-space-2); min-inline-size: 0; }
+  :where([data-vesta="server-access-devices"]) li > div > span {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-1-5, 6px);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    overflow-wrap: anywhere;
+  }
+  :where([data-vesta="server-access-devices"]) small { font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-access-devices"]) li[data-revoked] > div > span { color: var(--vesta-color-text-muted); text-decoration: line-through; }
+}
+
+@layer launcher {
+  :where([data-vesta="server-panel-actions"]) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2); margin-inline-start: auto; }
+}
+
+/* General: icon and name side by side, the same arrangement as an instance's General settings. */
+@layer launcher {
+  :where([data-vesta="server-identity"]) {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-1);
+  }
+  :where([data-vesta="server-identity"] > div) { flex: 1; max-inline-size: 360px; }
+  :where([data-vesta="server-identity"]) [data-vesta="server-profile-icon"] { inline-size: 56px; block-size: 56px; }
+  :where([data-vesta="server-identity-help"]) {
+    margin: 0;
+    padding: 0 var(--vesta-space-4) var(--vesta-space-3);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+}

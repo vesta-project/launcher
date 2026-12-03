@@ -1,138 +1,119 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const projectRoot = join(import.meta.dir, "..");
+const appRoot = join(import.meta.dir, "..", "apps", "desktop");
+const configFile = join(appRoot, "src-tauri", "tauri.conf.json");
+const packageFile = join(appRoot, "package.json");
+const manifestFile = join(appRoot, "src-tauri", "Cargo.toml");
+const lockFile = join(appRoot, "src-tauri", "Cargo.lock");
 
-const filesToUpdate = [
-	{
-		path: join(projectRoot, "Cargo.toml"),
-		type: "toml",
-		regex: /\[workspace\.package\]\r?\nversion = "[^"]+"/,
-		replace: (version: string) => `[workspace.package]\nversion = "${version}"`,
-	},
-	{
-		path: join(projectRoot, "vesta-launcher", "package.json"),
-		type: "json",
-	},
-	{
-		path: join(projectRoot, "vesta-launcher", "src-tauri", "tauri.conf.json"),
-		type: "json",
-	},
-];
-
-function getVersion(): string {
-	const tauriConfPath = join(projectRoot, "vesta-launcher", "src-tauri", "tauri.conf.json");
-	const content = readFileSync(tauriConfPath, "utf8");
-	return JSON.parse(content).version;
+function parseVersion(version: string) {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta)\.([1-9]\d*))?$/.exec(version);
+  if (!match) throw new Error(`Invalid release version: ${version}`);
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    channel: match[4] as "alpha" | "beta" | undefined,
+    number: match[5] ? Number(match[5]) : 0,
+  };
 }
 
-function parseVersion(v: string) {
-	const match = v.match(/^(\d+)\.(\d+)\.(\d+)(-(alpha|beta)\.(\d+))?$/);
-	if (!match) throw new Error(`Invalid version format: ${v}`);
-	return {
-		major: parseInt(match[1]),
-		minor: parseInt(match[2]),
-		patch: parseInt(match[3]),
-		suffix: match[5] || null,
-		preRelease: match[6] !== undefined && match[6] !== null ? parseInt(match[6]) : null,
-	};
+function msiVersion(version: ReturnType<typeof parseVersion>) {
+  const { major, minor, patch, channel, number } = version;
+  // Windows Installer compares three fields. Reserve the last three digits of
+  // the build field for prereleases and final releases of the same patch.
+  const build = patch * 1000 + (channel === "alpha" ? number : channel === "beta" ? 500 + number : 999);
+  if (major > 255 || minor > 255 || build > 65535 || number > 399) {
+    throw new Error("The release version exceeds the supported MSI version range");
+  }
+  return { value: `${major}.${minor}.${build}`, order: (major * 256 + minor) * 65536 + build };
 }
 
-function formatVersion(v: {
-	major: number;
-	minor: number;
-	patch: number;
-	suffix: string | null;
-	preRelease: number | null;
-}): string {
-	let base = `${v.major}.${v.minor}.${v.patch}`;
-	if (v.suffix) {
-		base += `-${v.suffix}.${v.preRelease ?? 1}`;
-	}
-	return base;
+function bump(current: string, action: string) {
+  const { major, minor, patch, channel, number } = parseVersion(current);
+  switch (action) {
+    case "major": return `${major + 1}.0.0`;
+    case "minor": return `${major}.${minor + 1}.0`;
+    case "patch": return `${major}.${minor}.${patch + 1}`;
+    case "alpha":
+    case "beta": {
+      const nextPatch = !channel || (channel === "beta" && action === "alpha") ? patch + 1 : patch;
+      return `${major}.${minor}.${nextPatch}-${action}.${channel === action ? number + 1 : 1}`;
+    }
+    default: return action;
+  }
 }
 
-function formatMsiVersion(v: {
-	major: number;
-	minor: number;
-	patch: number;
-	suffix: string | null;
-	preRelease: number | null;
-}): string {
-	return `${v.major}.${v.minor}.${v.patch}${v.preRelease !== null ? `.${v.preRelease}` : ""}`;
+function cargoVersion(text: string, pattern: RegExp, current: string, next: string, file: string) {
+  const matches = [...text.matchAll(pattern)];
+  if (matches.length !== 1 || matches[0][2] !== current) {
+    throw new Error(`Expected exactly one matching rewrite version in ${file}`);
+  }
+  return text.replace(pattern, (_match, prefix, _version, suffix) => prefix + next + suffix);
 }
 
-function bumpVersion(newVersion: string) {
-	console.log(`Bumping version to: ${newVersion}`);
-	const v = parseVersion(newVersion);
-	const msiVersion = formatMsiVersion(v);
+function run() {
+  const [action, ...extra] = process.argv.slice(2);
+  if (!action || extra.length) throw new Error("Usage: bun scripts/bump-version.ts <version|major|minor|patch|alpha|beta>");
 
-	for (const file of filesToUpdate) {
-		try {
-			const content = readFileSync(file.path, "utf8");
+  const originalConfig = readFileSync(configFile, "utf8");
+  const originalPackage = readFileSync(packageFile, "utf8");
+  const originalManifest = readFileSync(manifestFile, "utf8");
+  const originalLock = readFileSync(lockFile, "utf8");
+  const config = JSON.parse(originalConfig);
+  const app = JSON.parse(originalPackage);
+  const wix = config.bundle?.windows?.wix;
+  const current = config.version;
+  if (typeof current !== "string" || app.version !== current || typeof wix?.version !== "string") {
+    throw new Error("The rewrite package, Tauri version, or WiX version is missing or inconsistent");
+  }
 
-			if (file.type === "json") {
-				const json = JSON.parse(content);
-				json.version = newVersion;
+  const next = bump(current, action);
+  const currentMsi = msiVersion(parseVersion(current));
+  if (wix.version !== currentMsi.value) {
+    throw new Error("The WiX version does not match the current rewrite version");
+  }
+  const msi = msiVersion(parseVersion(next));
+  if (msi.order <= currentMsi.order) {
+    throw new Error("The new release version must be higher than the current version");
+  }
 
-				if (file.path.endsWith("tauri.conf.json") && json.bundle?.windows?.wix) {
-					json.bundle.windows.wix.version = msiVersion;
-				}
+  config.version = next;
+  wix.version = msi.value;
+  app.version = next;
+  const manifestPattern = /(\[package\]\r?\nname = "vesta-launcher-rewrite"\r?\nversion = ")([^"]+)(")/g;
+  const lockPattern = /(\[\[package\]\]\r?\nname = "vesta-launcher-rewrite"\r?\nversion = ")([^"]+)(")/g;
+  const updates = [
+    [configFile, originalConfig, JSON.stringify(config, null, 2) + "\n"],
+    [packageFile, originalPackage, JSON.stringify(app, null, 2) + "\n"],
+    [manifestFile, originalManifest, cargoVersion(originalManifest, manifestPattern, current, next, manifestFile)],
+    [lockFile, originalLock, cargoVersion(originalLock, lockPattern, current, next, lockFile)],
+  ];
 
-				writeFileSync(file.path, JSON.stringify(json, null, "\t") + "\n");
-			} else if (file.type === "toml" && file.regex && file.replace) {
-				const newContent = content.replace(file.regex, file.replace(newVersion));
-				writeFileSync(file.path, newContent);
-			}
-
-			console.log(`✓ Updated ${file.path}`);
-		} catch (err) {
-			console.error(`✗ Failed to update ${file.path}:`, err);
-		}
-	}
+  const attempted: typeof updates = [];
+  try {
+    for (const update of updates) {
+      attempted.push(update);
+      writeFileSync(update[0], update[2]);
+    }
+  } catch (error) {
+    const failures = [error];
+    for (const [file, original] of attempted.reverse()) {
+      try {
+        writeFileSync(file, original);
+      } catch (restoreError) {
+        failures.push(restoreError);
+      }
+    }
+    throw new Error(failures.map(String).join("\n"));
+  }
+  console.log(`Updated rewrite to ${next} (MSI ${msi.value})`);
 }
 
-const args = process.argv.slice(2);
-const currentVersionStr = getVersion();
-let nextVersion = "";
-
-if (args.length === 0) {
-	console.log(`Current version: ${currentVersionStr}`);
-	console.log("Usage: bun scripts/bump-version.ts <version|type>");
-	console.log("Types: patch, minor, major, alpha, beta");
-	process.exit(1);
+try {
+  run();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 }
-
-const action = args[0];
-
-if (["patch", "minor", "major", "alpha", "beta"].includes(action)) {
-	const v = parseVersion(currentVersionStr);
-	if (action === "major") {
-		v.major++;
-		v.minor = 0;
-		v.patch = 0;
-		v.suffix = null;
-		v.preRelease = null;
-	} else if (action === "minor") {
-		v.minor++;
-		v.patch = 0;
-		v.suffix = null;
-		v.preRelease = null;
-	} else if (action === "patch") {
-		v.patch++;
-		v.suffix = null;
-		v.preRelease = null;
-	} else if (action === "alpha" || action === "beta") {
-		if (v.suffix === action) {
-			v.preRelease = (v.preRelease ?? 0) + 1;
-		} else {
-			v.suffix = action;
-			v.preRelease = 1;
-		}
-	}
-	nextVersion = formatVersion(v);
-} else {
-	nextVersion = action;
-}
-
-bumpVersion(nextVersion);

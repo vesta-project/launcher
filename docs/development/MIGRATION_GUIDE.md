@@ -13,7 +13,7 @@ Migrations run automatically on app startup via `utils::db::run_migrations()`.
 To run manually during development:
 
 ```bash
-cd vesta-launcher/src-tauri
+cd crates/vesta-launcher
 
 # Run all pending migrations for main database
 diesel migration run --migration-dir migrations/vesta

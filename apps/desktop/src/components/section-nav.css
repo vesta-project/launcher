@@ -1,0 +1,101 @@
+/*
+ * Narrow section bar: the chrome strip that stands in for a section sidebar.
+ * Hooks: [data-vesta=section-tabs] [data-vesta=section-tabs-strip] [data-vesta=section-tabs-measure]
+ *        [data-vesta=section-tabs-note] [data-vesta=section-tabs-dot]; tabs reuse [data-vesta=tab] from the Tabs primitive
+ *        (data-selected marks the current section, data-section-more the More button).
+ * Reads --instance-gutter and --instance-bar-bg when inside an instance-style page.
+ */
+@layer launcher {
+  :where([data-vesta="section-tabs"]) {
+    /* Same knobs as a small Tabs list, so the row matches the sidebar's tabs. */
+    --tab-height: 100%;
+    --tab-padding-x: var(--vesta-space-2);
+    --tab-gap: var(--vesta-space-1-5);
+    --tab-radius: 0;
+    --tab-font-size: var(--vesta-text-sm);
+    --tab-icon-size: 14px;
+    --tab-fg: var(--vesta-color-text-muted);
+    --tab-fg-hover: var(--vesta-color-text);
+    --tab-fg-selected: var(--vesta-color-text);
+    --tab-bg-hover: var(--vesta-color-fill);
+    --section-tabs-indicator: var(--tone-solid);
+
+    display: flex;
+    flex: none;
+    align-items: stretch;
+    gap: var(--vesta-space-2);
+    block-size: 40px;
+    padding-inline: var(--instance-gutter, var(--vesta-space-3));
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--instance-bar-bg, var(--vesta-color-sidebar));
+  }
+
+  /* Leading and trailing controls (Back, an updates shortcut) sit centred in the bar. */
+  :where([data-vesta="section-tabs"]) > :not([data-vesta="section-tabs-strip"]) {
+    flex: none;
+    align-self: center;
+  }
+
+  /* Takes the room; never scrolls. What does not fit is in More. */
+  :where([data-vesta="section-tabs-strip"]) {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: stretch;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+    /* Tab labels line up with the gutter; their padding hangs into it. */
+    margin-inline: calc(var(--tab-padding-x) * -1);
+    overflow: hidden;
+  }
+
+  :where([data-vesta="section-tabs-strip"]) > :where([data-vesta="tab"]) {
+    position: relative;
+    block-size: 100%;
+  }
+
+  /* The current section carries the accent underline on the bar's edge. */
+  :where([data-vesta="section-tabs-strip"]) > :where([data-vesta="tab"][data-selected])::after {
+    position: absolute;
+    inset-inline: var(--tab-padding-x);
+    inset-block-end: 0;
+    block-size: 2px;
+    border-radius: var(--vesta-radius-full);
+    background: var(--section-tabs-indicator);
+    content: "";
+  }
+
+  :where([data-vesta="section-tabs-strip"]) > :where([data-section-more][data-expanded]) {
+    --tab-fg: var(--tab-fg-hover);
+    background: var(--tab-bg-hover);
+  }
+
+  /* Off screen copies, laid out exactly like the real tabs so their widths are true. */
+  :where([data-vesta="section-tabs-measure"]) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    display: flex;
+    gap: var(--vesta-space-1);
+    visibility: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="section-tabs-note"]) {
+    color: var(--vesta-color-accent-text, var(--tone-text));
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="section-tabs-dot"]) {
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background: var(--section-tabs-indicator);
+  }
+
+  :where([data-vesta="menu-item"]) :where([data-vesta="section-tabs-note"]) {
+    margin-inline-start: var(--vesta-space-2);
+  }
+}

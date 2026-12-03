@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::types::{ModpackFormat, ModpackMetadata, ModpackMod};
-use crate::utils::paths::{join_validated, path_is_within};
+use crate::utils::paths::{check_pack_destination, join_pack_destination};
 
 /// Persisted manifest recording what a modpack install placed on disk.
 /// This is the source of truth for repair: diff the current directory
@@ -41,6 +41,8 @@ pub struct ModpackManifestMod {
     /// Path relative to game_dir
     pub path: String,
     pub sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha512: Option<String>,
     pub size: Option<u64>,
 }
 
@@ -124,6 +126,7 @@ impl ModpackManifest {
                         },
                         path: path.clone(),
                         sha1: hashes.get("sha1").cloned(),
+                        sha512: hashes.get("sha512").cloned(),
                         size: Some(*size),
                     }
                 }
@@ -140,6 +143,7 @@ impl ModpackManifest {
                     },
                     path: format!("mods/{}.jar", file_id), // best-effort; actual path resolved at download
                     sha1: hash.clone(),
+                    sha512: None,
                     size: None,
                 },
             })
@@ -176,7 +180,7 @@ impl ModpackManifest {
 
     /// Load a manifest from an instance's game directory.
     pub fn load(game_dir: &Path) -> Result<Self, anyhow::Error> {
-        let path = game_dir.join(Self::FILE_NAME);
+        let path = join_pack_destination(game_dir, Self::FILE_NAME)?;
         let content = std::fs::read_to_string(&path)?;
         let manifest: Self = serde_json::from_str(&content)?;
         Ok(manifest)
@@ -184,9 +188,11 @@ impl ModpackManifest {
 
     /// Persist the manifest to an instance's game directory.
     pub fn persist(&self, game_dir: &Path) -> Result<(), anyhow::Error> {
-        let path = game_dir.join(Self::FILE_NAME);
-        let json = serde_json::to_string_pretty(self)?;
-        std::fs::write(&path, json)?;
+        let path = join_pack_destination(game_dir, Self::FILE_NAME)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(game_dir)?;
+        serde_json::to_writer_pretty(temporary.as_file_mut(), self)?;
+        check_pack_destination(game_dir, &path)?;
+        temporary.persist(&path)?;
         log::info!(
             "[modpack-manifest] Persisted manifest: {} mods, {} overrides -> {}",
             self.mods.len(),
@@ -222,7 +228,7 @@ impl ModpackManifest {
     /// Snapshot sha1 hashes for override files on disk.
     pub fn backfill_override_hashes(&mut self, game_dir: &Path) {
         for ov in &self.overrides.extracted {
-            let Ok(full_path) = join_validated(game_dir, ov) else {
+            let Ok(full_path) = join_pack_destination(game_dir, ov) else {
                 continue;
             };
             if full_path.is_file() {
@@ -267,10 +273,16 @@ impl ModpackManifest {
             match resolve_mod_path_on_disk(game_dir, &m.path) {
                 None => resources_to_fix.push(m.clone()),
                 Some(disk_path) => {
-                    if let Some(ref expected_sha1) = m.sha1 {
-                        match compute_file_sha1(&disk_path) {
-                            Ok(computed)
-                                if computed.to_lowercase() == expected_sha1.to_lowercase() => {}
+                    let checksum = if let Some(expected) = &m.sha512 {
+                        Some((expected, compute_file_hash::<sha2::Sha512>(&disk_path)))
+                    } else {
+                        m.sha1
+                            .as_ref()
+                            .map(|expected| (expected, compute_file_sha1(&disk_path)))
+                    };
+                    if let Some((expected, hash)) = checksum {
+                        match hash {
+                            Ok(computed) if computed.eq_ignore_ascii_case(expected) => {}
                             Ok(_) => resources_to_fix.push(m.clone()),
                             Err(e) => {
                                 log::warn!(
@@ -289,7 +301,7 @@ impl ModpackManifest {
 
         // Check overrides (existence + hash when known)
         for ov in &self.overrides.extracted {
-            let full_path = match join_validated(game_dir, ov) {
+            let full_path = match join_pack_destination(game_dir, ov) {
                 Ok(p) => p,
                 Err(e) => {
                     log::warn!("[modpack-manifest] Invalid override path {}: {}", ov, e);
@@ -340,11 +352,11 @@ pub fn disabled_mod_path(manifest_path: &str) -> String {
 
 /// Resolve where a manifest mod actually lives on disk (enabled or `.disabled`).
 pub fn resolve_mod_path_on_disk(game_dir: &Path, manifest_path: &str) -> Option<PathBuf> {
-    let enabled = join_validated(game_dir, manifest_path).ok()?;
+    let enabled = join_pack_destination(game_dir, manifest_path).ok()?;
     if enabled.is_file() {
         return Some(enabled);
     }
-    let disabled = join_validated(game_dir, &disabled_mod_path(manifest_path)).ok()?;
+    let disabled = join_pack_destination(game_dir, &disabled_mod_path(manifest_path)).ok()?;
     if disabled.is_file() {
         return Some(disabled);
     }
@@ -354,10 +366,9 @@ pub fn resolve_mod_path_on_disk(game_dir: &Path, manifest_path: &str) -> Option<
 /// Target path for re-downloading a mod during repair (preserves disabled state).
 pub fn mod_repair_target_path(game_dir: &Path, manifest_path: &str) -> anyhow::Result<PathBuf> {
     if let Some(disk_path) = resolve_mod_path_on_disk(game_dir, manifest_path) {
-        path_is_within(game_dir, &disk_path)?;
         return Ok(disk_path);
     }
-    join_validated(game_dir, manifest_path)
+    join_pack_destination(game_dir, manifest_path)
 }
 
 /// Check if a path refers to a config file/directory.
@@ -383,11 +394,17 @@ fn is_config_path(path: &str) -> bool {
 
 /// Compute SHA1 hash of a file (for mod diff comparison — matches modpack index).
 pub fn compute_file_sha1(path: &Path) -> Result<String, anyhow::Error> {
-    use sha1::{Digest, Sha1};
+    compute_file_hash::<sha1::Sha1>(path)
+}
+
+fn compute_file_hash<D: sha1::Digest>(path: &Path) -> Result<String, anyhow::Error>
+where
+    sha1::digest::Output<D>: std::fmt::LowerHex,
+{
     use std::io::Read;
 
     let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha1::new();
+    let mut hasher = D::new();
     let mut buffer = [0u8; 8192];
     loop {
         let bytes_read = file.read(&mut buffer)?;
@@ -431,6 +448,7 @@ mod tests {
             },
             path: path.into(),
             sha1: sha1.map(|s| s.to_string()),
+            sha512: None,
             size: None,
         }
     }

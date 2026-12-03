@@ -1,0 +1,135 @@
+/*
+ * Pin badge: the status mark on a pinned sidebar tile. Same size and corner for every state,
+ * tucked into the tile's corner and overhanging it only slightly. The ring inherits the tile's own
+ * border colour, laid over the sidebar colour so art never shows through, so it follows hover, the
+ * current page and every theme instead of drawing a second, different outline.
+ *
+ * Hooks:  [data-vesta=pin-badge] [data-vesta=pin-badge-spinner]
+ * States: data-state (running | busy | sleeping | attention | problem | off)
+ * Knobs:  --pin-badge-size, --pin-badge-tone, --pin-badge-ink, --pin-badge-underlay
+ */
+@layer launcher {
+  :where([data-vesta="pin-badge"]) {
+    --pin-badge-size: 16px;
+    --pin-badge-tone: var(--vesta-color-text-subtle);
+    --pin-badge-ink: var(--vesta-color-canvas);
+    /* What the ring is laid over: the sidebar's own colour (themes paint it as a surface). */
+    --pin-badge-underlay: var(--vesta-color-surface);
+
+    position: absolute;
+    /* Over the art, which is clipped and so paints in its own layer. */
+    z-index: 1;
+    /* Tucked into the tile corner, overhanging the frame by a hair so it reads as part of the
+     * tile. The pinned list scrolls and so clips: its bottom padding (rail.css) must cover this. */
+    inset: auto -3px -3px auto;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    inline-size: var(--pin-badge-size);
+    block-size: var(--pin-badge-size);
+    border: 2px solid;
+    /* Must sit inside the tile: it takes the tile's border colour, whatever the theme draws. */
+    border-color: inherit;
+    border-radius: var(--vesta-radius-full);
+    background:
+      linear-gradient(var(--pin-badge-tone) 0 0) padding-box,
+      linear-gradient(var(--pin-badge-underlay) 0 0) border-box;
+    color: var(--pin-badge-ink);
+    pointer-events: none;
+    transition: border-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="pin-badge"]) > :where(svg) {
+    inline-size: 10px;
+    block-size: 10px;
+    overflow: visible;
+  }
+
+  :where([data-vesta="pin-badge"][data-state="running"]) { --pin-badge-tone: var(--vesta-color-success); }
+  :where([data-vesta="pin-badge"][data-state="busy"]) {
+    --pin-badge-tone: var(--vesta-color-accent);
+    --pin-badge-ink: var(--vesta-color-on-accent);
+  }
+  :where([data-vesta="pin-badge"][data-state="sleeping"]) {
+    --pin-badge-tone: var(--vesta-color-media-shade);
+    --pin-badge-ink: var(--vesta-color-media-text);
+  }
+  :where([data-vesta="pin-badge"][data-state="attention"]) {
+    --pin-badge-tone: var(--vesta-color-warning);
+    --pin-badge-ink: var(--vesta-color-on-warning);
+  }
+  :where([data-vesta="pin-badge"][data-state="problem"]) {
+    --pin-badge-tone: var(--vesta-color-danger);
+    --pin-badge-ink: var(--vesta-color-on-danger);
+  }
+  :where([data-vesta="pin-badge"][data-state="off"]) {
+    --pin-badge-tone: var(--vesta-color-border-strong);
+    --pin-badge-ink: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="pin-badge-spinner"]) {
+    animation: pin-badge-spin 0.9s linear infinite;
+  }
+  @keyframes pin-badge-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta="pin-badge-spinner"]) { animation-duration: 2.4s; }
+  }
+
+  @media (forced-colors: active) {
+    :where([data-vesta="pin-badge"]) {
+      border-color: Canvas;
+      background: CanvasText;
+      color: Canvas;
+      forced-color-adjust: none;
+    }
+  }
+}
+@layer launcher {
+  /*
+   * In a line of text, such as the server header's state: the same marks, lighter. No disc and no
+   * ring, just the glyph in the state's colour on the text's own centre line. Running has no glyph,
+   * so it is a small dot. Problem and attention keep a small coloured disc, since a bare
+   * exclamation mark reads as punctuation. Neutral marks (sleeping, off, busy) follow the text
+   * colour, so they work over art and on a theme's plain header alike.
+   */
+  :where([data-vesta="pin-badge"][data-inline]) {
+    --pin-badge-size: 12px;
+    --pin-badge-glyph: 12px;
+    position: static;
+    flex: none;
+    border: 0;
+    background: none;
+    color: var(--pin-badge-tone);
+  }
+  :where([data-vesta="pin-badge"][data-inline]) > :where(svg) {
+    inline-size: var(--pin-badge-glyph);
+    block-size: var(--pin-badge-glyph);
+  }
+  :where([data-vesta="pin-badge"][data-inline][data-state="running"]) {
+    --pin-badge-size: 8px;
+    background: var(--pin-badge-tone);
+    /* A faint ring in the text colour keeps a dark theme green visible on dark art. */
+    box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--vesta-color-media-text) 55%, transparent);
+  }
+  :where([data-vesta="pin-badge"][data-inline]:is([data-state="busy"], [data-state="sleeping"])) {
+    color: currentColor;
+  }
+  :where([data-vesta="pin-badge"][data-inline][data-state="off"]) {
+    color: color-mix(in oklab, currentColor 75%, transparent);
+  }
+  :where([data-vesta="pin-badge"][data-inline]:is([data-state="problem"], [data-state="attention"])) {
+    --pin-badge-glyph: 9px;
+    --pin-badge-size: 13px;
+    background: var(--pin-badge-tone);
+    color: var(--pin-badge-ink);
+  }
+  @media (forced-colors: active) {
+    :where([data-vesta="pin-badge"][data-inline]) {
+      background: none;
+      color: CanvasText;
+    }
+    :where([data-vesta="pin-badge"][data-inline]:is([data-state="running"], [data-state="problem"], [data-state="attention"])) {
+      background: CanvasText;
+      color: Canvas;
+    }
+  }
+}

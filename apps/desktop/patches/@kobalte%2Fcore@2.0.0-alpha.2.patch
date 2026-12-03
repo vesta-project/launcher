@@ -1,0 +1,370 @@
+diff --git a/dist/create-dom-collection/F5MPGch0.js b/dist/create-dom-collection/F5MPGch0.js
+--- a/dist/create-dom-collection/F5MPGch0.js
++++ b/dist/create-dom-collection/F5MPGch0.js
+@@ -91,7 +91,9 @@
+ //#endregion
+ //#region src/primitives/create-dom-collection/create-dom-collection.ts
+ function createDomCollection(props = {}) {
+-	const [items, setItems] = createSignal([]);
++	// Items unregister from their cleanup, i.e. during disposal; Solid 2 rejects
++	// that write unless the signal opts in (REACTIVE_WRITE_IN_OWNED_SCOPE halts the app).
++	const [items, setItems] = createSignal([], { ownedWrite: true });
+ 	createSortBasedOnDOMPosition(items, setItems);
+ 	createEffect(() => items(), (currentItems) => {
+ 		props.onItemsChange?.(currentItems);
+@@ -107,7 +109,7 @@
+ 		});
+ 		return () => {
+ 			setItems((prevItems) => {
+-				const nextItems = prevItems.filter((prevItem) => untrack(() => prevItem.ref()) !== untrack(() => item.ref()));
++				const nextItems = prevItems.filter((prevItem) => prevItem !== item);
+ 				if (prevItems.length === nextItems.length) return prevItems;
+ 				return nextItems;
+ 			});
+diff --git a/dist/create-dom-collection/F5MPGch0.jsx b/dist/create-dom-collection/F5MPGch0.jsx
+--- a/dist/create-dom-collection/F5MPGch0.jsx
++++ b/dist/create-dom-collection/F5MPGch0.jsx
+@@ -91,7 +91,9 @@
+ //#endregion
+ //#region src/primitives/create-dom-collection/create-dom-collection.ts
+ function createDomCollection(props = {}) {
+-	const [items, setItems] = createSignal([]);
++	// Items unregister from their cleanup, i.e. during disposal; Solid 2 rejects
++	// that write unless the signal opts in (REACTIVE_WRITE_IN_OWNED_SCOPE halts the app).
++	const [items, setItems] = createSignal([], { ownedWrite: true });
+ 	createSortBasedOnDOMPosition(items, setItems);
+ 	createEffect(() => items(), (currentItems) => {
+ 		props.onItemsChange?.(currentItems);
+@@ -107,7 +109,7 @@
+ 		});
+ 		return () => {
+ 			setItems((prevItems) => {
+-				const nextItems = prevItems.filter((prevItem) => untrack(() => prevItem.ref()) !== untrack(() => item.ref()));
++				const nextItems = prevItems.filter((prevItem) => prevItem !== item);
+ 				if (prevItems.length === nextItems.length) return prevItems;
+ 				return nextItems;
+ 			});
+diff --git a/dist/tabs/9RHDkQ_s.jsx b/dist/tabs/9RHDkQ_s.jsx
+--- a/dist/tabs/9RHDkQ_s.jsx
++++ b/dist/tabs/9RHDkQ_s.jsx
+@@ -174,12 +174,7 @@
+ 		shouldFocusWrap: false,
+ 		disallowEmptySelection: true
+ 	}, ref);
+-	createEffect(() => {
+-		if (ref() == null) return null;
+-		return ref().querySelector(`[data-key="${context.listState().selectedKey()}"]`);
+-	}, (selectedTab) => {
+-		if (selectedTab != null) context.setSelectedTab(selectedTab);
+-	});
++
+ 	return <Polymorphic as="div" ref={[setRef, props.ref]} role="tablist" aria-orientation={context.orientation()} data-orientation={context.orientation()} onKeyDown={composeEventHandlers([props.onKeyDown, selectableCollection.onKeyDown])} onMouseDown={composeEventHandlers([props.onMouseDown, selectableCollection.onMouseDown])} onFocusIn={composeEventHandlers([props.onFocusIn, selectableCollection.onFocusIn])} onFocusOut={composeEventHandlers([props.onFocusOut, selectableCollection.onFocusOut])} {...others} />;
+ }
+ //#endregion
+@@ -196,17 +191,18 @@
+ 		activationMode: "automatic"
+ 	}, props);
+ 	const others = omit(mergedProps, "value", "defaultValue", "onChange", "orientation", "activationMode", "disabled");
+-	const [items, setItems] = createSignal([]);
+-	const [selectedTab, setSelectedTab] = createSignal();
+-	const { DomCollectionProvider } = createDomCollection({
+-		items,
+-		onItemsChange: setItems
+-	});
++	const { items, DomCollectionProvider } = createDomCollection();
+ 	const listState = createSingleSelectListState({
+ 		selectedKey: () => mergedProps.value,
+ 		defaultSelectedKey: () => mergedProps.defaultValue,
+ 		onSelectionChange: (key) => mergedProps.onChange?.(String(key)),
+ 		dataSource: items
++	});
++	// Resolve the registered ref reactively, not a DOM query during compute (before
++	// the renderer has necessarily inserted children/applied their data-key).
++	const [selectedTab, setSelectedTab] = createSignal(() => {
++		const key = listState.selectedKey();
++		return key == null ? void 0 : listState.collection().getItem(key)?.rawValue.ref();
+ 	});
+ 	let lastSelectedKey = untrack(() => listState.selectedKey());
+ 	createEffect(() => ({
+@@ -215,7 +211,7 @@
+ 		currentSelectedKey: listState.selectedKey()
+ 	}), ({ selectionManager, collection, currentSelectedKey }) => {
+ 		let selectedKey = currentSelectedKey;
+-		if (untrack(() => selectionManager.isEmpty()) || selectedKey == null || !collection.getItem(selectedKey)) {
++		if (untrack(() => mergedProps.value) === void 0 && (untrack(() => selectionManager.isEmpty()) || selectedKey == null || !collection.getItem(selectedKey))) {
+ 			selectedKey = collection.getFirstKey();
+ 			let selectedItem = selectedKey != null ? collection.getItem(selectedKey) : void 0;
+ 			while (selectedItem?.disabled && selectedItem.key !== collection.getLastKey()) {
+@@ -223,7 +219,7 @@
+ 				selectedItem = selectedKey != null ? collection.getItem(selectedKey) : void 0;
+ 			}
+ 			if (selectedItem?.disabled && selectedKey === collection.getLastKey()) selectedKey = collection.getFirstKey();
+-			if (selectedKey != null) selectionManager.setSelectedKeys([selectedKey]);
++			if (selectedKey != null) untrack(() => selectionManager.setSelectedKeys([selectedKey]));
+ 		}
+ 		if (untrack(() => selectionManager.focusedKey()) == null || !untrack(() => selectionManager.isFocused()) && selectedKey !== lastSelectedKey) untrack(() => selectionManager.setFocusedKey(selectedKey));
+ 		lastSelectedKey = selectedKey;
+diff --git a/dist/tabs/LPQwybx8.js b/dist/tabs/LPQwybx8.js
+--- a/dist/tabs/LPQwybx8.js
++++ b/dist/tabs/LPQwybx8.js
+@@ -211,12 +211,7 @@
+ 		shouldFocusWrap: false,
+ 		disallowEmptySelection: true
+ 	}, ref);
+-	createEffect(() => {
+-		if (ref() == null) return null;
+-		return ref().querySelector(`[data-key="${context.listState().selectedKey()}"]`);
+-	}, (selectedTab) => {
+-		if (selectedTab != null) context.setSelectedTab(selectedTab);
+-	});
++
+ 	return createComponent(Polymorphic, mergeProps({
+ 		as: "div",
+ 		ref: [setRef, props.ref],
+@@ -255,17 +250,18 @@
+ 		activationMode: "automatic"
+ 	}, props);
+ 	const others = omit(mergedProps, "value", "defaultValue", "onChange", "orientation", "activationMode", "disabled");
+-	const [items, setItems] = createSignal([]);
+-	const [selectedTab, setSelectedTab] = createSignal();
+-	const { DomCollectionProvider } = createDomCollection({
+-		items,
+-		onItemsChange: setItems
+-	});
++	const { items, DomCollectionProvider } = createDomCollection();
+ 	const listState = createSingleSelectListState({
+ 		selectedKey: () => mergedProps.value,
+ 		defaultSelectedKey: () => mergedProps.defaultValue,
+ 		onSelectionChange: (key) => mergedProps.onChange?.(String(key)),
+ 		dataSource: items
++	});
++	// Resolve the registered ref reactively, not a DOM query during compute (before
++	// the renderer has necessarily inserted children/applied their data-key).
++	const [selectedTab, setSelectedTab] = createSignal(() => {
++		const key = listState.selectedKey();
++		return key == null ? void 0 : listState.collection().getItem(key)?.rawValue.ref();
+ 	});
+ 	let lastSelectedKey = untrack(() => listState.selectedKey());
+ 	createEffect(() => ({
+@@ -274,7 +270,7 @@
+ 		currentSelectedKey: listState.selectedKey()
+ 	}), ({ selectionManager, collection, currentSelectedKey }) => {
+ 		let selectedKey = currentSelectedKey;
+-		if (untrack(() => selectionManager.isEmpty()) || selectedKey == null || !collection.getItem(selectedKey)) {
++		if (untrack(() => mergedProps.value) === void 0 && (untrack(() => selectionManager.isEmpty()) || selectedKey == null || !collection.getItem(selectedKey))) {
+ 			selectedKey = collection.getFirstKey();
+ 			let selectedItem = selectedKey != null ? collection.getItem(selectedKey) : void 0;
+ 			while (selectedItem?.disabled && selectedItem.key !== collection.getLastKey()) {
+@@ -282,7 +278,7 @@
+ 				selectedItem = selectedKey != null ? collection.getItem(selectedKey) : void 0;
+ 			}
+ 			if (selectedItem?.disabled && selectedKey === collection.getLastKey()) selectedKey = collection.getFirstKey();
+-			if (selectedKey != null) selectionManager.setSelectedKeys([selectedKey]);
++			if (selectedKey != null) untrack(() => selectionManager.setSelectedKeys([selectedKey]));
+ 		}
+ 		if (untrack(() => selectionManager.focusedKey()) == null || !untrack(() => selectionManager.isFocused()) && selectedKey !== lastSelectedKey) untrack(() => selectionManager.setFocusedKey(selectedKey));
+ 		lastSelectedKey = selectedKey;
+diff --git a/dist/dialog/BOdIttv5.js b/dist/dialog/BOdIttv5.js
+index 7824ed5..6e68fd9 100644
+--- a/dist/dialog/BOdIttv5.js
++++ b/dist/dialog/BOdIttv5.js
+@@ -10,0 +11 @@ import { Show, createContext, createEffect, createSignal, createUniqueId, merge,
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -240 +241 @@ function DialogRoot(props) {
+-	const { isMounted: overlayPresent } = createPresence(() => shouldMount() || void 0, { transitionDuration: 0 });
++	const { isMounted: overlayPresent } = createOverlayPresence(() => shouldMount() || void 0, overlayRef);
+diff --git a/dist/dialog/Dqui1AYx.jsx b/dist/dialog/Dqui1AYx.jsx
+index 7b82e69..0b42e6d 100644
+--- a/dist/dialog/Dqui1AYx.jsx
++++ b/dist/dialog/Dqui1AYx.jsx
+@@ -9,0 +10 @@ import { Show, createContext, createEffect, createSignal, createUniqueId, merge,
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -174 +175 @@ function DialogRoot(props) {
+-	const { isMounted: overlayPresent } = createPresence(() => shouldMount() || void 0, { transitionDuration: 0 });
++	const { isMounted: overlayPresent } = createOverlayPresence(() => shouldMount() || void 0, overlayRef);
+diff --git a/dist/menu-sub-trigger/D8PBtfoP.jsx b/dist/menu-sub-trigger/D8PBtfoP.jsx
+index 35eb821..39f5968 100644
+--- a/dist/menu-sub-trigger/D8PBtfoP.jsx
++++ b/dist/menu-sub-trigger/D8PBtfoP.jsx
+@@ -16 +16 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -141 +141 @@ function Menu(props) {
+-	const { isMounted: contentPresent } = createPresence(() => rootContext.forceMount() || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => rootContext.forceMount() || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/menu-sub-trigger/DBWV3t7Q.js b/dist/menu-sub-trigger/DBWV3t7Q.js
+index 0dc9b15..7935add 100644
+--- a/dist/menu-sub-trigger/DBWV3t7Q.js
++++ b/dist/menu-sub-trigger/DBWV3t7Q.js
+@@ -17 +17 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -141 +141 @@ function Menu(props) {
+-	const { isMounted: contentPresent } = createPresence(() => rootContext.forceMount() || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => rootContext.forceMount() || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/popover/Bwsvcpqj.js b/dist/popover/Bwsvcpqj.js
+index 2e3851e..07b535b 100644
+--- a/dist/popover/Bwsvcpqj.js
++++ b/dist/popover/Bwsvcpqj.js
+@@ -11 +11 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -226 +226 @@ function PopoverRoot(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/popover/CuBdlrih.jsx b/dist/popover/CuBdlrih.jsx
+index 52ac988..6a7337f 100644
+--- a/dist/popover/CuBdlrih.jsx
++++ b/dist/popover/CuBdlrih.jsx
+@@ -10 +10 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -178 +178 @@ function PopoverRoot(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/select/De07CvDa.jsx b/dist/select/De07CvDa.jsx
+index c9bdffb..96c000e 100644
+--- a/dist/select/De07CvDa.jsx
++++ b/dist/select/De07CvDa.jsx
+@@ -19 +19 @@ import { Show, children, createContext, createEffect, createMemo, createSignal,
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -235 +235 @@ function SelectBase(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/select/MYiSAYA-.js b/dist/select/MYiSAYA-.js
+index 7ef6a17..b020c19 100644
+--- a/dist/select/MYiSAYA-.js
++++ b/dist/select/MYiSAYA-.js
+@@ -20 +20 @@ import { Show, children, createContext, createEffect, createMemo, createSignal,
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -316 +316 @@ function SelectBase(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/toast/BZZ7jdbA.jsx b/dist/toast/BZZ7jdbA.jsx
+index 17a1a82..31f6aa8 100644
+--- a/dist/toast/BZZ7jdbA.jsx
++++ b/dist/toast/BZZ7jdbA.jsx
+@@ -8 +8 @@ import { For, Show, createContext, createEffect, createMemo, createSignal, creat
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -165,10 +165 @@ function dismiss$1(id) {
+-		if (index !== -1) {
+-			const t = s.toasts[index];
+-			s.toasts[index] = {
+-				id: t.id,
+-				dismiss: true,
+-				update: t.update,
+-				toastComponent: t.toastComponent,
+-				region: t.region
+-			};
+-		}
++		if (index !== -1) s.toasts[index].dismiss = true;
+@@ -216 +207 @@ function ToastRegion(props) {
+-	const toasts = createMemo(() => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && toast.dismiss === false).slice(0, mergedProps.limit));
++	const toasts = createMemo((shown) => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && (toast.dismiss === false || shown?.some((item) => item.id === toast.id))).slice(0, mergedProps.limit));
+@@ -262 +253 @@ function ToastRoot(props) {
+-	const { isMounted: present } = createPresence(() => isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: present } = createOverlayPresence(() => isOpen() || void 0, _ref);
+diff --git a/dist/toast/skZ8IBBY.js b/dist/toast/skZ8IBBY.js
+index 2fdadfc..7801046 100644
+--- a/dist/toast/skZ8IBBY.js
++++ b/dist/toast/skZ8IBBY.js
+@@ -9 +9 @@ import { For, Show, createContext, createEffect, createMemo, createSignal, creat
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -195,10 +195 @@ function dismiss$1(id) {
+-		if (index !== -1) {
+-			const t = s.toasts[index];
+-			s.toasts[index] = {
+-				id: t.id,
+-				dismiss: true,
+-				update: t.update,
+-				toastComponent: t.toastComponent,
+-				region: t.region
+-			};
+-		}
++		if (index !== -1) s.toasts[index].dismiss = true;
+@@ -246 +237 @@ function ToastRegion(props) {
+-	const toasts = createMemo(() => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && toast.dismiss === false).slice(0, mergedProps.limit));
++	const toasts = createMemo((shown) => toastStore.toasts().filter((toast) => toast.region === mergedProps.regionId && (toast.dismiss === false || shown?.some((item) => item.id === toast.id))).slice(0, mergedProps.limit));
+@@ -304 +295 @@ function ToastRoot(props) {
+-	const { isMounted: present } = createPresence(() => isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: present } = createOverlayPresence(() => isOpen() || void 0, _ref);
+diff --git a/dist/tooltip/BJQoE0tj.jsx b/dist/tooltip/BJQoE0tj.jsx
+index de57d2d..9a17ba1 100644
+--- a/dist/tooltip/BJQoE0tj.jsx
++++ b/dist/tooltip/BJQoE0tj.jsx
+@@ -9 +9 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -130 +130 @@ function TooltipRoot(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/tooltip/DiMbAePs.js b/dist/tooltip/DiMbAePs.js
+index 86495a7..cef8314 100644
+--- a/dist/tooltip/DiMbAePs.js
++++ b/dist/tooltip/DiMbAePs.js
+@@ -10 +10 @@ import { Show, createContext, createEffect, createMemo, createSignal, createUniq
+-import { createPresence } from "@solid-primitives/presence";
++import { createOverlayPresence } from "../vesta-overlay-presence.js";
+@@ -149 +149 @@ function TooltipRoot(props) {
+-	const { isMounted: contentPresent } = createPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, { transitionDuration: 0 });
++	const { isMounted: contentPresent } = createOverlayPresence(() => mergedProps.forceMount || disclosureState.isOpen() || void 0, contentRef);
+diff --git a/dist/vesta-overlay-presence.js b/dist/vesta-overlay-presence.js
+new file mode 100644
+index 0000000..d778cd3
+--- /dev/null
++++ b/dist/vesta-overlay-presence.js
+@@ -0,0 +1,50 @@
++import { createEffect, createSignal, untrack } from "solid-js";
++
++const keyboardKeys = new Set(["Enter", " ", "Escape", "Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "ContextMenu", "F10"]);
++let keyboardGesture = false;
++let resetGesture;
++
++if (typeof document !== "undefined") {
++  const onKey = (event) => {
++    if (!keyboardKeys.has(event.key)) return;
++    keyboardGesture = true;
++    clearTimeout(resetGesture);
++    resetGesture = setTimeout(() => { keyboardGesture = false; }, 0);
++  };
++  document.addEventListener("keydown", onKey, true);
++  document.addEventListener("keyup", onKey, true);
++  document.addEventListener("pointerdown", () => { keyboardGesture = false; }, true);
++}
++
++// Kobalte alpha uses zero-duration timer presence. Keep the actual closing CSS
++// animation alive, including user or theme overrides, until it ends or is cancelled.
++export function createOverlayPresence(shouldMount, element) {
++  const [mounted, setMounted] = createSignal(Boolean(untrack(shouldMount)));
++  createEffect(() => Boolean(shouldMount()), (open) => {
++    let superseded = false;
++    const skipMotion = keyboardGesture;
++    const mark = (node) => {
++      if (node?.matches('[data-vesta="menu"], [data-vesta="select-content"], [data-vesta="popover"]')) {
++        node.toggleAttribute("data-overlay-keyboard", skipMotion);
++      }
++    };
++    const node = untrack(element);
++    mark(node);
++    if (open) setMounted(true);
++    queueMicrotask(() => {
++      if (superseded) return;
++      if (open) {
++        mark(untrack(element));
++        return;
++      }
++      const finish = () => { if (!superseded) setMounted(false); };
++      const exits = node?.hasAttribute("data-closed") && node.getAnimations?.().filter(
++        (animation) => "animationName" in animation && Number.isFinite(animation.effect?.getComputedTiming().endTime)
++      );
++      if (exits?.length) void Promise.allSettled(exits.map((animation) => animation.finished)).then(finish);
++      else finish();
++    });
++    return () => { superseded = true; };
++  });
++  return { isMounted: mounted };
++}

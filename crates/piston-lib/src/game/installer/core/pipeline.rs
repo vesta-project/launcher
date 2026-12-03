@@ -42,7 +42,7 @@ pub async fn process_and_download_libraries(
         let library_specs = library_specs_from_regular_libraries(&regular_libs);
 
         lib_downloader
-            .download_libraries_concurrent(library_specs, spec.concurrency, 40, 40)
+            .download_libraries_concurrent(library_specs, spec.concurrency, 0, 80)
             .await?;
     }
 
@@ -118,7 +118,7 @@ pub async fn process_and_download_libraries(
                             );
                             let count = downloaded.fetch_add(1, Ordering::SeqCst) + 1;
                             let progress =
-                                80 + ((count as f32 / total_natives as f32) * 10.0) as i32;
+                                80 + ((count as f32 / total_natives as f32) * 20.0) as i32;
                             reporter.set_percent(progress);
                             return Ok(());
                         }
@@ -131,7 +131,7 @@ pub async fn process_and_download_libraries(
                             log::warn!("Cannot read native JAR {}: {}", name, e);
                             let count = downloaded.fetch_add(1, Ordering::SeqCst) + 1;
                             let progress =
-                                80 + ((count as f32 / total_natives as f32) * 10.0) as i32;
+                                80 + ((count as f32 / total_natives as f32) * 20.0) as i32;
                             reporter.set_percent(progress);
                             return Ok(());
                         }
@@ -142,7 +142,7 @@ pub async fn process_and_download_libraries(
                     }
 
                     let count = downloaded.fetch_add(1, Ordering::SeqCst) + 1;
-                    let progress = 80 + ((count as f32 / total_natives as f32) * 10.0) as i32;
+                    let progress = 80 + ((count as f32 / total_natives as f32) * 20.0) as i32;
                     reporter.set_percent(progress);
                     log::debug!("Extracted native: {} ({}/{})", name, count, total_natives);
 
@@ -181,7 +181,7 @@ fn extract_native_jar(zip_bytes: &[u8], dest: &PathBuf) -> Result<()> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let file_name = file.name().to_string();
+        let file_name = file.name()?;
 
         // Skip META-INF and other non-native content
         if file_name.starts_with("META-INF/") || file_name.contains("META-INF") {
@@ -189,7 +189,7 @@ fn extract_native_jar(zip_bytes: &[u8], dest: &PathBuf) -> Result<()> {
         }
 
         if !file.is_dir() {
-            let outpath = dest.join(&file_name);
+            let outpath = dest.join(file_name.as_ref());
 
             if let Some(p) = outpath.parent() {
                 std::fs::create_dir_all(p)?;

@@ -1,0 +1,268 @@
+/*
+ * Rail: persistent navigation, 64px wide (52px in narrow windows). It stays at every width;
+ * the titlebar never repeats its navigation (see shell.css).
+ *
+ * Hooks: [data-vesta=rail] -top -account -nav -button -pinned -divider -pin -bottom
+ * States: rail-button / rail-pin: aria-current=page
+ * Knobs: --rail-width, --rail-button-size, --rail-button-radius, --rail-gap, --rail-account-top,
+ *        --rail-junction-top (set by the shell: the spine layout puts the account in the titlebar row)
+ */
+@layer launcher {
+  :where([data-vesta="rail"]) {
+    --rail-width: 64px;
+    --rail-button-size: 40px;
+    /* Tiles (profile, buttons, pins) follow the theme radius: the control radius scales with the
+     * radius setting and a theme can override --vesta-radius-control or this knob. */
+    --rail-button-radius: var(--vesta-radius-control);
+    --rail-tile-border: 2px;
+    --rail-gap: 4px;
+    --rail-account-gap: var(--vesta-space-4);
+    --rail-pin-gap: var(--vesta-space-3);
+    --rail-bg: color-mix(in oklab, var(--vesta-color-canvas) 45%, transparent);
+    /* Hover is a neutral wash of the rail's own text colour, so it suits any rail colour. The
+     * current page is a fill (the theme's selected role) with a soft inner rim, never a hard ring. */
+    --rail-button-hover-bg: color-mix(in oklab, var(--vesta-color-text) 9%, transparent);
+    --rail-button-active-bg: color-mix(in oklab, var(--vesta-color-accent) 20%, transparent);
+    --rail-button-active-rim: inset 0 0 0 1px var(--vesta-color-rail-marker, color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent));
+
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: space-between;
+    inline-size: var(--rail-width);
+    min-block-size: 0;
+    position: relative;
+    /* Tiles sit centred, so their side inset is (rail - tile) / 2; the account keeps that inset from
+     * the top edge too, so the corner reads as one even margin. */
+    --rail-tile-inset: calc((var(--rail-width) - var(--rail-button-size)) / 2);
+
+    padding: var(--rail-account-top, var(--rail-tile-inset)) 10px 13px;
+    background: var(--frame-flat, var(--rail-bg));
+  }
+
+  :where([data-vesta-theme-contract='2'] [data-vesta="rail"]) {
+    --vesta-color-text: var(--vesta-color-rail-ink);
+    --vesta-color-text-muted: var(--vesta-color-rail-ink-muted, var(--vesta-color-rail-ink));
+    --vesta-color-text-subtle: var(--vesta-color-rail-ink-muted, var(--vesta-color-rail-ink));
+    color: var(--vesta-color-rail-ink);
+  }
+
+  /* The sidebar's inner edge: the hairline up a clean seam (frame.css), or the edge of a sidebar
+   * painted like the pages (--vesta-color-rail-edge). Both reach the top of the window. */
+  :where([data-vesta="rail"])::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 1px;
+    background: var(--frame-seam, var(--vesta-color-rail-edge, transparent));
+    pointer-events: none;
+  }
+
+  /*
+   * Junction fillet: where the titlebar's bottom edge meets the rail, the rail flows out under the
+   * titlebar's corner with an inverse radius. The radius is the sheet's radius plus its inset, so the
+   * curve is concentric with the sheet's top-left corner and the gutter keeps one width around it.
+   * A square theme (radius factor 0) gets a square junction: the fillet shrinks to nothing.
+   * In a blend it carries the titlebar's ramp, which starts at its edge. Otherwise it copies the
+   * rail's own computed background, so a theme that paints the rail by selector still matches. It
+   * fills the gutter's outer corner, which the split-frame gutter (board.css) leaves unpainted, so
+   * each pixel keeps one frame fill; it is transparent whenever the rail is.
+   * The mask only reads alpha; CanvasText is a system colour that is always opaque.
+   *
+   * Lifted (--vesta-rail-fillet-lift: 1, Library only with a blend): the sidebar runs on round the
+   * page below the titlebar, so the piece sits on the titlebar's bottom corner instead and rounds it
+   * into the sidebar, at the sheet's radius.
+   */
+  :where([data-vesta="rail"], [data-vesta="scene-rail"])::after {
+    --rail-fillet-lift: var(--vesta-rail-fillet-lift, 0);
+    --rail-fillet: calc(
+      var(--vesta-radius-container)
+        + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4) * (1 - var(--rail-fillet-lift))
+    );
+    --rail-fillet-at: calc(100% * (1 - var(--rail-fillet-lift)));
+
+    content: var(--vesta-rail-fillet, "");
+    position: absolute;
+    inset-block-start: calc(var(--rail-junction-top, 0px) - var(--rail-fillet) * var(--rail-fillet-lift));
+    inset-inline-start: 100%;
+    inline-size: var(--rail-fillet);
+    block-size: var(--rail-fillet);
+    pointer-events: none;
+    background: var(--frame-band, inherit);
+    mask-image: radial-gradient(
+      circle at 100% var(--rail-fillet-at),
+      transparent calc(var(--rail-fillet) - 1.5px),
+      CanvasText calc(var(--rail-fillet) - 0.5px)
+    );
+  }
+
+  /* Two frame colours: a curve in the rail colour reads as a stray tab against the titlebar, so the
+   * split frame meets the rail with a straight seam and the gutter fills that corner (board.css). */
+  :where([data-vesta="shell"][data-frame="split"] [data-vesta="rail"])::after {
+    content: var(--vesta-rail-fillet, none);
+  }
+
+  /* macOS: the titlebar's ramp starts past the traffic lights, which reach past the rail's edge. */
+  [data-vesta="shell"][data-platform="macos"] :where([data-vesta="rail"]) {
+    --frame-ramp-start: calc(78px - var(--rail-width));
+  }
+
+  :where([dir="rtl"] [data-vesta="rail"])::after {
+    mask-image: radial-gradient(
+      circle at 0 var(--rail-fillet-at),
+      transparent calc(var(--rail-fillet) - 1.5px),
+      CanvasText calc(var(--rail-fillet) - 0.5px)
+    );
+  }
+
+  :where([data-vesta="rail-top"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    min-block-size: 0;
+  }
+
+  /* The profile button is one of the rail's tiles: same size, radius and border weight. */
+  :where([data-vesta="rail-account"]) {
+    --profile-size: var(--rail-button-size);
+    --profile-radius: var(--rail-button-radius);
+
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-block-end: var(--rail-account-gap);
+  }
+
+  :where([data-vesta="rail-nav"]),
+  :where([data-vesta="rail-bottom"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--rail-gap);
+  }
+
+  :where([data-vesta="rail-button"]) {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--rail-button-size);
+    block-size: var(--rail-button-size);
+    border: var(--rail-tile-border) solid transparent;
+    border-radius: var(--rail-button-radius);
+    color: var(--vesta-color-text-muted);
+    transition:
+      background-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-press) var(--vesta-ease-out);
+  }
+
+  :where([data-vesta="rail-button"]:hover) {
+    background: var(--rail-button-hover-bg);
+    color: var(--vesta-color-text);
+  }
+
+  /* The fill marks the page, edge to edge of the tile (the transparent border only sizes it), and
+   * the rim sits on the tile's edge. A bevelled theme adds its selected edge (pressed in) under it. */
+  :where([data-vesta="rail-button"][aria-current="page"]) {
+    border-width: 0;
+    background: var(--vesta-color-selected, var(--rail-button-active-bg));
+    box-shadow: var(--rail-button-active-rim), var(--vesta-edge-selected, 0 0 transparent);
+    color: var(--vesta-color-selected-text, var(--vesta-color-accent-text));
+  }
+
+  :where([data-vesta="rail-button"][aria-current="page"]:hover) {
+    background: color-mix(in oklab, var(--vesta-color-selected, var(--rail-button-active-bg)), var(--vesta-color-text) 6%);
+  }
+
+  /* Pinned instances: art thumbnails. Hover and current page show a ring. */
+  :where([data-vesta="rail-pinned"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--rail-pin-gap);
+    /* Room for status badges that sit just past the tile corner (3px, pin-badge.css): the list
+     * scrolls, so it clips, and this padding keeps the last badge whole. */
+    inline-size: calc(100% + 20px);
+    margin-inline: -10px;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding-block: 0 6px;
+    scrollbar-width: none;
+  }
+
+  :where([data-vesta="rail-pinned"])::-webkit-scrollbar {
+    display: none;
+  }
+
+  :where([data-vesta="rail-divider"]) {
+    flex: none;
+    inline-size: 28px;
+    block-size: 1px;
+    /* Same gap above and below, matching the gap between tiles. */
+    margin-block: var(--rail-pin-gap);
+    background: var(--vesta-color-border-strong);
+  }
+
+  :where([data-vesta="rail-pin"]) {
+    position: relative;
+    display: block;
+    flex: none;
+    inline-size: var(--rail-button-size);
+    block-size: var(--rail-button-size);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-text) 15%, transparent);
+    border-radius: var(--rail-button-radius);
+    /* The art stops at the border, so the ring is a clean line like the profile button's. */
+    background: var(--vesta-color-fill);
+    background-clip: padding-box;
+    background-origin: padding-box;
+    transition:
+      border-color var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-press) var(--vesta-ease-out);
+  }
+
+  :where([data-vesta="rail-button"], [data-vesta="rail-pin"]):where(:active:not(:focus-visible)) {
+    transform: scale(var(--vesta-motion-press-scale));
+  }
+
+  :where([data-vesta="rail-pin-image"]) {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    /* Clip art independently so status dots can extend over the tile border. */
+    border-radius: max(0px, calc(var(--vesta-radius-control) - var(--vesta-border-width)));
+    clip-path: inset(0 round max(0px, calc(var(--vesta-radius-control) - var(--vesta-border-width))));
+    object-fit: cover;
+  }
+
+  :where([data-vesta="rail-pin"]:hover) {
+    border-color: color-mix(in oklab, var(--vesta-color-text) 30%, transparent);
+  }
+
+  :where([data-vesta="rail-pin"][aria-current="page"]) {
+    border-color: var(--vesta-color-accent);
+  }
+
+  /* The pinned list clips overflow, so the ring sits on the tile's edge instead of outside it. */
+  :where([data-vesta="rail-pin"]:focus-visible) {
+    outline-offset: 0;
+  }
+
+  /* Forced colors drop background and border tints, so the active tile gets an outline instead. */
+  @media (forced-colors: active) {
+    :where([data-vesta="rail-button"][aria-current="page"], [data-vesta="rail-pin"][aria-current="page"]) {
+      outline: var(--vesta-focus-width) solid CanvasText;
+      outline-offset: 0;
+    }
+  }
+  :where([data-vesta="rail-nav"]) {
+    flex: none;
+  }
+
+  :where([data-vesta="rail-bottom"]) {
+    flex: none;
+    padding-block-start: 15px;
+  }
+}

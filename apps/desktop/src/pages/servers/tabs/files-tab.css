@@ -1,0 +1,497 @@
+/*
+ * Server Files and Settings tabs.
+ * Hooks: [data-vesta=server-files] -file-list -file-head -file-row -file-open -file-icon
+ *        -file-name -file-meta -file-bar -file-compare -upload-list -upload-row -upload-copy
+ *        -upload-renamed -motd-preview -weakening-list
+ * States: file-list: data-selectable (checkbox column shown), data-selecting; file-row: data-selected, data-protected=raw|redirect,
+ *         data-drop-folder, data-drop-over; file-icon: data-kind;
+ *         file-meta: data-tone; upload-row: data-skipped. Drop look: file-drop/drop.css
+ *
+ * Rows follow the Worlds/Resources list: hairline-separated, icon tile, muted metadata.
+ */
+@layer launcher {
+  :where([data-vesta="server-files"]) {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  /*
+   * The trail takes the free space and stays on one line. Parent folders give way first and
+   * the current folder last, so a narrow pane still says where you are.
+   */
+  :where(.server-files-crumbs) {
+    flex: 1 1 0;
+    min-inline-size: 64px;
+    overflow: clip visible;
+  }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-list"]) { flex-wrap: nowrap; }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-item"]) { flex: 0 100 auto; }
+  :where(.server-files-crumbs) :where([data-vesta="breadcrumb-item"]:last-child) { flex: 0 1 auto; }
+  @container pane (max-width: 600px) {
+    /* The game root keeps its folder icon; its name comes back when there is room. */
+    :where(.server-files-crumbs) :where([data-vesta="server-files-root"]) { font-size: 0; gap: 0; }
+  }
+
+  :where([data-vesta="server-files-root"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    vertical-align: top;
+  }
+
+  :where(.server-files-body) {
+    position: relative;
+    gap: 0;
+    padding-block-start: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="server-file-list"]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 88px 168px 32px;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding-inline: var(--vesta-space-2) var(--vesta-space-1);
+  }
+
+  /* Files you can pick: a checkbox column first. It shows on hover or focus, and stays while anything is picked. */
+  :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+    grid-template-columns: 16px minmax(0, 1fr) 88px 168px 32px;
+  }
+
+  /* The checkbox sits close to its file icon; the other columns keep their spacing. */
+  :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :where([data-vesta="server-file-check"]) {
+    margin-inline-end: calc(var(--vesta-space-1) - var(--vesta-space-3));
+  }
+
+  :where([data-vesta="server-file-check"]) {
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta="server-file-list"][data-selecting]) :where([data-vesta="server-file-check"]),
+  :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]):is(:hover, :focus-within) > :where([data-vesta="server-file-check"]),
+  :where([data-vesta="server-file-row"][data-selected]) > :where([data-vesta="server-file-check"]) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    :where([data-vesta="server-file-check"]) { opacity: 1; }
+  }
+
+  /* The whole row is the click target: it highlights as one rounded block. */
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]) {
+    border-radius: var(--vesta-radius-sm);
+    cursor: default;
+    outline: none;
+    user-select: none;
+    transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+
+  :where([data-vesta="server-file-marquee"]) {
+    position: absolute;
+    box-sizing: border-box;
+    border: var(--vesta-border-width) solid var(--vesta-color-accent);
+    background: color-mix(in oklab, var(--vesta-color-accent) 15%, transparent);
+    pointer-events: none;
+  }
+
+  /* A highlighted row drops its hairline so the rounded block reads clean. */
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]):is(:hover, :focus-visible, [data-selected], [data-drop-over]) {
+    border-block-end-color: transparent;
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]:hover) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: calc(var(--vesta-focus-width) * -1);
+  }
+
+  :where([data-vesta="server-file-row"][data-selected]) {
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-accent) 12%, transparent);
+  }
+
+  :where([data-vesta="server-file-list"][role="grid"]) > :where([data-vesta="server-file-row"][data-selected]:hover) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 18%, transparent);
+  }
+
+  /* What a bulk move to the trash couldn't do, one row per item. */
+  :where([data-vesta="server-file-failures"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="server-file-failures"]) > li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-0-5);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="server-file-failures"]) > li > span:last-child {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="server-file-list"][data-trash]) > :where([data-vesta="server-file-row"]) {
+    grid-template-columns: minmax(0, 1fr) 88px 168px max-content;
+  }
+
+  :where([data-vesta="server-file-head"]) {
+    padding: 0 var(--vesta-space-1) var(--vesta-space-1-5);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="server-file-row"]) {
+    min-block-size: 44px;
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="server-file-open"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    padding-block: var(--vesta-space-1);
+    color: var(--vesta-color-text);
+    text-align: start;
+  }
+
+  /* Lists whose name cell is its own button (pack files) keep the name-only highlight. */
+  :where(button[data-vesta="server-file-open"]) {
+    padding: var(--vesta-space-1);
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    background: transparent;
+    font: inherit;
+    cursor: default;
+  }
+
+  :where(button[data-vesta="server-file-open"]:hover) {
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="server-file-icon"]) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="server-file-icon"][data-kind="directory"]) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent);
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta="server-file-icon"][data-kind="jar"]) {
+    background: color-mix(in oklab, var(--vesta-color-success) 16%, transparent);
+    color: var(--vesta-color-success-text);
+  }
+
+  :where([data-vesta="server-file-icon"]:is([data-kind="log"], [data-kind="archived-log"])) {
+    background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent);
+    color: var(--vesta-color-accent-text);
+  }
+
+  :where([data-vesta="server-file-icon"][data-kind="config"]) {
+    background: color-mix(in oklab, var(--vesta-color-warning) 16%, transparent);
+    color: var(--vesta-color-warning-text);
+  }
+
+  :where([data-vesta="server-file-name"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--vesta-weight-medium);
+  }
+
+  :where([data-vesta="server-file-row"][data-protected="redirect"]) :where([data-vesta="server-file-name"]) {
+    color: var(--vesta-color-text-muted);
+  }
+
+  :where([data-vesta="server-file-open"]) > :where([data-vesta="icon"]:last-child) {
+    color: var(--vesta-color-text-subtle);
+  }
+
+  :where([data-vesta="server-file-meta"]) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="server-file-meta"][data-tone="danger"]) {
+    color: var(--vesta-color-danger-text);
+  }
+
+  :where(.server-files-body) > :where([data-vesta="button"]) {
+    align-self: center;
+    margin-block-start: var(--vesta-space-2);
+  }
+
+  /* ---- Editor ---- */
+  /* Flush panes are not flex containers: fill the pane so the inner scroller stays in view. */
+  :where(.server-file-editor, .server-properties) {
+    block-size: 100%;
+  }
+
+  :where([data-vesta="server-file-bar"]) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-1-5) var(--instance-gutter) var(--vesta-space-1-5) calc(var(--instance-gutter) - var(--vesta-space-2));
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--vesta-color-surface-raised);
+  }
+
+  :where([data-vesta="server-file-bar"]) > :where([data-vesta="server-file-name"]) {
+    font-family: var(--vesta-font-mono);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where(.server-file-editor-body) {
+    padding-block-end: var(--instance-pane-padding-block);
+  }
+
+  /* Unsaved marker, beside Save in the file bar. */
+  :where([data-vesta="server-file-dirty"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1-5);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="server-file-dirty-dot"]) {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: var(--vesta-color-warning);
+  }
+
+  /* The code editor fills the pane below the file bar. */
+  :where(.server-file-code) {
+    min-block-size: 320px;
+  }
+
+  /* Markdown, read as a page: the same rich text as a project's description in Browse. */
+  :where([data-vesta="server-file-preview"]) {
+    flex: 1;
+    min-block-size: 320px;
+    max-inline-size: 80ch;
+    padding: var(--vesta-space-4) var(--vesta-space-5);
+    overflow: auto;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-control);
+    background: var(--vesta-color-surface);
+  }
+
+  :where(.server-file-textarea) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 240px;
+  }
+
+  :where(.server-file-textarea, .server-file-compare-pane) :where([data-vesta="field-control"]) {
+    flex: 1;
+  }
+
+  :where(.server-file-textarea, .server-file-compare-pane) :where(textarea) {
+    block-size: 100%;
+    font-family: var(--vesta-font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    tab-size: 4;
+    resize: none;
+    white-space: pre;
+  }
+
+  :where([data-vesta="server-file-compare"]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--vesta-space-3);
+    margin-block-start: var(--vesta-space-2);
+  }
+
+  /* ---- Log viewer ---- */
+  :where(.server-log-file) {
+    flex: 1;
+  }
+
+  /* ---- Upload dialog ---- */
+  :where([data-vesta="server-upload-list"]) {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 var(--vesta-space-2);
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="server-upload-row"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding-block: var(--vesta-space-2);
+    border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);
+  }
+
+  :where([data-vesta="server-upload-copy"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-1);
+    min-inline-size: 0;
+  }
+
+  /* ---- Settings: MOTD preview and weakening list ---- */
+  :where([data-vesta="server-motd-preview"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-media-shade);
+    color: var(--vesta-color-media-text);
+    font-family: var(--vesta-font-mono);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="server-motd-icon"]) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: var(--vesta-radius-sm);;
+    background: var(--vesta-color-media-shade);
+  }
+
+  :where([data-vesta="server-motd-copy"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="server-motd-copy"]) > :where(span) {
+    min-inline-size: 0;
+    overflow: clip visible;
+    color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="server-motd-players"]) {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent);
+  }
+
+  :where([data-vesta="server-weakening-list"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-1-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :where([data-vesta="server-weakening-list"] li) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-warning-text);
+  }
+
+  :where([data-vesta="server-weakening-list"] li code) {
+    margin-inline-start: auto;
+    color: var(--vesta-color-text);
+  }
+
+  @container pane (max-width: 560px) {
+    :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+      grid-template-columns: minmax(0, 1fr) 72px 32px;
+    }
+
+    :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) {
+      grid-template-columns: 16px minmax(0, 1fr) 72px 32px;
+    }
+
+    /* The modified date goes first: the third column, or the fourth after the checkboxes. */
+    :where([data-vesta="server-file-list"]:not([data-selectable])) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :nth-child(3),
+    :where([data-vesta="server-file-list"][data-selectable]) > :where([data-vesta="server-file-head"], [data-vesta="server-file-row"]) > :nth-child(4) {
+      display: none;
+    }
+  }
+}
+
+/* ---- Drag and drop: the list is the drop zone (drop.css); a folder row under the pointer takes it ---- */
+@layer launcher {
+  :where(.server-files-body) { border-radius: var(--vesta-radius-container); }
+  :where([data-vesta="server-file-row"][data-drop-over]) {
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-accent) 18%, transparent);
+    box-shadow: inset 0 0 0 var(--vesta-border-width) var(--vesta-color-accent);
+  }
+  :where([data-vesta="server-file-row"][data-drop-over]) :where([data-vesta="server-file-icon"]) { color: var(--vesta-color-accent); }
+
+  :where([data-vesta="server-upload-row"][data-skipped]) > :where([data-vesta="server-file-icon"], [data-vesta="server-upload-copy"]) { opacity: 0.55; }
+  :where([data-vesta="server-upload-row"]) > :where([data-vesta="segmented-field"]) { flex: none; }
+  :where([data-vesta="server-upload-renamed"]) {
+    margin-inline-start: var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-regular, 400);
+  }
+}
+
+/*
+ * Raw protected documents (D4): a quiet shield on the row, and a calm notice above the editor.
+ * Hooks: [data-vesta=server-file-guarded|server-file-raw-notice]
+ */
+@layer launcher {
+  :where([data-vesta="server-file-guarded"]) { display: inline-flex; color: var(--vesta-color-text-subtle, var(--vesta-color-text-muted)); }
+  :where([data-vesta="server-file-raw-notice"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-md, 8px);
+    background: color-mix(in oklab, var(--vesta-color-accent) 6%, var(--vesta-color-surface-raised));
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-file-raw-notice"]) > span { display: flex; flex: 1 1 280px; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-file-raw-notice"]) strong { color: var(--vesta-color-text); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-file-raw-risk"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); margin: 0; padding-inline-start: var(--vesta-space-4); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.45; }
+}

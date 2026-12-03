@@ -1,0 +1,357 @@
+/*
+ * Turf style pack: element styles that only the Turf built-in ships.
+ *
+ * A built-in names its pack in theme-model.ts (stylePack); theme-runtime.ts writes it to
+ * <html data-vesta-style-pack>. Every rule here is keyed on that attribute, so no other theme
+ * changes. The layer sits between the generated tokens and author CSS (Document.tsx), so it beats
+ * component defaults and an imported theme's own CSS still wins over it.
+ *
+ * The feel: a game launcher's workroom. Buttons stand on a ledge, the play action is a big chunky
+ * green slab, inputs are sunken wells under small uppercase labels, the selected sidebar tile has
+ * a bar at its left edge, tabs carry a short bar, and the titlebar ends in a row of grass
+ * blades. Everything is drawn here from theme tokens: no images, fonts or textures.
+ *
+ * The shelf tile draws the same traits on its miniature launcher, keyed on the preview's own
+ * data-style-pack (a tile shows Turf whatever theme is applied).
+ */
+@layer theme.pack {
+  [data-vesta-style-pack='turf'],
+  [data-style-pack='turf'] {
+    --turf-grass: var(--vesta-color-accent);
+    --turf-blade-color: color-mix(in oklab, var(--turf-grass) calc(var(--vesta-pack-edge, 1) * 100%), transparent);
+    --turf-grass-deep: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-shade) 42%);
+    --turf-grass-lit: color-mix(in oklab, var(--vesta-color-accent), var(--vesta-color-media-text) 22%);
+    /* Secondary buttons: a light grey face on a darker ledge, in both schemes. */
+    --turf-stone: light-dark(
+      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 12%),
+      color-mix(in oklab, var(--vesta-color-media-text) 80%, var(--vesta-color-canvas))
+    );
+    --turf-stone-hover: light-dark(
+      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 7%),
+      color-mix(in oklab, var(--vesta-color-media-text) 90%, var(--vesta-color-canvas))
+    );
+    --turf-stone-ink: light-dark(var(--vesta-color-text), var(--vesta-color-canvas));
+    --turf-stone-deep: color-mix(in oklab, var(--turf-stone), var(--vesta-color-media-shade) 38%);
+    --turf-well: light-dark(
+      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 6%),
+      color-mix(in oklab, var(--vesta-color-canvas), var(--vesta-color-media-shade) 24%)
+    );
+    /* A well reads as a slot cut into the sheet: a fine light rim round it, not a black hole. */
+    --turf-well-line: color-mix(in oklab, var(--vesta-color-text) 16%, transparent);
+    --turf-ledge: 3px;
+    /* Wells sink with a soft shade along their top, not the classic two-tone rim. */
+    --vesta-edge-sunken: inset 0 2px 0 color-mix(in oklab, var(--vesta-color-media-shade) 28%, transparent);
+    --vesta-control-edge-sunken: var(--vesta-edge-sunken);
+  }
+
+  /* ---- Buttons stand on a ledge and sink onto it when pressed ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='button']:not([data-variant='outline'], [data-variant='ghost']) {
+    --button-font-weight: var(--vesta-weight-bold);
+    --turf-button-ledge: var(--turf-grass-deep);
+    border-color: transparent;
+    box-shadow: 0 var(--turf-ledge) 0 var(--turf-button-ledge);
+    transition-property: background-color, color, box-shadow, transform;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='button'][data-tone='neutral']:not([data-variant='outline'], [data-variant='ghost']) {
+    --button-bg: var(--turf-stone);
+    --button-bg-hover: var(--turf-stone-hover);
+    --button-bg-active: var(--turf-stone);
+    --button-fg: var(--turf-stone-ink);
+    --turf-button-ledge: var(--turf-stone-deep);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'], [data-disabled]):active,
+  [data-vesta-style-pack='turf'] [data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'])[aria-expanded='true'] {
+    box-shadow: 0 1px 0 var(--turf-button-ledge);
+    transform: translateY(calc(var(--turf-ledge) - 1px));
+  }
+
+  /* Outline buttons: a firm light frame, as on a launcher's "new" action. */
+  [data-vesta-style-pack='turf'] [data-vesta='button'][data-variant='outline'] {
+    --button-font-weight: var(--vesta-weight-bold);
+    border-width: 2px;
+  }
+
+  /* ---- The play action: a big chunky green slab with an embossed label ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='page-header-primary'] [data-vesta='button']:not([data-variant='outline'], [data-variant='ghost']) {
+    --button-height: 46px;
+    --button-font-size: var(--vesta-text-lg);
+    --button-font-weight: var(--vesta-weight-heavy);
+    --turf-ledge: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 0 var(--turf-button-ledge);
+    box-shadow: inset 0 2px 0 var(--turf-grass-lit), 0 var(--turf-ledge) 0 var(--turf-button-ledge);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='page-header-primary'] [data-vesta='button']:not([data-icon-only], [data-variant='outline'], [data-variant='ghost']) {
+    --button-padding-x: var(--vesta-space-8);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='page-header-primary'] [data-vesta='button']:not([data-variant='outline'], [data-variant='ghost'], [data-disabled]):active {
+    box-shadow: inset 0 2px 0 var(--turf-grass-lit), 0 1px 0 var(--turf-button-ledge);
+  }
+
+  /* The card's hover play: a small green block on the same ledge. */
+  [data-vesta-style-pack='turf'] :is([data-card-play], [data-vesta='instance-card-play'])[data-variant='launch'] {
+    --play-tone: var(--vesta-color-accent);
+    --play-fg: var(--vesta-color-on-accent);
+  }
+
+  [data-vesta-style-pack='turf'] :is([data-card-play], [data-vesta='instance-card-play']) {
+    --play-fill: var(--play-tone);
+    --play-fill-hover: color-mix(in oklab, var(--play-tone), var(--vesta-color-media-text) 10%);
+    inline-size: 40px;
+    block-size: 38px;
+    border: 0;
+    border-radius: var(--vesta-radius-sm);
+    box-shadow: inset 0 2px 0 color-mix(in oklab, var(--play-tone), var(--vesta-color-media-text) 25%),
+      0 4px 0 color-mix(in oklab, var(--play-tone), var(--vesta-color-media-shade) 42%);
+  }
+
+  [data-vesta-style-pack='turf'] :is([data-card-play], [data-vesta='instance-card-play']):not(:disabled):hover {
+    box-shadow: inset 0 2px 0 color-mix(in oklab, var(--play-tone), var(--vesta-color-media-text) 25%),
+      0 4px 0 color-mix(in oklab, var(--play-tone), var(--vesta-color-media-shade) 42%);
+  }
+
+  [data-vesta-style-pack='turf'] :is([data-card-play], [data-vesta='instance-card-play']):not(:disabled):active {
+    box-shadow: 0 1px 0 color-mix(in oklab, var(--play-tone), var(--vesta-color-media-shade) 42%);
+    transform: translateY(3px);
+  }
+
+  /* ---- Cards: square art tiles that take a firm outline on hover ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='instance-card'] {
+    --instance-card-radius: var(--vesta-radius-sm);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='instance-card']:is(:hover, :focus-within) {
+    outline: 2px solid color-mix(in oklab, var(--vesta-color-text) 85%, transparent);
+    outline-offset: 1px;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='instance-card-name'],
+  [data-vesta-style-pack='turf'] [data-vesta='overview-world-name'] {
+    font-weight: var(--vesta-weight-heavy);
+  }
+
+  /* ---- Inputs: sunken wells under small uppercase labels ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='field']:not([data-invalid]) {
+    --field-border-color: var(--turf-well-line);
+    --field-border-color-hover: color-mix(in oklab, var(--vesta-color-text) 30%, transparent);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='field'] {
+    --field-bg: var(--turf-well);
+    --field-radius: var(--vesta-radius-sm);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='field-control']:focus-within {
+    box-shadow: inset 0 -2px 0 var(--turf-grass);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='field-label'],
+  [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-heading'],
+  [data-vesta-style-pack='turf'] [data-vesta='overview-eyebrow'] {
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-heavy);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  /* ---- Tabs: bold labels over a short bar; vertical lists get the bar at the start ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='tabs'] {
+    --tabs-indicator-size: 3px;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='tab'][data-selected] {
+    font-weight: var(--vesta-weight-bold);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='tab-indicator']:not([data-orientation='vertical']) {
+    border-radius: 0;
+    background: linear-gradient(var(--tabs-indicator-color), var(--tabs-indicator-color)) center / min(100%, 28px) 100% no-repeat;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='tab-indicator'][data-orientation='vertical'] {
+    inset-inline: 0 auto;
+    border-radius: 0;
+  }
+
+  /* Segmented choices: the chosen one is a green block on a short ledge. */
+  [data-vesta-style-pack='turf'] [data-vesta='segmented-control'] {
+    --segmented-radius: var(--vesta-radius-sm);
+    --segmented-thumb-bg: var(--turf-grass);
+    --segmented-thumb-shadow: 0 2px 0 var(--turf-grass-deep);
+    --segmented-item-fg-selected: var(--vesta-color-on-accent);
+  }
+
+  /* ---- Sidebar: stacked tiles; the current one is lit with a bar at the window edge ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='rail-button'] {
+    background: color-mix(in oklab, var(--vesta-color-text) 5%, transparent);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='rail-button']:hover {
+    background: color-mix(in oklab, var(--vesta-color-text) 11%, transparent);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='rail-button'][aria-current='page'] {
+    background: color-mix(in oklab, var(--vesta-color-text) 16%, transparent);
+    box-shadow: none;
+    color: var(--vesta-color-text);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='rail-button'][aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: calc(-1 * var(--rail-tile-inset, 12px));
+    inline-size: 3px;
+    background: var(--vesta-color-text);
+  }
+
+  /* The settings list works like the sidebar: a lit tile with the bar inside its own left edge
+     (the list scrolls, so a bar outside it was cut off), no sunken box, the icon in plain ink. */
+  [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page'] {
+    background: color-mix(in oklab, var(--vesta-color-text) 12%, transparent);
+    box-shadow: none;
+    color: var(--vesta-color-text);
+    font-weight: var(--vesta-weight-bold);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page'] > [data-vesta='icon'] {
+    color: var(--vesta-color-text);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='prefs-nav-item'][aria-current='page']::after {
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-radius: 0;
+    background: var(--vesta-color-text);
+  }
+
+  /*
+   * ---- The titlebar ends in a row of grass blades ----
+   * The row runs the whole titlebar, end to end, and is as strong as the bar it grows on: it fades
+   * along the same ramp, or is cut at a clean seam (frame.css). The sidebar carries it on to the
+   * window's edge when the sidebar is drawn. Without grass (--vesta-pack-edge) the line stays.
+   */
+  [data-vesta-style-pack='turf'] [data-vesta='shell'] {
+    --turf-blade: linear-gradient(90deg, var(--turf-blade-color) 0 6px, transparent 6px 10px, var(--turf-blade-color) 10px 12px, transparent 12px);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='titlebar'] > * {
+    grid-row: 1;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='titlebar']::after {
+    content: '';
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: end;
+    block-size: 6px;
+    pointer-events: none;
+    background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 0 0 / 16px 3px repeat-x;
+    mask: var(--frame-mask);
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='shell']:not([data-platform='macos']) [data-vesta='rail-top']::before {
+    /* Not past a straight seam: a clean edge and Library only set the joint to none (frame.css). */
+    content: var(--vesta-rail-fillet, '');
+    position: absolute;
+    z-index: -1;
+    inset-inline: 0;
+    inset-block-start: calc(var(--rail-junction-top, 32px) - 6px);
+    block-size: 6px;
+    pointer-events: none;
+    opacity: calc(var(--frame-sidebar) / 100);
+    background: linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% 3px no-repeat, var(--turf-blade) 100% 0 / 16px 3px repeat-x;
+  }
+
+  [data-vesta-style-pack='turf'] [data-vesta='rail'] {
+    isolation: isolate;
+  }
+
+  /* ---- The account tile is the player head: a square tile, nothing on top ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='rail-account'] [data-vesta='profile-button'] {
+    --profile-radius: var(--vesta-radius-sm);
+  }
+
+  /* ---- Headings: heavy titles ---- */
+  [data-vesta-style-pack='turf'] [data-vesta='instance-header-title'],
+  [data-vesta-style-pack='turf'] [data-vesta='appearance-title'],
+  [data-vesta-style-pack='turf'] [data-vesta='settings-section-title'],
+  [data-vesta-style-pack='turf'] [data-vesta='overview-panel-header'] :is(h2, h3) {
+    font-weight: var(--vesta-weight-heavy);
+  }
+
+  /*
+   * ---- Previews: the miniature launcher on the shelf tile ----
+   * The miniature is laid out at 960 real pixels and scaled down (--mini-scale), so lines that must
+   * stay visible on a small tile are sized against the scale (set on the window part).
+   */
+  [data-style-pack='turf'] [data-part='window'] {
+    --turf-mini-line: max(3px, calc(1.5px / var(--mini-scale, 1)));
+  }
+
+  /* The titlebar ends in the row of grass blades, as strong as the bar it grows on. */
+  [data-style-pack='turf'] [data-part='titlebar']::after {
+    content: '';
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: stretch;
+    block-size: calc(var(--turf-mini-line) * 2);
+    background:
+      linear-gradient(var(--turf-grass), var(--turf-grass)) 0 100% / 100% var(--turf-mini-line) no-repeat,
+      linear-gradient(90deg, var(--turf-blade-color) 0 8px, transparent 8px 14px, var(--turf-blade-color) 14px 17px, transparent 17px) 0 0 / 22px var(--turf-mini-line) repeat-x;
+    mask: var(--frame-mask);
+  }
+
+  [data-style-pack='turf'] [data-part='titlebar'] > i {
+    grid-area: 1 / 1;
+  }
+
+  /* Stacked square tiles; the current one is lit, with a bar at the window edge. */
+  [data-style-pack='turf'] [data-part='rail'] > i {
+    position: relative;
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-text) 7%, transparent);
+    box-shadow: none;
+  }
+
+  [data-style-pack='turf'] [data-part='rail'] > i[data-current] {
+    background: color-mix(in oklab, var(--vesta-color-text) 18%, transparent);
+  }
+
+  [data-style-pack='turf'] [data-part='rail'] > i[data-current]::before {
+    content: '';
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: -12px;
+    inline-size: var(--turf-mini-line);
+    background: var(--vesta-color-text);
+  }
+
+  /* The play action: the big green slab on its ledge. */
+  [data-style-pack='turf'] [data-part='play'] {
+    inline-size: 150px;
+    block-size: 44px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--turf-grass);
+    box-shadow: inset 0 3px 0 var(--turf-grass-lit), 0 6px 0 var(--turf-grass-deep);
+  }
+
+  /* Square art tiles. */
+  [data-style-pack='turf'] [data-part='card'] {
+    border-radius: var(--vesta-radius-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-vesta-style-pack='turf'] :is([data-vesta='button'], [data-card-play], [data-vesta='instance-card-play']) {
+      transform: none;
+    }
+  }
+
+  [data-vesta-style-pack='turf'][data-vesta-reduced-motion] :is([data-vesta='button'], [data-card-play], [data-vesta='instance-card-play']) {
+    transform: none;
+  }
+}

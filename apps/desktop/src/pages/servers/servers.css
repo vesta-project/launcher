@@ -1,0 +1,920 @@
+/*
+ * Server management pages. The workspace reuses the instance page frame
+ * (`instance-board`, `instance-tabs`, `instance-pane`); these rules cover the
+ * server-specific surfaces. Knobs: --server-dot-size, --servers-grid-min.
+ */
+@layer launcher {
+  :where([data-vesta="server-dot"]) {
+    --server-dot-size: 9px;
+    --dot: var(--vesta-color-text-subtle);
+
+    display: inline-block;
+    flex: none;
+    inline-size: var(--server-dot-size);
+    block-size: var(--server-dot-size);
+    border-radius: 50%;
+    background: var(--dot);
+    box-shadow: 0 0 0 2px var(--vesta-color-surface);
+  }
+  :where([data-vesta="server-dot"][data-dot="online"]) { --dot: var(--vesta-color-success-text); }
+  :where([data-vesta="server-dot"][data-dot="starting"]) { --dot: var(--vesta-color-accent); }
+  :where([data-vesta="server-dot"][data-dot="problem"]) { --dot: var(--vesta-color-warning-text); }
+  :where([data-vesta="server-dot"][data-dot="offline"]) { --dot: color-mix(in oklab, var(--vesta-color-surface-sunken) 60%, transparent); }
+  /* Sleeping: a calm crescent rather than a filled light, so it never reads as "down". */
+  :where([data-vesta="server-dot"][data-dot="sleeping"]) {
+    --dot: var(--server-sleep-tone);
+    background: transparent;
+    box-shadow: inset -2.5px -1.5px 0 0 var(--dot);
+  }
+
+  :where([data-vesta="servers-preview-note"]) {
+    margin: 0;
+    padding: var(--vesta-space-3) var(--library-grid-padding, 40px) 0;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+  }
+  /* Connect flow */
+  :where([data-vesta="server-add"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-5);
+    max-inline-size: 620px;
+    margin-inline: auto;
+    padding: var(--vesta-space-8) var(--vesta-space-6);
+  }
+  :where([data-vesta="server-add-steps"]) ol { display: flex; flex-wrap: wrap; gap: var(--vesta-space-2) var(--vesta-space-4); margin: 0; padding: 0; list-style: none; }
+  :where([data-vesta="server-add-steps"]) li {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-add-steps"]) li span {
+    display: grid;
+    place-items: center;
+    inline-size: 22px;
+    block-size: 22px;
+    border: var(--vesta-border-width) solid var(--vesta-color-border-strong);
+    border-radius: 50%;
+    font-size: var(--vesta-text-xs);
+  }
+  :where([data-vesta="server-add-steps"]) li[data-state="current"] { color: var(--vesta-color-text); font-weight: var(--vesta-weight-medium); }
+  :where([data-vesta="server-add-steps"]) li[data-state="current"] span { border-color: var(--vesta-color-accent); background: var(--vesta-color-accent); color: var(--vesta-color-on-accent); }
+  :where([data-vesta="server-add-steps"]) li[data-state="done"] { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-add-steps"]) li[data-state="done"] span { border-color: var(--vesta-color-accent-border); background: color-mix(in srgb, var(--vesta-color-accent) 18%, transparent); color: var(--vesta-color-accent-text); }
+  /* A step is the page itself, under the steps: no card floating in the board. */
+  :where([data-vesta="server-add-panel"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+  }
+  :where([data-vesta="server-add-panel"]) h1 { margin: 0; font-size: var(--vesta-text-xl); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-add-panel"]) h1 + p { margin-block-start: calc(-1 * var(--vesta-space-2)); color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-auth-account"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+  :where([data-vesta="server-auth-account"]) > div { display: grid; gap: var(--vesta-space-1); }
+  :where([data-vesta="server-auth-account"]) span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-add-panel"]) h2 { margin: 0; font-size: var(--vesta-text-sm); color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-add-panel"]) p { margin: 0; color: var(--vesta-color-text-muted); line-height: 1.5; }
+  :where([data-vesta="server-add-panel"]) footer,
+  :where([data-vesta="server-blocking"]) footer {
+    display: flex;
+    justify-content: end;
+    gap: var(--vesta-space-2);
+    margin-block-start: var(--vesta-space-2);
+  }
+  :where([data-vesta="server-add-done-icon"]) { color: var(--vesta-color-success-text); }
+  :where([data-vesta="server-add-facts"], [data-vesta="server-about"]) {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--vesta-space-1-5) var(--vesta-space-4);
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-add-facts"], [data-vesta="server-about"]) dt { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-add-facts"], [data-vesta="server-about"]) dd { margin: 0; overflow-wrap: anywhere; }
+  :where([data-vesta="server-add-facts"], [data-vesta="server-about"]) code { font-size: var(--vesta-text-xs); }
+
+  :where([data-vesta="server-fingerprint"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: var(--vesta-space-3);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-surface-sunken);
+    font-family: var(--vesta-font-mono);
+    font-size: var(--vesta-text-sm);
+    letter-spacing: 0.04em;
+  }
+  :where([data-vesta="server-fingerprint"]) [data-differs] {
+    border-radius: var(--vesta-radius-sm);
+    background: color-mix(in oklab, var(--vesta-color-danger) 30%, transparent);
+    color: var(--vesta-color-danger-text);
+  }
+
+  :where([data-vesta="server-callout"]) {
+    --tone: var(--vesta-color-text-muted);
+
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: var(--vesta-space-2-5, 10px) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--tone) 35%, transparent);
+    border-radius: var(--vesta-radius-md);
+    background: color-mix(in oklab, var(--tone) 10%, transparent);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    line-height: 1.45;
+  }
+  :where([data-vesta="settings-panel-body"] > [data-vesta="server-callout"]) { margin: var(--vesta-space-3) var(--vesta-space-4); }
+  :where([data-vesta="server-callout"]) p { margin: 0; flex-basis: 100%; }
+  :where([data-vesta="server-callout"][data-tone="success"]) { --tone: var(--vesta-color-success-text); }
+  :where([data-vesta="server-callout"][data-tone="warning"]) { --tone: var(--vesta-color-warning-text); }
+  :where([data-vesta="server-callout"][data-tone="danger"]) { --tone: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-muted"], [data-vesta="server-freshness"]) { margin: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-error-file"]) { display: block; margin-top: var(--vesta-space-1); overflow-wrap: anywhere; }
+  :where([data-vesta="server-error-details"] summary) { color: var(--vesta-color-text-muted); cursor: default; }
+  :where([data-vesta="server-error-details"] pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  :where([data-vesta="server-freshness"]) { color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+
+  :where([data-vesta="server-lifecycle"]) { display: flex; flex: none; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-lifecycle-note"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+
+  /* Overview */
+  :where([data-vesta="server-overview"]) { display: flex; flex-direction: column; gap: var(--vesta-space-5); }
+  :where([data-vesta="server-cards"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--vesta-space-3);
+  }
+  :where([data-vesta="server-stat"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+  :where([data-vesta="server-stat"]) h2,
+  :where([data-vesta="server-recent"]) h2 {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="server-stat"]) dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--vesta-space-1) var(--vesta-space-3);
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-stat"]) dt { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-stat"]) dd { margin: 0; font-variant-numeric: tabular-nums; }
+  :where([data-vesta="server-sparkline"]) { inline-size: 100%; block-size: 34px; overflow: visible; }
+  :where([data-vesta="server-sparkline"]) path { fill: none; stroke: var(--vesta-color-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+  /* Console */
+  :where([data-vesta="server-console"]) { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
+  /* The shared log view fills the room above the command row. */
+  [data-vesta="server-console"] > :where([data-vesta="console"]) { flex: 1; block-size: auto; }
+  .server-console-notice { margin: var(--vesta-space-2) var(--instance-gutter); }
+  :where([data-vesta="server-console-input"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-2) var(--instance-gutter);
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    background: var(--instance-bar-bg);
+  }
+  :where([data-vesta="server-console-input"]) > span { color: var(--vesta-color-accent-text); font-family: var(--vesta-font-mono); }
+  :where([data-vesta="server-console-input"]) input {
+    flex: 1;
+    min-inline-size: 0;
+    padding: 6px 8px;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-surface-sunken);
+    color: var(--vesta-color-text);
+    font-family: var(--vesta-font-mono);
+    font-size: 12.5px;
+  }
+  :where([data-vesta="server-console-input"]) input[aria-invalid] { border-color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-console-feedback"]) { margin: 0; padding: 0 var(--instance-gutter) var(--vesta-space-2); background: var(--instance-bar-bg); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-console-feedback"][data-problem]) { color: var(--vesta-color-danger-text); }
+
+  /* Players, activity */
+  :where([data-vesta="server-players"], [data-vesta="server-activity"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-4);
+  }
+  :where([data-vesta="server-players-bar"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-players-bar"]) > :first-child { margin-inline-end: auto; }
+  :where([data-vesta="server-row-actions"]) { display: flex; justify-content: end; gap: var(--vesta-space-1); }
+
+  /* Trust changed / credentials rejected */
+  :where([data-vesta="server-blocking"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+    max-inline-size: 640px;
+    margin: var(--vesta-space-6) auto;
+    padding: var(--vesta-space-6);
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-danger) 35%, transparent);
+    border-radius: var(--vesta-radius-lg);
+    background: var(--vesta-color-surface);
+    color: var(--vesta-color-text);
+  }
+  :where([data-vesta="server-blocking"]) > [data-vesta="icon"] { color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-blocking"]) h2 { margin: 0; font-size: var(--vesta-text-lg); }
+  :where([data-vesta="server-blocking"]) h3 { margin: var(--vesta-space-2) 0 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-blocking"]) p { margin: 0; color: var(--vesta-color-text-muted); line-height: 1.5; }
+
+  /* Privacy mode: blurred until clicked; re-hides after a few seconds. */
+  :where([data-vesta="sensitive"][data-hidden]) {
+    border-radius: var(--vesta-radius-sm);
+    filter: blur(5px);
+    user-select: none;
+    cursor: default;
+    transition: filter var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="sensitive"][data-hidden]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+  }
+
+  /* Add tile at the end of the grid, sized like a card. */
+  :where([data-vesta="server-add-tile"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--vesta-space-2);
+    inline-size: 100%;
+    max-inline-size: 200px;
+    aspect-ratio: 1;
+    border: var(--vesta-border-width) dashed var(--vesta-color-border-strong);
+    border-radius: var(--vesta-radius-container);
+    background: transparent;
+    color: var(--vesta-color-text-muted);
+    font: inherit;
+    font-weight: var(--vesta-weight-semibold);
+    cursor: default;
+    transition: background-color var(--vesta-duration-fast) var(--vesta-ease-standard), color var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="server-add-tile"]:hover) { background: var(--vesta-color-fill); color: var(--vesta-color-text); }
+  :where([data-vesta="server-add-tile"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: var(--vesta-focus-offset); }
+
+  :where([data-server-header]) [data-vesta="server-lifecycle"] { gap: var(--vesta-space-2); }
+  :where([data-server-header]) [data-vesta="server-lifecycle-note"] { color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent); }
+  :where([data-vesta="server-lifecycle-spinner"]) {
+    display: block;
+    box-sizing: border-box;
+    inline-size: 14px;
+    block-size: 14px;
+    border: calc(var(--vesta-border-width) * 2) solid color-mix(in oklab, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: server-spin 0.9s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) { :where([data-vesta="server-lifecycle-spinner"]) { animation-duration: 2.4s; } }
+
+  /* Starting / Kill: both faces share one cell so the control keeps the wider face's width.
+     Hover or keyboard focus swaps them with a short fade and lift. */
+  :where([data-vesta="server-start-kill-stack"]) { display: inline-grid; place-items: center; }
+  :where([data-vesta="server-start-kill-stack"]) > :where([data-face]) {
+    grid-area: 1 / 1;
+    display: inline-grid;
+    place-items: center;
+    transition:
+      opacity var(--vesta-duration-fast) var(--vesta-ease-standard),
+      transform var(--vesta-duration-fast) var(--vesta-ease-standard);
+  }
+  :where([data-vesta="server-start-kill-stack"]) > :where([data-face="kill"]) { opacity: 0; transform: translateY(3px); }
+  :where([data-server-start-kill][data-armed]) :where([data-vesta="server-start-kill-stack"]) > :where([data-face="progress"]) { opacity: 0; transform: translateY(-3px); }
+  :where([data-server-start-kill][data-armed]) :where([data-vesta="server-start-kill-stack"]) > :where([data-face="kill"]) { opacity: 1; transform: none; }
+  :where([data-server-start-kill][aria-disabled="true"]) { cursor: default; }
+  @media (prefers-reduced-motion: reduce) {
+    :where([data-vesta="server-start-kill-stack"]) > :where([data-face]) { transform: none; }
+  }
+  :where(html[data-vesta-reduced-motion]) :where([data-vesta="server-start-kill-stack"]) > :where([data-face]) { transform: none; }
+
+  /* Connection settings */
+  :where([data-server-connection]) { block-size: 100%; }
+  :where([data-vesta="server-setting-value"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); overflow-wrap: anywhere; }
+  :where([data-vesta="server-setting-block"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+  }
+  :where([data-vesta="server-setting-block"]) [data-vesta="setting-row-copy"] { display: flex; flex-direction: column; gap: 2px; }
+
+  /* Flush tab bodies under a pane toolbar */
+  :where([data-vesta="server-activity"]) { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; gap: 0; }
+  :where([data-vesta="server-pane-body"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: var(--instance-pane-padding-block) var(--instance-gutter);
+  }
+  :where([data-vesta="server-toolbar-spacer"]) { flex: 1; }
+  /* Overview is a padded pane; its full history ("Show all") brings its own toolbar and scroll. */
+  .instance-pane:has(> [data-vesta="server-activity"]) { padding: 0; overflow: hidden; }
+  /* A row's primary action (Run now) shows on hover or keyboard focus, like the play button on cards. */
+  :where([data-row-reveal]) { opacity: 0; transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard); }
+  :where(:is([data-vesta="server-automation-row"], [data-vesta="server-file-row"]):is(:hover, :focus-within)) :where([data-row-reveal]) { opacity: 1; }
+  @media (hover: none) { :where([data-row-reveal]) { opacity: 1; } }
+
+  /* Scrolling column: children keep their height (see instance-settings-scroll). */
+  :where([data-vesta="server-pane-body"]) > * { flex-shrink: 0; }
+
+  /* Activity: who did what, exactly */
+  :where([data-vesta="server-activity-list"]) {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+    list-style: none;
+    overflow: hidden;
+  }
+  :where([data-vesta="server-activity-row"]) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+  }
+  :where([data-vesta="server-activity-row"] + [data-vesta="server-activity-row"]) { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="server-activity-row"][data-compact]) { padding-block: var(--vesta-space-2); }
+  :where([data-vesta="server-activity-avatar"]) {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--vesta-color-accent) 22%, var(--vesta-color-fill));
+    color: var(--vesta-color-accent-text);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-bold);
+  }
+  /* Work the server did by itself shows its kind as a plain icon; people keep their avatars. */
+  :where([data-vesta="server-activity-avatar"][data-automated]) { background: none; color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-activity-body"]) { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; }
+  :where([data-vesta="server-activity-line"]) { margin: 0; font-size: var(--vesta-text-sm); line-height: 1.4; }
+  :where([data-vesta="server-activity-command"]) {
+    align-self: start;
+    max-inline-size: 100%;
+    padding: 3px 8px;
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-surface-sunken);
+    font-family: var(--vesta-font-mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  :where([data-vesta="server-activity-command"])::before { content: "/"; color: var(--vesta-color-text-subtle); }
+  :where([data-vesta="server-activity-detail"]) { margin: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-activity-meta"]) { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+
+  :where(.servers-workspace [data-vesta="instance-settings-scroll"] > *, .servers-workspace [data-vesta="server-activity"] > [data-vesta="server-pane-body"] > *) {
+    inline-size: 100%;
+    max-inline-size: var(--content-max-width);
+  }
+  /* Management tabs (backups, automation, activity) are lists and dashboards, not forms. */
+  :where(.servers-workspace [data-vesta="server-activity"] > [data-vesta="instance-settings-scroll"] > *, .servers-workspace [data-vesta="server-activity"] > [data-vesta="server-pane-body"] > *) {
+    max-inline-size: var(--content-wide-max-width);
+  }
+
+  /* Management tabs: toolbar over a settings-style scroll */
+  :where([data-vesta="server-activity"]) > [data-vesta="instance-settings-scroll"] { flex: 1; }
+  :where([data-vesta="server-toolbar-title"]) { font-weight: var(--vesta-weight-semibold); }
+  .server-panel-note { margin: 0; padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-3); }
+  .server-panel-list { margin: 0 var(--vesta-space-2) var(--vesta-space-2); }
+  :where([data-vesta="server-panel-actions"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-1) var(--vesta-space-4) var(--vesta-space-3);
+  }
+  :where([data-vesta="server-panel-actions"]) p { margin: 0; }
+  :where([data-vesta="setting-row-label"]) :where([data-vesta="badge"]) { margin-inline-start: var(--vesta-space-2); }
+  :where([data-vesta="setting-row"][data-revoked]) { opacity: 0.6; }
+  :where([data-vesta="server-person"]) { display: flex; align-items: center; gap: var(--vesta-space-3); min-inline-size: 0; }
+
+  /* Backups */
+  :where([data-vesta="server-backup-storage"]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-4);
+  }
+  :where([data-vesta="server-backup-storage"]) > div:not([data-vesta]) { display: flex; flex-direction: column; gap: 2px; }
+  :where([data-vesta="server-backup-storage"]) strong { font-size: var(--vesta-text-lg); font-variant-numeric: tabular-nums; }
+  :where([data-vesta="server-backup-storage"]) span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  /* The bar, then its limit in normal flow (never positioned outside the card). */
+  :where([data-vesta="server-backup-meter"]) { display: grid; grid-column: 1 / -1; gap: var(--vesta-space-1); min-inline-size: 0; }
+  :where([data-vesta="server-backup-meter-track"]) { display: block; block-size: 6px; overflow: hidden; border-radius: var(--vesta-radius-sm); background: var(--vesta-color-fill); }
+  :where([data-vesta="server-backup-meter-track"]) > span { display: block; block-size: 100%; border-radius: inherit; background: var(--vesta-color-accent); }
+  :where([data-vesta="server-backup-meter"]) > small { justify-self: end; color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-backup-profile"]) + :where([data-vesta="server-backup-profile"]) { border-block-start: var(--vesta-border-width) solid var(--vesta-color-border); }
+  :where([data-vesta="server-backup-profile"]) [data-vesta="setting-row-control"] { flex-wrap: nowrap; gap: var(--vesta-space-1); }
+  :where([data-vesta="server-backup-points-toggle"]) svg { transition: transform var(--vesta-duration-fast) ease; }
+  :where([data-vesta="server-backup-points-toggle"][aria-expanded="true"]) svg { transform: rotate(180deg); }
+
+  /* Backup setup and profile editing */
+  :where([data-vesta="server-backup-fields"]) { display: flex; flex-direction: column; gap: var(--vesta-space-4); padding: var(--vesta-space-3) var(--vesta-space-4); max-inline-size: 640px; }
+  :where([data-vesta="server-backup-field"]) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-backup-field"]) > :where([data-vesta="setting-row-description"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-backup-field"]) > :where(:not([data-vesta="segmented-control"], [data-vesta="setting-row-label"], [data-vesta="setting-row-description"])) { align-self: stretch; }
+  :where([data-vesta="server-backup-keep"]) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--vesta-space-3); align-self: stretch; }
+  :where([data-vesta="server-backup-actions"]) { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--vesta-space-2); padding: var(--vesta-space-3) var(--vesta-space-4); }
+  :where([data-vesta="server-backup-actions"]) > :where([data-vesta="server-muted"]) { margin-inline-end: auto; font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-callout"]) :where([data-vesta="server-backup-actions"]) { padding: var(--vesta-space-2) 0 0; }
+  :where([data-vesta="server-backup-location"]) { max-inline-size: 360px; min-inline-size: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-backup-profile"][data-open]) { background: var(--vesta-color-fill-subtle, transparent); }
+
+  /* Invitations */
+  :where([data-vesta="server-invite-form"]) { display: grid; gap: var(--vesta-space-3); }
+  :where([data-vesta="server-invite-form"]) > [data-vesta="setting-row"] {
+    min-block-size: 32px;
+    padding-inline: 0;
+  }
+  :where([data-vesta="server-invite-result"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); }
+  :where([data-vesta="server-invite-result"]) p { margin: 0; color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-invite-value"]) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px var(--vesta-space-2);
+    align-items: center;
+  }
+  :where([data-vesta="server-invite-value"]) > span { grid-column: 1 / -1; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-invite-value"]) code {
+    padding: var(--vesta-space-2);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-surface-sunken);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Overview pack actions */
+  :where([data-vesta="server-stat-actions"]) { display: flex; flex-wrap: wrap; gap: var(--vesta-space-2); margin-block-start: auto; }
+
+  /* Multiplayer-list entry preview, drawn like Minecraft's server list */
+  :where([data-vesta="server-motd-entry"]) {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 10px;
+    align-items: center;
+    max-inline-size: 560px;
+    padding: 6px;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-media-text) 12%, transparent);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-media-shade);
+    color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent);
+    font-family: var(--vesta-font-mono);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  :where([data-vesta="server-motd-entry-icon"]) {
+    display: grid;
+    place-items: center;
+    inline-size: 64px;
+    block-size: 64px;
+    background: var(--vesta-color-media-shade);
+    color: var(--vesta-color-media-text);
+    image-rendering: pixelated;
+  }
+  :where([data-vesta="server-motd-entry-icon"]) img { inline-size: 64px; block-size: 64px; }
+  :where([data-vesta="server-motd-entry-body"]) { display: flex; flex-direction: column; min-inline-size: 0; }
+  :where([data-vesta="server-motd-entry-title"]) { display: flex; justify-content: space-between; gap: var(--vesta-space-3); color: var(--vesta-color-media-text); }
+  :where([data-vesta="server-motd-entry-players"]) { display: inline-flex; gap: 8px; color: color-mix(in oklab, var(--vesta-color-media-text) 70%, transparent); white-space: nowrap; }
+  :where([data-vesta="server-motd-entry-version"]) { color: var(--vesta-color-danger-text); }
+  :where([data-vesta="server-motd-entry-line"]) { min-block-size: 18px; min-inline-size: 0; overflow: clip visible; white-space: pre; text-overflow: ellipsis; }
+
+  /* Presentation editor */
+  :where([data-vesta="server-motd-editor"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); padding: var(--vesta-space-2) var(--vesta-space-4) var(--vesta-space-3); }
+  :where([data-vesta="server-motd-toolbar"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-motd-colors"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+  :where([data-vesta="server-motd-swatch"]) {
+    inline-size: 16px;
+    block-size: 16px;
+    padding: 0;
+    border: var(--vesta-border-width) solid color-mix(in oklab, var(--vesta-color-text) 25%, transparent);
+    border-radius: var(--vesta-radius-sm);
+    cursor: default;
+  }
+  :where([data-vesta="server-motd-swatch"]:focus-visible),
+  :where([data-vesta="server-motd-style"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: 1px; }
+  :where([data-vesta="server-motd-style"]) {
+    min-inline-size: 22px;
+    block-size: 22px;
+    padding: 0 6px;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text);
+    font: inherit;
+    font-size: var(--vesta-text-xs);
+    cursor: default;
+  }
+  :where([data-vesta="server-motd-editor"]) textarea { font-family: var(--vesta-font-mono); }
+  :where([data-vesta="server-motd-fields"]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--vesta-space-3); }
+  :where([data-vesta="server-motd-editor"]) [data-vesta="server-panel-actions"] { padding: 0; }
+  :where([data-vesta="server-panel-actions"]) > div { display: flex; gap: var(--vesta-space-2); }
+}
+
+@layer launcher {
+  :where([data-vesta="server-profile-icon"]) {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--vesta-radius-sm);
+    object-fit: cover;
+    image-rendering: auto;
+    box-shadow: var(--vesta-shadow-md);
+  }
+  :where([data-vesta="server-profile-actions"]) {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--vesta-space-2);
+    padding-top: 4px;
+  }
+}
+
+/*
+ * Workspace shell: header notice tones, the settings-mode section list, the offline
+ * placeholder and Overview's online players. Everything else is the instance frame.
+ */
+@layer launcher {
+  /* Neutral notices (connecting, slow down, restart to apply) sit on the art without alarm colors. */
+  :where([data-server-header] [data-vesta="instance-notice"][data-tone="neutral"]) {
+    background: color-mix(in oklab, var(--vesta-color-media-shade) 55%, transparent);
+  }
+  :where([data-server-header] [data-vesta="instance-notice"][data-tone="neutral"]) > :where([data-vesta="icon"]) {
+    color: color-mix(in oklab, var(--vesta-color-media-text) 75%, transparent);
+  }
+  :where([data-server-header] [data-vesta="instance-notice"]) > :where([data-vesta="button"]) {
+    flex: none;
+  }
+
+  :where([data-vesta="server-header-address"]) { display: inline-flex; align-items: center; gap: 2px; }
+  :where([data-vesta="server-header-address"]) :where([data-vesta="button"]) { color: inherit; }
+
+  /* A labelled group at the end of the sidebar (Modpack: Server modpack, Client pack). */
+  :where([data-vesta="server-nav-heading"]) {
+    display: none;
+  }
+
+  .instance-tabs[data-orientation="vertical"] :where([data-vesta="server-nav-heading"]) {
+    display: block;
+    margin-block-start: var(--vesta-space-3);
+    padding: 0 var(--tab-padding-x) var(--vesta-space-1);
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    font-weight: var(--vesta-weight-medium);
+  }
+
+  /* Tabs that need the agent stay in place while it is unreachable, dimmed. */
+  .instance-tabs [data-vesta="tab"].server-tab-offline:not([data-selected]) { opacity: 0.55; }
+
+  /* Settings mode: grouped sections under Back, like the launcher settings list. */
+  :where([data-server-settings] [data-vesta="instance-settings-nav"]) { gap: var(--vesta-space-4); }
+  :where([data-server-settings] [data-vesta="instance-settings-nav"]) > :where([data-vesta="button"]) { margin-block-end: 0; }
+  :where([data-server-settings] [data-vesta="prefs-nav-item"][data-offline]:not([aria-current])) { opacity: 0.55; }
+  :where([data-server-settings] [data-vesta="settings-content"]) > :where(.instance-pane) { flex: 1; }
+
+  /* One calm placeholder in a pane while the agent can't be reached. */
+  :where([data-vesta="server-offline-pane"]) {
+    display: grid;
+    place-items: center;
+    min-block-size: 100%;
+    padding: var(--instance-gutter);
+  }
+
+  /* Overview: who is online, one compact row each. */
+  :where([data-vesta="server-recent"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-recent"]) h2 { display: flex; align-items: baseline; gap: var(--vesta-space-2); }
+  /* "Show all" on Recent tasks sits at the end of the heading row. */
+  :where([data-vesta="server-recent"]) h2 > :where([data-vesta="button"]) { margin-inline-start: auto; }
+  :where([data-server-players] [data-vesta="server-activity-row"]) { align-items: center; }
+}
+
+@keyframes server-spin { to { transform: rotate(1turn); } }
+
+/* Sleep tone shared by the status dot and card tag. */
+:root {
+  --server-sleep-tone: var(--vesta-color-accent-text);
+}
+
+@layer launcher {
+  :where([data-server-card] [data-vesta='instance-card-tag'][data-status='sleeping']) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--vesta-color-accent-text);
+  }
+  :where([data-server-card] [data-vesta='instance-card-play'][data-variant='sleep']) {
+    --play-tone: var(--vesta-color-accent-text);
+    --play-fg: var(--vesta-color-on-accent);
+  }
+  :where([data-server-card] [data-vesta='instance-card-play'][data-variant='wake']) {
+    --play-tone: var(--vesta-color-accent);
+    --play-fg: var(--vesta-color-on-accent);
+  }
+}
+@layer launcher {
+  /* Status labels on artwork use its contrast pair; text also names the state. */
+  :where([data-server-header] [data-vesta="server-dot"]) { --dot: var(--vesta-color-media-text); }
+}
+@layer launcher {
+  /* Sleep & status: current state sits beside the panel title. */
+  :where([data-vesta="server-sleep-now"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    line-height: var(--vesta-leading-normal);
+    border-radius: var(--vesta-radius-md);
+    background: transparent;
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-sleep-now"]) > [data-vesta="icon"] { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-sleep-now"][data-kind="asleep"]) > [data-vesta="icon"],
+  :where([data-vesta="server-sleep-now"][data-kind="counting"]) > [data-vesta="icon"] { color: var(--server-sleep-tone); }
+  :where([data-vesta="server-sleep-now-label"]) { color: var(--vesta-color-text-muted); }
+
+  /* Startup: the wait picker with its custom seconds, and last startup's report. */
+  :where([data-vesta="server-startup-delay"]) { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-startup-delay"]) > :where([data-vesta="field"]) { inline-size: 104px; }
+  :where([data-vesta="server-startup-report"]) {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vesta-space-1-5) var(--vesta-space-2);
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-sm);
+    text-align: end;
+  }
+  :where([data-vesta="server-startup-report"]) > small { color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="server-startup-report"]) > [data-vesta="icon"] { color: var(--vesta-color-text-muted); }
+  :where([data-vesta="server-startup-report"][data-tone="success"]) > [data-vesta="icon"] { color: var(--vesta-color-success-text); }
+  :where([data-vesta="server-startup-report"][data-tone="danger"]) > [data-vesta="icon"] { color: var(--vesta-color-danger-text); }
+}
+@layer launcher {
+  /* Overview graphs (D9): one card per reported metric, one accent line each, recessive grid. */
+  :where([data-vesta="server-graphs"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
+  :where([data-vesta="server-graphs-head"]) { display: flex; align-items: center; gap: var(--vesta-space-3); }
+  :where([data-vesta="server-graphs-head"]) h2 {
+    margin: 0;
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="server-graphs-head"]) > :last-child { margin-inline-start: auto; }
+  :where([data-vesta="server-graphs-grid"]) {
+    display: grid;
+    /* The lead graph spans the row; the others share the row beneath it. */
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--vesta-space-3);
+  }
+  :where([data-vesta="server-graph"]) {
+    --graph-line: var(--vesta-color-accent);
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: var(--vesta-space-4) var(--vesta-space-4) var(--vesta-space-3);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+    min-inline-size: 0;
+  }
+  :where([data-vesta="server-graph-head"]) { display: flex; flex-direction: column; gap: 2px; }
+  :where([data-vesta="server-graph-label"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="server-graph-value"]) { display: flex; align-items: baseline; gap: var(--vesta-space-1-5); min-block-size: 30px; }
+  :where([data-vesta="server-graph-value"]) strong {
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-2xl);
+    font-weight: var(--vesta-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+  :where([data-vesta="server-graph-value"]) span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); font-variant-numeric: tabular-nums; }
+  :where([data-vesta="server-graph-value"][data-idle]) { align-items: center; }
+  :where([data-vesta="server-graph-summary"]) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :where([data-vesta="server-graph-plot"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--graph-line);
+    cursor: default;
+    touch-action: pan-y;
+  }
+  :where([data-vesta="server-graph-plot"]:focus-visible) { outline: var(--vesta-focus-width) solid var(--vesta-color-focus); outline-offset: 4px; border-radius: var(--vesta-radius-sm); }
+  :where([data-vesta="server-graph-plot"]) svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+  :where([data-vesta="server-graph-grid"]) { stroke: var(--vesta-color-border); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 2 4; }
+  :where([data-vesta="server-graph-grid"][data-base]) { stroke-dasharray: none; }
+  :where([data-vesta="server-graph-grid"][data-limit]) { stroke: var(--vesta-color-border-strong); stroke-dasharray: 6 4; }
+  :where([data-vesta="server-graph-area"]) { stroke: none; }
+  :where([data-vesta="server-graph-line"]) {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  :where([data-vesta="server-graph-canvas"]) { position: relative; block-size: 72px; }
+  :where([data-vesta="server-graph-tick"]) {
+    align-self: flex-end;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  :where([data-vesta="server-graph-crosshair"]) {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 1px;
+    background: var(--vesta-color-border-strong);
+    pointer-events: none;
+  }
+  :where([data-vesta="server-graph-dot"]) {
+    position: absolute;
+    inline-size: 9px;
+    block-size: 9px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 2px var(--vesta-color-surface-raised);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  :where([data-vesta="server-graph-tooltip"]) {
+    position: absolute;
+    inset-block-start: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: var(--vesta-space-1) var(--vesta-space-2);
+    border-radius: var(--vesta-radius-sm);
+    background: var(--vesta-color-tooltip);
+    color: var(--vesta-color-tooltip-text);
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translateX(10px);
+    pointer-events: none;
+    box-shadow: var(--vesta-shadow-md);
+  }
+  :where([data-vesta="server-graph-tooltip"][data-flip]) { transform: translateX(calc(-100% - 10px)); }
+  :where([data-vesta="server-graph-tooltip"]) strong { font-size: var(--vesta-text-sm); }
+  :where([data-vesta="server-graph-tooltip"]) span { opacity: 0.8; }
+  :where([data-vesta="server-graph-axis"]) {
+    display: flex;
+    justify-content: space-between;
+    color: var(--vesta-color-text-subtle);
+    font-size: var(--vesta-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer launcher {
+  :where([data-vesta="server-overview"], [data-vesta="server-graphs"], [data-vesta="server-graph-canvas"]) { min-inline-size: 0; max-inline-size: 100%; }
+  :where([data-vesta="server-graphs-head"]) { flex-wrap: wrap; }
+
+  /* Onboarding: the start choices and the host guide's numbered instructions. */
+  :where([data-vesta="server-host-steps"]) { display: flex; flex-direction: column; gap: var(--vesta-space-4); margin: 0; padding: 0; list-style: none; counter-reset: host-step; }
+  :where([data-vesta="server-host-steps"]) > li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: var(--vesta-space-1) var(--vesta-space-3);
+    counter-increment: host-step;
+  }
+  :where([data-vesta="server-host-steps"]) > li::before {
+    content: counter(host-step);
+    display: grid;
+    grid-row: span 3;
+    place-items: center;
+    inline-size: 26px;
+    block-size: 26px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--vesta-color-accent) 18%, transparent);
+    color: var(--vesta-color-accent-text);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+  :where([data-vesta="server-host-steps"]) > li > span { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.5; }
+  :where([data-vesta="server-host-steps"]) > li > div { grid-column: 2; padding-block-start: var(--vesta-space-1); }
+}
+
+@layer launcher {
+  /*
+   * Server Overview: the instance Overview's two columns (overview-tab.css). Graphs and recent
+   * tasks in the main column; players, pack, storage and details beside it. Below 860px of pane
+   * the side column follows the main one, as on an instance.
+   * Hooks: [data-server-overview], [data-vesta=server-online-count], [data-server-online]
+   */
+  :where([data-server-overview]) {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  }
+  :where([data-server-overview]) :where([data-vesta="overview-main"]) { gap: var(--vesta-space-4); }
+  :where([data-server-overview]) :where([data-vesta="overview-panel-header"]) { margin-block-end: var(--vesta-space-2); }
+  :where([data-server-overview]) :where([data-vesta="overview-main"]) > section > :where([data-vesta="overview-panel-header"]) { margin-block-end: var(--vesta-space-1); }
+  :where([data-server-overview]) :where([data-vesta="overview-facts"]) code { font-size: var(--vesta-text-xs); font-weight: var(--vesta-weight-regular); overflow-wrap: anywhere; }
+  :where([data-server-overview]) :where([data-vesta="overview-facts"]) dd { min-inline-size: 0; text-align: end; }
+
+  /* Online players: the count, then the same rows as Players, flat inside the panel. */
+  :where([data-vesta="server-online-count"]) {
+    display: flex;
+    align-items: baseline;
+    gap: var(--vesta-space-1-5);
+    margin: 0 0 var(--vesta-space-2);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  :where([data-vesta="server-online-count"]) > strong {
+    color: var(--vesta-color-text);
+    font-size: var(--vesta-text-xl);
+    font-weight: var(--vesta-weight-semibold);
+    line-height: 1.1;
+  }
+  [data-vesta="server-player-list"][data-compact] {
+    margin-inline: calc(var(--vesta-space-2) * -1);
+    border: 0;
+    background: none;
+  }
+  [data-vesta="server-player-list"][data-compact] > [data-vesta="server-player"] + [data-vesta="server-player"] { border-block-start: 0; }
+  [data-vesta="server-player-list"][data-compact] :where([data-vesta="server-player-row"]) {
+    min-block-size: 40px;
+    padding: var(--vesta-space-1) var(--vesta-space-2);
+    border-radius: var(--vesta-radius-md);
+  }
+  :where([data-server-online]) > :where([data-vesta="button"]) { margin-block-start: var(--vesta-space-1); }
+
+  /* Graphs: one size for all, so the four fit together. Two across by default, four on very
+     wide panes, one when narrow. The plot grows a little with the window's height. */
+  :where([data-vesta="server-graphs"]) { container: server-graphs / inline-size; }
+  :where([data-vesta="server-graphs-grid"]) { grid-template-columns: minmax(0, 1fr); gap: var(--vesta-space-3); }
+  @container server-graphs (min-width: 440px) {
+    :where([data-vesta="server-graphs-grid"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container server-graphs (min-width: 1040px) {
+    :where([data-vesta="server-graphs-grid"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  :where([data-vesta="server-graph"]) {
+    gap: var(--vesta-space-1);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-2);
+  }
+  /* Label and value share one line. */
+  :where([data-vesta="server-graph-head"]) {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+  }
+  :where([data-vesta="server-graph-value"]) { min-block-size: 0; }
+  :where([data-vesta="server-graph-value"]) strong { font-size: var(--vesta-text-xl); }
+  :where([data-vesta="server-graph-canvas"]) { block-size: clamp(64px, calc(14vh - 8px), 160px); }
+  /* The scale's top value sits over the plot's top line instead of on a row of its own. */
+  :where([data-vesta="server-graph-plot"]) { position: relative; }
+  :where([data-vesta="server-graph-tick"]) {
+    position: absolute;
+    inset: -2px 0 auto auto;
+    z-index: 1;
+    padding-inline-start: var(--vesta-space-1);
+    background: var(--vesta-color-surface-raised);
+    line-height: 1;
+  }
+}

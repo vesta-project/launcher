@@ -5,7 +5,7 @@ use sha2::{Digest, Sha512};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 use crate::game::installer::types::ProgressReporter;
 use crate::game::modpack::types::ModpackFormat;
@@ -71,7 +71,7 @@ pub fn export_modpack<P: AsRef<Path>>(
     let instance_root = instance_root.as_ref();
     let file = File::create(output_path.as_ref())?;
     let mut zip = ZipWriter::new(file);
-    let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     match format {
         ModpackFormat::Modrinth => {
@@ -84,6 +84,7 @@ pub fn export_modpack<P: AsRef<Path>>(
 
     zip.finish()?;
     reporter.set_percent(100);
+    reporter.set_overall_percent(100);
     Ok(())
 }
 
@@ -91,7 +92,7 @@ fn export_modrinth<W: Write + std::io::Seek>(
     instance_root: &Path,
     spec: ExportSpec,
     zip: &mut ZipWriter<W>,
-    options: FileOptions<()>,
+    options: SimpleFileOptions,
     reporter: &dyn ProgressReporter,
 ) -> Result<()> {
     reporter.set_message("Generating Modrinth manifest...");
@@ -139,6 +140,7 @@ fn export_modrinth<W: Write + std::io::Seek>(
 
         let percent = (i as f32 / total_entries as f32 * 100.0) as i32;
         reporter.set_percent(percent);
+        reporter.set_overall_percent(percent);
 
         match entry {
             ExportEntry::Mod {
@@ -233,7 +235,7 @@ fn export_curseforge<W: Write + std::io::Seek>(
     instance_root: &Path,
     spec: ExportSpec,
     zip: &mut ZipWriter<W>,
-    options: FileOptions<()>,
+    options: SimpleFileOptions,
     reporter: &dyn ProgressReporter,
 ) -> Result<()> {
     reporter.set_message("Generating CurseForge manifest...");
@@ -267,6 +269,7 @@ fn export_curseforge<W: Write + std::io::Seek>(
 
         let percent = (i as f32 / total_entries as f32 * 100.0) as i32;
         reporter.set_percent(percent);
+        reporter.set_overall_percent(percent);
 
         match entry {
             ExportEntry::Mod {
@@ -323,7 +326,7 @@ fn add_file_to_zip<W: Write + std::io::Seek>(
     rel_path: &Path,
     zip_prefix: &str,
     zip: &mut ZipWriter<W>,
-    options: FileOptions<()>,
+    options: SimpleFileOptions,
     reporter: &dyn ProgressReporter,
 ) -> Result<()> {
     if reporter.is_cancelled() {
