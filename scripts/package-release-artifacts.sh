@@ -20,7 +20,9 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]]; then
 fi
 
 mkdir -- "$destination"
-find "$bundle" -type f -print0 | while IFS= read -r -d '' file; do
+# Tauri writes installers and signatures directly in each bundle type directory.
+# Nested files include tools such as linuxdeploy's own AppImages.
+find "$bundle" -mindepth 2 -maxdepth 2 -type f -print0 | while IFS= read -r -d '' file; do
   base=${file##*/}
   sidecar=
   if [[ "$base" == *.sig ]]; then
