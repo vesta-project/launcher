@@ -56,7 +56,7 @@ import { route } from "../../app/router";
 import { findLauncher } from "../../features/installation/launchers";
 import { LauncherImportPage } from "./launcher-import-page";
 import { startPendingResourceInstallation } from "../../features/browse/new-instance-install";
-import { createActionKey, takeCreateAction, takeResourceInstall, takeInstallSource, takeServerListing, takeServerInstall, openServerInstall } from "./install-navigation";
+import { createActionKey, freshCreateForm, takeCreateAction, takeResourceInstall, takeInstallSource, takeServerListing, takeServerInstall, openServerInstall } from "./install-navigation";
 import { InstallMemoryCard } from "./memory-card";
 import { InstallPackDetails } from "./pack-details";
 import { ImportDialog } from "./import-dialog";
@@ -136,8 +136,12 @@ function InstanceInstallForm() {
     createAction === 'file' || createAction === 'launchers' ? createAction : 'methods',
   );
   const [createdId, setCreatedId] = createSignal<number>();
+  // Once its instance exists, this form is done: follow it there (when still on Create) and
+  // leave a blank form for next time, or the rail's Create would reopen a failed install.
   createEffect(() => ({ id: createdId(), active: route().page === 'create', busy: busy() }), ({ id, active, busy }) => {
-    if (id && active && !busy) navigate(`/library/${id}`, { replace: true });
+    if (!id || busy) return;
+    if (active) navigate(`/library/${id}`, { replace: true });
+    freshCreateForm();
   }, { name: 'installReturnToProgress' });
   const [defaults, setDefaults] = createSignal<{
     default_min_memory: number;

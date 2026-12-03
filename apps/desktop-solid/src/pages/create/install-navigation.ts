@@ -26,6 +26,8 @@ export function requestCreateAction(action: CreateAction) {
   setActionRevision(++actionGeneration);
   navigate('/create');
 }
+/** A finished form steps aside: the next visit to Create, by any route, starts blank. */
+export function freshCreateForm() { setActionRevision(++actionGeneration); }
 export function takeCreateAction() {
   const action = pendingAction;
   pendingAction = undefined;

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createActionKey, requestCreateAction, takeCreateAction, openInstallSource, takeInstallSource, openResourceInstall, takeResourceInstall } from '../src/pages/create/install-navigation';
+import { createActionKey, freshCreateForm, requestCreateAction, takeCreateAction, openInstallSource, takeInstallSource, openResourceInstall, takeResourceInstall } from '../src/pages/create/install-navigation';
 import { closeImport, importRequest } from '../src/features/installation/import-request';
 
 test('a new instance gets a fresh form each time, even when requested twice at the same route', () => {
@@ -31,4 +31,15 @@ test('provider/archive handoffs replace an unconsumed menu request', () => {
   expect(createActionKey()).not.toBe(before); expect(takeCreateAction()).toBeUndefined(); expect(takeInstallSource()).toBe(source); expect(takeInstallSource()).toBeUndefined();
   requestCreateAction('launchers'); const resource = { project: { id: 'example' }, kind: 'mod' }; openResourceInstall(resource);
   expect(takeCreateAction()).toBeUndefined(); expect(takeResourceInstall()).toBe(resource);
+});
+
+test('a finished install leaves a blank form, so Create from the rail never reopens it', async () => {
+  const before = createActionKey();
+  freshCreateForm();
+  expect(createActionKey()).not.toBe(before);
+  // The form follows a created instance once, then steps aside whether or not it was still on Create.
+  const page = await Bun.file(new URL('../src/pages/create/create-page.tsx', import.meta.url)).text();
+  const effect = page.slice(page.indexOf("createEffect(() => ({ id: createdId()"), page.indexOf("{ name: 'installReturnToProgress' }"));
+  expect(effect).toContain('if (!id || busy) return;');
+  expect(effect).toContain('freshCreateForm();');
 });
