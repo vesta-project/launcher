@@ -744,7 +744,8 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     ...frameTokens(look, frameEdge),
     ...(look.library ? {
       // The frame as usual, opaque, with the gutter round the page in the plain canvas colour: the
-      // background shows only behind the library. A bar switched off is painted like the page.
+      // background shows only behind the library. A bar switched off takes the gutter's canvas, so it
+      // goes into the plain surround and the page sits on its own.
       "--vesta-frame-veil": "transparent",
       "--vesta-frame-gutter": "var(--vesta-color-canvas)",
       "--vesta-board-gutter-fill": "var(--vesta-color-canvas)",
@@ -753,12 +754,12 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
         ? { "--vesta-board-fillet-fill": "var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)))" }
         : {}),
       ...(barShown(look, "sidebar") ? {} : {
-        "--vesta-color-rail": "var(--vesta-color-panel)",
-        "--vesta-theme-opaque-rail": "var(--vesta-theme-opaque-panel)",
+        "--vesta-color-rail": "var(--vesta-color-canvas)",
+        "--vesta-theme-opaque-rail": "var(--vesta-color-canvas)",
       }),
       ...(barShown(look, "titlebar") ? {} : {
-        "--vesta-color-titlebar": "var(--vesta-color-panel)",
-        "--vesta-theme-opaque-titlebar": "var(--vesta-theme-opaque-panel)",
+        "--vesta-color-titlebar": "var(--vesta-color-canvas)",
+        "--vesta-theme-opaque-titlebar": "var(--vesta-color-canvas)",
       }),
     } : {}),
   };

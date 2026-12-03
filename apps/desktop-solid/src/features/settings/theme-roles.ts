@@ -106,13 +106,15 @@ const weakest = (look: FrameLook) => Math.min(look.sidebar, look.titlebar) / 100
 export function frameTokens(look: FrameLook, edge: string): Record<string, string> {
   const { sidebar, titlebar } = frameStrengths(look);
   const differ = sidebar !== titlebar;
-  // A bar painted like the page meets the other in a straight seam.
-  const clean = look.joint === 'clean' || !barShown(look, 'sidebar') || !barShown(look, 'titlebar');
+  // A bar switched off (Library only) meets the other in a straight seam, and draws no hairline:
+  // it is gone into the page round it, not a bar of another colour.
+  const shown = barShown(look, 'sidebar') && barShown(look, 'titlebar');
+  const clean = look.joint === 'clean' || !shown;
   return {
     '--vesta-frame-sidebar': String(sidebar),
     '--vesta-frame-titlebar': String(titlebar),
     ...(differ && !clean ? { '--vesta-frame-ramp': '150px' } : {}),
-    ...(clean ? { '--vesta-frame-seam': edge, '--vesta-rail-fillet': 'none' } : { '--vesta-frame-edge': edge }),
+    ...(clean ? { ...(shown ? { '--vesta-frame-seam': edge } : {}), '--vesta-rail-fillet': 'none' } : { '--vesta-frame-edge': edge }),
   };
 }
 

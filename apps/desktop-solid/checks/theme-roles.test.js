@@ -79,8 +79,9 @@ test('finish and rail settings resolve independently of the content edge', () =>
   expect(content.tokens['--vesta-frame-gutter']).toBe('var(--vesta-color-canvas)');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
-  // A sidebar painted like the pages meets the titlebar in the frame's clean seam, hairline and all.
-  expect(content.tokens['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
+  // A sidebar switched off meets the titlebar in a straight seam with no hairline.
+  expect(content.tokens['--vesta-frame-seam']).toBeUndefined();
+  expect(resolveRoles(dark, { rail: { library: true, joint: 'clean' } }, {}, 'dark').tokens['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
 });
 
 test('two strengths, and a blend or a clean edge where they differ', () => {

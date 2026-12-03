@@ -65,11 +65,10 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   const open = resolveThemeTokens({ ...themePresets[0].values, rail: "transparent" });
   expect([open["--vesta-frame-sidebar"], open["--vesta-frame-titlebar"]]).toEqual(["0", "0"]);
   expect(open["--vesta-theme-background"]).toBe(byId.vesta["--vesta-theme-background"]);
-  // A solid frame has a hairline round its inner edge, and a sidebar painted like the pages meets the
-  // titlebar in the clean seam's hairline.
+  // A solid frame has a hairline round its inner edge. A sidebar switched off draws none.
   const likePages = resolveThemeTokens({ ...themePresets[0].values, rail: "content" });
-  expect(likePages["--vesta-frame-seam"]).toContain("var(--vesta-color-text)");
-  expect(likePages["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
+  expect(likePages["--vesta-frame-seam"]).toBe("initial");
+  expect(likePages["--vesta-color-rail"]).toBe("var(--vesta-color-canvas)");
   expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
   // Where the background shows is the frame's job: behind the library unless solid. Vesta keeps its glow there.
   expect(byId.vesta["--vesta-theme-field-scale"]).toBe("34.5%");
@@ -132,7 +131,7 @@ test("built-in fine tune: frame, page edge, corners, bevel and rail resolve to t
   expect(tuned["--vesta-radius-container"]).toBe("12px");
   expect(tuned["--vesta-edge-raised"]).toContain("inset 1px 1px");
   expect(tuned["--vesta-edge-sunken"]).not.toBe(tuned["--vesta-edge-raised"]);
-  expect(tuned["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
+  expect(tuned["--vesta-color-rail"]).toBe("var(--vesta-color-canvas)");
   // Out-of-range or missing values from older files clamp to the supported range.
   expect(resolveThemeTokens({ ...base, frameInset: 99 })["--vesta-frame-inset"]).toBe("32px");
   expect(resolveThemeTokens({ ...base, frameInset: undefined })["--vesta-frame-inset"]).toBe("16px");
@@ -168,7 +167,7 @@ test("each built-in has its own character, not a recolour of Vesta", () => {
   }
   // Default keeps the theme's own sidebar and bevel; an explicit choice still wins.
   const slate = themePresets.find((preset) => preset.id === "slate");
-  expect(byId.slate["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
+  expect(byId.slate["--vesta-color-rail"]).toBe("var(--vesta-color-canvas)");
   expect(byId.slate["--vesta-edge-raised"]).toContain("inset 0 0 0 1px");
   expect([undefined, "initial"]).toContain(resolveThemeTokens({ ...slate.values, rail: "solid", bevel: "soft" })["--vesta-color-rail"]);
   expect([byId.aurora["--vesta-frame-sidebar"], byId.aurora["--vesta-frame-titlebar"]]).toEqual(["0", "30"]);

@@ -26,10 +26,15 @@ test('a Library only joint is a valid tweak and draws its own gutter', () => {
   const clean = resolveThemeTokens({ ...defaultTheme, rail: { library: true, joint: 'clean' } });
   expect(clean['--vesta-rail-fillet']).toBe('none');
   expect(clean['--vesta-frame-seam']).not.toBe('initial');
-  // A bar switched off is painted like the page, and meets the other in a seam.
+  // A bar switched off goes into the plain surround: the gutter's canvas, no fillet and no hairline.
+  // The other bar keeps the frame colour.
   const off = resolveThemeTokens({ ...defaultTheme, rail: { library: true, sidebar: 0, joint: 'blend' } });
-  expect(off['--vesta-color-rail']).toBe('var(--vesta-color-panel)');
+  expect(off['--vesta-color-rail']).toBe('var(--vesta-color-canvas)');
+  expect(off['--vesta-color-titlebar']).toBe('initial');
   expect(off['--vesta-rail-fillet']).toBe('none');
+  expect([off['--vesta-frame-seam'], off['--vesta-frame-edge']]).toEqual(['initial', 'initial']);
+  const bothOff = resolveThemeTokens({ ...defaultTheme, rail: { library: true, sidebar: 0, titlebar: 0, joint: 'blend' } });
+  expect(bothOff['--vesta-color-titlebar']).toBe('var(--vesta-color-canvas)');
 });
 
 test('What\'s New draws its frame with the shell\'s own rules', () => {

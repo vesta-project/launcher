@@ -14,7 +14,7 @@ test("frame paint is precomposed independently of the current finish and bar str
   expect(soft["--vesta-frame-titlebar"]).toBe("55");
   expect(soft["--vesta-frame-edge"]).toBe(base["--vesta-frame-edge"]);
   const library = resolveThemeTokens({ ...defaultTheme, rail: "content" });
-  expect(library["--vesta-theme-opaque-rail"]).toBe("var(--vesta-theme-opaque-panel)");
+  expect(library["--vesta-theme-opaque-rail"]).toBe("var(--vesta-color-canvas)");
   expect(library["--vesta-theme-opaque-frame"]).toBe(library["--vesta-theme-frame-fill"]);
   const haze = resolveThemeTokens(themePresets.find((preset) => preset.id === "haze").values);
   expect(haze["--vesta-theme-opaque-frame"]).toContain("light-dark(color-mix(in srgb, white 34%,");
