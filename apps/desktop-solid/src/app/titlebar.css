@@ -74,8 +74,11 @@
     padding-inline-start: var(--titlebar-inset-start);
   }
 
+  /* The end cell spans the free column too, so the status pill has room to widen (its slot is a
+     size container, which an auto column would leave at its minimum). titlebar.tsx measures this
+     side by its visible items, not by the cell. */
   :where([data-vesta='titlebar-end']) {
-    grid-column: 3;
+    grid-column: 2 / 4;
     justify-content: flex-end;
     padding-inline-end: var(--titlebar-inset-end);
   }

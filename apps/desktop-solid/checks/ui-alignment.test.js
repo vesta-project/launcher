@@ -135,3 +135,11 @@ test('the instance version notes do not borrow the changelog dialog hook', () =>
   expect(versions).not.toMatch(/data-vesta='changelog'/);
   expect(read('src/pages/library/instance/versions-tab.tsx')).not.toMatch(/data-vesta="changelog"/);
 });
+
+test('the status pill has the free titlebar column to widen into, and the breadcrumb measures its items', () => {
+  const titlebar = read('src/app/titlebar.css');
+  expect(titlebar).toMatch(/titlebar-end'\]\) \{\s*grid-column: 2 \/ 4;/);
+  const source = read('src/app/titlebar.tsx');
+  expect(source).toContain('const right = visibleExtent(end, rtl);');
+  expect(source).toContain('[data-vesta="status-pill"]');
+});

@@ -1,6 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { BreadcrumbItem, Breadcrumbs, IconButton } from '@vesta/ui';
-import { For, Show, createEffect, onCleanup } from 'solid-js';
+import { For, Show, createEffect, onCleanup, onSettled } from 'solid-js';
 import { Icon } from '../components/icon';
 import { AccountMenu } from '../features/accounts/account-menu';
 import { projectPath } from '../features/browse/browse-model';
@@ -283,6 +283,24 @@ export function WindowControls() {
  * carry a bare `data-tauri-drag-region`: that limits dragging to the element itself and
  * blocks it for everything inside.
  */
+/**
+ * The end side's reach is its items, not its cell: the cell spans the free column so the status
+ * pill can widen, and the empty part of the pill's slot must not push the breadcrumb.
+ */
+function visibleExtent(end: HTMLElement, rtl: boolean): { left: number; right: number } {
+  const cell = end.getBoundingClientRect();
+  const items = [...end.children].map((child) =>
+    child.matches('[data-vesta="status-pill-slot"]') ? child.querySelector('[data-vesta="status-pill"]') : child,
+  ).flatMap((item) => {
+    const rect = item?.getBoundingClientRect();
+    return rect && rect.width > 0 ? [rect] : [];
+  });
+  if (!items.length) return rtl ? { left: cell.left, right: cell.left } : { left: cell.right, right: cell.right };
+  return rtl
+    ? { left: cell.left, right: Math.max(...items.map((rect) => rect.right)) }
+    : { left: Math.min(...items.map((rect) => rect.left)), right: cell.right };
+}
+
 export function Titlebar() {
   // The breadcrumb sits centred on the window while it fits there. When it would have to shorten
   // to stay centred, it takes all the room between the two sides instead, and it only shortens
@@ -295,8 +313,8 @@ export function Titlebar() {
     if (!header || !start || !end) return;
     const frame = (header.closest('[data-vesta="shell"]') ?? document.documentElement).getBoundingClientRect();
     const left = start.getBoundingClientRect();
-    const right = end.getBoundingClientRect();
     const rtl = getComputedStyle(header).direction === 'rtl';
+    const right = visibleExtent(end, rtl);
     const startReach = Math.ceil(Math.max(0, rtl ? frame.right - left.left : left.right - frame.left));
     const endReach = Math.ceil(Math.max(0, rtl ? right.right - frame.left : frame.right - right.left));
     const room = Math.max(startReach, endReach);
@@ -309,6 +327,8 @@ export function Titlebar() {
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
   onCleanup(() => observer?.disconnect());
   const watch = (element: HTMLElement) => observer?.observe(element);
+  // The pill widens inside its slot without resizing the end cell, so watch it directly.
+  onSettled(() => { const pill = end?.querySelector<HTMLElement>('[data-vesta="status-pill"]'); if (pill) watch(pill); });
   // A new place can need more room than the last one: measure once its crumbs are on screen.
   createEffect(() => location().trail.map((crumb) => crumb.label).join('|'), () => {
     const frame = requestAnimationFrame(measure);
