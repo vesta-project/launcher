@@ -81,11 +81,11 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const titleOff = resolveRoles(dark, { rail: { library: true, titlebar: 0 } }, {}, 'dark');
   expect([titleOff.roles.rail, titleOff.roles.titlebar]).toEqual([own.roles.titlebar, dark.frame]);
   expect(content.tokens['--vesta-rail-fillet']).toBe('none');
-  expect(content.tokens['--vesta-board-gutter-corners']).toBe('""');
-  // Library only: a ring of plain canvas round the page, never a fill under it, so the background
-  // shows through the library.
+  expect(content.tokens['--vesta-board-gutter-corners']).toBe('none');
+  // Library only: a ring of plain canvas round the page under the frame's hairlines, never a fill
+  // under it, so the background shows through the library.
   expect(content.tokens['--vesta-frame-gutter']).toBe('transparent');
-  expect(content.tokens['--vesta-board-gutter-fill']).toBe('var(--vesta-color-canvas)');
+  expect(content.tokens['--vesta-board-ring']).toBe('var(--vesta-color-canvas)');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
   // Switched off, a sidebar is the surround even where the theme colours it; switched on, its colour shows.
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe(dark.frame);

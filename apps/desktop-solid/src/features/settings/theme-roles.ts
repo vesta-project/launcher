@@ -498,14 +498,14 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-board-edge-width': `${shape.boardEdgeWidth ?? 1}px`,
     '--vesta-frame-inset': `${shape.frameInset ?? 16}px`,
     '--vesta-frame-gutter': 'transparent',
-    // Library only: a ring of plain canvas round the page (board.css), so the background shows only
-    // through the page, behind the library.
+    // Library only: a ring of plain canvas round the page, under the frame's hairlines (board.css),
+    // so the background shows only through the page, behind the library.
     ...(look.library ? {
-      '--vesta-board-gutter-fill': 'var(--vesta-color-canvas)',
+      '--vesta-board-ring': 'var(--vesta-color-canvas)',
       ...(!splitFrame && look.joint === 'blend' ? { '--vesta-board-fillet-fill': 'var(--vesta-color-titlebar)' } : {}),
     } : {}),
     '--vesta-rail-fillet': splitFrame || look.joint === 'clean' ? 'none' : '""',
-    '--vesta-board-gutter-corners': look.library || splitFrame && strengths.sidebar === 100 && strengths.titlebar === 100 ? '""' : 'none',
+    '--vesta-board-gutter-corners': !look.library && splitFrame && strengths.sidebar === 100 && strengths.titlebar === 100 ? '""' : 'none',
     '--vesta-border-width': `${border}px`,
     ...(shape.focusWidth === undefined ? {} : { '--vesta-focus-width': `${shape.focusWidth}px` }),
     ...(extras.shadow ? { '--vesta-shadow-lg': `0 12px 32px ${extras.shadow}` } : {}),

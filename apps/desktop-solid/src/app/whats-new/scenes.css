@@ -198,7 +198,7 @@
     --scene-edge: var(--frame-edge-side, transparent);
     /* The gutter's paint (Library only) is a ring round the page, never under it, so the background
        shows through the page as in the shell (board.css). */
-    --scene-gutter: var(--vesta-board-gutter-fill, transparent);
+    --scene-gutter: var(--vesta-board-ring, transparent);
     --scene-ring: calc(var(--shell-sheet-inset) + var(--vesta-radius-container));
     --scene-corner: transparent calc(var(--vesta-radius-container) - 0.5px), var(--scene-gutter) var(--vesta-radius-container);
 

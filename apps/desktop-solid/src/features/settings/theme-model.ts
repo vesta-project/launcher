@@ -739,18 +739,18 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     // of a theme drawn inside another (What's New, Appearance) never inherits the live one's.
     ...Object.fromEntries([
       "--vesta-color-rail", "--vesta-color-rail-edge", "--vesta-theme-opaque-rail", "--vesta-rail-fillet",
-      "--vesta-color-titlebar", "--vesta-theme-opaque-titlebar", "--vesta-frame-gutter", "--vesta-board-fillet-fill",
+      "--vesta-color-titlebar", "--vesta-theme-opaque-titlebar", "--vesta-frame-gutter", "--vesta-board-fillet-fill", "--vesta-board-ring",
       "--vesta-rail-fillet-lift", "--vesta-board-gutter-fill", "--vesta-board-gutter-corners",
       "--vesta-frame-seam", "--vesta-frame-edge", "--vesta-frame-ramp",
     ].map((key) => [key, "initial"])),
     ...frameTokens(look, frameEdge),
     ...(look.library ? {
-      // The frame as usual, opaque, with a ring round the page in the plain canvas colour (board.css),
-      // so the background shows only through the page, behind the library. A bar switched off takes
-      // the canvas, so it goes into the plain surround and the page sits on its own.
+      // The frame as usual, opaque, with a ring round the page in the plain canvas colour under the
+      // frame's hairlines (board.css), so the background shows only through the page, behind the
+      // library. A bar switched off takes the canvas, so it goes into the plain surround.
       "--vesta-frame-veil": "transparent",
-      "--vesta-board-gutter-fill": "var(--vesta-color-canvas)",
-      "--vesta-board-gutter-corners": '""',
+      "--vesta-board-ring": "var(--vesta-color-canvas)",
+      "--vesta-board-gutter-corners": "none",
       // Blend: the frame's rounded corner in the ring's junction corner (board.css).
       ...(barShown(look, "sidebar") && barShown(look, "titlebar") && look.joint === "blend"
         ? { "--vesta-board-fillet-fill": "var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)))" }

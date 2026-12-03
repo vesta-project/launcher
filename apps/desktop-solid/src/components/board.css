@@ -18,15 +18,33 @@
      * junction fillet (rail.css, same radius) and down the side, on the gutter's side of the seam, as
      * strong as the bar beside it (frame.css). Themes set --vesta-frame-edge; it is transparent when
      * the frame is clean-edged or split.
-     * Under that, the gutter: transparent shows the shell canvas behind it.
+     * Under that, the gutter: transparent shows the shell canvas behind it. Library only paints it as
+     * a ring round the page (--vesta-board-ring), never under it, so the background shows through the
+     * page; Blend's rounded joint (--vesta-board-fillet-fill) sits in the ring's corner.
      */
     --board-fillet: calc(var(--vesta-radius-container) + var(--board-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
     --board-frame-edge: var(--frame-edge-side, transparent);
+    --board-ring: var(--vesta-board-ring, transparent);
+    --board-ring-radius: min(var(--vesta-radius-container), calc(var(--board-inset) * 1000));
+    --board-ring-box: calc(var(--board-inset) + var(--board-ring-radius));
+    --board-ring-corner: transparent calc(var(--board-ring-radius) - 0.5px), var(--board-ring) var(--board-ring-radius);
+    --board-ring-layers:
+      radial-gradient(circle at 100% 100%, var(--board-ring-corner)) 0 0 / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 0 100%, var(--board-ring-corner)) 100% 0 / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 100% 0, var(--board-ring-corner)) 0 100% / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      radial-gradient(circle at 0 0, var(--board-ring-corner)) 100% 100% / var(--board-ring-box) var(--board-ring-box) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 0 / 100% var(--board-inset) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 100% / 100% var(--board-inset) no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 0 0 / var(--board-inset) 100% no-repeat,
+      linear-gradient(var(--board-ring), var(--board-ring)) 100% 0 / var(--board-inset) 100% no-repeat;
     background:
       radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 1.25px), var(--board-frame-edge) calc(var(--board-fillet) - 0.75px), var(--board-frame-edge) calc(var(--board-fillet) - 0.25px), transparent var(--board-fillet))
         0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--frame-edge-top) var(--board-fillet) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 0 var(--board-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--board-ring-layers),
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 
@@ -36,6 +54,9 @@
         100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--frame-edge-top) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 100% var(--board-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
+      var(--board-ring-layers),
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 
