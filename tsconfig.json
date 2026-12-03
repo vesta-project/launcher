@@ -1,9 +1,3 @@
 {
-	"extends": "./vesta-launcher/tsconfig.json",
-	"compilerOptions": {
-		"baseUrl": "./vesta-launcher",
-		"typeRoots": ["./vesta-launcher/node_modules/@types", "./vesta-launcher/node_modules"]
-	},
-	"include": ["vesta-launcher/src", "vesta-launcher/ui", "vesta-launcher/vite.config.ts"],
-	"exclude": ["target", "**/target/**", "node_modules", "**/node_modules/**"]
+	"extends": "./apps/desktop-solid/tsconfig.json"
 }
