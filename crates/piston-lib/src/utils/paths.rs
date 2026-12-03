@@ -120,6 +120,10 @@ pub(crate) fn validate_pack_component(part: &str) -> Result<()> {
     Ok(())
 }
 
+/// A pack path must stay inside the instance without passing through a link. The instance folder
+/// itself is the launcher's choice and may be a link (instances moved to another drive). Below it,
+/// symlinks and junctions are refused. Other reparse points are ordinary files and folders (OneDrive,
+/// Windows deduplication), so they are allowed.
 pub(crate) fn check_pack_destination(root: &Path, target: &Path) -> Result<()> {
     let relative = target.strip_prefix(root)?;
     anyhow::ensure!(
@@ -127,25 +131,16 @@ pub(crate) fn check_pack_destination(root: &Path, target: &Path) -> Result<()> {
         "A pack destination must be inside the instance"
     );
     let mut current = root.to_path_buf();
-    for component in std::iter::once(None).chain(relative.components().map(Some)) {
-        if let Some(Component::Normal(part)) = component {
-            current.push(part);
-        } else if component.is_some() {
+    for component in relative.components() {
+        let Component::Normal(part) = component else {
             bail!("Invalid pack destination: {}", target.display());
-        }
+        };
+        current.push(part);
         match std::fs::symlink_metadata(&current) {
             Ok(metadata) => {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::fs::MetadataExt;
-                    if metadata.file_attributes() & 0x400 != 0 {
-                        bail!(
-                            "Pack destination crosses a reparse point: {}",
-                            current.display()
-                        );
-                    }
-                }
-                if (!metadata.is_dir() && !metadata.is_file())
+                // A symlink or junction reports neither a file nor a folder here.
+                if metadata.file_type().is_symlink()
+                    || (!metadata.is_dir() && !metadata.is_file())
                     || (current != target && !metadata.is_dir())
                 {
                     bail!("Unsafe pack destination: {}", current.display());
@@ -163,6 +158,48 @@ pub(crate) fn check_pack_destination(root: &Path, target: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_destination_allows_a_linked_instance_but_not_links_inside_it() {
+        let workspace = tempfile::tempdir().unwrap();
+        let real = workspace.path().join("real");
+        std::fs::create_dir_all(real.join("mods")).unwrap();
+        let linked = workspace.path().join("instance");
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        check_pack_destination(&linked, &linked.join("mods/a.jar")).unwrap();
+
+        let outside = workspace.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, real.join("config")).unwrap();
+        assert!(check_pack_destination(&linked, &linked.join("config/a.toml")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pack_destination_allows_a_linked_instance_but_not_links_inside_it() {
+        let workspace = tempfile::tempdir().unwrap();
+        let real = workspace.path().join("real");
+        std::fs::create_dir_all(real.join("mods")).unwrap();
+        let linked = workspace.path().join("instance");
+        let junction = |link: &Path, target: &Path| {
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success());
+        };
+        junction(&linked, &real);
+        check_pack_destination(&linked, &linked.join("mods/a.jar")).unwrap();
+
+        let outside = workspace.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        junction(&real.join("config"), &outside);
+        assert!(check_pack_destination(&linked, &linked.join("config/a.toml")).is_err());
+    }
 
     #[test]
     fn accepts_normal_nested_path() {
