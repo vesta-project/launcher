@@ -1,5 +1,5 @@
 use crate::utils::paths::{check_pack_destination, join_pack_destination};
-use crate::utils::zip::open_unprefixed_zip;
+use crate::utils::zip::{expanded_size, open_unprefixed_zip};
 use anyhow::{anyhow, Result};
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -24,15 +24,13 @@ pub fn open_modpack_archive(path: &Path) -> Result<ZipArchive<BufReader<File>>> 
         metadata.is_file() && metadata.len() <= MAX_ARCHIVE_BYTES,
         "Modpack archive exceeds the supported file size"
     );
-    let archive = open_unprefixed_zip(BufReader::new(file))?;
+    let mut archive = open_unprefixed_zip(BufReader::new(file))?;
     anyhow::ensure!(
         archive.len() <= MAX_ENTRIES,
         "Modpack archive contains too many entries"
     );
     anyhow::ensure!(
-        archive
-            .decompressed_size()
-            .is_some_and(|bytes| bytes <= MAX_EXPANDED_BYTES),
+        expanded_size(&mut archive)? <= MAX_EXPANDED_BYTES,
         "Modpack archive exceeds the expanded size limit"
     );
     Ok(archive)
@@ -595,6 +593,39 @@ mod tests {
     use std::io::Write;
     use tempfile::NamedTempFile;
     use zip::write::FileOptions;
+
+    #[test]
+    fn streamed_modpack_with_data_descriptors_opens() {
+        // Pack tools often stream their ZIPs, so sizes follow each entry in a data descriptor.
+        let index = serde_json::json!({
+            "formatVersion":1,"game":"minecraft","versionId":"1.0","name":"Streamed",
+            "dependencies":{"minecraft":"1.21.1","fabric-loader":"0.20.1"},"files":[]
+        })
+        .to_string();
+        let file = NamedTempFile::new().expect("create temp zip");
+        {
+            let writer = std::fs::File::create(file.path()).expect("open temp zip");
+            let mut zip = zip::ZipWriter::new_stream(writer);
+            for (name, content) in [
+                ("modrinth.index.json", index.as_str()),
+                ("overrides/a.txt", "a"),
+            ] {
+                zip.start_file::<&str, ()>(name, FileOptions::default())
+                    .expect("start zip file");
+                zip.write_all(content.as_bytes()).expect("write zip file");
+            }
+            zip.finish().expect("finish zip");
+        }
+        let archive = open_unprefixed_zip(std::fs::File::open(file.path()).unwrap()).unwrap();
+        assert_eq!(
+            archive.decompressed_size(),
+            None,
+            "fixture uses data descriptors"
+        );
+        let metadata = get_modpack_metadata(file.path()).expect("streamed pack opens");
+        assert_eq!(metadata.minecraft_version, "1.21.1");
+        assert_eq!(metadata.modloader_type, "fabric");
+    }
 
     #[test]
     fn modpack_manifest_is_rejected_before_reading_an_oversize_entry() {
