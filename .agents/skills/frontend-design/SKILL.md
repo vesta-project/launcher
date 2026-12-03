@@ -19,19 +19,14 @@ Before making non-trivial UI changes, inspect the relevant current implementatio
 
 Start with these files when applicable:
 
-- `design.md`
-- `PRODUCT.md`
-- `vesta-launcher/src/styles.css`
-- `vesta-launcher/src/themes/types.ts`
-- `vesta-launcher/src/themes/engine/`
-- `vesta-launcher/src/components/theming.tsx`
-- `vesta-launcher/src/assets/`
-- `vesta-launcher/tsconfig.json`
-- `vesta-launcher/ui/`
-- `vesta-launcher/src/components/page-root/`
-- `vesta-launcher/src/components/page-composition/`
-- `vesta-launcher/src/components/page-sidebar/`
-- `vesta-launcher/src/components/page-viewer/`
+- `apps/desktop-solid/AGENTS.md`
+- `docs/development/FRONTEND.md`
+- `docs/features/THEMING.md`
+- `apps/desktop-solid/src/styles/`
+- `apps/desktop-solid/src/app/`
+- `apps/desktop-solid/src/assets/`
+- `apps/desktop-solid/src/components/`
+- `apps/desktop-solid/ui/`
 - the closest existing page or component to the requested feature
 
 Current code takes priority over old screenshots, stale requirements, generic frontend conventions, or assumptions about how the launcher used to work.
@@ -335,7 +330,7 @@ Use subtle borders from the theme system. Do not add thick decorative borders.
 
 ## Buttons
 
-Use `vesta-launcher/ui/button` where possible.
+Use `apps/desktop-solid/ui/button` where possible.
 
 Use established sizes and variants.
 
@@ -468,7 +463,7 @@ This behavior is provided by `vite-plugin-solid-svg` in `vite.config.ts`, with t
 The current asset structure is:
 
 ```text
-vesta-launcher/src/assets/
+apps/desktop-solid/src/assets/
   branding/
   icons/
     actions/
@@ -832,13 +827,13 @@ Do this before deciding on cards, badges, layout decoration, or animation.
 
 ### Reuse components
 
-Use existing `vesta-launcher/ui/` primitives and `src/components/` composition patterns.
+Use existing `apps/desktop-solid/ui/` primitives and `src/components/` composition patterns.
 
 Extend existing components when the change belongs there.
 
 Do not duplicate shared behavior in page-local code.
 
-When the design needs an icon or visual asset, inspect `vesta-launcher/src/assets/` before adding text, inline SVG, a package icon, or a new asset. Reuse the existing categorized SVG library where possible.
+When the design needs an icon or visual asset, inspect `apps/desktop-solid/src/assets/` before adding text, inline SVG, a package icon, or a new asset. Reuse the existing categorized SVG library where possible.
 
 ### Use semantic tokens
 
