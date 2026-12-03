@@ -519,7 +519,9 @@ fn resolve_missing_zip_overrides(
         match read_zip_override_entry(new_zip_path, new_format, relative_path) {
             Ok(_) => continue,
             // Kept on disk below; say why, so a refused read never passes for a missing file.
-            Err(error) => log::info!("[modpack-engine] {relative_path} not read from the ZIP: {error:#}"),
+            Err(error) => {
+                log::info!("[modpack-engine] {relative_path} not read from the ZIP: {error:#}")
+            }
         }
 
         let preserved_path = path.to_string();
