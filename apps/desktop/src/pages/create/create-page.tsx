@@ -64,12 +64,11 @@ import { ImportDialog } from "./import-dialog";
 import "./create-page.css";
 import { serverCommand, serverSnapshot } from '../../features/servers/store';
 import { usingFixtures } from '../../features/servers/service';
-import type { PackSyncPreview, PackSyncDetails } from '../../features/servers/native-pack-sync';
+import type { PackSyncDetails } from '../../features/servers/native-pack-sync';
 import { errorMessage } from '../../features/servers/errors';
 import type { ServerCommandError } from '../../features/servers/native';
 import { syncApplyRequest } from '../../features/servers/modpack-area-model';
 import { invoke } from '@tauri-apps/api/core';
-import type { NativeInstance } from '../../features/instances/native-model';
 import { refreshNativeInstances } from '../../features/instances/native-service';
 
 const loaderNames: Record<string, string> = {
@@ -391,12 +390,13 @@ function InstanceInstallForm() {
     if ((!nativeInstances && !serverId) || !valid()) return;
     setBusy(true);
     setError("");
+    const instanceName = name().trim();
     try {
       if (serverId && !serverWithoutPack()) {
         if (!usingFixtures) {
           const details = serverReview();
           if (!details) return;
-          const instanceData = installationRecord({ name: name().trim(), icon: icon(), minecraft: selectedMinecraft(), loader: loader(), loaderVersion: selectedLoader(), memory: memory() }, pack());
+          const instanceData = installationRecord({ name: instanceName, icon: icon(), minecraft: selectedMinecraft(), loader: loader(), loaderVersion: selectedLoader(), memory: memory() }, pack());
           const id = await invoke<number>('server_pack_sync_install', { connectionId: serverId, revision: details.revision, sha256: details.artifactSha256, consent: serverConsent(), instanceData });
           setCreatedId(id);
           await refreshNativeInstances(true);
@@ -414,13 +414,8 @@ function InstanceInstallForm() {
         const apply = syncApplyRequest(review, serverConsent(), false);
         if (!apply) return;
         setServerReview(undefined);
-        const id = await serverCommand(api => api.packSyncApply({ ...apply, name: name().trim() }));
+        const id = await serverCommand(api => api.packSyncApply({ ...apply, name: instanceName }));
         setCreatedId(id);
-        if (!usingFixtures) {
-          const record = await invoke<NativeInstance>('get_instance', { instanceId: id });
-          await invoke('update_instance', { instanceData: { ...record, minMemory: memory()[0], maxMemory: memory()[1], iconPath: iconEdited ? icon() : record.iconPath } });
-          await refreshNativeInstances(true);
-        }
         if (route().page === "create") navigate(`/library/${id}`); return;
       }
       const selected = releases().find((item) => item.id === pack()?.modpackVersionId);

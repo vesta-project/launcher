@@ -5,6 +5,9 @@ import type { PackSourceMatch } from "./pack-metadata";
 import { invoke } from "@tauri-apps/api/core";
 import { newNativeInstance, type NativeInstance } from "../instances/native-model";
 import { refreshNativeInstances } from "../instances/native-service";
+import { queueInstallation, type InstallArchive, type InstallationHost } from "./install-flow";
+
+export { InstallationStartError } from "./install-flow";
 
 export interface PackInfo {
   name: string;
@@ -36,7 +39,7 @@ export interface PackRelease {
   /** Modrinth lists a pack's content as `embedded` dependencies; Browse shows the same list. */
   dependencies?: { dependency_type: string; file_name?: string | null }[];
 }
-export type PackSource = { kind: "file" | "url"; value: string; online?: OnlinePackSelection };
+export type PackSource = InstallArchive & { online?: OnlinePackSelection };
 export interface InstallDraft {
   name: string;
   icon: string;
@@ -93,42 +96,30 @@ export function installationRecord(draft: InstallDraft, pack?: PackInfo): Native
     modpackIconUrl: pack?.iconUrl || null,
   };
 }
-export class InstallationStartError extends Error {
-  constructor(
-    readonly instanceId: number,
-    reason: unknown,
-  ) {
-    super(String(reason));
-  }
+export async function queueExistingInstallation(instanceId: number): Promise<void> {
+  const instanceData = await invoke<NativeInstance>("get_instance", { instanceId });
+  await invoke("install_instance", { instanceData });
 }
-/** Original flow: create → read the persisted record → queue install → return to Library. */
+
+const installationHost: InstallationHost = {
+  createInstance: (instanceData) => invoke<number>("create_instance", { instanceData }),
+  queueInstance: queueExistingInstallation,
+  installArchive: (source, instanceData, metadata) =>
+    invoke<number>(
+      source.kind === "file" ? "install_modpack_from_zip" : "install_modpack_from_url",
+      {
+        ...(source.kind === "file" ? { zipPath: source.value } : { url: source.value }),
+        instanceData,
+        metadata,
+      },
+    ),
+  refreshInstances: () => refreshNativeInstances(true),
+};
+
 export async function startInstallation(
   draft: InstallDraft,
   source?: PackSource,
   pack?: PackInfo,
 ): Promise<number> {
-  const instanceData = installationRecord(draft, pack);
-  if (source) {
-    const id = await invoke<number>(
-      source.kind === "file" ? "install_modpack_from_zip" : "install_modpack_from_url",
-      {
-        ...(source.kind === "file" ? { zipPath: source.value } : { url: source.value }),
-        instanceData,
-        metadata: pack?.fullMetadata ?? null,
-      },
-    );
-    await refreshNativeInstances(true);
-    return id;
-  }
-  const id = await invoke<number>("create_instance", { instanceData });
-  try {
-    const fresh = await invoke<NativeInstance>("get_instance", { instanceId: id });
-    await invoke("install_instance", { instanceData: fresh });
-  } catch (reason) {
-    // Keep the created instance recoverable; retrying must not create a duplicate.
-    throw new InstallationStartError(id, reason);
-  } finally {
-    await refreshNativeInstances(true);
-  }
-  return id;
+  return queueInstallation(installationHost, installationRecord(draft, pack), source, pack?.fullMetadata);
 }

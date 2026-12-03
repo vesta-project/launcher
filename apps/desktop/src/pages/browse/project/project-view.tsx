@@ -17,7 +17,7 @@ import {
   type SourceId,
 } from '../../../features/browse/browse-model';
 import { loadPeerProjectId } from '../../../features/browse/browse-projects';
-import { modpackTargetName, sameState, serverTarget, target, targetName as installTargetName } from '../../../features/browse/browse-store';
+import { modpackTargetName, sameState, target, targetName as installTargetName } from '../../../features/browse/browse-store';
 import { formatNumber, t } from '../../../localization';
 import { InstallButton } from '../install-button';
 import { runInstall } from '../install-actions';

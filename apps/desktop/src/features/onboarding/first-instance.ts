@@ -1,14 +1,13 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { createSignal, untrack } from 'solid-js';
 import { loadProject, loadVersions, seedProjects } from '../browse/browse-projects';
 import { searchResources } from '../browse/browse-api';
 import { hasDownloadableArtifact, type ResourceProject } from '../browse/browse-model';
-import { startInstallation, readPack, InstallationStartError, type InstallDraft, type PackSource, type PackInfo } from '../installation/install-service';
+import { startInstallation, queueExistingInstallation, readPack, InstallationStartError, type InstallDraft, type PackSource, type PackInfo } from '../installation/install-service';
 import { findLauncher } from '../installation/launchers';
 import { defaultInstanceIcons } from '../instances/icon-catalog';
 import { loadMetadata, metadata } from '../instances/metadata';
 import { refreshNativeInstances } from '../instances/native-service';
-import type { NativeInstance } from '../instances/native-model';
 import { t } from '../../localization';
 import { detectedLaunchers, preloadLaunchers, importMany as queueImports, type ImportCandidate, type ImportResult } from '../launcher-import';
 import { fixturePacks } from './onboarding-fixtures';
@@ -72,8 +71,7 @@ export function createFirstInstance(actions: {
     if (!native) return;
     if (recovery) {
       if (recovery.key !== key) throw new Error(t('onboarding.install-recovery'));
-      const instanceData = await invoke<NativeInstance>('get_instance', { instanceId: recovery.id });
-      await invoke('install_instance', { instanceData });
+      await queueExistingInstallation(recovery.id);
       recovery = undefined;
       await refreshNativeInstances(true);
       return;

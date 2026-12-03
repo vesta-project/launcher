@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { sourcesForType, normalizeQuery, parseOperators, pluginLoaderIds, projectCompatibility } from '../src/features/browse/browse-model.ts';
+import { sourcesForType, parseOperators, pluginLoaderIds, projectCompatibility } from '../src/features/browse/browse-model.ts';
 describe('plugin browse contracts', () => {
   test('plugins belong to provider catalogs and have server loader filters', () => {
     expect(sourcesForType('plugin').map(s => s.id)).toEqual(['modrinth', 'curseforge']);
