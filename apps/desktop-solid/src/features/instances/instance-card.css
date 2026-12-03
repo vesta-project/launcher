@@ -88,7 +88,9 @@
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
-    transition: transform var(--vesta-duration-slow) var(--vesta-ease-out);
+    /* The art grows by its box, not a scale: a scaled layer is stretched as a picture while it
+       moves and looks blurred until it lands. Each frame of this is drawn at its real size. */
+    transition: inset var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   /*
@@ -142,7 +144,7 @@
     }
 
     :where(html:not([data-vesta-page-morph='close']) :is([data-vesta='instance-card']:hover, [data-vesta='library-card-slot']:hover > [data-vesta='instance-card']))::after {
-      transform: scale(1.03);
+      inset: -1.5%;
     }
   }
 
@@ -517,7 +519,7 @@
   }
 
   :where([data-vesta='instance-card'][data-drop-target='active'])::after {
-    transform: scale(1.06);
+    inset: -3%;
   }
 
   :where([data-vesta='instance-card'][data-drop-target='rejected']) {
@@ -555,6 +557,7 @@
   @media (prefers-reduced-motion: reduce) {
     :where([data-vesta='instance-card'], [data-vesta='instance-card-play'], [data-vesta='instance-card-retry']),
     :where([data-vesta='instance-card'])::after {
+      inset: 0;
       transform: none;
       transition: none;
     }
@@ -563,6 +566,7 @@
   html[data-vesta-reduced-motion]
     :where([data-vesta='instance-card'], [data-vesta='instance-card-play'], [data-vesta='instance-card-retry']),
   html[data-vesta-reduced-motion] :where([data-vesta='instance-card'])::after {
+    inset: 0;
     transform: none;
     transition: none;
   }

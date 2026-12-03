@@ -172,8 +172,8 @@
       transform: translateY(calc(var(--vesta-motion-lift) * -1));
     }
 
-    :where([data-vesta='library-folder']:not([data-arranging]):hover) :where([data-vesta='library-folder-preview']) {
-      transform: scale(1.03);
+    :where([data-vesta='library-folder']:not([data-arranging]):hover) {
+      --library-folder-grow: 1.5%;
     }
   }
 
@@ -201,13 +201,14 @@
   /* The grid is the tile's background and fills from the top left. */
   :where([data-vesta='library-folder-preview']) {
     position: absolute;
-    inset: 0;
+    inset: calc(-1 * var(--library-folder-grow, 0%));
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: var(--vesta-space-1);
     padding: var(--vesta-space-2);
-    transition: transform var(--vesta-duration-slow) var(--vesta-ease-out);
+    /* Grows by its box like a card's art, so the pictures stay sharp while it moves. */
+    transition: inset var(--vesta-duration-slow) var(--vesta-ease-out);
   }
 
   :where([data-vesta='library-folder-mini'], [data-vesta='library-folder-extra']) {
@@ -465,6 +466,10 @@
       transition: none;
       transform: none;
     }
+
+    :where([data-vesta='library-folder-preview']) {
+      inset: 0;
+    }
   }
 
   html[data-vesta-reduced-motion] :where([data-vesta='library-grid'][data-arranging] > [data-library-item]) > :where([data-vesta='library-card-slot'], [data-vesta='library-folder']),
@@ -479,6 +484,10 @@
   html[data-vesta-reduced-motion] :where([data-vesta='library-folder'], [data-vesta='library-folder-preview']) {
     transition: none;
     transform: none;
+  }
+
+  html[data-vesta-reduced-motion] :where([data-vesta='library-folder-preview']) {
+    inset: 0;
   }
 
   /* ---- First run: a heading, then one tile per way in, where cards will sit ---- */
