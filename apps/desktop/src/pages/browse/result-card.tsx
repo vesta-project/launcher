@@ -25,7 +25,6 @@ import {
   sameState,
   source,
   modpackTargetName,
-  serverTarget,
   setLoader,
   target,
   targetName,

@@ -381,8 +381,6 @@ const rankOf = (kind: string) => {
  * says so once instead of on each tile. The first chunk shows; "Show all" reveals the rest.
  */
 function PackContents(props: { version: ResourceVersion; projects: DependencyProjects }) {
-  const [query, setQuery] = createSignal('', { name: 'packContentsQuery' });
-  const [expanded, setExpanded] = createSignal(false, { name: 'packContentsExpanded' });
   const embedded = createMemo(
     () => (props.version.dependencies ?? []).filter((item) => item.dependency_type === 'embedded'),
     { name: 'packContentsEmbedded' },
