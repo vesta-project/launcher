@@ -65,9 +65,11 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   const open = resolveThemeTokens({ ...themePresets[0].values, rail: "transparent" });
   expect([open["--vesta-frame-sidebar"], open["--vesta-frame-titlebar"]]).toEqual(["0", "0"]);
   expect(open["--vesta-theme-background"]).toBe(byId.vesta["--vesta-theme-background"]);
-  // A solid frame has a hairline round its inner edge, and a sidebar painted like the pages one down its inner edge.
+  // A solid frame has a hairline round its inner edge, and a sidebar painted like the pages meets the
+  // titlebar in the clean seam's hairline.
   const likePages = resolveThemeTokens({ ...themePresets[0].values, rail: "content" });
-  expect(likePages["--vesta-color-rail-edge"]).toContain("var(--vesta-color-text)");
+  expect(likePages["--vesta-frame-seam"]).toContain("var(--vesta-color-text)");
+  expect(likePages["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
   expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
   // Where the background shows is the frame's job: behind the library unless solid. Vesta keeps its glow there.
   expect(byId.vesta["--vesta-theme-field-scale"]).toBe("34.5%");
@@ -80,7 +82,8 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   expect(turfLike["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-canvas)");
   expect(turfLike["--vesta-theme-field-scale"]).toBe("100%");
   expect(byId.vesta["--vesta-frame-edge"]).toContain("var(--vesta-color-text)");
-  expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content" })["--vesta-frame-edge"]).toBe("transparent");
+  // Library only as it shipped meets in a clean seam, so it has no rounded edge line.
+  expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content" })["--vesta-frame-edge"]).toBe("initial");
   // The one-build "titlebar" choice reads as see-through.
   expect(resolveThemeTokens({ ...themePresets[0].values, rail: "titlebar" })).toEqual(open);
   // Two strengths blend along a ramp or meet at a clean edge. The finish never reaches them.

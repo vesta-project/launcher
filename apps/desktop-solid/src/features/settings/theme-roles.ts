@@ -18,13 +18,17 @@ export interface FrameBars {
   sidebar?: number;
   titlebar?: number;
   joint?: Joint;
-  /** Background only in the library: the bars are opaque and only `joint` applies. */
+  /**
+   * Background only in the library: the bars are opaque, and `sidebar`/`titlebar` are on (100, the
+   * frame colour) or off (0, painted like the page). `joint` applies when both are on.
+   */
   library?: boolean;
 }
 
 /**
  * The frame choice as stored, in `shape.rail`, the `rail` tweak and the built-in `rail` setting:
- * strengths, or a name. "content" is Library only with a clean edge; `{ library: true, joint }` picks the edge. "solid" (100 and 100) and "transparent" (0, and
+ * strengths, or a name. "content" is Library only as it first shipped (sidebar like the page, titlebar
+ * on, clean edge); `{ library: true, sidebar, titlebar, joint }` chooses each. "solid" (100 and 100) and "transparent" (0, and
  * 0 for the titlebar unless the theme itself is see-through) are the older names.
  */
 export type Rail = 'transparent' | 'solid' | 'content' | FrameBars;
@@ -46,9 +50,11 @@ const joined = (look: FrameLook): FrameLook =>
 /** A stored choice over the theme's own frame. Anything else ("auto") keeps the theme's own. */
 export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook {
   // Library only keeps its own joint: the sidebar and titlebar are two colours, never one bar.
-  if (rail === 'content') return { ...own, sidebar: 100, titlebar: 100, joint: 'clean', library: true };
+  if (rail === 'content') return { ...own, sidebar: 0, titlebar: 100, joint: 'clean', library: true };
   if (rail && typeof rail === 'object' && (rail as FrameBars).library) {
-    return { ...own, sidebar: 100, titlebar: 100, joint: (rail as FrameBars).joint === 'blend' ? 'blend' : 'clean', library: true };
+    const bars = rail as FrameBars;
+    const on = (value: number | undefined) => (value === 0 ? 0 : 100);
+    return { ...own, sidebar: on(bars.sidebar), titlebar: on(bars.titlebar), joint: bars.joint === 'clean' ? 'clean' : 'blend', library: true };
   }
   if (rail === 'solid') return joined({ ...own, sidebar: 100, titlebar: 100, library: false });
   // "titlebar" was a separate choice for one build.
@@ -70,7 +76,10 @@ export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook
 
 /** A look written out in full, so a copy or an export keeps it whatever it is based on. */
 export function frameChoice(look: FrameLook): Rail {
-  if (look.library) return look.joint === 'blend' ? { library: true, joint: 'blend' } : 'content';
+  if (look.library) {
+    const { sidebar, titlebar, joint } = look;
+    return sidebar === 0 && titlebar === 100 && joint === 'clean' ? 'content' : { library: true, sidebar, titlebar, joint };
+  }
   const { sidebar, titlebar, joint } = look;
   return sidebar === 100 && titlebar === 100 && joint === 'blend' ? 'solid' : { sidebar, titlebar, joint };
 }
@@ -81,6 +90,11 @@ export function mergeRail(own: Rail | undefined, tweak: Rail): Rail {
     : own === 'transparent' && typeof tweak === 'object' ? { sidebar: 0, titlebar: 0, ...tweak } : tweak;
 }
 
+/** Library only's bars are opaque: on or off, never a strength. */
+export const frameStrengths = (look: FrameLook) => (look.library ? { sidebar: 100, titlebar: 100 } : look);
+/** Whether a bar shows in the frame colour (Library only can paint one like the page instead). */
+export const barShown = (look: FrameLook, bar: 'sidebar' | 'titlebar') => !look.library || look[bar] !== 0;
+
 /** The weaker bar, 0 to 1: how far the background shows behind the library and a window effect through the frame. */
 const weakest = (look: FrameLook) => Math.min(look.sidebar, look.titlebar) / 100;
 
@@ -90,11 +104,13 @@ const weakest = (look: FrameLook) => Math.min(look.sidebar, look.titlebar) / 100
  * hairline up its seam and no rounded joint.
  */
 export function frameTokens(look: FrameLook, edge: string): Record<string, string> {
-  const differ = look.sidebar !== look.titlebar;
-  const clean = look.joint === 'clean' && !look.library;
+  const { sidebar, titlebar } = frameStrengths(look);
+  const differ = sidebar !== titlebar;
+  // A bar painted like the page meets the other in a straight seam.
+  const clean = look.joint === 'clean' || !barShown(look, 'sidebar') || !barShown(look, 'titlebar');
   return {
-    '--vesta-frame-sidebar': String(look.sidebar),
-    '--vesta-frame-titlebar': String(look.titlebar),
+    '--vesta-frame-sidebar': String(sidebar),
+    '--vesta-frame-titlebar': String(titlebar),
     ...(differ && !clean ? { '--vesta-frame-ramp': '150px' } : {}),
     ...(clean ? { '--vesta-frame-seam': edge, '--vesta-rail-fillet': 'none' } : { '--vesta-frame-edge': edge }),
   };
@@ -360,31 +376,32 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const selected = color('selected', mix(paper, accent, 0.22));
   const accentInk = checked('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface), 4.5, paper, card, boardSurface);
   const onAccent = checked('on-accent', onColor(accent), 4.5, accent);
-  const titlebar = color('titlebar', frame);
-  const rail = color('rail', look.library ? boardPaint : titlebar);
+  const titlebar = color('titlebar', barShown(look, 'titlebar') ? frame : boardPaint);
+  const rail = color('rail', barShown(look, 'sidebar') ? titlebar === boardPaint ? frame : titlebar : boardPaint);
   // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
   const splitFrame = !surfaces.own && fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
-  const differ = look.sidebar !== look.titlebar;
+  const strengths = frameStrengths(look);
+  const differ = strengths.sidebar !== strengths.titlebar;
   if (splitFrame && differ) look.joint = 'clean';
   // Text is checked on its bar as it really shows: at its strength over whatever is behind it. A
   // blend runs from one strength to the other under the titlebar's text.
   const behind = stops.length ? stops : [gutter, frame];
   const over = (paint: string, strengths: number[]) => paint === 'transparent' ? [frame, ...stops]
     : strengths.map((strength) => strength * (look.library ? 1 : surfaces.frame ?? 1)).flatMap((strength) => strength === 100 ? [paint] : behind.map((under) => composite(paint, under, strength / 100)));
-  const blend = differ && look.joint === 'blend' ? [0, 0.25, 0.5, 0.75].map((at) => look.sidebar + (look.titlebar - look.sidebar) * at) : [];
-  const frameSurfaces = over(titlebar, [look.titlebar, ...blend]);
+  const blend = differ && look.joint === 'blend' ? [0, 0.25, 0.5, 0.75].map((at) => strengths.sidebar + (strengths.titlebar - strengths.sidebar) * at) : [];
+  const frameSurfaces = titlebar === boardPaint ? [boardSurface, ...boardOverStops] : over(titlebar, [strengths.titlebar, ...blend]);
   const frameInk = checked('frame-ink', clampContrast(ink, 4.5, ...frameSurfaces), 4.5, ...frameSurfaces);
-  const railSurfaces = rail === boardPaint ? [boardSurface, ...boardOverStops] : over(rail, [look.sidebar]);
+  const railSurfaces = rail === boardPaint ? [boardSurface, ...boardOverStops] : over(rail, [strengths.sidebar]);
   const railInk = checked('rail-ink', clampContrast(frameInk, 4.5, ...railSurfaces), 4.5, ...railSurfaces);
   const muted = checked('ink-muted', clampContrast(mix(ink, paper, 0.32), 4.5, ...textSurfaces), 4.5, ...textSurfaces);
   const pattern = overrides['frame-pattern'] ?? 'none';
   const artBackdrop = overrides['art-backdrop'] ?? (finish === 'flat' ? 'off' : 'on');
   const border = shape.border ?? 1;
   const [raisedEdge, sunkenEdge, surfaceEdge, selectedEdge] = bevelEdges(shape.bevel ?? 'soft', raised, line, border, lineStrong);
-  // A quiet hairline where the frame meets the page (frame.css), at each bar's strength. Library
-  // only has one up its sidebar instead, and equal bars painted apart have none.
+  // A quiet hairline where the frame meets the page (frame.css), at each bar's strength. Equal bars
+  // painted apart have none.
   const edge = `${fullHex(frameInk)}1f`;
-  const frameEdge = look.library || (splitFrame && !differ && look.joint !== 'clean') ? 'transparent' : edge;
+  const frameEdge = splitFrame && !differ && look.joint !== 'clean' && !look.library ? 'transparent' : edge;
   // Keep enough canvas tint for the frame text over a typical native material of this scheme.
   const frameText = [frameInk, ...(rail === boardPaint ? [] : [railInk])];
   const materials = scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4'];
@@ -420,7 +437,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     'accent-ink': accentInk, 'on-accent': onAccent, focus: color('focus', accentInk),
     overlay, tooltip, 'art-scrim': color('art-scrim', '#000000'),
     'frame-pattern': pattern, 'art-backdrop': artBackdrop, 'edge-raised': raisedEdge, 'edge-sunken': sunkenEdge,
-    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', look.library ? edge : 'transparent'),
+    titlebar, rail, 'rail-ink': railInk, 'rail-edge': color('rail-edge', 'transparent'),
     'board-edge': color('board-edge', line), 'selected-border': color('selected-border', line),
   } satisfies Record<typeof coreColorRoles[number] | 'frame-pattern' | 'art-backdrop' | 'edge-raised' | 'edge-sunken', string>;
   const badge = color('badge', accent);
@@ -475,9 +492,14 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-color-media-shade': roles['art-scrim'],
     '--vesta-board-edge-width': `${shape.boardEdgeWidth ?? 1}px`,
     '--vesta-frame-inset': `${shape.frameInset ?? 16}px`,
-    '--vesta-frame-gutter': 'transparent',
-    '--vesta-rail-fillet': splitFrame ? 'none' : '""',
-    '--vesta-board-gutter-corners': splitFrame && look.sidebar === 100 && look.titlebar === 100 ? '""' : 'none',
+    // Library only: the gutter is the plain canvas, so the background shows only behind the library.
+    '--vesta-frame-gutter': look.library ? 'var(--vesta-color-canvas)' : 'transparent',
+    ...(look.library ? {
+      '--vesta-board-gutter-fill': 'var(--vesta-color-canvas)',
+      ...(!splitFrame && look.joint === 'blend' ? { '--vesta-board-fillet-fill': 'var(--vesta-color-titlebar)' } : {}),
+    } : {}),
+    '--vesta-rail-fillet': splitFrame || look.joint === 'clean' ? 'none' : '""',
+    '--vesta-board-gutter-corners': splitFrame && strengths.sidebar === 100 && strengths.titlebar === 100 ? '""' : 'none',
     '--vesta-border-width': `${border}px`,
     ...(shape.focusWidth === undefined ? {} : { '--vesta-focus-width': `${shape.focusWidth}px` }),
     ...(extras.shadow ? { '--vesta-shadow-lg': `0 12px 32px ${extras.shadow}` } : {}),

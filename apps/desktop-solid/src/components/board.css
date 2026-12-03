@@ -27,6 +27,9 @@
         0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--frame-edge-top) var(--board-fillet) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 0 var(--board-fillet) / 1px 100% no-repeat,
+      /* An opaque gutter (Library only) would cover the junction fillet, so it paints the corner itself. */
+      radial-gradient(circle at 100% 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        0 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 
@@ -36,6 +39,8 @@
         100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--frame-edge-top) calc(-1 * var(--board-fillet)) 0 / 100% 1px no-repeat,
       linear-gradient(var(--board-frame-edge), var(--board-frame-edge)) 100% var(--board-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 0 100%, transparent calc(var(--board-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--board-fillet))
+        100% 0 / var(--board-fillet) var(--board-fillet) no-repeat,
       var(--vesta-frame-gutter, var(--vesta-color-frame));
   }
 

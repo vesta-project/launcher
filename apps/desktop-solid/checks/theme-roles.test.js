@@ -75,11 +75,12 @@ test('finish and rail settings resolve independently of the content edge', () =>
   expect(content.roles).toMatchObject({ rail: dark.paper, titlebar: '#123', board: dark.paper });
   expect(content.tokens['--vesta-rail-fillet']).toBe('none');
   expect(content.tokens['--vesta-board-gutter-corners']).toBe('""');
-  expect(content.tokens['--vesta-frame-edge']).toBe('transparent');
+  // Library only over a plain canvas gutter, background only behind the library.
+  expect(content.tokens['--vesta-frame-gutter']).toBe('var(--vesta-color-canvas)');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
   expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
-  // A sidebar painted like the pages draws the frame's quiet hairline down its inner edge.
-  expect(content.roles['rail-edge']).toMatch(/^#[0-9a-f]{6}1f$/);
+  // A sidebar painted like the pages meets the titlebar in the frame's clean seam, hairline and all.
+  expect(content.tokens['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
 });
 
 test('two strengths, and a blend or a clean edge where they differ', () => {
@@ -111,7 +112,7 @@ test('two strengths, and a blend or a clean edge where they differ', () => {
   expect(frameLook('transparent', own)).toMatchObject({ sidebar: 0, titlebar: 30 });
   expect(frameLook('transparent')).toMatchObject({ sidebar: 0, titlebar: 0 });
   expect(frameLook('titlebar', own)).toEqual(frameLook('transparent', own));
-  expect(frameLook('content', own)).toMatchObject({ sidebar: 100, titlebar: 100, library: true });
+  expect(frameLook('content', own)).toMatchObject({ sidebar: 0, titlebar: 100, library: true });
   expect(frameLook({ titlebar: 140, joint: 'round' }, own)).toEqual({ ...own, titlebar: 100 });
   // A written-out choice reads back as the same look.
   for (const look of [solidFrame, own, { ...own, joint: 'clean' }, frameLook('content', own)]) {
@@ -212,12 +213,15 @@ test('the author schema lists every overridable resolver role', async () => {
   expect(Object.keys(schema.$defs.roles.properties).sort()).toEqual([...colorRoles, 'frame-pattern', 'art-backdrop'].sort());
 });
 
-test('Library only keeps a choice of where its bars meet', () => {
-  // "content" stays the straight seam it always was.
-  expect(frameLook('content')).toMatchObject({ library: true, joint: 'clean', sidebar: 100, titlebar: 100 });
-  const blend = frameLook({ library: true, joint: 'blend' });
-  expect(blend).toMatchObject({ library: true, joint: 'blend', sidebar: 100, titlebar: 100 });
-  expect(frameChoice(blend)).toEqual({ library: true, joint: 'blend' });
+test('Library only switches each bar and keeps a choice of where they meet', () => {
+  // "content" stays the look it always was: sidebar like the page, titlebar on, a straight seam.
+  expect(frameLook('content')).toMatchObject({ library: true, joint: 'clean', sidebar: 0, titlebar: 100 });
+  const both = frameLook({ library: true, joint: 'blend' });
+  expect(both).toMatchObject({ library: true, joint: 'blend', sidebar: 100, titlebar: 100 });
+  expect(frameChoice(both)).toEqual({ library: true, sidebar: 100, titlebar: 100, joint: 'blend' });
+  // A bar is on or off, never a strength.
+  expect(frameLook({ library: true, titlebar: 40 }).titlebar).toBe(100);
+  expect(frameLook({ library: true, titlebar: 0 }).titlebar).toBe(0);
   expect(frameChoice(frameLook('content'))).toBe('content');
   // Strengths written over a Library only file leave it.
   expect(frameLook(mergeRail({ library: true, joint: 'blend' }, { sidebar: 40, titlebar: 40, library: false })).library).toBe(false);

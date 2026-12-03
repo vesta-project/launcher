@@ -205,6 +205,8 @@
         0 0 / var(--scene-fillet) var(--scene-fillet) no-repeat,
       var(--frame-edge-top, linear-gradient(transparent, transparent)) var(--scene-fillet) 0 / 100% 1px no-repeat,
       linear-gradient(var(--scene-edge), var(--scene-edge)) 0 var(--scene-fillet) / 1px 100% no-repeat,
+      radial-gradient(circle at 100% 100%, transparent calc(var(--scene-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--scene-fillet))
+        0 0 / var(--scene-fillet) var(--scene-fillet) no-repeat,
       var(--vesta-board-gutter-fill, transparent);
   }
 

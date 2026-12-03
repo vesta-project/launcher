@@ -8,19 +8,28 @@ const appearance = readFileSync(new URL('../src/pages/settings/sections/appearan
 test('the frame controls lead with Library only and end with where the bars meet', () => {
   expect(appearance).toContain("const frameKeys: ControlKey[] = ['library', 'rail', 'sidebar', 'titlebar', 'joint'];");
   // Where they meet stays offered in Library only; the strengths do not.
-  expect(appearance).toContain("case 'joint': return frame().library || (shownFrame() === 'custom' && applies('rail'));");
-  expect(appearance).toContain("setTweak('rail', joint === 'blend' ? { library: true, joint } : 'content')");
+  // Library only: the bars are switches, and where they meet needs both of them on.
+  expect(appearance).toContain("case 'sidebar': case 'titlebar': return frame().library || (shownFrame() === 'custom' && applies('rail'));");
+  expect(appearance).toContain("case 'joint': return frame().library ? frame().sidebar !== 0 && frame().titlebar !== 0");
+  expect(appearance).toContain("frame().library ? <BarSwitch name=\"sidebar\" />");
 });
 
 test('a Library only joint is a valid tweak and draws its own gutter', () => {
-  expect(cleanTweaks({ rail: { library: true, joint: 'blend' } }).rail).toEqual({ library: true, joint: 'blend' });
+  expect(cleanTweaks({ rail: { library: true, sidebar: 0, joint: 'blend' } }).rail).toEqual({ library: true, sidebar: 0, joint: 'blend' });
   expect(cleanTweaks({ rail: { library: 'yes' } }).rail).toBeUndefined();
+  // The frame as usual over a plain canvas gutter; Blend keeps the rounded corner, Clean a seam.
   const blend = resolveThemeTokens({ ...defaultTheme, rail: { library: true, joint: 'blend' } });
-  expect(blend['--vesta-board-gutter-fill']).toBe('var(--vesta-color-rail)');
-  expect(blend['--vesta-rail-fillet-lift']).toBe('1');
-  const clean = resolveThemeTokens({ ...defaultTheme, rail: 'content' });
-  expect(clean['--vesta-board-gutter-fill']).toBe('var(--vesta-color-titlebar)');
+  expect(blend['--vesta-frame-gutter']).toBe('var(--vesta-color-canvas)');
+  expect(blend['--vesta-board-fillet-fill']).toContain('var(--vesta-color-titlebar');
+  expect(blend['--vesta-frame-seam']).toBe('initial');
+  expect(blend['--vesta-color-rail']).toBe('initial');
+  const clean = resolveThemeTokens({ ...defaultTheme, rail: { library: true, joint: 'clean' } });
   expect(clean['--vesta-rail-fillet']).toBe('none');
+  expect(clean['--vesta-frame-seam']).not.toBe('initial');
+  // A bar switched off is painted like the page, and meets the other in a seam.
+  const off = resolveThemeTokens({ ...defaultTheme, rail: { library: true, sidebar: 0, joint: 'blend' } });
+  expect(off['--vesta-color-rail']).toBe('var(--vesta-color-panel)');
+  expect(off['--vesta-rail-fillet']).toBe('none');
 });
 
 test('What\'s New draws its frame with the shell\'s own rules', () => {

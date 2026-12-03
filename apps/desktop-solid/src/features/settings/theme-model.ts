@@ -1,7 +1,7 @@
 import { motionTokens, resolveMotion, type MotionTemplate } from './motion-model';
 import { clampContrast, fromOklch, fullHex, toOklch } from './theme-colors';
 import {
-  frameFieldShare, frameLook, frameTokens, resolveThemeRecipe, solidFrame, themeModes,
+  barShown, frameFieldShare, frameLook, frameTokens, resolveThemeRecipe, solidFrame, themeModes,
   type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe, type Weight,
 } from './theme-roles';
 
@@ -737,27 +737,28 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     // of a theme drawn inside another (What's New, Appearance) never inherits the live one's.
     ...Object.fromEntries([
       "--vesta-color-rail", "--vesta-color-rail-edge", "--vesta-theme-opaque-rail", "--vesta-rail-fillet",
+      "--vesta-color-titlebar", "--vesta-theme-opaque-titlebar", "--vesta-frame-gutter", "--vesta-board-fillet-fill",
       "--vesta-rail-fillet-lift", "--vesta-board-gutter-fill", "--vesta-board-gutter-corners",
       "--vesta-frame-seam", "--vesta-frame-edge", "--vesta-frame-ramp",
     ].map((key) => [key, "initial"])),
-    ...frameTokens(look, look.library ? "transparent" : frameEdge),
+    ...frameTokens(look, frameEdge),
     ...(look.library ? {
-      // One opaque colour for the titlebar and the ring round the page, so no frost over just the titlebar.
+      // The frame as usual, opaque, with the gutter round the page in the plain canvas colour: the
+      // background shows only behind the library. A bar switched off is painted like the page.
       "--vesta-frame-veil": "transparent",
-      "--vesta-color-rail": "var(--vesta-color-panel)",
-      "--vesta-theme-opaque-rail": "var(--vesta-theme-opaque-panel)",
-      "--vesta-board-gutter-corners": '""',
-      // Clean edge: the titlebar colour rings the page and meets the sidebar in a straight seam.
-      // Blend: the sidebar runs on round the page and the titlebar's corner rounds into it.
-      ...(look.joint === "blend" ? {
-        "--vesta-color-rail-edge": "transparent",
-        "--vesta-board-gutter-fill": "var(--vesta-color-rail)",
-        "--vesta-rail-fillet": '""',
-        "--vesta-rail-fillet-lift": "1",
-      } : {
-        "--vesta-color-rail-edge": frameEdge,
-        "--vesta-board-gutter-fill": "var(--vesta-color-titlebar)",
-        "--vesta-rail-fillet": "none",
+      "--vesta-frame-gutter": "var(--vesta-color-canvas)",
+      "--vesta-board-gutter-fill": "var(--vesta-color-canvas)",
+      // Blend: the frame's rounded corner over that gutter (board.css).
+      ...(barShown(look, "sidebar") && barShown(look, "titlebar") && look.joint === "blend"
+        ? { "--vesta-board-fillet-fill": "var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)))" }
+        : {}),
+      ...(barShown(look, "sidebar") ? {} : {
+        "--vesta-color-rail": "var(--vesta-color-panel)",
+        "--vesta-theme-opaque-rail": "var(--vesta-theme-opaque-panel)",
+      }),
+      ...(barShown(look, "titlebar") ? {} : {
+        "--vesta-color-titlebar": "var(--vesta-color-panel)",
+        "--vesta-theme-opaque-titlebar": "var(--vesta-theme-opaque-panel)",
       }),
     } : {}),
   };
@@ -854,7 +855,9 @@ export function resolveRecipe(recipe: ThemeRecipe, scheme: Scheme = themeModes(r
 
 /** The theme's own frame: what Reset returns to. */
 export function ownFrame(def: ThemeDefinition): FrameLook {
-  const { sidebar = 100, titlebar = 100, joint = "blend", library = false } = def.frame ?? {};
+  const { library = false } = def.frame ?? {};
+  // A Library only theme (Slate) paints its sidebar like the page unless it says otherwise.
+  const { sidebar = library ? 0 : 100, titlebar = 100, joint = "blend" } = def.frame ?? {};
   return { ...solidFrame, sidebar, titlebar, joint, library };
 }
 

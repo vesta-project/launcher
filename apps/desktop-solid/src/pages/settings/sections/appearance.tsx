@@ -25,7 +25,7 @@ import {
 import { backgroundOf, coloursOf, paintStop, paletteOf, withColour, withPalette, type Paint } from '../../../features/settings/theme-paint';
 import { lightColor, mixes, mixHues, paletteColors, type ThemePalette } from '../../../features/settings/theme-palette';
 import { applyBaseTweaks, applyTweaks, cleanTweaks, hasTweaks, offeredSettings, type ThemeTweaks } from '../../../features/settings/theme-tweaks';
-import { recipeFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
+import { frameChoice, recipeFrame, solidFrame, themeModes, type FrameBars, type FrameLook, type Joint, type Rail, type Scheme, type ThemeModes, type ThemeRecipe } from '../../../features/settings/theme-roles';
 import { recipeTokens, themeFromSettings } from '../../../features/settings/theme-runtime';
 import { supportedWindowEffects, systemReducedTransparency } from '../../../features/settings/window-effects';
 import { t } from '../../../localization';
@@ -706,13 +706,23 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   const setLibrary = (on: boolean) => {
     const { library, sidebar, titlebar, joint } = untrack(frame);
     if (on && !library) frameBeforeLibrary = { sidebar, titlebar, joint, library: false };
-    setTweak('rail', on ? 'content' : frameBeforeLibrary ?? 'solid');
+    // Turned on, the frame stays as it was shown, solid: both bars on, meeting the same way.
+    setTweak('rail', on ? frameChoice({ ...solidFrame, joint, library: true }) : frameBeforeLibrary ?? 'solid');
   };
-  /** Library only keeps its bars; only how they meet changes. */
+  /** Library only: each bar on (the frame colour) or off (painted like the page), and how they meet. */
+  const setLibraryFrame = (change: Partial<Pick<FrameLook, 'sidebar' | 'titlebar' | 'joint'>>) => {
+    const { sidebar, titlebar, joint } = { ...untrack(frame), ...change };
+    setTweak('rail', frameChoice({ ...solidFrame, sidebar, titlebar, joint, library: true }));
+  };
   const setJoint = (joint: Joint) => {
-    if (untrack(frame).library) setTweak('rail', joint === 'blend' ? { library: true, joint } : 'content');
+    if (untrack(frame).library) setLibraryFrame({ joint });
     else tuneFrame({ joint });
   };
+  const BarSwitch = (own: { name: 'sidebar' | 'titlebar' }) => (
+    <Knob label={label(own.name)}>
+      <Switch size="sm" aria-label={label(own.name)} disabled={tuneOff()} checked={frame()[own.name] !== 0} onChange={(on) => setLibraryFrame({ [own.name]: on ? 100 : 0 })} />
+    </Knob>
+  );
   const tuneOff = () => !inPlace() && !canPaint();
 
   const label = (key: ControlKey): string => t(((inPlace() && definition().labels?.[key as SettingKey]) || controlLabels[key]) as never);
@@ -792,8 +802,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         <Switch size="sm" aria-label={label('library')} disabled={tuneOff()} checked={frame().library} onChange={setLibrary} />
       </Knob>
     ),
-    sidebar: () => <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />,
-    titlebar: () => <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />,
+    sidebar: () => frame().library ? <BarSwitch name="sidebar" /> : <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />,
+    titlebar: () => frame().library ? <BarSwitch name="titlebar" /> : <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />,
     joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => setJoint(next as Joint)} />,
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
@@ -830,8 +840,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       case 'variant': return inPlace() && !!definition().variants;
       // A frame over one plain colour looks the same at any strength.
       case 'rail': return !frame().library && (current().source !== 'vscode' || frameShows());
-      case 'sidebar': case 'titlebar': return shownFrame() === 'custom' && applies('rail');
-      case 'joint': return frame().library || (shownFrame() === 'custom' && applies('rail'));
+      // Library only: the bars are switches, and where they meet needs both of them.
+      case 'sidebar': case 'titlebar': return frame().library || (shownFrame() === 'custom' && applies('rail'));
+      case 'joint': return frame().library ? frame().sidebar !== 0 && frame().titlebar !== 0 : shownFrame() === 'custom' && applies('rail');
       case 'library': return frame().library || frameHasBackground();
       case 'weight': return inPlace() || !!recipe();
       case 'translucency': return (inPlace() || !!recipe()) && finish() !== 'flat';
