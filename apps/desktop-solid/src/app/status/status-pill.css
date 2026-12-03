@@ -455,10 +455,20 @@
     :where([data-vesta="status-pill-play"]) {
       padding-inline: 4px;
     }
+
+    /* A ready pack keeps its first icon; the rest of the stack goes. */
+    :where([data-vesta="status-pill-face"][data-face="ready"])
+      :where([data-vesta="status-pill-stack"]) > :where([data-vesta="activity-icon"]:nth-child(n + 2), [data-vesta="status-pill-more"]) {
+      display: none;
+    }
   }
 
-  /* Hardly any room: just the ring. */
+  /* Hardly any room: just the ring, or the icon of what is ready (Play stays in the panel). */
   @container status-pill (max-width: 56px) {
+    :where([data-vesta="status-pill-play"]) {
+      display: none;
+    }
+
     :where([data-vesta="status-pill-percent"]) {
       display: none;
     }

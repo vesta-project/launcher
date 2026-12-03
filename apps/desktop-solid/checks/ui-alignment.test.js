@@ -164,3 +164,10 @@ test('a narrow window halves the frame gutter, and toasts follow it clear of the
   expect(narrow).toContain('var(--vesta-frame-inset, 16px), 32px) / 2');
   expect(narrow).toContain('max-inline-size: calc(100% - 52px - var(--toast-margin) * 2)');
 });
+
+test('a narrow ready pill drops its extra icons, then the Play button, instead of clipping them', () => {
+  const pill = read('src/app/status/status-pill.css');
+  const at = (width) => pill.slice(pill.indexOf(`@container status-pill (max-width: ${width}px)`));
+  expect(at(104)).toMatch(/data-face="ready"\]\)\s*:where\(\[data-vesta="status-pill-stack"\]\) > :where\(\[data-vesta="activity-icon"\]:nth-child\(n \+ 2\)/);
+  expect(rule(at(56), ':where([data-vesta="status-pill-play"])')).toContain('display: none');
+});
