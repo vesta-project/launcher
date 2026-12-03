@@ -4362,6 +4362,7 @@ export const messageIds = [
   "vesta-server.updates.failed",
   "vesta-server.updates.release-already-used",
   "vesta-server.updates.rolled-back",
+  "vesta-server.updates.recovery-required",
   "vesta-server.updates.pending-supervisors",
   "vesta-server.updates.channel",
   "vesta-server.updates.channel-help",

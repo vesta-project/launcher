@@ -4,7 +4,7 @@
 //! helpers do not form a validate-then-publish API for renderer source paths.
 
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Upper bound on numbered names tried for one file (`mod (2).jar`, ...).
@@ -59,7 +59,7 @@ pub(crate) fn validate_source(source: &Path) -> Result<(), SkipReason> {
         return Err(SkipReason::EmptyFile);
     }
     let file = File::open(source).map_err(|_| SkipReason::Unreadable)?;
-    zip::ZipArchive::new(file)
+    piston_lib::utils::zip::open_unprefixed_zip(BufReader::new(file))
         .map(|_| ())
         .map_err(|_| SkipReason::NotZipArchive)
 }

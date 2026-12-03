@@ -291,7 +291,7 @@ fn inspect_archive_contents(archive_path: &Path) -> Result<(ArchiveInspection, u
     let mut timing = ArchiveTiming::new("world-index-evidence");
     let file = ArchiveReader::open(archive_path)
         .map_err(|error| format!("Failed to open {}: {error}", archive_path.display()))?;
-    let mut archive = ZipArchive::new(file)
+    let mut archive = piston_lib::utils::zip::open_unprefixed_zip(file)
         .map_err(|error| format!("World download is not a valid ZIP archive: {error}"))?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
         return Err(format!(
@@ -478,7 +478,8 @@ where
     F: FnMut(u64, u64) -> Result<(), String>,
 {
     let file = File::open(archive_path).map_err(|error| error.to_string())?;
-    let mut archive = ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let mut archive =
+        piston_lib::utils::zip::open_unprefixed_zip(file).map_err(|error| error.to_string())?;
     let total: u64 = selected
         .iter()
         .map(|candidate| candidate.summary.size_bytes)

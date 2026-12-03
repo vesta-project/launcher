@@ -38,7 +38,7 @@ pub fn validate_active_session(app_handle: tauri::AppHandle) {
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         log::info!("[startup] Performing proactive session validation...");
 
-        let active_account = match crate::auth::get_active_account() {
+        let active_account = match crate::auth::load_active_account() {
             Ok(Some(account)) => Some(account),
             Ok(None) => repair_missing_active_account(app_handle.clone()),
             Err(error) => {

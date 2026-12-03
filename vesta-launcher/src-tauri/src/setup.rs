@@ -14,10 +14,14 @@ pub fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Get app data directory
     let app_data_dir = get_app_config_dir()?;
 
-    // Allow the asset protocol to access the app data directory
-    // This fixes 403 Forbidden errors when loading local images/screenshots
-    app.asset_protocol_scope()
-        .allow_directory(&app_data_dir, true)?;
+    let asset_scope = app.asset_protocol_scope();
+    for file in crate::utils::db_manager::CONFIG_ARTIFACTS
+        .iter()
+        .copied()
+        .chain(["app_config.db-journal", "vesta.db-journal"])
+    {
+        asset_scope.forbid_file(app_data_dir.join(file))?;
+    }
 
     // CRITICAL: Initialize Diesel connection pools FIRST before any other code runs
     // This ensures migrations are applied before any queries are executed

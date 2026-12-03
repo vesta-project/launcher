@@ -787,7 +787,7 @@ pub async fn install_instance(
     }
 
     // Check if we are in guest mode
-    let active_account = crate::auth::get_active_account().unwrap_or_default();
+    let active_account = crate::auth::load_active_account().unwrap_or_default();
 
     if let Some(acc) = active_account {
         if acc.account_type == ACCOUNT_TYPE_GUEST || acc.account_type == ACCOUNT_TYPE_DEMO {
@@ -904,7 +904,7 @@ pub fn list_instances() -> Result<Vec<Instance>, String> {
 
     // Guest/Demo Mode check: If active account is Guest or Demo, we hide real instances
     // to provide a clean slate without destroying user data.
-    if let Ok(Some(active_acc)) = crate::auth::get_active_account() {
+    if let Ok(Some(active_acc)) = crate::auth::load_active_account() {
         if active_acc.account_type == ACCOUNT_TYPE_GUEST
             || active_acc.account_type == ACCOUNT_TYPE_DEMO
         {

@@ -1,6 +1,8 @@
+use crate::utils::paths::{check_pack_destination, join_pack_destination};
+use crate::utils::zip::open_unprefixed_zip;
 use anyhow::{anyhow, Result};
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
@@ -8,24 +10,64 @@ use crate::game::modpack::types::{
     CurseForgeManifest, ModpackFormat, ModpackMetadata, ModpackMod, ModrinthIndex,
 };
 
+const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_EXPANDED_BYTES: u128 = 4 * 1024 * 1024 * 1024;
+const MAX_ENTRIES: usize = 32_768;
+const MAX_EXTRACTED_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_IN_MEMORY_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+
+pub fn open_modpack_archive(path: &Path) -> Result<ZipArchive<BufReader<File>>> {
+    let file = File::open(path)?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(
+        metadata.is_file() && metadata.len() <= MAX_ARCHIVE_BYTES,
+        "Modpack archive exceeds the supported file size"
+    );
+    let archive = open_unprefixed_zip(BufReader::new(file))?;
+    anyhow::ensure!(
+        archive.len() <= MAX_ENTRIES,
+        "Modpack archive contains too many entries"
+    );
+    anyhow::ensure!(
+        archive
+            .decompressed_size()
+            .is_some_and(|bytes| bytes <= MAX_EXPANDED_BYTES),
+        "Modpack archive exceeds the expanded size limit"
+    );
+    Ok(archive)
+}
+
+fn read_bounded_entry(file: zip::read::ZipFile<'_, impl Read>) -> Result<Vec<u8>> {
+    let size = file.size();
+    anyhow::ensure!(
+        size <= MAX_IN_MEMORY_ENTRY_BYTES,
+        "Modpack entry exceeds the in-memory size limit"
+    );
+    let mut content = Vec::new();
+    file.take(size + 1).read_to_end(&mut content)?;
+    anyhow::ensure!(
+        content.len() as u64 == size,
+        "Modpack entry size differs from the archive index"
+    );
+    Ok(content)
+}
+
 /// Detects the modpack format and returns its metadata from a ZIP file
 pub fn get_modpack_metadata<P: AsRef<Path>>(path: P) -> Result<ModpackMetadata> {
     let path_ref = path.as_ref();
     let started = std::time::Instant::now();
     log::info!("[get_modpack_metadata] Opening ZIP: {:?}", path_ref);
 
-    let file = File::open(path_ref)?;
-    let mut archive = ZipArchive::new(file)?;
+    let mut archive = open_modpack_archive(path_ref)?;
     log::info!(
         "[get_modpack_metadata] ZIP opened, contains {} files",
         archive.len()
     );
 
-    if let Ok(mut file) = archive.by_name("modrinth.index.json") {
+    if let Ok(file) = archive.by_name("modrinth.index.json") {
         log::info!("[get_modpack_metadata] Found root modrinth.index.json");
-        let mut content = String::new();
-        file.read_to_string(&mut content)?;
-        let index = serde_json::from_str::<ModrinthIndex>(&content)
+        let content = read_bounded_entry(file)?;
+        let index = serde_json::from_slice::<ModrinthIndex>(&content)
             .map_err(|e| anyhow!("Root modrinth.index.json is invalid: {}", e))?;
         let metadata = metadata_from_modrinth(index);
         log::info!(
@@ -35,11 +77,10 @@ pub fn get_modpack_metadata<P: AsRef<Path>>(path: P) -> Result<ModpackMetadata> 
         return Ok(metadata);
     }
 
-    if let Ok(mut file) = archive.by_name("manifest.json") {
+    if let Ok(file) = archive.by_name("manifest.json") {
         log::info!("[get_modpack_metadata] Found root manifest.json");
-        let mut content = String::new();
-        file.read_to_string(&mut content)?;
-        let manifest = serde_json::from_str::<CurseForgeManifest>(&content)
+        let content = read_bounded_entry(file)?;
+        let manifest = serde_json::from_slice::<CurseForgeManifest>(&content)
             .map_err(|e| anyhow!("Root manifest.json is invalid: {}", e))?;
         let metadata = metadata_from_curseforge(manifest);
         log::info!(
@@ -223,8 +264,7 @@ pub fn extract_overrides_with_config_policy<P: AsRef<Path>, D: AsRef<Path>>(
     root_prefix: Option<String>,
     force_overwrite_configs: bool,
 ) -> Result<(Vec<PathBuf>, Vec<String>)> {
-    let file = File::open(zip_path)?;
-    let mut archive = ZipArchive::new(file)?;
+    let mut archive = open_modpack_archive(zip_path.as_ref())?;
     let destination = destination.as_ref();
     let prefix = root_prefix.unwrap_or_default();
     let mut extracted_files = Vec::new();
@@ -251,16 +291,7 @@ pub fn extract_overrides_with_config_policy<P: AsRef<Path>, D: AsRef<Path>>(
             skipped_configs.extend(skipped);
         }
         ModpackFormat::CurseForge => {
-            let overrides_folder = if let Ok(mut manifest_file) =
-                archive.by_name(&format!("{}manifest.json", prefix))
-            {
-                let mut content = String::new();
-                manifest_file.read_to_string(&mut content)?;
-                let manifest: CurseForgeManifest = serde_json::from_str(&content)?;
-                manifest.overrides
-            } else {
-                "overrides".to_string()
-            };
+            let overrides_folder = read_curseforge_overrides_folder(&mut archive, &prefix)?;
 
             let (extracted, skipped) = extract_folder_to_root_with_config_policy(
                 &mut archive,
@@ -309,21 +340,21 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
     }
 
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
+        let file = archive.by_index(i)?;
         let name = file.name().to_owned();
 
         if name.starts_with(&folder_prefix) && name != folder_prefix {
             let relative_path_str = name.strip_prefix(&folder_prefix).unwrap();
             let relative_path_str = relative_path_str.replace('\\', "/");
-            if crate::utils::paths::validate_relative_path(&relative_path_str).is_err() {
-                log::warn!(
-                    "[extract_overrides] Skipping ZIP entry with unsafe path: {}",
-                    relative_path_str
-                );
-                continue;
-            }
-            let relative_path = PathBuf::from(&relative_path_str);
-            let target_path = destination.join(&relative_path);
+            let relative_path_str = if file.is_dir() {
+                relative_path_str
+                    .strip_suffix('/')
+                    .unwrap_or(&relative_path_str)
+            } else {
+                &relative_path_str
+            };
+            let target_path = join_pack_destination(destination, relative_path_str)?;
+            let relative_path = PathBuf::from(relative_path_str);
 
             if !file.is_dir()
                 && !force_overwrite_configs
@@ -341,11 +372,24 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
             if file.is_dir() {
                 std::fs::create_dir_all(&target_path)?;
             } else {
-                if let Some(parent) = target_path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let mut outfile = File::create(&target_path)?;
-                std::io::copy(&mut file, &mut outfile)?;
+                let parent = target_path
+                    .parent()
+                    .ok_or_else(|| anyhow!("Missing override parent"))?;
+                std::fs::create_dir_all(parent)?;
+                check_pack_destination(destination, &target_path)?;
+                let size = file.size();
+                anyhow::ensure!(
+                    size <= MAX_EXTRACTED_ENTRY_BYTES,
+                    "Modpack override exceeds the extraction size limit"
+                );
+                let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+                let copied = std::io::copy(&mut file.take(size + 1), temporary.as_file_mut())?;
+                anyhow::ensure!(
+                    copied == size,
+                    "Modpack override size differs from the archive index"
+                );
+                check_pack_destination(destination, &target_path)?;
+                temporary.persist(&target_path)?;
                 extracted.push(relative_path);
             }
         }
@@ -357,8 +401,7 @@ fn extract_folder_to_root_with_config_policy<R: Read + std::io::Seek>(
 /// List relative paths of override files inside a modpack ZIP without extracting.
 pub fn list_override_paths<P: AsRef<Path>>(zip_path: P) -> Result<Vec<String>> {
     let metadata = get_modpack_metadata(&zip_path)?;
-    let file = File::open(zip_path.as_ref())?;
-    let mut archive = ZipArchive::new(file)?;
+    let mut archive = open_modpack_archive(zip_path.as_ref())?;
     let prefix = detect_modpack_root_prefix(&mut archive)?;
 
     let mut paths = Vec::new();
@@ -393,31 +436,43 @@ pub fn read_zip_override_entry<P: AsRef<Path>>(
     format: ModpackFormat,
     relative_path: &str,
 ) -> Result<Vec<u8>> {
-    crate::utils::paths::validate_relative_path(relative_path)?;
-    let file = File::open(zip_path.as_ref())?;
-    let mut archive = ZipArchive::new(file)?;
+    let mut archive = open_modpack_archive(zip_path.as_ref())?;
     let prefix = detect_modpack_root_prefix(&mut archive)?;
-    let normalized = relative_path.replace('\\', "/");
+    let folders = override_folders(&mut archive, format, &prefix)?;
+    read_override(&mut archive, &folders, relative_path, read_bounded_entry)
+}
 
-    let candidate_folders = match format {
+fn override_folders<R: Read + std::io::Seek>(
+    archive: &mut ZipArchive<R>,
+    format: ModpackFormat,
+    prefix: &str,
+) -> Result<Vec<String>> {
+    Ok(match format {
         ModpackFormat::Modrinth => vec![
-            format!("{}overrides/{}", prefix, normalized),
-            format!("{}client-overrides/{}", prefix, normalized),
+            format!("{prefix}overrides"),
+            format!("{prefix}client-overrides"),
         ],
         ModpackFormat::CurseForge => {
-            let overrides_folder = read_curseforge_overrides_folder(&mut archive, &prefix)?;
-            vec![format!("{}{}/{}", prefix, overrides_folder, normalized)]
+            let folder = read_curseforge_overrides_folder(archive, prefix)?;
+            vec![format!("{prefix}{folder}")]
         }
-    };
+    })
+}
 
-    for entry_name in candidate_folders {
-        if let Ok(mut file) = archive.by_name(&entry_name) {
+fn read_override<R: Read + std::io::Seek, T>(
+    archive: &mut ZipArchive<R>,
+    folders: &[String],
+    relative_path: &str,
+    mut read: impl FnMut(zip::read::ZipFile<'_, R>) -> Result<T>,
+) -> Result<T> {
+    crate::utils::paths::validate_relative_path(relative_path)?;
+    let normalized = relative_path.replace('\\', "/");
+    for folder in folders {
+        if let Ok(file) = archive.by_name(&format!("{folder}/{normalized}")) {
             if file.is_dir() {
                 continue;
             }
-            let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
-            return Ok(buf);
+            return read(file);
         }
     }
 
@@ -445,11 +500,30 @@ pub fn hash_override_paths_from_zip<P: AsRef<Path>>(
 ) -> Result<std::collections::HashMap<String, String>> {
     use sha1::{Digest, Sha1};
 
+    if paths.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let mut archive = open_modpack_archive(zip_path.as_ref())?;
+    let prefix = detect_modpack_root_prefix(&mut archive)?;
+    let folders = override_folders(&mut archive, format, &prefix)?;
     let mut hashes = std::collections::HashMap::new();
     for path in paths {
-        let data = read_zip_override_entry(&zip_path, format, path)?;
-        let digest = Sha1::digest(&data);
-        hashes.insert(path.to_lowercase(), format!("{:x}", digest));
+        let hash = read_override(&mut archive, &folders, path, |file| {
+            let size = file.size();
+            anyhow::ensure!(
+                size <= MAX_EXTRACTED_ENTRY_BYTES,
+                "Modpack override exceeds the extraction size limit"
+            );
+            let mut reader = file.take(size + 1);
+            let mut hasher = Sha1::new();
+            std::io::copy(&mut reader, &mut hasher)?;
+            anyhow::ensure!(
+                reader.limit() == 1,
+                "Modpack override size differs from the archive index"
+            );
+            Ok(format!("{:x}", hasher.finalize()))
+        })?;
+        hashes.insert(path.to_lowercase(), hash);
     }
     Ok(hashes)
 }
@@ -477,10 +551,9 @@ fn read_curseforge_overrides_folder<R: Read + std::io::Seek>(
     prefix: &str,
 ) -> Result<String> {
     let manifest_name = format!("{}manifest.json", prefix);
-    if let Ok(mut file) = archive.by_name(&manifest_name) {
-        let mut content = String::new();
-        file.read_to_string(&mut content)?;
-        let manifest: CurseForgeManifest = serde_json::from_str(&content)?;
+    if let Ok(file) = archive.by_name(&manifest_name) {
+        let content = read_bounded_entry(file)?;
+        let manifest: CurseForgeManifest = serde_json::from_slice(&content)?;
         return Ok(manifest.overrides);
     }
     Ok("overrides".to_string())
@@ -520,6 +593,14 @@ mod tests {
     use std::io::Write;
     use tempfile::NamedTempFile;
     use zip::write::FileOptions;
+
+    #[test]
+    fn modpack_manifest_is_rejected_before_reading_an_oversize_entry() {
+        let oversized = " ".repeat(MAX_IN_MEMORY_ENTRY_BYTES as usize + 1);
+        let zip = write_zip(&[("modrinth.index.json", &oversized)]);
+        let error = get_modpack_metadata(zip.path()).unwrap_err();
+        assert!(error.to_string().contains("in-memory size limit"));
+    }
 
     #[test]
     fn lifecycle_client_side_and_override_selection_are_exact() {

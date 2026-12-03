@@ -182,14 +182,14 @@ impl ModpackResolver for PistonModpackResolver {
         &self,
         project_id: &str,
         version_id: &str,
+        url: &str,
     ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedModrinth>> {
-        let handle = self.app_handle.clone();
         let project_id = project_id.to_string();
         let version_id = version_id.to_string();
+        let url = url.to_string();
         Box::pin(async move {
-            let rm = handle.state::<ResourceManager>();
-            let version = rm
-                .get_version(SourcePlatform::Modrinth, &project_id, &version_id)
+            crate::resources::sources::modrinth::ModrinthSource::new()
+                .resolve_modpack_artifact(&version_id, &url)
                 .await
                 .map_err(|e| {
                     anyhow::anyhow!(
@@ -198,15 +198,7 @@ impl ModpackResolver for PistonModpackResolver {
                         version_id,
                         e
                     )
-                })?;
-            Ok(ModpackResolvedModrinth {
-                url: version.download_url,
-                sha1: if version.hash.is_empty() {
-                    None
-                } else {
-                    Some(version.hash)
-                },
-            })
+                })
         })
     }
 }

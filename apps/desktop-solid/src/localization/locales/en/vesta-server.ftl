@@ -353,6 +353,7 @@ vesta-server-updates-completed = Updated to v{ $version }.
 vesta-server-updates-failed = The update couldn’t finish. ({ $reason })
 vesta-server-updates-release-already-used = This release has already been installed on this Host. Check for a newer release.
 vesta-server-updates-rolled-back = Update to v{ $failed } failed. Vesta returned to v{ $active }.
+vesta-server-updates-recovery-required = An update needs recovery on the Host before another update can start.
 vesta-server-updates-pending-supervisors =
     { $count ->
         [one] One server’s supervisor will update at its next restart.

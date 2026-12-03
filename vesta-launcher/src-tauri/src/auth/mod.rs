@@ -22,7 +22,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
 use tokio::task;
 
-use crate::models::account::{Account, NewAccount};
+use crate::models::account::{Account, AccountDisplay, NewAccount};
 use crate::schema::account::dsl::*; // Bring table and column names into scope for queries
 use crate::utils::config::{
     canonical_theme_data_for_theme_id, get_app_config, theme_data_for_account, update_app_config,
@@ -765,16 +765,14 @@ async fn process_login_completion(
     Ok((normalized_uuid, profile.name))
 }
 
-/// Get all accounts from database
+/// Get display fields for all accounts.
 #[tauri::command]
-pub fn get_accounts() -> Result<Vec<Account>, String> {
+pub fn get_accounts() -> Result<Vec<AccountDisplay>, String> {
     let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
-
-    let accounts = account
-        .load::<Account>(&mut conn)
-        .map_err(|e| e.to_string())?;
-
-    Ok(accounts)
+    account
+        .select(AccountDisplay::as_select())
+        .load(&mut conn)
+        .map_err(|e| e.to_string())
 }
 
 /// Display data only: used by startup snapshots and the rewrite request cache.
@@ -796,27 +794,41 @@ pub(crate) fn load_account_summaries() -> Result<Vec<crate::models::account::Acc
         .map_err(|e| e.to_string())
 }
 
-/// Get active account (first active one found)
+/// Get display fields for the current account.
 #[tauri::command]
-pub fn get_active_account() -> Result<Option<Account>, String> {
-    let config = get_app_config().map_err(|e| e.to_string())?;
+pub fn get_active_account() -> Result<Option<AccountDisplay>, String> {
+    let Some(target_uuid) = configured_account_uuid()? else {
+        return Ok(None);
+    };
+    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
+    account
+        .filter(uuid.eq(target_uuid))
+        .select(AccountDisplay::as_select())
+        .first(&mut conn)
+        .optional()
+        .map_err(|e| e.to_string())
+}
 
-    if let Some(target_uuid) = config.active_account_uuid {
-        let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
+pub(crate) fn load_active_account() -> Result<Option<Account>, String> {
+    let Some(target_uuid) = configured_account_uuid()? else {
+        return Ok(None);
+    };
+    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
+    account
+        .filter(uuid.eq(target_uuid))
+        .first(&mut conn)
+        .optional()
+        .map_err(|e| e.to_string())
+}
 
-        // Normalize UUID
-        let target_uuid = target_uuid.replace("-", "");
-
-        let acct = account
-            .filter(uuid.eq(target_uuid))
-            .first::<crate::models::account::Account>(&mut conn)
-            .optional()
-            .map_err(|e| e.to_string())?;
-
-        Ok(acct)
-    } else {
-        Ok(None)
-    }
+fn configured_account_uuid() -> Result<Option<String>, String> {
+    get_app_config()
+        .map(|config| {
+            config
+                .active_account_uuid
+                .map(|active_uuid| active_uuid.replace('-', ""))
+        })
+        .map_err(|error| error.to_string())
 }
 
 fn mark_account_expired(app_handle: &AppHandle, target_uuid: &str) {
@@ -1310,6 +1322,10 @@ pub async fn get_player_head_path(
 ) -> Result<String, String> {
     // Normalize UUID (remove dashes)
     let normalized_uuid = player_uuid.replace("-", "");
+    if normalized_uuid.len() != 32 || !normalized_uuid.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("Invalid player UUID".into());
+    }
 
     // Look for account texture URL from local DB first to avoid a profile API call.
     let known_url = {
@@ -1358,7 +1374,7 @@ pub async fn get_player_head_path(
 /// Pre-download all account head images on startup
 #[tauri::command]
 pub async fn preload_account_heads(app: AppHandle) -> Result<(), String> {
-    let accounts = get_accounts()?;
+    let accounts = load_account_summaries()?;
 
     let futures = accounts.into_iter().map(|acct| {
         let app = app.clone();

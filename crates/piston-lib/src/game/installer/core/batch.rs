@@ -1,10 +1,10 @@
-use crate::game::installer::core::downloader::download_to_path;
+use crate::game::installer::core::downloader::{download_to_destination, ExpectedHash};
 use crate::game::installer::try_restore_artifact;
 use crate::game::installer::types::ProgressReporter;
 use anyhow::Result;
 use futures::stream::{self, StreamExt, TryStreamExt};
 use reqwest::Client;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -78,12 +78,14 @@ pub struct BatchArtifact {
     pub urls: Vec<String>,
     pub path: PathBuf,
     pub sha1: Option<String>,
+    pub sha512: Option<String>,
     pub label: String,
 }
 
 pub struct BatchDownloader {
     client: Client,
     concurrency: usize,
+    instance_root: Option<PathBuf>,
 }
 
 struct BatchFileProgressReporter {
@@ -129,6 +131,14 @@ impl BatchDownloader {
         Self {
             client,
             concurrency,
+            instance_root: None,
+        }
+    }
+
+    pub(crate) fn for_modpack(client: Client, concurrency: usize, instance_root: &Path) -> Self {
+        Self {
+            instance_root: Some(instance_root.to_path_buf()),
+            ..Self::new(client, concurrency)
         }
     }
 
@@ -142,7 +152,15 @@ impl BatchDownloader {
         // Deduplicate artifacts by path to avoid concurrent writes to the same file
         let mut unique_artifacts = Vec::new();
         let mut seen_paths = std::collections::HashSet::new();
+        let mut seen_pack_paths = std::collections::HashSet::new();
         for artifact in artifacts {
+            if self.instance_root.is_some() {
+                anyhow::ensure!(
+                    seen_pack_paths.insert(artifact.path.to_string_lossy().to_lowercase()),
+                    "Duplicate modpack destination: {}",
+                    artifact.path.display()
+                );
+            }
             if seen_paths.insert(artifact.path.clone()) {
                 unique_artifacts.push(artifact);
             }
@@ -177,7 +195,10 @@ impl BatchDownloader {
 
                 // Try to restore from cache if label is provided
                 let mut restored = false;
-                if !artifact.label.is_empty() {
+                if self.instance_root.is_none()
+                    && artifact.sha512.is_none()
+                    && !artifact.label.is_empty()
+                {
                     match try_restore_artifact(&artifact.label, &artifact.path).await {
                         Ok(true) => {
                             log::debug!("Restored artifact from cache: {}", artifact.label);
@@ -207,12 +228,16 @@ impl BatchDownloader {
                             parent: reporter.clone(),
                         };
 
-                        match download_to_path(
+                        match download_to_destination(
                             &client,
                             url,
                             &artifact.path,
-                            artifact.sha1.as_deref(),
+                            ExpectedHash::from_checksums(
+                                artifact.sha1.as_deref(),
+                                artifact.sha512.as_deref(),
+                            ),
                             &file_reporter,
+                            self.instance_root.as_deref(),
                         )
                         .await
                         {

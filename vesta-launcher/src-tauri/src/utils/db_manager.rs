@@ -19,7 +19,7 @@ fn app_config_folder_name() -> &'static str {
     }
 }
 
-const CONFIG_ARTIFACTS: &[&str] = &[
+pub(crate) const CONFIG_ARTIFACTS: &[&str] = &[
     "app_config.db",
     "app_config.db-wal",
     "app_config.db-shm",

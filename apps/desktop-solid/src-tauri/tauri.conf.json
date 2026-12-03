@@ -26,9 +26,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPLOCALDATA/**",
-          "$APPCACHE/**",
-          "$APPDATA/.VestaLauncher/**"
+          "$APPCACHE/player_heads/*.png"
         ]
       }
     }
@@ -50,13 +48,13 @@
     "os": {}
   },
   "bundle": {
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "../../../vesta-launcher/src-tauri/binaries/vesta-sandbox-exec"
     ],
     "windows": {
       "wix": {
-        "version": "0.1.0.31"
+        "version": "0.2.1"
       }
     },
     "macOS": {

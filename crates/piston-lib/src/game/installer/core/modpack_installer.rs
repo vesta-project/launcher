@@ -10,6 +10,7 @@ use crate::game::modpack::parser::{
     extract_overrides_with_config_policy, get_modpack_metadata, hash_override_paths_from_zip,
 };
 use crate::game::modpack::types::ModpackMod;
+use crate::utils::paths::{join_pack_destination, validate_pack_component};
 use anyhow::{Context, Result};
 use futures::stream::{self, StreamExt};
 use std::path::Path;
@@ -26,6 +27,7 @@ pub struct ModpackResolvedCF {
 pub struct ModpackResolvedModrinth {
     pub url: String,
     pub sha1: Option<String>,
+    pub sha512: Option<String>,
 }
 
 pub trait ModpackResolver: Send + Sync {
@@ -37,11 +39,12 @@ pub trait ModpackResolver: Send + Sync {
         hash: Option<String>,
     ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedCF>>;
 
-    /// Resolve a Modrinth mod version to a download URL and sha1.
+    /// Resolve checksums for the given Modrinth file, or the primary file when its URL is absent.
     fn resolve_modrinth(
         &self,
         _project_id: &str,
         _version_id: &str,
+        _url: &str,
     ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedModrinth>> {
         Box::pin(async { Err(anyhow::anyhow!("Modrinth resolver not configured")) })
     }
@@ -98,6 +101,24 @@ impl ModpackInstaller {
                 .context("metadata parse worker panicked")?
                 .context("Failed to parse modpack metadata from ZIP")?
         };
+
+        for entry in &metadata.mods {
+            if let ModpackMod::Modrinth {
+                path, urls, hashes, ..
+            } = entry
+            {
+                join_pack_destination(game_dir, path)?;
+                anyhow::ensure!(
+                    !urls.is_empty() || !hashes.contains_key("sha512"),
+                    "No download URL for checksummed modpack file: {path}"
+                );
+            }
+        }
+        for version in std::iter::once(metadata.minecraft_version.as_str())
+            .chain(metadata.modloader_version.as_deref())
+        {
+            validate_pack_component(version).context("Invalid modpack version identifier")?;
+        }
 
         log::info!(
             "Installing modpack: {} v{}",
@@ -178,9 +199,10 @@ impl ModpackInstaller {
         if !metadata.mods.is_empty() {
             reporter.set_stage("downloading_resources");
             reporter.start_step("Downloading resources", Some(metadata.mods.len() as u32));
-            let downloader = BatchDownloader::new(
+            let downloader = BatchDownloader::for_modpack(
                 crate::client::shared_client().clone(),
                 crate::game::installer::core::batch::MODPACK_DOWNLOAD_CONCURRENCY,
+                game_dir,
             );
 
             let mut artifacts = Vec::new();
@@ -195,7 +217,7 @@ impl ModpackInstaller {
                     } => {
                         if !urls.is_empty() {
                             let sha1 = hashes.get("sha1").cloned();
-                            let target_path = game_dir.join(path.replace("\\", "/"));
+                            let target_path = join_pack_destination(game_dir, path)?;
                             artifacts.push(BatchArtifact {
                                 name: target_path
                                     .file_name()
@@ -206,6 +228,7 @@ impl ModpackInstaller {
                                 urls: urls.clone(),
                                 path: target_path,
                                 sha1,
+                                sha512: hashes.get("sha512").cloned(),
                             });
                         }
                     }
@@ -238,8 +261,10 @@ impl ModpackInstaller {
                     for (project_id, file_id, result) in resolved {
                         match result {
                             Ok(resolved) => {
-                                let target_path =
-                                    game_dir.join(&resolved.subfolder).join(&resolved.filename);
+                                let target_path = join_pack_destination(
+                                    game_dir,
+                                    &format!("{}/{}", resolved.subfolder, resolved.filename),
+                                )?;
                                 let pid_str = project_id
                                     .map(|id| id.to_string())
                                     .unwrap_or_else(|| "unknown".to_string());
@@ -253,6 +278,7 @@ impl ModpackInstaller {
                                     urls: vec![resolved.url],
                                     path: target_path,
                                     sha1: resolved.sha1,
+                                    sha512: None,
                                 });
                             }
                             Err(e) => {
@@ -447,6 +473,9 @@ impl ModpackInstaller {
     ) -> Result<ModpackManifest> {
         let mut manifest = ModpackManifest::load(game_dir)
             .context("Failed to load modpack manifest for repair")?;
+        for entry in &manifest.mods {
+            join_pack_destination(game_dir, &entry.path)?;
+        }
 
         let zip_path = manifest.source_zip_path.clone().ok_or_else(|| {
             anyhow::anyhow!("Cannot repair modpack: original ZIP path not available in manifest")
@@ -459,9 +488,38 @@ impl ModpackInstaller {
             ));
         }
 
-        // Disk hashes first; then per-platform API only for Modrinth/CurseForge entries.
+        if manifest.source == crate::game::modpack::types::ModpackFormat::Modrinth
+            && manifest.mods.iter().any(|entry| entry.sha512.is_none())
+        {
+            let source = zip_path.clone();
+            let metadata = task::spawn_blocking(move || get_modpack_metadata(source))
+                .await
+                .context("metadata parse worker panicked")?
+                .context("Reading checksums from the original modpack")?;
+            let hashes = metadata
+                .mods
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    ModpackMod::Modrinth { path, hashes, .. } => {
+                        Some((path.replace('\\', "/"), hashes))
+                    }
+                    ModpackMod::CurseForge { .. } => None,
+                })
+                .collect::<std::collections::HashMap<_, _>>();
+            for entry in &mut manifest.mods {
+                if entry.sha512.is_none() {
+                    entry.sha512 = hashes
+                        .get(&entry.path.replace('\\', "/"))
+                        .and_then(|hashes| hashes.get("sha512").cloned());
+                }
+            }
+        }
+
         manifest.prepare_for_repair(game_dir);
         enrich_platform_mod_hashes(&mut manifest, resolver.as_deref()).await;
+        for entry in &manifest.mods {
+            join_pack_destination(game_dir, &entry.path)?;
+        }
 
         let diff = manifest.diff(game_dir);
         if diff.resources_to_fix.is_empty() && diff.overrides_to_fix.is_empty() {
@@ -504,13 +562,22 @@ impl ModpackInstaller {
                 Some(diff.resources_to_fix.len() as u32),
             );
 
-            let downloader = BatchDownloader::new(crate::client::shared_client().clone(), 8);
+            let downloader = BatchDownloader::for_modpack(
+                crate::client::shared_client().clone(),
+                crate::game::installer::core::batch::MODPACK_DOWNLOAD_CONCURRENCY,
+                game_dir,
+            );
             let mut artifacts = Vec::new();
             let mut curseforge_jobs: Vec<(Option<u32>, u32, Option<String>)> = Vec::new();
 
             for m in &diff.resources_to_fix {
                 match &m.source {
                     crate::game::modpack::manifest::ModSource::Modrinth { url, .. } => {
+                        anyhow::ensure!(
+                            !url.is_empty() || m.sha512.is_none(),
+                            "No download URL for checksummed modpack file: {}",
+                            m.path
+                        );
                         if !url.is_empty() {
                             let Ok(target_path) =
                                 crate::game::modpack::manifest::mod_repair_target_path(
@@ -529,6 +596,7 @@ impl ModpackInstaller {
                                 urls: vec![url.clone()],
                                 path: target_path,
                                 sha1: m.sha1.clone(),
+                                sha512: m.sha512.clone(),
                             });
                         }
                     }
@@ -602,6 +670,7 @@ impl ModpackInstaller {
                                     urls: vec![resolved_cf.url],
                                     path: target_path,
                                     sha1: resolved_cf.sha1,
+                                    sha512: None,
                                 });
                             }
                             Err(e) => {
@@ -694,6 +763,40 @@ impl ModpackInstaller {
     }
 }
 
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+    use crate::game::installer::types::SilentProgressReporter;
+    use crate::game::modpack::parser::metadata_from_manifest;
+
+    #[tokio::test]
+    async fn modrinth_pack_rejects_parent_destination_before_installing() {
+        let workspace = tempfile::tempdir().unwrap();
+        let game_dir = workspace.path().join("instance");
+        let data_dir = workspace.path().join("data");
+        let metadata = metadata_from_manifest(
+            "modrinth.index.json",
+            br#"{"name":"Test pack","versionId":"test","files":[{"path":"../outside.jar"}]}"#,
+        )
+        .unwrap();
+
+        let error = ModpackInstaller::install_from_zip_with_metadata(
+            &workspace.path().join("unused.mrpack"),
+            Some(metadata),
+            &game_dir,
+            &data_dir,
+            Arc::new(SilentProgressReporter),
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(error.to_string().contains("Path traversal"), "{error:#}");
+        assert_eq!(workspace.path().read_dir().unwrap().count(), 0);
+    }
+}
+
 /// Fill missing sha1/url from each mod's origin platform API (after disk backfill).
 /// Local override files are not in `mods` and are handled by `prepare_for_repair` only.
 pub async fn enrich_platform_mod_hashes(
@@ -711,16 +814,22 @@ pub async fn enrich_platform_mod_hashes(
                 version_id,
                 ref mut url,
             } => {
-                let needs_hash = m.sha1.as_ref().is_none_or(|h| h.is_empty());
+                let needs_hash = m.sha512.is_none();
                 let needs_url = url.is_empty();
                 if !needs_hash && !needs_url {
                     continue;
                 }
+                if project_id == "unknown" || version_id == "unknown" {
+                    continue;
+                }
 
-                match resolver.resolve_modrinth(project_id, version_id).await {
+                match resolver.resolve_modrinth(project_id, version_id, url).await {
                     Ok(resolved) => {
                         if needs_hash {
-                            m.sha1 = resolved.sha1.clone();
+                            m.sha512 = resolved.sha512;
+                            if m.sha1.as_ref().is_none_or(|hash| hash.is_empty()) {
+                                m.sha1 = resolved.sha1;
+                            }
                         }
                         if needs_url {
                             *url = resolved.url;
