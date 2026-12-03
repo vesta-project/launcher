@@ -37,9 +37,15 @@ pub fn open_modpack_archive(path: &Path) -> Result<ZipArchive<BufReader<File>>> 
 }
 
 fn read_bounded_entry(file: zip::read::ZipFile<'_, impl Read>) -> Result<Vec<u8>> {
+    read_entry_up_to(file, MAX_IN_MEMORY_ENTRY_BYTES)
+}
+
+/// An entry's bytes, refused before reading when it is over `limit`. Manifests get the
+/// small in-memory limit; override files, which become files on disk, the extraction limit.
+fn read_entry_up_to(file: zip::read::ZipFile<'_, impl Read>, limit: u64) -> Result<Vec<u8>> {
     let size = file.size();
     anyhow::ensure!(
-        size <= MAX_IN_MEMORY_ENTRY_BYTES,
+        size <= limit,
         "Modpack entry exceeds the in-memory size limit"
     );
     let mut content = Vec::new();
@@ -438,7 +444,10 @@ pub fn read_zip_override_entry<P: AsRef<Path>>(
     let mut archive = open_modpack_archive(zip_path.as_ref())?;
     let prefix = detect_modpack_root_prefix(&mut archive)?;
     let folders = override_folders(&mut archive, format, &prefix)?;
-    read_override(&mut archive, &folders, relative_path, read_bounded_entry)
+    // Overrides are written out as files (big mods included), so they get the extraction limit.
+    read_override(&mut archive, &folders, relative_path, |file| {
+        read_entry_up_to(file, MAX_EXTRACTED_ENTRY_BYTES)
+    })
 }
 
 fn override_folders<R: Read + std::io::Seek>(
@@ -625,6 +634,22 @@ mod tests {
         let metadata = get_modpack_metadata(file.path()).expect("streamed pack opens");
         assert_eq!(metadata.minecraft_version, "1.21.1");
         assert_eq!(metadata.modloader_type, "fabric");
+    }
+
+    #[test]
+    fn large_override_files_are_read_whole() {
+        // Big mods (Distant Horizons, FancyMenu) ship as overrides in server and update packs.
+        let large = "x".repeat(MAX_IN_MEMORY_ENTRY_BYTES as usize + 1);
+        let zip = write_zip(&[
+            (
+                "modrinth.index.json",
+                r#"{"formatVersion":1,"game":"minecraft","versionId":"1","name":"p","files":[],"dependencies":{"minecraft":"1.21.1"}}"#,
+            ),
+            ("overrides/mods/big.jar", &large),
+        ]);
+        let bytes = read_zip_override_entry(zip.path(), ModpackFormat::Modrinth, "mods/big.jar")
+            .expect("a large override is read");
+        assert_eq!(bytes.len(), large.len());
     }
 
     #[test]
