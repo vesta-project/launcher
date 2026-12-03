@@ -495,7 +495,9 @@
    */
   :where([data-part='window']) {
     --mini-inset: clamp(0px, var(--vesta-frame-inset, 16px), 32px);
-    --mini-fillet: calc(var(--vesta-radius-container) + var(--mini-inset) * min(1, var(--vesta-radius-factor, 1) * 4));
+    /* Library only with a blend lifts the piece onto the titlebar's corner (rail.css). */
+    --mini-lift: var(--vesta-rail-fillet-lift, 0);
+    --mini-fillet: calc(var(--vesta-radius-container) + var(--mini-inset) * min(1, var(--vesta-radius-factor, 1) * 4) * (1 - var(--mini-lift)));
   }
 
   /* The sidebar's inner hairline, to the top of the window as in rail.css. */
@@ -511,12 +513,12 @@
   :where([data-part='rail'])::after {
     content: var(--vesta-rail-fillet, '');
     position: absolute;
-    inset-block-start: 32px;
+    inset-block-start: calc(32px - var(--mini-fillet) * var(--mini-lift));
     inset-inline-start: 100%;
     inline-size: var(--mini-fillet);
     block-size: var(--mini-fillet);
     background: var(--frame-band, inherit);
-    mask-image: radial-gradient(circle at 100% 100%, transparent calc(var(--mini-fillet) - 1.5px), CanvasText calc(var(--mini-fillet) - 0.5px));
+    mask-image: radial-gradient(circle at 100% calc(100% * (1 - var(--mini-lift))), transparent calc(var(--mini-fillet) - 1.5px), CanvasText calc(var(--mini-fillet) - 0.5px));
   }
 
   :where([data-part='gutter']) {
@@ -546,7 +548,7 @@
     position: absolute;
     inset: var(--mini-inset);
     border-radius: var(--vesta-radius-container);
-    box-shadow: 0 0 0 64px var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, transparent));
+    box-shadow: 0 0 0 64px var(--vesta-board-gutter-fill, var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, transparent)));
   }
 
   :where([data-part='rail']) > i {

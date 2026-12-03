@@ -429,6 +429,14 @@ pub(super) struct Bars {
         skip_serializing_if = "Option::is_none"
     )]
     joint: Option<Joint>,
+    /// Background only in the library, with how its titlebar meets the sidebar (`joint`). The
+    /// named "content" is the same with a clean edge.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    library: Option<bool>,
 }
 
 impl Bars {
@@ -444,6 +452,7 @@ impl Bars {
             sidebar: self.sidebar.or(own.sidebar),
             titlebar: self.titlebar.or(own.titlebar),
             joint: self.joint.or(own.joint),
+            library: self.library.or(own.library),
         }
     }
 }
@@ -462,6 +471,7 @@ impl Rail {
                     sidebar: Some(0.),
                     titlebar: Some(0.),
                     joint: None,
+                    library: None,
                 }))
             }
             (rail, _) => rail,

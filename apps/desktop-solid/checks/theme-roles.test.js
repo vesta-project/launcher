@@ -211,3 +211,14 @@ test('the author schema lists every overridable resolver role', async () => {
   const schema = JSON.parse(await readFile(new URL('../examples/theme-v2.schema.json', import.meta.url), 'utf8'));
   expect(Object.keys(schema.$defs.roles.properties).sort()).toEqual([...colorRoles, 'frame-pattern', 'art-backdrop'].sort());
 });
+
+test('Library only keeps a choice of where its bars meet', () => {
+  // "content" stays the straight seam it always was.
+  expect(frameLook('content')).toMatchObject({ library: true, joint: 'clean', sidebar: 100, titlebar: 100 });
+  const blend = frameLook({ library: true, joint: 'blend' });
+  expect(blend).toMatchObject({ library: true, joint: 'blend', sidebar: 100, titlebar: 100 });
+  expect(frameChoice(blend)).toEqual({ library: true, joint: 'blend' });
+  expect(frameChoice(frameLook('content'))).toBe('content');
+  // Strengths written over a Library only file leave it.
+  expect(frameLook(mergeRail({ library: true, joint: 'blend' }, { sidebar: 40, titlebar: 40, library: false })).library).toBe(false);
+});

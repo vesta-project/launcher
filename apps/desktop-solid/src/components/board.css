@@ -95,7 +95,7 @@
   :where([data-vesta='board-frame'])::before,
   :where([data-vesta='board-frame'])::after {
     --board-gutter-radius: calc(var(--vesta-radius-container) + var(--board-inset));
-    --board-gutter-fill: var(--vesta-color-titlebar, var(--shell-titlebar-fill, transparent));
+    --board-gutter-fill: var(--vesta-board-gutter-fill, var(--vesta-color-titlebar, var(--shell-titlebar-fill, transparent)));
 
     content: var(--vesta-board-gutter-corners, var(--board-gutter-content, none));
     position: absolute;

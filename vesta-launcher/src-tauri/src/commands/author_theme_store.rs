@@ -2002,6 +2002,7 @@ mod tests {
         for bars in [
             serde_json::json!({"sidebar":0.0,"titlebar":40.0,"joint":"clean"}),
             serde_json::json!({"titlebar":40.0}),
+            serde_json::json!({"library":true,"joint":"blend"}),
         ] {
             value["rail"] = bars.clone();
             let theme: Theme = serde_json::from_value(value.clone()).unwrap();

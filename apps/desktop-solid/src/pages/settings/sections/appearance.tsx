@@ -475,7 +475,9 @@ function Knob(props: { label: string; value?: string; warning?: string; children
 }
 
 /** A frame's controls, in order. The strengths and their joint belong to Custom. */
-const frameKeys: ControlKey[] = ['rail', 'sidebar', 'titlebar', 'joint', 'library'];
+/* Library only first: it decides whether the strengths below apply. Where the bars meet is last,
+   since it applies to both a custom frame and Library only. */
+const frameKeys: ControlKey[] = ['library', 'rail', 'sidebar', 'titlebar', 'joint'];
 
 const tabs = ['colour', 'frame', 'pages', 'details'] as const;
 type TabName = (typeof tabs)[number];
@@ -683,7 +685,9 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     const chosen: Rail | 'auto' | 'titlebar' | undefined = untrack(() => tuned()?.rail ?? shape().rail);
     const joint = typeof chosen === 'object' ? chosen.joint : undefined;
     const { sidebar, titlebar } = untrack(frame);
-    setTweak('rail', { sidebar, titlebar, ...(joint ? { joint } : {}), ...bars } satisfies FrameBars, commit);
+    // Strengths are never Library only, whatever the file underneath chose.
+    const library = typeof chosen === 'object' && chosen.library ? { library: false } : {};
+    setTweak('rail', { sidebar, titlebar, ...(joint ? { joint } : {}), ...library, ...bars } satisfies FrameBars, commit);
   };
   /** Custom stays chosen while its strengths pass through a named frame. */
   const [customFrame, setCustomFrame] = createSignal<string | undefined>(undefined, { name: 'appearanceCustomFrame' });
@@ -701,8 +705,13 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
   let frameBeforeLibrary: FrameBars | undefined;
   const setLibrary = (on: boolean) => {
     const { library, sidebar, titlebar, joint } = untrack(frame);
-    if (on && !library) frameBeforeLibrary = { sidebar, titlebar, joint };
+    if (on && !library) frameBeforeLibrary = { sidebar, titlebar, joint, library: false };
     setTweak('rail', on ? 'content' : frameBeforeLibrary ?? 'solid');
+  };
+  /** Library only keeps its bars; only how they meet changes. */
+  const setJoint = (joint: Joint) => {
+    if (untrack(frame).library) setTweak('rail', joint === 'blend' ? { library: true, joint } : 'content');
+    else tuneFrame({ joint });
   };
   const tuneOff = () => !inPlace() && !canPaint();
 
@@ -785,7 +794,7 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
     ),
     sidebar: () => <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />,
     titlebar: () => <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />,
-    joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => tuneFrame({ joint: next as Joint })} />,
+    joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => setJoint(next as Joint)} />,
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
     translucency: () => <Range name="translucency" max={100} unit="%" value={tuned()?.translucency ?? recipe()?.translucency ?? (finish() === 'frosted' ? 90 : 100)} set={(next, commit) => setTweak('translucency', next, commit)} />,
@@ -821,7 +830,8 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
       case 'variant': return inPlace() && !!definition().variants;
       // A frame over one plain colour looks the same at any strength.
       case 'rail': return !frame().library && (current().source !== 'vscode' || frameShows());
-      case 'sidebar': case 'titlebar': case 'joint': return shownFrame() === 'custom' && applies('rail');
+      case 'sidebar': case 'titlebar': return shownFrame() === 'custom' && applies('rail');
+      case 'joint': return frame().library || (shownFrame() === 'custom' && applies('rail'));
       case 'library': return frame().library || frameHasBackground();
       case 'weight': return inPlace() || !!recipe();
       case 'translucency': return (inPlace() || !!recipe()) && finish() !== 'flat';

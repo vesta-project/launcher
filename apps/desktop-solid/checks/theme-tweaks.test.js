@@ -54,7 +54,7 @@ test("only valid, unlocked tweaks survive", () => {
   const rust = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs"), "utf8").replaceAll("\r\n", "\n");
   expect(rust).toContain("preset!(RailName: Transparent, Solid, Content);");
   expect(rust).toContain("preset!(Joint: Blend, Clean);");
-  expect(rust.match(/struct Bars \{[\s\S]*?\n\}/)[0].match(/^    \w+(?=: Option)/gm).map((part) => part.trim())).toEqual(["sidebar", "titlebar", "joint"]);
+  expect(rust.match(/struct Bars \{[\s\S]*?\n\}/)[0].match(/^    \w+(?=: Option)/gm).map((part) => part.trim())).toEqual(["sidebar", "titlebar", "joint", "library"]);
   expect(rust).toContain("(0. ..=100.).contains(&value)");
   // A v2 file can lock exactly the tweaks it can carry.
   expect(recipeTweakKeys.every((key) => tweakKeys.includes(key))).toBe(true);

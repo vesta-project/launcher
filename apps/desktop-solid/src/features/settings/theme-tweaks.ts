@@ -50,6 +50,7 @@ function validRail(value: unknown): boolean {
   if (typeof value === 'string') return choices.rail!.includes(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(([key, part]) => (key === 'joint' ? part === 'blend' || part === 'clean'
+    : key === 'library' ? typeof part === 'boolean'
     : (key === 'sidebar' || key === 'titlebar') && typeof part === 'number' && part >= 0 && part <= 100));
 }
 

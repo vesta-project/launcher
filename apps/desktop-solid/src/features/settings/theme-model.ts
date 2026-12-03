@@ -738,10 +738,20 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
       // One opaque colour for the titlebar and the ring round the page, so no frost over just the titlebar.
       "--vesta-frame-veil": "transparent",
       "--vesta-color-rail": "var(--vesta-color-panel)",
-      "--vesta-color-rail-edge": frameEdge,
       "--vesta-theme-opaque-rail": "var(--vesta-theme-opaque-panel)",
-      "--vesta-rail-fillet": "none",
       "--vesta-board-gutter-corners": '""',
+      // Clean edge: the titlebar colour rings the page and meets the sidebar in a straight seam.
+      // Blend: the sidebar runs on round the page and the titlebar's corner rounds into it.
+      ...(look.joint === "blend" ? {
+        "--vesta-color-rail-edge": "transparent",
+        "--vesta-board-gutter-fill": "var(--vesta-color-rail)",
+        "--vesta-rail-fillet": '""',
+        "--vesta-rail-fillet-lift": "1",
+      } : {
+        "--vesta-color-rail-edge": frameEdge,
+        "--vesta-board-gutter-fill": "var(--vesta-color-titlebar)",
+        "--vesta-rail-fillet": "none",
+      }),
     } : {}),
   };
 }

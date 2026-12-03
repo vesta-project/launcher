@@ -18,11 +18,13 @@ export interface FrameBars {
   sidebar?: number;
   titlebar?: number;
   joint?: Joint;
+  /** Background only in the library: the bars are opaque and only `joint` applies. */
+  library?: boolean;
 }
 
 /**
  * The frame choice as stored, in `shape.rail`, the `rail` tweak and the built-in `rail` setting:
- * strengths, or a name. "content" is Library only. "solid" (100 and 100) and "transparent" (0, and
+ * strengths, or a name. "content" is Library only with a clean edge; `{ library: true, joint }` picks the edge. "solid" (100 and 100) and "transparent" (0, and
  * 0 for the titlebar unless the theme itself is see-through) are the older names.
  */
 export type Rail = 'transparent' | 'solid' | 'content' | FrameBars;
@@ -43,7 +45,11 @@ const joined = (look: FrameLook): FrameLook =>
 
 /** A stored choice over the theme's own frame. Anything else ("auto") keeps the theme's own. */
 export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook {
-  if (rail === 'content') return joined({ ...own, sidebar: 100, titlebar: 100, library: true });
+  // Library only keeps its own joint: the sidebar and titlebar are two colours, never one bar.
+  if (rail === 'content') return { ...own, sidebar: 100, titlebar: 100, joint: 'clean', library: true };
+  if (rail && typeof rail === 'object' && (rail as FrameBars).library) {
+    return { ...own, sidebar: 100, titlebar: 100, joint: (rail as FrameBars).joint === 'blend' ? 'blend' : 'clean', library: true };
+  }
   if (rail === 'solid') return joined({ ...own, sidebar: 100, titlebar: 100, library: false });
   // "titlebar" was a separate choice for one build.
   if (rail === 'transparent' || rail === 'titlebar') {
@@ -64,7 +70,7 @@ export function frameLook(rail: unknown, own: FrameLook = solidFrame): FrameLook
 
 /** A look written out in full, so a copy or an export keeps it whatever it is based on. */
 export function frameChoice(look: FrameLook): Rail {
-  if (look.library) return 'content';
+  if (look.library) return look.joint === 'blend' ? { library: true, joint: 'blend' } : 'content';
   const { sidebar, titlebar, joint } = look;
   return sidebar === 100 && titlebar === 100 && joint === 'blend' ? 'solid' : { sidebar, titlebar, joint };
 }

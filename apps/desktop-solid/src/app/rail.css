@@ -69,22 +69,29 @@
    * fills the gutter's outer corner, which the split-frame gutter (board.css) leaves unpainted, so
    * each pixel keeps one frame fill; it is transparent whenever the rail is.
    * The mask only reads alpha; CanvasText is a system colour that is always opaque.
+   *
+   * Lifted (--vesta-rail-fillet-lift: 1, Library only with a blend): the sidebar runs on round the
+   * page below the titlebar, so the piece sits on the titlebar's bottom corner instead and rounds it
+   * into the sidebar, at the sheet's radius.
    */
-  :where([data-vesta="rail"])::after {
+  :where([data-vesta="rail"], [data-vesta="scene-rail"])::after {
+    --rail-fillet-lift: var(--vesta-rail-fillet-lift, 0);
     --rail-fillet: calc(
-      var(--vesta-radius-container) + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4)
+      var(--vesta-radius-container)
+        + var(--shell-sheet-inset, 16px) * min(1, var(--vesta-radius-factor, 1) * 4) * (1 - var(--rail-fillet-lift))
     );
+    --rail-fillet-at: calc(100% * (1 - var(--rail-fillet-lift)));
 
     content: var(--vesta-rail-fillet, "");
     position: absolute;
-    inset-block-start: var(--rail-junction-top, 0px);
+    inset-block-start: calc(var(--rail-junction-top, 0px) - var(--rail-fillet) * var(--rail-fillet-lift));
     inset-inline-start: 100%;
     inline-size: var(--rail-fillet);
     block-size: var(--rail-fillet);
     pointer-events: none;
     background: var(--frame-band, inherit);
     mask-image: radial-gradient(
-      circle at 100% 100%,
+      circle at 100% var(--rail-fillet-at),
       transparent calc(var(--rail-fillet) - 1.5px),
       CanvasText calc(var(--rail-fillet) - 0.5px)
     );
@@ -103,7 +110,7 @@
 
   :where([dir="rtl"] [data-vesta="rail"])::after {
     mask-image: radial-gradient(
-      circle at 0 100%,
+      circle at 0 var(--rail-fillet-at),
       transparent calc(var(--rail-fillet) - 1.5px),
       CanvasText calc(var(--rail-fillet) - 0.5px)
     );
