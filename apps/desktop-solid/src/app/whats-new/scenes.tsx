@@ -125,7 +125,7 @@ function LibraryBoard() {
 /**
  * The same library under a few of the built-in themes, one after another. Each copy carries
  * that theme's real tokens (like the previews in Appearance), so what changes is exactly what
- * choosing it changes. The first is the theme in use, which is where the story rests.
+ * choosing it changes. The first is the theme you picked as it ships (not your tweaks of it), where the story rests.
  */
 function PaintScene() {
   const looks = createMemo(() => {
@@ -137,7 +137,8 @@ function PaintScene() {
       name: preset.name,
       // One of them in the other colour mode, so the picture shows that too.
       scheme: index === picks.length - 1 ? (scheme === 'dark' ? 'light' : 'dark') : scheme,
-      tokens: index === 0 ? undefined : resolveThemeTokens(preset.values as ThemeValues),
+      // Each look is the built-in as it ships, the first one too: the live theme may be tweaked.
+      tokens: resolveThemeTokens(preset.values as ThemeValues),
       neutral: preset.definition.hue === null,
     }));
   }, { name: 'scene:paint-looks' });
