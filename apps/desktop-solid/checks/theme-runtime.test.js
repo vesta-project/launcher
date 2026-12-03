@@ -69,16 +69,17 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   const likePages = resolveThemeTokens({ ...themePresets[0].values, rail: "content" });
   expect(likePages["--vesta-frame-seam"]).toBe("initial");
   expect(likePages["--vesta-color-rail"]).toBe("var(--vesta-color-canvas)");
-  expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-chrome-solid)");
+  // Library only: a bar that is on is painted like the page.
+  expect(likePages["--vesta-theme-frame-fill"]).toBe("var(--vesta-theme-opaque-panel)");
   // Where the background shows is the frame's job: behind the library unless solid. Vesta keeps its glow there.
   expect(byId.vesta["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(likePages["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(open["--vesta-theme-field-scale"]).toBe("34.5%");
   expect(resolveThemeTokens({ ...themePresets[0].values, rail: "content", gradient: false })["--vesta-theme-field-scale"]).toBe("100%");
-  // Library only keeps a theme's own frame against its pages: Turf's see-through frame is its darker
-  // background colour, so its titlebar stays that colour instead of flipping to the lighter chrome.
+  // Library only keeps a theme's own frame paint: Turf's titlebar stays its tinted canvas instead of
+  // flipping to the page colour.
   const turfLike = resolveThemeTokens({ ...themePresets[7].values, rail: "content" });
-  expect(turfLike["--vesta-theme-frame-fill"]).toBe("var(--vesta-color-canvas)");
+  expect(turfLike["--vesta-theme-frame-fill"]).toBe(themePresets[7].definition.frame.paint);
   expect(turfLike["--vesta-theme-field-scale"]).toBe("100%");
   expect(byId.vesta["--vesta-frame-edge"]).toContain("var(--vesta-color-text)");
   // Library only as it shipped meets in a clean seam, so it has no rounded edge line.

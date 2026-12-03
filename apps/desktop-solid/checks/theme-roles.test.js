@@ -72,14 +72,14 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const pale = resolveRoles(same, { rail: 'solid' }, {}, 'light').tokens['--vesta-color-canvas-fill'];
   expect(toOklch(pale)[0]).toBeLessThan(toOklch(same.frame)[0]);
   const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, { titlebar: '#123' }, 'dark');
-  // A sidebar switched off is the surround round the page, a step darker than the frame in dark.
+  // Library only: a bar that is on is painted like the page, one switched off is the frame round it.
   expect(content.roles).toMatchObject({ rail: content.tokens['--vesta-color-canvas'], titlebar: '#123', board: dark.paper });
   const own = resolveRoles(dark, { rail: 'content' }, {}, 'dark');
-  expect(own.roles.rail).toBe(own.tokens['--vesta-color-canvas']);
-  expect(toOklch(own.roles.rail)[0]).toBeCloseTo(toOklch(dark.frame)[0] - 0.04, 2);
-  // A sidebar left on keeps the frame colour whether the titlebar is on or off.
+  expect(own.roles.rail).toBe(dark.frame);
+  expect(own.roles.titlebar).toBe(composite(dark.paper, dark.frame, 194 / 255));
+  // A sidebar left on keeps the page colour whether the titlebar is on or off.
   const titleOff = resolveRoles(dark, { rail: { library: true, titlebar: 0 } }, {}, 'dark');
-  expect([titleOff.roles.rail, titleOff.roles.titlebar]).toEqual([dark.frame, own.roles.rail]);
+  expect([titleOff.roles.rail, titleOff.roles.titlebar]).toEqual([own.roles.titlebar, dark.frame]);
   expect(content.tokens['--vesta-rail-fillet']).toBe('none');
   expect(content.tokens['--vesta-board-gutter-corners']).toBe('""');
   // Library only: a ring of plain canvas round the page, never a fill under it, so the background

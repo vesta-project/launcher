@@ -661,8 +661,10 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
   const look = themeFrame(theme, def);
   const ownArt = builtinArt(theme);
   const image = background ?? (ownArt ? artImage(ownArt) : "none");
+  // Library only: a bar that is on is painted like the page (opaque), or in the theme's own frame
+  // paint (Turf's tinted canvas); one switched off is the canvas.
   const framePaint = look.library
-    ? def.frame?.sidebar === 0 ? "var(--vesta-color-canvas)" : "var(--vesta-color-chrome-solid)"
+    ? def.frame?.paint ?? "var(--vesta-theme-opaque-panel)"
     : def.frame?.paint ?? `color-mix(in oklab, var(--vesta-color-chrome-solid) ${pct(chrome)}, transparent)`;
   const frost = def.material === "frosted" && !look.library;
   const opaqueFramePaint = look.library || def.frame?.paint

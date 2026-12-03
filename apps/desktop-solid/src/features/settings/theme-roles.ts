@@ -313,12 +313,6 @@ export function bevelEdges(bevel: Bevel, raised: string, line: string, border: n
  * there is no room), so the titlebar and sidebar read as a bar even when frame and page are painted
  * the same colour. A weaker frame takes a smaller step. Hue and chroma stay the frame's own.
  */
-/** Library only's surround: a step darker than the frame in dark, lighter in light. */
-function surroundOf(frame: string, scheme: Scheme): string {
-  const [lightness, chroma, hue] = toOklch(fullHex(frame));
-  return scheme === 'dark' && lightness >= 0.07 ? fromOklch([lightness - 0.04, chroma, hue]) : gutterOf(frame);
-}
-
 export function gutterOf(frame: string, strength = 1): string {
   const [lightness, chroma, hue] = toOklch(fullHex(frame));
   const step = 0.04 * strength;
@@ -350,12 +344,10 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const look = { ...frameLook(shape.rail, surfaces.own) };
   // A hand-made background sits behind the frame; text is checked against all its colours as well.
   const gradient = cleanBackground(background);
-  // The gutter round the page steps away from the frame (gutterOf), unless the frame sits on a
-  // gradient or is painted by the theme itself. Library only keeps the full step, so its bars stand
-  // out from the surround as a built-in's do (darker in dark, like their canvas), and a bar switched
-  // off goes into it.
-  const gutter = gradient || overrides.titlebar || overrides.rail ? frame
-    : look.library ? surroundOf(frame, scheme) : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
+  // The gutter round the page steps away from the frame (gutterOf), unless the frame is Library
+  // only, sits on a gradient or is painted by the theme itself.
+  const gutter = look.library || gradient || overrides.titlebar || overrides.rail
+    ? frame : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
   const boardSurface = composite(board, gutter, boardAlpha / 255);
   const stops = gradient ? backdropColors(gradient, frame) : [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
@@ -386,9 +378,11 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const selected = color('selected', mix(paper, accent, 0.22));
   const accentInk = checked('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface), 4.5, paper, card, boardSurface);
   const onAccent = checked('on-accent', onColor(accent), 4.5, accent);
-  // A bar switched off (Library only) is the surround, whatever colour the theme gives it.
-  const titlebar = barShown(look, 'titlebar') ? color('titlebar', frame) : gutter;
-  const rail = barShown(look, 'sidebar') ? color('rail', barShown(look, 'titlebar') ? titlebar : frame) : gutter;
+  // Library only: a bar that is on is painted like the page, and one switched off is the frame's
+  // surround, whatever colour the theme gives it.
+  const barPaint = look.library ? boardSurface : frame;
+  const titlebar = barShown(look, 'titlebar') ? color('titlebar', barPaint) : gutter;
+  const rail = barShown(look, 'sidebar') ? color('rail', barShown(look, 'titlebar') ? titlebar : barPaint) : gutter;
   // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
   const splitFrame = !surfaces.own && fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
   const strengths = frameStrengths(look);
