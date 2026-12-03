@@ -2,14 +2,17 @@ import { Badge, Button, SegmentedControl } from '@vesta/ui';
 import { For, Show, createSignal } from 'solid-js';
 import type { Tone } from '@vesta/ui';
 import { Icon } from '../../../components/icon';
+import { PlayerHead } from '../../../components/player-head';
+import { ACCOUNT_TYPE_GUEST, activeAccount } from '../../../features/accounts/accounts';
+import { gate } from '../../../features/servers/capabilities';
 import { t } from '../../../localization';
 import { age } from '../../../features/servers/model';
 import { activityPageRows, describeOperation, isTerminal, operationStateMessage } from '../../../features/servers/operations-model';
 import { serverOperations, useServersClock } from '../../../features/servers/store';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { useServerResource } from '../../../features/servers/resources';
-import { operationsResource, operationHistoryResource } from '../../../features/servers/server-resources';
-import type { ServerOperation, ServerSnapshot } from '../../../features/servers/native';
+import { operationsResource, operationHistoryResource, usersResource } from '../../../features/servers/server-resources';
+import type { OperationActor, ServerOperation, ServerSnapshot } from '../../../features/servers/native';
 import { ServerErrorNote } from '../parts';
 import { PaneRefreshButton } from '../refresh-button';
 
@@ -24,8 +27,25 @@ const stateTone = (operation: ServerOperation): Tone => {
   }
 };
 
+/** A task author's Minecraft face: the account linked to that person, or for you, the one you play on. */
+export type ActorHead = (actor: OperationActor | null | undefined) => string | undefined;
+
+/** Faces for task authors, read from the same people list as Access when this person may see it. */
+export function useActorHeads(snapshot: () => ServerSnapshot): ActorHead {
+  const users = useServerResource(stableConnectionId(snapshot), usersResource, {
+    enabled: () => gate(snapshot().capabilities, 'principals.view') === 'allowed',
+  });
+  return (actor) => {
+    if (actor?.kind !== 'principal') return undefined;
+    const linked = users.value()?.find((user) => user.id === actor.principalId)?.minecraftAccounts[0]?.uuid;
+    if (linked || !actor.self) return linked;
+    const mine = activeAccount();
+    return mine && mine.account_type !== ACCOUNT_TYPE_GUEST ? mine.uuid : undefined;
+  };
+}
+
 /** One task: who did what, exactly, from where and when, and how it ended. */
-export function ActivityRow(props: { operation: ServerOperation; now: number; compact?: boolean }) {
+export function ActivityRow(props: { operation: ServerOperation; now: number; compact?: boolean; head?: ActorHead }) {
   const description = () => describeOperation(props.operation);
   const when = () => age(props.operation.createdAtMs, props.now);
   const actorName = () => t(description().actor.message, description().actor.args);
@@ -37,11 +57,17 @@ export function ActivityRow(props: { operation: ServerOperation; now: number; co
   };
   return (
     <li data-vesta="server-activity-row" data-state={props.operation.state} data-compact={props.compact ? '' : undefined}>
-      <span data-vesta="server-activity-avatar" data-automated={automated() ? '' : undefined} aria-hidden="true">
-        <Show when={!automated()} fallback={<Icon name="icons/content/timer" size={14} />}>
-          {actorName().slice(0, 1).toUpperCase()}
-        </Show>
-      </span>
+      {/* People show their face (or their initial, not "You"); work the server did itself shows its kind. */}
+      <Show
+        when={!automated()}
+        fallback={<span data-vesta="server-activity-avatar" data-automated aria-hidden="true"><Icon name="icons/content/timer" size={14} /></span>}
+      >
+        <PlayerHead
+          uuid={props.head?.(props.operation.actor)}
+          name={props.operation.actor?.kind === 'principal' ? props.operation.actor.displayName : actorName()}
+          size={28}
+        />
+      </Show>
       <div data-vesta="server-activity-body">
         <p data-vesta="server-activity-line">
           <Show when={!description().event} fallback={<strong>{action()}</strong>}>
@@ -69,6 +95,7 @@ export function ActivityRow(props: { operation: ServerOperation; now: number; co
 export function ActivityTab(props: { snapshot: ServerSnapshot; onBack?: () => void }) {
   const now = useServersClock();
   const id = () => props.snapshot.connection.id;
+  const head = useActorHeads(() => props.snapshot);
   const [filter, setFilter] = createSignal<'all' | 'mine'>('all', { name: 'server-activity:filter' });
   // Shared with Overview: switching between them reuses the read; the topic keeps it live.
   const tasks = useServerResource(stableConnectionId(() => props.snapshot), operationsResource);
@@ -112,7 +139,7 @@ export function ActivityTab(props: { snapshot: ServerSnapshot; onBack?: () => vo
         <Show when={visible().length > 0} fallback={<p data-vesta="server-muted">{loading() ? t('servers.loading') : t('servers.activity.empty')}</p>}>
           <ul data-vesta="server-activity-list" aria-label={t('servers.tab.activity')}>
             <For each={visible()} keyed={(operation) => operation.operationId}>
-              {(operation) => <ActivityRow operation={operation()} now={now()} />}
+              {(operation) => <ActivityRow operation={operation()} now={now()} head={head} />}
             </For>
           </ul>
         </Show>

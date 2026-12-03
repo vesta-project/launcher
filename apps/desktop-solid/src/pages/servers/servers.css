@@ -335,6 +335,8 @@
     padding: var(--instance-pane-padding-block) var(--instance-gutter);
   }
   :where([data-vesta="server-toolbar-spacer"]) { flex: 1; }
+  /* Overview is a padded pane; its full history ("Show all") brings its own toolbar and scroll. */
+  .instance-pane:has(> [data-vesta="server-activity"]) { padding: 0; overflow: hidden; }
   /* A row's primary action (Run now) shows on hover or keyboard focus, like the play button on cards. */
   :where([data-row-reveal]) { opacity: 0; transition: opacity var(--vesta-duration-fast) var(--vesta-ease-standard); }
   :where(:is([data-vesta="server-automation-row"], [data-vesta="server-file-row"]):is(:hover, :focus-within)) :where([data-row-reveal]) { opacity: 1; }

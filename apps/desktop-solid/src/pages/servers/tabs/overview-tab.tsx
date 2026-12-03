@@ -9,7 +9,7 @@ import { serverPressure, useServerResource } from '../../../features/servers/res
 import { operationsResource, softwareResource } from '../../../features/servers/server-resources';
 import { agentReachable, extraWarnings, headerNotice } from '../../../features/servers/shell-model';
 import { OnlinePlayersSummary } from './players-tab';
-import { ActivityRow, ActivityTab } from './activity-tab';
+import { ActivityRow, ActivityTab, useActorHeads } from './activity-tab';
 import { serverOperations, useServerTopic, useServersClock } from '../../../features/servers/store';
 import type { ServerSnapshot } from '../../../features/servers/native';
 import { OverviewGraphs } from './overview-graphs';
@@ -35,6 +35,7 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
   // Metrics stream only while the overview is visible and allowed.
   useServerTopic(() => (metricsAllowed() && props.snapshot.state.phase === 'online' ? id() : undefined), 'metrics');
   const recent = () => serverOperations(id()).slice(0, 4);
+  const head = useActorHeads(() => props.snapshot);
   // Recent tasks: one cached read per connection; the operations topic keeps it current.
   const operations = useServerResource(id, operationsResource, { enabled: () => agentReachable(props.snapshot) && anyVisible(props.snapshot.capabilities, ['tasks.view']) });
   // What it runs, for people who may see the software (the header drops it when narrow).
@@ -90,7 +91,7 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
             </header>
             <ul data-vesta="server-activity-list">
               <For each={recent()} keyed={(operation) => operation.operationId}>
-                {(operation) => <ActivityRow operation={operation()} now={now()} compact />}
+                {(operation) => <ActivityRow operation={operation()} now={now()} head={head} compact />}
               </For>
             </ul>
           </section>
