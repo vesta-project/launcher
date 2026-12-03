@@ -311,6 +311,7 @@
     flex-direction: column;
     gap: var(--vesta-space-3);
     min-block-size: 0;
+    container: library-folder-popup / inline-size;
   }
 
   /* Cards sit close in an open group, three to a row when there is room, whatever the theme's grid. */
@@ -319,8 +320,12 @@
     --library-grid-gap: var(--vesta-space-3);
     --library-grid-padding: var(--vesta-space-2);
 
-    /* Columns no wider than a card, centred, so a narrow window never spreads them apart. */
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--library-grid-min)), 200px));
+    /* As many columns as the group's width holds (below), never wider than a card and centred,
+       so the cards stay close however wide the window is. They shrink a little before a row
+       drops a column. */
+    --library-folder-columns: 1;
+
+    grid-template-columns: repeat(var(--library-folder-columns), minmax(0, 200px));
     justify-content: center;
 
     max-block-size: min(60vh, 560px);
@@ -328,6 +333,19 @@
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--vesta-color-border-strong) transparent;
+  }
+
+  /* The grid's padding and scrollbar take about 26px; each column needs about 165px. */
+  @container library-folder-popup (min-width: 340px) {
+    :where([data-vesta='library-folder-popup'] [data-vesta='library-grid']) {
+      --library-folder-columns: 2;
+    }
+  }
+
+  @container library-folder-popup (min-width: 540px) {
+    :where([data-vesta='library-folder-popup'] [data-vesta='library-grid']) {
+      --library-folder-columns: 3;
+    }
   }
 
   :where([data-vesta='library-folder-settings']) {
