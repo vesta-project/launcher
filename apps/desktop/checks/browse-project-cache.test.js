@@ -145,7 +145,7 @@ test('installed-content update scans deduplicate and admit only two catalogues a
 }));
 
 
-test('full cached projects stay complete and unrelated loads do not wake their readers', () => harness(async (api, c) => {
+test('full cached projects stay complete and unrelated loads do not wake their readers', () => harness(async (api) => {
   await api.loadProject('modrinth', 'p');
   expect(api.hasCompleteProject('modrinth', 'p')).toBe(true);
   let runs = 0, dispose;

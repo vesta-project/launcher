@@ -454,7 +454,7 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       const { target, root } = open(connectionId);
       ctx.requireCapability(target, 'files.read');
       const start = cursor ? Number(cursor) : 0;
-      const items = root.trash.filter((entry) => entry.expiresAtMs > Date.now()).slice(start, start + 50).map(({ nodes, ...entry }): TrashEntry => entry);
+      const items = root.trash.filter((entry) => entry.expiresAtMs > Date.now()).slice(start, start + 50).map(({ nodes: _nodes, ...entry }): TrashEntry => entry);
       return { items, nextCursor: start + 50 < root.trash.length ? String(start + 50) : null };
     },
 

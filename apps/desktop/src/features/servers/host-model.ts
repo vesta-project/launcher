@@ -3,7 +3,7 @@
 import type { MessageId } from '../../localization/messages';
 import { parseHostPort, type AddressProblem, type ParsedAddress } from './address';
 import { errorMessage, toServerError } from './errors';
-import type { HostDiscovery, ImportJob, ImportReview, ImportState, VestaHost } from './native-hosts';
+import type { HostDiscovery, ImportReview, ImportState, VestaHost } from './native-hosts';
 import type { ServerSnapshot } from './native';
 
 /** The Vesta Server management port when the address leaves it out. */

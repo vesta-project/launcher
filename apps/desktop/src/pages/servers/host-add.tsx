@@ -30,7 +30,7 @@ import {
   addTask, applyAdd, cancelAdd, chooseImportLaunch, clearAdd, hostCommand, hostInfo, isActiveAdd, loadHostInfo, loadHostServers, planAdd, recheckAdd, replanAdd, resumeAdd, startAdd, vestaHost,
   type AddRequest, type AddTask,
 } from '../../features/servers/hosts-store';
-import { hostConnectionId, type CreateDefaults, type ImportJob, type MinecraftCatalogue, type RestoreSource, type SoftwareCatalogue } from '../../features/servers/native-hosts';
+import { hostConnectionId, type CreateDefaults, type MinecraftCatalogue, type RestoreSource, type SoftwareCatalogue } from '../../features/servers/native-hosts';
 import type { ServerCommandError } from '../../features/servers/native';
 import { softwareIcon, softwareVersionKind } from '../../features/servers/software-flow';
 import type { SoftwareId } from '../../features/servers/hosting-native';
@@ -247,7 +247,6 @@ function AddWizard(props: { hostId: string; machine: string }) {
   const kind = () => kinds().find((entry) => entry.kind === kindId()) ?? null;
   const buildKey = () => `${chosenVersion()}:${kindId()}`;
   const buildId = () => (pickedBuild()?.key === buildKey() ? pickedBuild()!.id : null);
-  const build = () => chosenBuild(kind(), buildId());
 
   // ---------------------------------------------------------------- port check as it's typed
 

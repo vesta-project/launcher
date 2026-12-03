@@ -6,7 +6,7 @@ import { Icon } from '../../../components/icon';
 import { Notice, noticeCause } from '../../../components/notice';
 import { findInstance } from '../../../features/instances/catalog';
 import { nativeInstances, refreshNativeInstances, reportInstanceError } from '../../../features/instances/native-service';
-import { applyEngineVersion, packUpdateTarget, useNativePack, versionStore, type LinkedPack as Pack } from '../../../features/instances/versions';
+import { applyEngineVersion, packUpdateTarget, versionStore, type LinkedPack as Pack } from '../../../features/instances/versions';
 import { errorMessage } from '../../../features/servers/errors';
 import { PACK_SYNC_CHANGED_EVENT, PACK_SYNC_STATUS_EVENT, type PackSyncCheck, type PackSyncPreview } from '../../../features/servers/native-pack-sync';
 import { serverCommand } from '../../../features/servers/store';
