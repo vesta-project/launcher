@@ -2,10 +2,9 @@ use vesta_server_client::Error;
 
 #[test]
 fn every_inventoried_wire_code_survives_ipc_serialization() {
-    let inventory = include_str!("../../../docs/reviews/2026-10-31-error-inventory.md");
+    let inventory = include_str!("support/error-codes.txt");
     let mut count = 0;
-    for line in inventory.lines().filter(|line| line.starts_with("| `")) {
-        let code = line.split('`').nth(1).unwrap();
+    for code in inventory.lines() {
         let error = Error::wire(500, code, None);
         assert_eq!(error.reason.as_deref(), Some(code), "{code}");
         let wire = serde_json::to_value(&error).unwrap();

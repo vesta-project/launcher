@@ -3,8 +3,8 @@ import { describe, expect, it } from 'bun:test';
 import { warningMessage } from '../src/features/servers/hosting-model';
 import { hasExplicitServerErrorPresentation, serverErrorPresentation, taskFailureMessage } from '../src/features/servers/errors';
 
-const inventory = readFileSync(new URL('../../../docs/reviews/2026-10-31-error-inventory.md', import.meta.url), 'utf8');
-const codes = [...inventory.matchAll(/^\| `([^`]+)` \|/gm)].map(match => match[1]);
+const inventory = readFileSync(new URL('../../../crates/vesta-server-client/tests/support/error-codes.txt', import.meta.url), 'utf8');
+const codes = inventory.trimEnd().split(/\r?\n/);
 
 describe('known server error presentation coverage', () => {
   it('gives every inventoried code an explicit presentation', () => {
