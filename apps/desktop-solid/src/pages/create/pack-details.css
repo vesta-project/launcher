@@ -53,6 +53,29 @@
     padding: 0 var(--vesta-space-4) var(--vesta-space-4);
     font-size: var(--vesta-text-sm);
   }
+  :where([data-vesta="install-pack-page"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+  }
+  :where([data-vesta="install-pack-page"]) > :where(:last-child) {
+    color: var(--vesta-color-text-muted);
+    transition: transform var(--vesta-duration-fast) var(--vesta-ease-out);
+  }
+  :where([data-vesta="install-pack-page"]:hover) > :where(span) {
+    text-decoration: underline;
+  }
+  :where([data-vesta="install-pack-page"]:hover) > :where(:last-child) {
+    transform: translateX(2px);
+  }
+  :where([data-vesta="install-pack-page"]:focus-visible) {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: var(--vesta-focus-offset);
+    border-radius: var(--vesta-radius-control);
+  }
   :where([data-vesta="install-pack-origin"]) {
     margin-inline-start: auto;
     color: var(--vesta-color-text-muted);

@@ -43,3 +43,19 @@ test('a finished install leaves a blank form, so Create from the rail never reop
   expect(effect).toContain('if (!id || busy) return;');
   expect(effect).toContain('freshCreateForm();');
 });
+
+test('Cancel goes back and leaves a blank form; a server pack has no import button', async () => {
+  const page = await Bun.file(new URL('../src/pages/create/create-page.tsx', import.meta.url)).text();
+  expect(page).toContain("createEffect(() => cancelled() && route().page !== 'create', (left) => { if (left) freshCreateForm(); }");
+  expect(page).toContain("goBack(serverId ? `/servers/${serverId}` : '/library')");
+  expect(page).toContain('onClick={cancel}');
+  // Hidden for a server's pack rather than shown disabled.
+  expect(page).toContain('<Show when={!serverId}><div>');
+  expect(page).not.toContain('disabled={locked() || !!serverId}');
+});
+
+test('the pack details link the provider name to the pack page in Browse', async () => {
+  const details = await Bun.file(new URL('../src/pages/create/pack-details.tsx', import.meta.url)).text();
+  expect(details).toContain('server ? [server.format, server.projectId] : [props.info.modpackPlatform, props.info.modpackId]');
+  expect(details).toContain('data-vesta="install-pack-page"');
+});

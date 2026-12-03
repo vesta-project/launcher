@@ -4,6 +4,7 @@ import { archiveResourceDetails, customModsWithoutProvider, type PackSyncDetails
 import { loadProjects, peekProject } from '../../features/browse/browse-projects';
 import { projectPath, type SourceId } from '../../features/browse/browse-model';
 import { Button, TextField, Tooltip } from '@vesta/ui';
+import { navigate } from "../../app/router";
 import { knownPackVersion, packArtwork } from "../../features/installation/pack-metadata";
 import { For, Show, createSignal, createEffect, createMemo } from "solid-js";
 import { Icon } from "../../components/icon";
@@ -42,6 +43,13 @@ export function InstallPackDetails(props: {
       return { label: "CurseForge", icon: "branding/sources/curseforge" };
     return { label: props.info.format === "custom" ? t("install.custom-pack") : props.info.format, icon: "icons/content/file" };
   };
+  // The pack's own page in Browse, when its provider project is known.
+  const packPage = () => {
+    const server = props.serverDetails;
+    const [source, id] = server ? [server.format, server.projectId] : [props.info.modpackPlatform, props.info.modpackId];
+    const platform = source?.toLowerCase();
+    return id && (platform === "modrinth" || platform === "curseforge") ? projectPath(platform, id) : undefined;
+  };
   const filename = () =>
     props.source?.kind === "file" ? props.source.value.split(/[\\/]/).at(-1) : undefined;
   return (
@@ -60,8 +68,15 @@ export function InstallPackDetails(props: {
         </div>
       </header>
       <div data-vesta="install-pack-platform">
-        <Icon name={platform().icon} size={16} />
-        <span>{platform().label}</span>
+        <Show when={packPage()} fallback={<><Icon name={platform().icon} size={16} /><span>{platform().label}</span></>}>
+          {(path) => (
+            <a data-vesta="install-pack-page" href={`#${path()}`} onClick={(event) => { event.preventDefault(); navigate(path()); }}>
+              <Icon name={platform().icon} size={16} />
+              <span>{platform().label}</span>
+              <Icon name="icons/navigation/arrow-forward" size={12} />
+            </a>
+          )}
+        </Show>
         <Show when={props.source?.kind === "file"}>
           <span data-vesta="install-pack-origin">{t("install.local-file")}</span>
         </Show>

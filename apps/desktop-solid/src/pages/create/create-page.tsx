@@ -20,6 +20,7 @@ import { Board } from "../../components/board";
 import { Icon } from "../../components/icon";
 import { t } from "../../localization";
 import { navigate } from "../../app/router";
+import { goBack } from "../../app/transition";
 import {
   nativeInstances,
   systemMemoryMb,
@@ -143,6 +144,11 @@ function InstanceInstallForm() {
     if (active) navigate(`/library/${id}`, { replace: true });
     freshCreateForm();
   }, { name: 'installReturnToProgress' });
+  // Cancel drops this form: go back where it was opened from, and once off Create, the next visit
+  // starts blank instead of reopening it.
+  const [cancelled, setCancelled] = createSignal(false, { name: 'installCancelled' });
+  createEffect(() => cancelled() && route().page !== 'create', (left) => { if (left) freshCreateForm(); }, { name: 'installCancel' });
+  const cancel = () => { setCancelled(true); goBack(serverId ? `/servers/${serverId}` : '/library'); };
   const [defaults, setDefaults] = createSignal<{
     default_min_memory: number;
     default_max_memory: number;
@@ -487,11 +493,12 @@ function InstanceInstallForm() {
               <p>{source()?.kind === "file" ? t("install.local-file") : t("install.from-url")}</p>
             </Show>
           </div>
-          <div>
-            <Button variant="outline" disabled={locked() || !!serverId} onClick={() => { setImportStep('methods'); setImportOpen(true); }}>
+          {/* A server's pack is fixed: there is nothing to import over it. */}
+          <Show when={!serverId}><div>
+            <Button variant="outline" disabled={locked()} onClick={() => { setImportStep('methods'); setImportOpen(true); }}>
               {source() ? t("install.change-import") : t("install.import")}
             </Button>
-          </div>
+          </div></Show>
         </header>
         <div data-vesta="install-scroll">
           <Show when={reading()}>
@@ -677,7 +684,7 @@ function InstanceInstallForm() {
         </div>
         <footer data-vesta="install-footer">
           <Show when={serverReview()?.consentRequired}><div data-vesta="install-consent"><Checkbox label={t('server-pack.play-consent')} checked={serverConsent()} onChange={setServerConsent} /></div></Show>
-          <Button variant="ghost" onClick={() => navigate("/library")} disabled={busy()}>
+          <Button variant="ghost" onClick={cancel} disabled={busy()}>
             {t("common.cancel")}
           </Button>
           <Button

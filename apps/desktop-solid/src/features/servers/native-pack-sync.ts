@@ -52,6 +52,8 @@ export interface PackResourceDetails { path: string; platform: string | null; pr
 export interface PackSyncDetails extends PackSyncPreview {
   version?: string | null; author?: string | null; description?: string | null; iconUrl?: string | null;
   format?: string; resources?: PackResourceDetails[];
+  /** A catalogue pack's provider project; its platform is `format`. */
+  projectId?: string | null;
 }
 export function customModsWithoutProvider(details: Pick<PackSyncDetails, 'format' | 'resources'>): PackResourceDetails[] {
   return details.format === 'custom' ? (details.resources ?? []).filter(item => item.path.startsWith('mods/') && item.path.toLowerCase().endsWith('.jar') && !['modrinth', 'curseforge'].includes(item.platform ?? '')) : [];
