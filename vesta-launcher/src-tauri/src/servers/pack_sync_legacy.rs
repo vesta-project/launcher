@@ -78,6 +78,7 @@ pub(super) async fn normalize(
     progress: Option<&crate::tasks::manager::TaskContext>,
 ) -> Result<Normalized> {
     let resources = app.state::<ResourceManager>();
+    prune_resume_cache(app);
     let mut staged = Staged::new()?;
     let source = staged.scratch();
     if release.format == "catalogue" {
@@ -109,14 +110,15 @@ pub(super) async fn normalize(
             ctx.update_description("Downloading modpack archive...".into());
         }
         let archive_progress = progress.map(|ctx| ctx.with_overall_range(0, 20));
-        download_provider_with_progress(
+        download_verified(
+            app,
             &v.download_url,
             PROVIDER_ARCHIVE_LIMIT,
             &source,
+            &v.hash,
             archive_progress.as_ref(),
         )
-        .await?
-        .verify(&v.hash)?;
+        .await?;
     } else {
         std::fs::write(&source, &archive).map_err(io)?;
     }
@@ -232,22 +234,23 @@ pub(super) async fn normalize(
                         if let Some(ctx) = progress {
                             ctx.set_file_name(&path);
                         }
-                        let got = download_provider_with_progress(
+                        let hash = hashes
+                            .get("sha512")
+                            .or_else(|| hashes.get("sha256"))
+                            .or_else(|| hashes.get("sha1"))
+                            .ok_or_else(|| conflict("pack_integrity_failure"))?;
+                        let got = download_verified(
+                            app,
                             &version.download_url,
                             FILE_LIMIT,
                             &scratch,
+                            hash,
                             None,
                         )
                         .await?;
                         if got.size != size {
                             return Err(conflict("pack_integrity_failure"));
                         }
-                        let hash = hashes
-                            .get("sha512")
-                            .or_else(|| hashes.get("sha256"))
-                            .or_else(|| hashes.get("sha1"))
-                            .ok_or_else(|| conflict("pack_integrity_failure"))?;
-                        got.verify(hash)?;
                         staged
                             .lock()
                             .unwrap()
@@ -289,14 +292,9 @@ pub(super) async fn normalize(
                         if let Some(ctx) = progress {
                             ctx.set_file_name(&path);
                         }
-                        let got = download_provider_with_progress(
-                            &resolved.url,
-                            FILE_LIMIT,
-                            &scratch,
-                            None,
-                        )
-                        .await?;
-                        got.verify(sha1)?;
+                        let got =
+                            download_verified(app, &resolved.url, FILE_LIMIT, &scratch, sha1, None)
+                                .await?;
                         staged
                             .lock()
                             .unwrap()
@@ -708,9 +706,15 @@ pub(super) async fn details(
                 ));
             }
         }
-        download_provider_to(&version.download_url, PROVIDER_ARCHIVE_LIMIT, &source)
-            .await?
-            .verify(&version.hash)?;
+        download_verified(
+            app,
+            &version.download_url,
+            PROVIDER_ARCHIVE_LIMIT,
+            &source,
+            &version.hash,
+            None,
+        )
+        .await?;
     } else if matches!(release.format.as_str(), "zip" | "mrpack") {
         std::fs::write(&source, archive).map_err(io)?;
     } else {

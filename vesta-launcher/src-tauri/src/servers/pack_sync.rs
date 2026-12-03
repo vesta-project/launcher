@@ -1040,7 +1040,15 @@ async fn stage_vestapack(
                 {
                     return Err(conflict("pack_incompatible_runtime"));
                 }
-                let got = download_provider_to(&v.download_url, file.size, &target).await?;
+                let got = download_verified(
+                    app,
+                    &v.download_url,
+                    file.size,
+                    &target,
+                    &file.hashes.sha256,
+                    None,
+                )
+                .await?;
                 if got.size != file.size || got.sha256 != file.hashes.sha256 {
                     return Err(conflict("pack_integrity_failure"));
                 }
@@ -1104,8 +1112,128 @@ fn provider_url_allowed(url: &url::Url) -> bool {
 }
 /// Streams an allow-listed provider download to `target`, hashing as it goes. Never
 /// buffers the body: provider jars and modpack archives exceed hundreds of MiB.
-async fn download_provider_to(raw: &str, limit: u64, target: &Path) -> Result<Downloaded> {
-    download_provider_with_progress(raw, limit, target, None).await
+/// Verified provider files kept between attempts, keyed by the hash the pack pins, so Resume
+/// after a failure does not fetch a whole modpack again. It lives in the modpack cache, beside
+/// the archives Browse installs keep, so Settings counts and clears it with them; emptied after
+/// an install succeeds.
+fn resume_cache_dir(app: &AppHandle) -> Option<PathBuf> {
+    Some(
+        app.path()
+            .app_cache_dir()
+            .ok()?
+            .join("modpacks")
+            .join("server-pack-files"),
+    )
+}
+/// Leftovers from installs that were never resumed.
+pub(super) fn prune_resume_cache(app: &AppHandle) {
+    const KEEP: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 60 * 60);
+    let Some(dir) = resume_cache_dir(app) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_none_or(|age| age > KEEP);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+pub(super) fn clear_resume_cache(app: &AppHandle) {
+    if let Some(dir) = resume_cache_dir(app) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+/// Hashes a file the same way a download is hashed.
+fn hash_file(path: &Path, limit: u64) -> Result<Downloaded> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).map_err(io)?;
+    let (mut sha1, mut sha256, mut sha512) =
+        (sha1::Sha1::new(), sha2::Sha256::new(), sha2::Sha512::new());
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut size = 0u64;
+    loop {
+        let n = file.read(&mut buffer).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        over_limit(size, limit)?;
+        sha1.update(&buffer[..n]);
+        sha256.update(&buffer[..n]);
+        sha512.update(&buffer[..n]);
+    }
+    Ok(Downloaded {
+        size,
+        sha1: hex::encode(sha1.finalize()),
+        sha256: hex::encode(sha256.finalize()),
+        sha512: hex::encode(sha512.finalize()),
+    })
+}
+/// A provider file that must match `hash`: reused from the resume cache when a copy there still
+/// matches, otherwise downloaded, verified, and kept for the next attempt.
+pub(super) async fn download_verified(
+    app: &AppHandle,
+    raw: &str,
+    limit: u64,
+    target: &Path,
+    hash: &str,
+    progress: Option<&crate::tasks::manager::TaskContext>,
+) -> Result<Downloaded> {
+    let key = hash.to_ascii_lowercase();
+    let cached = resume_cache_dir(app)
+        .filter(|_| key.len() >= 40 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|dir| dir.join(&key));
+    if let Some(cached) = cached.clone().filter(|path| path.is_file()) {
+        let (from, to) = (cached.clone(), target.to_path_buf());
+        let reused = tokio::task::spawn_blocking(move || -> Result<Downloaded> {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent).map_err(io)?;
+            }
+            std::fs::copy(&from, &to).map_err(io)?;
+            let got = hash_file(&to, limit)?;
+            got.verify(&key)?;
+            Ok(got)
+        })
+        .await
+        .map_err(io)?;
+        match reused {
+            Ok(got) => {
+                if let Some(ctx) = progress {
+                    ctx.update_bytes(got.size, Some(got.size));
+                    ctx.update_overall_progress(100);
+                }
+                return Ok(got);
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&cached);
+                let _ = std::fs::remove_file(target);
+            }
+        }
+    }
+    let got = download_provider_with_progress(raw, limit, target, progress).await?;
+    got.verify(hash)?;
+    if let Some(cached) = cached {
+        // Best effort: a copy beside it, renamed into place, never a half-written entry.
+        let source = target.to_path_buf();
+        let _ = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            let dir = cached.parent().ok_or(std::io::ErrorKind::NotFound)?;
+            std::fs::create_dir_all(dir)?;
+            let partial = cached.with_extension("partial");
+            std::fs::copy(&source, &partial)?;
+            std::fs::rename(&partial, &cached)
+        })
+        .await;
+    }
+    Ok(got)
 }
 async fn download_provider_with_progress(
     raw: &str,
@@ -1262,6 +1390,8 @@ impl ServerPackInstaller {
             let id = instance.id;
             let result = task.run(ctx.with_overall_range(30, 100)).await;
             if result.is_ok() {
+                // Installed: nothing left to resume from.
+                clear_resume_cache(&app);
                 app.state::<Arc<ServerManager>>()
                     .pack_installs
                     .finished(id)
@@ -1577,6 +1707,22 @@ impl ServerManager {
 #[cfg(test)]
 mod path_regressions {
     use super::*;
+    #[test]
+    fn a_cached_download_is_hashed_like_a_fresh_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mod.jar");
+        std::fs::write(&path, b"vesta").unwrap();
+        let got = hash_file(&path, 1024).unwrap();
+        assert_eq!(got.size, 5);
+        // The pack pins sha512 (Modrinth) or sha1 (CurseForge); either verifies a reused copy.
+        got.verify(&got.sha512.clone()).unwrap();
+        got.verify(&got.sha1.clone()).unwrap();
+        assert!(got.verify(&"0".repeat(128)).is_err());
+        assert!(
+            hash_file(&path, 4).is_err(),
+            "a copy over the file's limit is not reused"
+        );
+    }
     #[test]
     fn modrinth_resources_keep_their_project() {
         assert_eq!(
