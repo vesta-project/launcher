@@ -13,6 +13,8 @@ import {
   instancePending, nativeInstances, launchNativeTarget, type LaunchTarget,
 } from "../../../features/instances/native-service";
 import { t } from "../../../localization";
+import { activities } from "../../../features/activity/activity-store";
+import { taskFailureMessage } from "../../../features/servers/errors";
 import { activeOperationLabel, operationLabel } from "../../../features/instances/operation-label";
 import { PageHeader } from "../../../components/page-header";
 import { InstanceActionItems } from "../../../features/instances/action-menu";
@@ -84,6 +86,16 @@ function primaryAction(entry: InstanceEntry) {
   }
 }
 
+/** Why this instance's work last stopped, as the activity panel shows it, if it failed. */
+function lastFailure(instanceId: string): string | undefined {
+  const failed = activities()
+    .filter((activity) => activity.state === "failed" && activity.target?.instanceId === instanceId && activity.error)
+    .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0]?.error;
+  if (!failed) return undefined;
+  const message = taskFailureMessage(failed);
+  return message ? t(message) : failed;
+}
+
 /** A problem worth interrupting the page for: crashed, failed install, interrupted work. */
 function notice(entry: InstanceEntry) {
   const state = entry.state;
@@ -102,16 +114,19 @@ function notice(entry: InstanceEntry) {
         text: state.reason,
         action: undefined,
       };
-    case "interrupted":
-      if (state.initial) return undefined;
+    case "interrupted": {
+      // Say what went wrong when the work failed, not only that it stopped, even on a first install.
+      const failure = lastFailure(String(entry.instance.id));
+      if (state.initial && !failure) return undefined;
       return {
         tone: "warning",
         title: state.recovery
           ? t("instance.recovery-incomplete")
           : t("instance.interrupted", { label: operationLabel(state.label) }),
-        text: t("instance.resume-to-finish"),
+        text: failure ? `${failure} ${t("instance.resume-to-finish")}` : t("instance.resume-to-finish"),
         action: undefined,
       };
+    }
     default:
       return undefined;
   }
