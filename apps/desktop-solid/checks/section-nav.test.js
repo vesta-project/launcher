@@ -45,11 +45,12 @@ describe('[page-header] stable action slots', () => {
     }
   });
 
-  test('turning on and off is in the menu, not a header button of its own', async () => {
-    const text = await source('src/pages/servers/server-header.tsx');
-    expect(text).not.toContain('power.turnOff');
-    expect(text).toContain('onSelect={power.toggle}');
-    expect(text).toContain('onClick={power.undo}');
+  test('turning off lives in the machine settings, the header only offers Turn on in its notice', async () => {
+    const header = await source('src/pages/servers/server-header.tsx');
+    expect(header).not.toContain('power.turnOff');
+    expect(header).toContain('onClick={power.toggle}');
+    const menu = await source('src/pages/servers/power-menu.tsx');
+    expect(menu).toContain('power.turnOff()');
   });
 });
 

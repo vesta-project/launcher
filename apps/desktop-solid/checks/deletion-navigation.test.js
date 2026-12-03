@@ -33,6 +33,10 @@ test('capture deletion guard survives stopped propagation, unloaded catalog and 
       '../../app/platform': "export const detectPlatform = () => 'windows';",
       '../../app/router': 'export const navigate = () => c.navigations++;',
       '../instances/catalog': 'export const pinnedInstances = () => [];',
+      // Themes load UI (toasts, the preview prompt) that this keyboard check never reaches.
+      './author-themes': 'export const useDefaultTheme = async () => {};',
+      './theme-swap': 'export const swapTheme = (apply) => apply();',
+      './config': 'export const drainSettings = async () => {}, flushSettings = () => {}, updateSetting = () => {};',
       './shortcuts': `export const useShortcutSync = () => {}, shortcutCatalog = {ready: () => c.ready},
         shortcuts = () => [{id: 'back', chord: 'Backspace'}, {id: 'forward', chord: 'Delete'}];`,
     };

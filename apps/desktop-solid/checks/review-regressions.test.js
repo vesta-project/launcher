@@ -161,6 +161,8 @@ test("settings mirrors remove existing secrets and exclude subsequent secret edi
     "@tauri-apps/api/core": "export const isTauri = () => false; export const invoke = async () => ({});",
     "../../localization": "export const setLocale = () => {};",
     "../../app/preferences": "export const setHue = () => {}; export const setScheme = () => {};",
+    // Themes load UI (toasts, the preview prompt). Outside Tauri the config never calls them.
+    "./author-themes": "export const startupAppearance = undefined; export const appearanceSnapshot = () => undefined; export const persistBuiltInTheme = async () => {}; export const refreshAuthorThemes = async () => {};",
   });
   expect(JSON.parse(module.mirrorValues.get("vesta:launcher-config"))).toEqual({ developer_mode: true });
   for (const field of ["proxy_url", "default_environment_variables", "default_pre_launch_hook", "default_post_exit_hook", "default_wrapper_command", "default_java_args"])
