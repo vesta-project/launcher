@@ -503,7 +503,7 @@ fn inspect_index_cancellable(
         }
         .map_err(|_| "Encrypted or unsupported ZIP entry.")?;
         if entry.encrypted()
-            || entry.get_metadata().aes_mode.is_some()
+            || entry.get_metadata().aes_settings().is_some()
             || !matches!(
                 entry.compression(),
                 CompressionMethod::Stored | CompressionMethod::Deflated

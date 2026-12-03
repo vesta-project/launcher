@@ -325,7 +325,7 @@ fn inspect_archive_contents(archive_path: &Path) -> Result<(ArchiveInspection, u
             let raw = archive
                 .by_index_raw(index)
                 .map_err(|error| error.to_string())?;
-            if raw.encrypted() || raw.get_metadata().aes_mode.is_some() {
+            if raw.encrypted() || raw.get_metadata().aes_settings().is_some() {
                 return Err("Encrypted ZIP entry.".into());
             }
             matches!(
