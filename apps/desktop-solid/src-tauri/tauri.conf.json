@@ -1,7 +1,8 @@
 {
-  "productName": "Vesta Launcher Rewrite",
+  "productName": "Vesta Launcher",
+  "mainBinaryName": "vesta-launcher",
   "version": "0.2.0-alpha.1",
-  "identifier": "com.vesta.launcher.rewrite",
+  "identifier": "com.vesta.launcher",
   "build": {
     "beforeDevCommand": {
       "script": "bun run dev",
@@ -54,7 +55,8 @@
     ],
     "windows": {
       "wix": {
-        "version": "0.2.1"
+        "version": "0.2.1",
+        "upgradeCode": "edad19bd-0abf-59ff-9b75-6ccb379ebc9a"
       }
     },
     "macOS": {

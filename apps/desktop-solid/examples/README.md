@@ -130,7 +130,7 @@ The argument also works when another instance is already running. It clears cust
 
 ## Theme library storage and startup
 
-The library lives in `rewrite-theme-v2.json` inside the rewrite launcher's config directory. This is `%APPDATA%/VestaLauncherRewrite` on Windows, `~/Library/Application Support/VestaLauncherRewrite` on macOS and `$XDG_CONFIG_HOME/VestaLauncherRewrite` (normally `~/.config/VestaLauncherRewrite`) on Linux. An isolated development profile uses its own config directory.
+The library lives in `rewrite-theme-v2.json` inside the launcher's config directory. This is `%APPDATA%/.VestaLauncher` on Windows, `~/Library/Application Support/VestaLauncher` on macOS and `$XDG_CONFIG_HOME/VestaLauncher` (normally `~/.config/VestaLauncher`) on Linux. An isolated development profile uses its own config directory.
 
 VS Code imports save only the mapped Vesta v2 recipe. Vesta reads the original JSON, JSONC or VSIX during import and does not copy it or extract package files to disk. The library is capped at 3 MiB and 64 custom themes. A light and dark pair occupies one entry. Use System, Light, or Dark to choose the scheme after import.
 

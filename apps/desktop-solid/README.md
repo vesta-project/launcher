@@ -27,9 +27,9 @@ old instance. Stop the complete dev session with Ctrl+C rather than killing just
 a compiler process. The wrapper does not forcibly terminate unrelated or already
 running launcher instances.
 
-The native command uses the independent configuration at `src-tauri/tauri.conf.json`. The new app has its own capabilities and frontend hooks while reusing the old Rust backend as a path dependency. Local updater artifacts are disabled so development builds do not need release signing keys. Rust build output is isolated under `.tauri-target/` in this directory.
+The native command uses the independent configuration at `src-tauri/tauri.conf.json`. The new app has its own capabilities and frontend hooks while reusing the old Rust backend as a path dependency. Release builds create signed updater artifacts, so `tauri build` needs `TAURI_SIGNING_PRIVATE_KEY`. Rust build output is isolated under `.tauri-target/` in this directory.
 
-The rewrite uses the `Vesta Launcher Rewrite` product name and `com.vesta.launcher.rewrite` identifier. Native dev uses a fresh `.dev-profile/` data directory unless `VESTA_DEV_PROFILE_DIR` is already set. The Rust profile override is debug-only; release builds continue using the existing profile behavior until pre-release data handling is planned.
+Release builds are Vesta Launcher itself: the `Vesta Launcher` product name, the `com.vesta.launcher` identifier, the `vesta-launcher` binary and the pinned WiX upgrade code, so they update earlier releases in place and keep their data directory. Development runs and `build --debug` (through `scripts/tauri.mjs`) add `src-tauri/tauri.dev.conf.json`, which names them `Vesta Launcher Dev` (`com.vesta.launcher.dev`), and use a fresh `.dev-profile/` data directory unless `VESTA_DEV_PROFILE_DIR` is already set.
 
 Build the static client and native application with:
 

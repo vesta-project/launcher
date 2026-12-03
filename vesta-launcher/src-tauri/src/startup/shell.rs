@@ -61,7 +61,7 @@ fn build_main_window(
         "Account display snapshot prepared in {:?}",
         snapshot_started.elapsed()
     );
-    let rewrite = app.config().identifier == "com.vesta.launcher.rewrite";
+    let rewrite = crate::utils::db_manager::is_rewrite_shell();
     let appearance = rewrite
         .then(crate::commands::author_themes::startup_appearance)
         .transpose()

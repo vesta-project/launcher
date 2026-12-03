@@ -212,19 +212,25 @@ fn legacy_config_dir_candidates(base_config_dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
-/// Called only by the rewrite executable, before backend initialization.
-/// Stable launcher processes never select this profile.
+static REWRITE_SHELL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the Solid desktop app is running (rather than the legacy frontend). Both share the
+/// launcher identity, so the Solid entry point says so itself.
+pub fn is_rewrite_shell() -> bool {
+    REWRITE_SHELL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Called only by the Solid desktop executable, before backend initialization.
+/// Debug builds use an isolated development profile. Release builds are the launcher and keep
+/// its normal data directory, so updating from an earlier release keeps instances and accounts.
 pub fn configure_rewrite_profile(debug_default: PathBuf) -> Result<()> {
-    let root = if cfg!(debug_assertions) {
-        std::env::var_os("VESTA_DEV_PROFILE_DIR")
-            .map(PathBuf::from)
-            .unwrap_or(debug_default)
-    } else {
-        BaseDirs::new()
-            .ok_or_else(|| anyhow::anyhow!("Unable to find config directory"))?
-            .config_dir()
-            .join("VestaLauncherRewrite")
-    };
+    REWRITE_SHELL.store(true, std::sync::atomic::Ordering::Relaxed);
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    let root = std::env::var_os("VESTA_DEV_PROFILE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(debug_default);
     anyhow::ensure!(
         root.is_absolute(),
         "Rewrite profile must be an absolute path"
