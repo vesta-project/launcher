@@ -74,9 +74,9 @@ Use this first-pass lookup, then confirm with `area-finder.html`.
 
 | Paths or files | Area | Main update target |
 | --- | --- | --- |
-| `vesta-launcher/src/app.tsx`, `mini-router*`, `page-viewer*` | Frontend shell and route state | `architecture-map.html`, `findings.html` |
-| `vesta-launcher/src/stores/settings.ts`, theme files | Settings and theme | `architecture-map.html` |
-| `vesta-launcher/src/stores/resources.ts`, resource browser UI files | Resource Browse Session and Resource Install Intent | `findings.html`, `area-finder.html` |
+| `apps/desktop-solid/src/App.tsx`, `apps/desktop-solid/src/app/` | Frontend shell and route state | `architecture-map.html`, `findings.html` |
+| `apps/desktop-solid/src/features/settings/` | Settings and theme | `architecture-map.html` |
+| `apps/desktop-solid/src/features/browse/`, `apps/desktop-solid/src/pages/browse/` | Resource Browse Session and Resource Install Intent | `findings.html`, `area-finder.html` |
 | Install form, install page, instance details UI files | Instance Draft and instance edit/install UI | `findings.html` |
 | `src-tauri/src/main.rs`, `src-tauri/src/setup.rs` | Tauri shell and Startup Orchestrator | `architecture-map.html`, `roadmap.html` |
 | `src-tauri/src/commands/instances.rs`, `utils/process_state.rs`, crash/process files | Instance Lifecycle | `findings.html`, sidecar lifecycle notes |

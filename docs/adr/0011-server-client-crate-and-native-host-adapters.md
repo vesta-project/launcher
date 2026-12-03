@@ -7,10 +7,8 @@ Status: Accepted
 ## Context
 
 The active frontend is `apps/desktop-solid`, whose native entry point calls
-`vesta_launcher::run`. The shared Tauri host still lives under
-`vesta-launcher/src-tauri`. Server integration must work through this existing
-host without depending on the retained frontend or importing the discarded
-`launcher-server-mvp` experiment.
+`vesta_launcher::run`. The shared Tauri host in `crates/vesta-launcher` owns
+the native server integration.
 
 Server connections have different trust, retry, streaming and resource limits
 from provider downloads and local Minecraft installation. Several windows can

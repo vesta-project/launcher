@@ -46,7 +46,7 @@ must be decided separately.
 ## Related
 
 - Domain vocabulary: `CONTEXT.md`
-- Frontend Module: `vesta-launcher/src/keybindings/`
+- Frontend Module: `apps/desktop-solid/src/features/settings/shortcut-runtime.ts`
 - Tauri Adapter and persistence policy:
-  `vesta-launcher/src-tauri/src/commands/keybindings.rs`
+  `crates/vesta-launcher/src/commands/keybindings.rs`
 - Persisted schema: `keybinding_commands` in the config database

@@ -2943,7 +2943,7 @@ mod tests {
             return;
         };
         let exit_handler = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../vesta-launcher/resources/exit-handler/exit-handler.jar");
+            .join("../../crates/vesta-launcher/resources/exit-handler/exit-handler.jar");
         let Ok(exit_handler) = std::fs::canonicalize(exit_handler) else {
             return;
         };

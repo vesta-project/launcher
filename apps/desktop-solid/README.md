@@ -1,6 +1,6 @@
 # Vesta desktop app
 
-This is the active Solid 2 frontend and Tauri 2 desktop entry point. Release builds use the Vesta Launcher application identity and share the Rust backend in [vesta-launcher/src-tauri](../../vesta-launcher/src-tauri).
+This is the active Solid 2 frontend and Tauri 2 desktop entry point. Release builds use the Vesta Launcher application identity and share the Rust backend in [crates/vesta-launcher](../../crates/vesta-launcher).
 
 From this directory:
 

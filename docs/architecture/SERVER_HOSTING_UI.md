@@ -4,7 +4,7 @@ Date: 2026-10-24. This is the frontend contract for three owner hosting features
 `apps/desktop-solid`. Agent routes are defined in the server repository:
 `docs/operations/world-management.md`, `software-management.md` and `sftp.md`.
 This document fixes the Tauri IPC that the native bridge
-(`vesta-launcher/src-tauri/src/servers` plus `crates/vesta-server-client`) must
+(`crates/vesta-launcher/src/servers` plus `crates/vesta-server-client`) must
 expose. The TypeScript source of truth is
 `apps/desktop-solid/src/features/servers/hosting-native.ts`.
 

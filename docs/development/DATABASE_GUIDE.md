@@ -61,7 +61,7 @@ Migrations are created using Diesel CLI and stored in `src-tauri/migrations/vest
 **Step 1: Generate Migration**
 
 ```bash
-cd vesta-launcher/src-tauri
+cd crates/vesta-launcher
 diesel migration generate create_users_table --migration-dir migrations/vesta
 ```
 

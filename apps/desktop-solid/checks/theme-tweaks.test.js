@@ -51,7 +51,7 @@ test("only valid, unlocked tweaks survive", () => {
     expect(cleanTweaks({ rail })).toEqual({});
   }
   // Rust reads the same names, parts and range (author_theme_v2.rs).
-  const rust = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs"), "utf8").replaceAll("\r\n", "\n");
+  const rust = readFileSync(resolve(import.meta.dir, "../../../crates/vesta-launcher/src/commands/author_theme_v2.rs"), "utf8").replaceAll("\r\n", "\n");
   expect(rust).toContain("preset!(RailName: Transparent, Solid, Content);");
   expect(rust).toContain("preset!(Joint: Blend, Clean);");
   expect(rust.match(/struct Bars \{[\s\S]*?\n\}/)[0].match(/^    \w+(?=: Option)/gm).map((part) => part.trim())).toEqual(["sidebar", "titlebar", "joint", "library"]);
@@ -104,12 +104,12 @@ test("Reset returns a built-in to its own values; colour mode is never part of i
 
 test("native: Turf's locks are refused and stripped, and tweaks live beside the file", () => {
   const read = (path) => readFileSync(resolve(import.meta.dir, path), "utf8").replaceAll("\r\n", "\n");
-  const v2 = read("../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs");
+  const v2 = read("../../../crates/vesta-launcher/src/commands/author_theme_v2.rs");
   // The lock and tweak names match theme-tweaks.ts.
   const locks = [...v2.matchAll(/pub\(super\) enum Lock \{([^}]*)\}/g)][0][1].match(/\w+/g)
     .map((name) => name[0].toLowerCase() + name.slice(1));
   expect(locks).toEqual([...recipeTweakKeys]);
-  const store = read("../../../vesta-launcher/src-tauri/src/commands/author_theme_store.rs");
+  const store = read("../../../crates/vesta-launcher/src/commands/author_theme_store.rs");
   expect(store).toContain('#[serde(default, skip_serializing_if = "Tweaks::is_empty")]\n    tweaks: Tweaks,');
   expect(store).toContain("theme.apply_locks();");
   const schema = JSON.parse(read("../examples/theme-v2.schema.json"));
@@ -134,6 +134,6 @@ test("a file's settings list takes the names it can lock, natively and in the sc
   const schema = JSON.parse(readFileSync(resolve(import.meta.dir, "../examples/theme-v2.schema.json"), "utf8"));
   expect([...schema.properties.settings.items.enum].sort()).toEqual([...recipeTweakKeys].sort());
   expect(schema.properties.settings.items).toEqual(schema.properties.locks.items);
-  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/author_theme_v2.rs"), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../crates/vesta-launcher/src/commands/author_theme_v2.rs"), "utf8");
   expect(source).toContain("settings: Option<Vec<Lock>>");
 });

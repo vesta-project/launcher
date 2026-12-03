@@ -2,26 +2,10 @@
 
 Use a disposable instance and save folder. The generated fixtures are **inert import fixtures**, not functioning mods or complete playable worlds. Do not launch Minecraft with them. Provider recognition/dependency tests need real, known provider-listed artifacts as a separate step.
 
-## Start the native debug path
+## Start the desktop app
 
-From the **repository root**, with the project's normal Bun/Rust/Tauri prerequisites installed:
+From the repository root, run `bun run vesta:dev` and use the disposable dev profile. Native file drops are available in the desktop app. Test delivery from the operating system's file manager.
 
-macOS / Linux:
-
-```sh
-VESTA_NATIVE_FILE_DROP_PROBE=1 bun run vesta:dev
-```
-
-Windows PowerShell:
-
-```powershell
-$env:VESTA_NATIVE_FILE_DROP_PROBE = "1"
-bun run vesta:dev
-# After closing the test app:
-Remove-Item Env:VESTA_NATIVE_FILE_DROP_PROBE
-```
-
-Set the variable when **starting** the app. A release executable does not activate native drops even with this variable; compiling with it does not embed enablement. Do not use a normal release package to judge this gated native path. The existing legacy route remains available outside this opt-in. A browser preview is not a native-drop test.
 
 ## Generate portable fixtures
 
@@ -110,4 +94,4 @@ Pass / fail / not tested:
 - Typecheck still fails only on the existing asynchronous Vite configuration typing at `vesta-launcher/vite.config.ts:7`. Workspace Rust format-check still reports the existing macro layout in `src-tauri/src/schema/config.rs:96`; the metadata files changed in this final pass are formatted.
 - No new real desktop-drop verification was performed in this pass. macOS UI automation accessibility reports disabled; Windows/Linux OS delivery and live provider recognition still require the device checks above.
 
-Cross-platform OS delivery remains **unverified until these checks are performed on that platform**. Automated tests and an app/browser smoke test cannot substitute for real file-manager drops. Testing readiness does not authorize release enablement, legacy sniffer removal, committing, or shipping.
+Run the file-manager checks on each desktop platform to verify native delivery.

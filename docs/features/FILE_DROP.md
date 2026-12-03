@@ -2,14 +2,7 @@
 
 ## Native delivery is still opt-in
 
-The native Tauri 2 path uses WebView drag/drop events, a single frontend bridge and a central drop-target controller. It is enabled only in a **debug build launched with** `VESTA_NATIVE_FILE_DROP_PROBE=1`:
-
-```sh
-# From the repository root
-VESTA_NATIVE_FILE_DROP_PROBE=1 bun run vesta:dev
-```
-
-Normal release builds do **not** enable native dropping. Setting the variable only while compiling does not embed it into the executable. The retained legacy sniffer is not removed by this resource-import feature; replacement cleanup and packaged-build enablement are separate work. Native and DOM handlers must never both process the same desktop drop.
+The desktop app receives files through Tauri WebView drag and drop events. A single frontend bridge routes those events to the drop-target controller.
 
 Actual OS delivery and internal organisation with native dropping enabled require target-machine verification. Browser/unit tests do not establish Windows, macOS or Linux native compatibility.
 
@@ -119,10 +112,10 @@ To rerun the ignored benchmark from the repository root:
 cargo test -p vesta-launcher benchmark_archive_inspection -- --ignored --nocapture --test-threads=1
 ```
 
-Set `VESTA_ARCHIVE_TIMING=1` at debug-app startup for path-free archive phase durations and entry/evidence/byte counters. This diagnostics flag does not enable native drops; `VESTA_NATIVE_FILE_DROP_PROBE=1` remains separate. Cancellation is cooperative in long snapshot/index/evidence/ownership loops, not preemptive inside third-party ZIP construction or bounded NBT parsing.
+Set `VESTA_ARCHIVE_TIMING=1` at debug-app startup for path-free archive phase durations and entry/evidence/byte counters. Cancellation is cooperative in long snapshot/index/evidence/ownership loops, not preemptive inside third-party ZIP construction or bounded NBT parsing.
 
 ## Verification
 
 Run frontend tests/build/typecheck and focused Rust resource, config and world tests. Fixtures cover rooted/folder-wrapped resources, opaque owned inner ZIPs, world ownership, malformed/unsafe ZIPs, no-clobber publication, duplicates, strict dependency conflicts, expiry, stale decisions and preference rollback/synchronization. Generate portable inert fixtures with `python3 -I scripts/generate-drop-fixtures.py --performance` from the repository root; see [the device testing checklist](FILE_DROP_TESTING.md) for expected outcomes and platform-specific startup commands.
 
-On a target desktop, launch with the opt-in flag and drop real fixtures onto grouped/ungrouped cards. Verify on-disk contents and resource/world views, world selection, dependency consent/remembering, cancellation, notification completion, internal reordering, modal blocking and reduced motion. Do not remove the legacy delivery path or enable packaged native drops solely because automated tests pass.
+On a target desktop, launch the desktop app and drop real fixtures onto grouped/ungrouped cards. Verify on-disk contents and resource/world views, world selection, dependency consent/remembering, cancellation, notification completion, internal reordering, modal blocking and reduced motion.

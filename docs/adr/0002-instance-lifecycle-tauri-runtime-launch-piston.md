@@ -32,7 +32,7 @@ Tauri app policy, notifications, Discord, windows, Diesel models, or frontend
 events.
 
 The accepted Tauri implementation lives at
-`vesta-launcher/src-tauri/src/instance/lifecycle.rs`.
+`crates/vesta-launcher/src/instance/lifecycle.rs`.
 
 ## Consequences
 
@@ -49,7 +49,7 @@ Instance Lifecycle seam.
 ## Related
 
 - Domain vocabulary: `CONTEXT.md`
-- Tauri Module: `vesta-launcher/src-tauri/src/instance/lifecycle.rs`
-- Command Adapter: `vesta-launcher/src-tauri/src/commands/instances.rs`
-- Startup Adapter: `vesta-launcher/src-tauri/src/setup.rs`
+- Tauri Module: `crates/vesta-launcher/src/instance/lifecycle.rs`
+- Command Adapter: `crates/vesta-launcher/src/commands/instances.rs`
+- Startup Adapter: `crates/vesta-launcher/src/setup.rs`
 - Runtime Adapter: `crates/piston-lib/src/game/launcher/`

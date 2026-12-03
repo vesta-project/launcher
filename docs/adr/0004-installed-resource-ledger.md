@@ -13,7 +13,7 @@ provenance details.
 
 ## Decision
 
-`vesta-launcher/src-tauri/src/resources/ledger.rs` owns the local file and
+`crates/vesta-launcher/src/resources/ledger.rs` owns the local file and
 `installed_resource` row invariants: recording manual and remote files,
 recording downloaded files, toggling enabled state, file-plus-row deletion,
 dead-row cleanup, path unlinking, provenance clearing and diffs, and
@@ -37,6 +37,6 @@ combines remote version comparison, notifications, and filesystem mutation.
 ## Related
 
 - Domain vocabulary: `CONTEXT.md`
-- Tauri Module: `vesta-launcher/src-tauri/src/resources/ledger.rs`
-- Discovery Adapter: `vesta-launcher/src-tauri/src/resources/watcher.rs`
-- Command Adapter: `vesta-launcher/src-tauri/src/commands/resources.rs`
+- Tauri Module: `crates/vesta-launcher/src/resources/ledger.rs`
+- Discovery Adapter: `crates/vesta-launcher/src/resources/watcher.rs`
+- Command Adapter: `crates/vesta-launcher/src/commands/resources.rs`

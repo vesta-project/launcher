@@ -67,7 +67,7 @@ test("effect strength: 50 is the original look, more lets the effect through, on
   // Never a theme setting: not a theme field, so presets, tweaks and Reset cannot touch it.
   const model = read("../src/features/settings/theme-model.ts");
   expect(model).not.toContain("window_effect");
-  const config = read("../../../vesta-launcher/src-tauri/src/utils/config/mod.rs");
+  const config = read("../../../crates/vesta-launcher/src/utils/config/mod.rs");
   expect(config).toContain("pub theme_window_effect_strength: i32,");
 });
 
@@ -152,7 +152,7 @@ test("drain reveals a backdrop after native application and covers it before nat
 });
 
 test("native set_window_effect takes an optional scheme; legacy callers omit it", () => {
-  const app = readFileSync(new URL("../../../vesta-launcher/src-tauri/src/commands/app.rs", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../../../crates/vesta-launcher/src/commands/app.rs", import.meta.url), "utf8");
   expect(app).toMatch(/pub fn set_window_effect\(\s*window: tauri::WebviewWindow,\s*effect: String,\s*dark: Option<bool>,\s*\)/);
   expect(app).toContain('"mica" => apply_mica(&window, Some(dark.unwrap_or(true)))');
   expect(app).toContain("DWMWA_USE_IMMERSIVE_DARK_MODE");

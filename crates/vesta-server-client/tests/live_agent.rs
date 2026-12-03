@@ -11,7 +11,7 @@ use vesta_server_client::{
     Client, ErrorCode,
 };
 #[allow(dead_code, clippy::items_after_test_module)]
-#[path = "../../../vesta-launcher/src-tauri/src/servers/credentials.rs"]
+#[path = "../../../crates/vesta-launcher/src/servers/credentials.rs"]
 mod credentials;
 #[path = "support/live_agent.rs"]
 mod fixture;

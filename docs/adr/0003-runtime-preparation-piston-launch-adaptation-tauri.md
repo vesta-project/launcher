@@ -24,7 +24,7 @@ Keep the seam split:
 
 - `piston-lib::game::runtime_preparation` owns runtime readiness verification
   and repair for launch.
-- `vesta-launcher/src-tauri/src/instance/launch_preparation.rs` owns app-specific
+- `crates/vesta-launcher/src/instance/launch_preparation.rs` owns app-specific
   launch adaptation into `InstallSpec` and `LaunchSpec`.
 - `commands/instances.rs` remains a Tauri command Adapter that sequences
   permission check, busy guard, launch preparation, runtime preparation, actual
@@ -55,7 +55,7 @@ modpack resource presence remains a separate app policy check.
 
 - Domain vocabulary: `CONTEXT.md`
 - Prior seam: ADR-0002
-- Tauri Module: `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
+- Tauri Module: `crates/vesta-launcher/src/instance/launch_preparation.rs`
 - piston-lib Module: `crates/piston-lib/src/game/runtime_preparation.rs`
 - Runtime Plan: `crates/piston-lib/src/game/runtime_plan.rs`
-- Command Adapter: `vesta-launcher/src-tauri/src/commands/instances.rs`
+- Command Adapter: `crates/vesta-launcher/src/commands/instances.rs`

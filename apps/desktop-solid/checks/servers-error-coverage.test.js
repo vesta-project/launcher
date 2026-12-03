@@ -38,7 +38,7 @@ it('presents every native client pack reason specifically, never as the generic 
   // "Something else changed this first" on every Play-on-this-server attempt.
   const root = new URL('../../../', import.meta.url);
   const sources = ['pack_sync.rs', 'pack_sync_apply.rs', 'pack_sync_check.rs', 'pack_sync_legacy.rs']
-    .map(name => readFileSync(new URL(`vesta-launcher/src-tauri/src/servers/${name}`, root), 'utf8'))
+    .map(name => readFileSync(new URL(`crates/vesta-launcher/src/servers/${name}`, root), 'utf8'))
     .concat(readFileSync(new URL('crates/vesta-server-client/src/pack_sync.rs', root), 'utf8'));
   const reasons = [...new Set(sources.flatMap(source => [...source.matchAll(/(?:conflict|failure)\("(pack_[a-z_]+)"\)/g)].map(match => match[1])))];
   expect(reasons).toContain('pack_download_unavailable');

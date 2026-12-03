@@ -167,7 +167,7 @@ describe('[hosts] discovery and enrollment', () => {
   });
 
   test('the native layer names each cause instead of collapsing them', () => {
-    const native = readFileSync(join(root, '../../vesta-launcher/src-tauri/src/servers/hosts.rs'), 'utf8');
+    const native = readFileSync(join(root, '../../crates/vesta-launcher/src/servers/hosts.rs'), 'utf8');
     const client = readFileSync(join(root, '../../crates/vesta-server-client/src/host.rs'), 'utf8');
     for (const reason of ['account_signin_required', 'account_service_unreachable', 'account_proof_failed', 'code_expired', 'server_hash_mismatch', 'host_identity_changed', 'device_revoked'])
       expect(native + client, reason).toContain(`"${reason}"`);
@@ -415,7 +415,7 @@ describe('[hosts] account sign in', () => {
     expect(page).toContain("toLinkCode(current, 'vesta-server.account.approval')");
     expect(page).toContain('<AccountMenu');
     // The device name is the computer's own; the platform label is only a fallback.
-    const native = readFileSync(join(root, '../../vesta-launcher/src-tauri/src/commands/hosts.rs'), 'utf8');
+    const native = readFileSync(join(root, '../../crates/vesta-launcher/src/commands/hosts.rs'), 'utf8');
     expect(native.match(/ServerManager::host_device_name\(&device_name\)/g)).toHaveLength(3);
   });
 
@@ -424,7 +424,7 @@ describe('[hosts] account sign in', () => {
     expect(page).toContain("newDeviceSignIn: on ? 'approval' : 'account'");
     expect(page).toContain('client.owners(id())');
     expect(page).toContain("client.update(id(), { name })");
-    const commands = readFileSync(join(root, '../../vesta-launcher/src-tauri/src/commands/hosts.rs'), 'utf8');
+    const commands = readFileSync(join(root, '../../crates/vesta-launcher/src/commands/hosts.rs'), 'utf8');
     expect(commands).toContain('Update => ("PATCH", "".into())');
     expect(commands).toContain('Owners => ("GET", "/owners".into())');
   });

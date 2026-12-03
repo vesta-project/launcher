@@ -60,5 +60,5 @@ replace this predicate behind the Tauri authentication Interface.
 - Domain vocabulary: `CONTEXT.md`
 - Protocol classification: `crates/piston-lib/src/auth/mod.rs`
 - Minecraft Services Adapter: `crates/piston-lib/src/api/mojang.rs`
-- Tauri policy: `vesta-launcher/src-tauri/src/auth/mod.rs`
-- Launch Adapter: `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
+- Tauri policy: `crates/vesta-launcher/src/auth/mod.rs`
+- Launch Adapter: `crates/vesta-launcher/src/instance/launch_preparation.rs`

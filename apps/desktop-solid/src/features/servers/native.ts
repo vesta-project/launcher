@@ -1,7 +1,7 @@
 // Typed IPC boundary for remote Vesta server management.
 //
 // This file is the contract between the Solid UI and the native server manager
-// (`vesta-launcher/src-tauri/src/servers`, backed by `crates/vesta-server-client`).
+// (`crates/vesta-launcher/src/servers`, backed by `crates/vesta-server-client`).
 // Rust command names, argument names (camelCase on the JS side) and DTO field
 // names (camelCase via `#[serde(rename_all = "camelCase")]`) must match exactly.
 //

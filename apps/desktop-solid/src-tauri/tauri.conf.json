@@ -15,7 +15,7 @@
     },
     "frontendDist": "../dist/client",
     "additionalWatchFolders": [
-      "../../../vesta-launcher/src-tauri/src",
+      "../../../crates/vesta-launcher/src",
       "../../../crates/piston-lib/src",
       "../../../crates/vesta-sandbox/src"
     ]
@@ -51,7 +51,7 @@
   "bundle": {
     "createUpdaterArtifacts": true,
     "externalBin": [
-      "../../../vesta-launcher/src-tauri/binaries/vesta-sandbox-exec"
+      "binaries/vesta-sandbox-exec"
     ],
     "windows": {
       "wix": {
@@ -60,7 +60,7 @@
       }
     },
     "macOS": {
-      "entitlements": "../../../vesta-launcher/src-tauri/entitlements/default.plist"
+      "entitlements": "entitlements/default.plist"
     },
     "shortDescription": "Vesta Launcher",
     "active": true,
@@ -73,7 +73,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../../vesta-launcher/resources/exit-handler/exit-handler.jar": "exit-handler.jar",
+      "../../../crates/vesta-launcher/resources/exit-handler/exit-handler.jar": "exit-handler.jar",
       "icons/icon.png": "icons/icon.png"
     },
     "fileAssociations": [

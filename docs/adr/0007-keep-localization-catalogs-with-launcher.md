@@ -17,9 +17,8 @@ synchronization or packaging step.
 
 ## Decision
 
-Source and translated Fluent catalogs live in
-`vesta-launcher/locales/` in the launcher repository. The frontend and Tauri
-host consume the same catalog tree through runtime-specific Fluent libraries.
+Source and translated Fluent catalogs live in the launcher repository. The
+Solid UI and Tauri host each load catalogs with their own Fluent runtime.
 
 Crowdin connects to this repository in source-and-translation-files mode using
 the root `crowdin.yml`. Crowdin owns translated catalog content after the
@@ -45,6 +44,6 @@ but they do not require a separate dependency, submodule, or release pipeline.
 
 - Domain vocabulary: `CONTEXT.md`
 - Runtime guide: `docs/development/LOCALIZATION.md`
-- Frontend Module: `vesta-launcher/src/localization/`
-- Tauri Module: `vesta-launcher/src-tauri/src/localization/`
-- Catalogs: `vesta-launcher/locales/`
+- Frontend Module: `apps/desktop-solid/src/localization/`
+- Tauri Module: `crates/vesta-launcher/src/localization/`
+- Native catalogs: `crates/vesta-launcher/locales/`

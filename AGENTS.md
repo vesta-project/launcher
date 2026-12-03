@@ -10,8 +10,7 @@ Never compromise on: users' instances, data and migrations; desktop performance;
 
 ## Where things are (only the non-obvious)
 - `apps/desktop-solid`: active Solid frontend and desktop entry point. Put new UI here and follow its AGENTS.md.
-- `vesta-launcher/src-tauri`: Rust launcher backend reused by the desktop app.
-- `vesta-launcher/src`: legacy frontend. Don't build new UI there.
+- `crates/vesta-launcher`: Rust backend library, migrations, native catalogs and the Java exit handler.
 - Workspace crates include piston-lib (install/launch), vesta-sandbox, modpack-engine, vesta-server-client and vesta-host-client.
 - `.claude/skills/` is not mirrored: Git has core.symlinks=false on this Windows checkout; use `.agents/skills/` as the source of truth.
 

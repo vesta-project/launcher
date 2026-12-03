@@ -235,7 +235,7 @@ test("only Turf ships a style pack, and every pack rule is keyed on it or on a T
 });
 
 test("the native lock table matches the built-in definitions", () => {
-  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../crates/vesta-launcher/src/commands/rewrite_theme.rs"), "utf8");
   const table = source.match(/const LOCKS: &\[\(&str, &\[Lock\]\)\] = &\[([^;]*)\];/)?.[1] ?? "";
   const native = [...table.matchAll(/\("(\w+)", &\[([^\]]*)\]\)/g)].map(([, id, locks]) =>
     [id, locks.match(/Lock::(\w+)/g).map((lock) => lock.slice(6, 7).toLowerCase() + lock.slice(7))]);
@@ -243,7 +243,7 @@ test("the native lock table matches the built-in definitions", () => {
 });
 
 test("the native presets match the built-in definitions", () => {
-  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../crates/vesta-launcher/src/commands/rewrite_theme.rs"), "utf8");
   const rows = [...source.matchAll(/\("(\w+)", ([\d.]+), "(\w+)", "(\w+)", ([\d.]+), "(\w+)", ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)/g)];
   expect(rows.map((row) => row[1])).toEqual(themePresets.map((preset) => preset.id));
   for (const [, id, hue, material, background, angle, weight, inset, edge, border, grain, translucency] of rows) {
@@ -284,7 +284,7 @@ test("variants: one stored id, each theme's own, anything else is the theme's ow
   expect(resolveThemeTokens(values("turf", "plain"))["--vesta-pack-edge"]).toBe("0");
   expect(resolveThemeTokens(values("turf", "auto"))["--vesta-pack-edge"]).toBe("1");
   // The native store accepts exactly the ids the built-ins declare.
-  const source = readFileSync(resolve(import.meta.dir, "../../../vesta-launcher/src-tauri/src/commands/rewrite_theme.rs"), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../crates/vesta-launcher/src/commands/rewrite_theme.rs"), "utf8");
   const native = source.match(/const VARIANTS: &\[&str\] = &\[([^\]]*)\]/)[1].match(/\w+/g);
   const declared = themePresets.flatMap((preset) => (preset.definition.variants ?? []).map((choice) => choice.id));
   expect(native.sort()).toEqual([...new Set(declared)].sort());

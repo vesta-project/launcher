@@ -14,7 +14,7 @@ This document describes the external launcher import system added to Vesta.
 
 Core module:
 
-- `vesta-launcher/src-tauri/src/launcher_import`
+- `crates/vesta-launcher/src/launcher_import`
 
 Important files:
 
@@ -142,7 +142,7 @@ If no metadata can be resolved, resources remain as manual entries.
 
 Main entry:
 
-- `vesta-launcher/src/components/pages/mini-pages/install/install-page.tsx`
+- `apps/desktop-solid/src/pages/create/launcher-import-page.tsx`
 
 Added flow:
 
@@ -152,14 +152,9 @@ Added flow:
 - Instance scan + instance select
 - Import trigger
 
-Secondary entry:
-
-- `vesta-launcher/src/components/pages/mini-pages/settings/general/GeneralTab.tsx`
-- "Launcher Import" action routes into install import source.
-
 Utility wrapper:
 
-- `vesta-launcher/src/utils/launcher-imports.ts`
+- `apps/desktop-solid/src/features/launcher-import/index.ts`
 
 ## Manual Validation Checklist
 

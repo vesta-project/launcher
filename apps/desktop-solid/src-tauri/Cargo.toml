@@ -30,4 +30,4 @@ tauri-plugin-single-instance = { version = "2.4", features = ["deep-link"] }
 tauri-plugin-sentry = "0.5"
 tauri-plugin-updater = "2.10"
 tauri-plugin-window-state = "2.4"
-vesta-launcher = { path = "../../../vesta-launcher/src-tauri" }
+vesta-launcher = { path = "../../../crates/vesta-launcher" }

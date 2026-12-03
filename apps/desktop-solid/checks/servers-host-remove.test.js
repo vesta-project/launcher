@@ -65,7 +65,7 @@ describe('[remove] a server from its Vesta Server', () => {
     expect(source('src/pages/servers/server-header.tsx')).toContain('<HostRemoveDialog');
     expect(source('src/pages/servers/tabs/server-profile.tsx')).toContain('<HostRemoveRow');
     expect(source('src/features/servers/native-hosts.ts')).toContain("'server_remove'");
-    const rust = source('../../vesta-launcher/src-tauri/src/commands/hosts.rs');
+    const rust = source('../../crates/vesta-launcher/src/commands/hosts.rs');
     expect(rust).toContain('ServerRemove => ("DELETE", format!("/servers/{}", id()?))');
     expect(rust).toContain('remove_body(body.as_ref(), &idempotency_key)');
   });

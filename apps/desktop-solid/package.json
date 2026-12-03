@@ -12,6 +12,7 @@
     "lint": "oxlint src ui workbench",
     "typecheck": "tsc",
     "check": "bun run typecheck && bun run lint",
+    "i18n:check": "bun scripts/validate-locales.ts",
     "format": "bunx --package @biomejs/biome@2.6.4 biome format --write src ui workbench checks",
     "test": "bun test --conditions development",
     "tauri": "bun scripts/tauri.mjs",
