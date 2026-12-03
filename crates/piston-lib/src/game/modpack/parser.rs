@@ -12,7 +12,8 @@ use crate::game::modpack::types::{
 
 const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: u128 = 4 * 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 32_768;
+// Matches the launcher's other archive limits; big packs ship worlds and thousands of configs.
+const MAX_ENTRIES: usize = 100_000;
 const MAX_EXTRACTED_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_IN_MEMORY_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
 
