@@ -313,6 +313,12 @@ export function bevelEdges(bevel: Bevel, raised: string, line: string, border: n
  * there is no room), so the titlebar and sidebar read as a bar even when frame and page are painted
  * the same colour. A weaker frame takes a smaller step. Hue and chroma stay the frame's own.
  */
+/** Library only's surround: a step darker than the frame in dark, lighter in light. */
+function surroundOf(frame: string, scheme: Scheme): string {
+  const [lightness, chroma, hue] = toOklch(fullHex(frame));
+  return scheme === 'dark' && lightness >= 0.07 ? fromOklch([lightness - 0.04, chroma, hue]) : gutterOf(frame);
+}
+
 export function gutterOf(frame: string, strength = 1): string {
   const [lightness, chroma, hue] = toOklch(fullHex(frame));
   const step = 0.04 * strength;
@@ -344,10 +350,12 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const look = { ...frameLook(shape.rail, surfaces.own) };
   // A hand-made background sits behind the frame; text is checked against all its colours as well.
   const gradient = cleanBackground(background);
-  // The gutter round the page steps away from the frame (gutterOf), unless the frame is Library
-  // only, sits on a gradient or is painted by the theme itself.
-  const gutter = look.library || gradient || overrides.titlebar || overrides.rail
-    ? frame : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
+  // The gutter round the page steps away from the frame (gutterOf), unless the frame sits on a
+  // gradient or is painted by the theme itself. Library only keeps the full step, so its bars stand
+  // out from the surround as a built-in's do (darker in dark, like their canvas), and a bar switched
+  // off goes into it.
+  const gutter = gradient || overrides.titlebar || overrides.rail ? frame
+    : look.library ? surroundOf(frame, scheme) : gutterOf(frame, Math.max(look.sidebar, look.titlebar) / 100);
   const boardSurface = composite(board, gutter, boardAlpha / 255);
   const stops = gradient ? backdropColors(gradient, frame) : [];
   const boardOverStops = stops.map((stop) => composite(board, stop, boardAlpha / 255));
@@ -378,8 +386,9 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const selected = color('selected', mix(paper, accent, 0.22));
   const accentInk = checked('accent-ink', clampContrast(mix(accent, ink, 0.35), 4.5, paper, card, boardSurface), 4.5, paper, card, boardSurface);
   const onAccent = checked('on-accent', onColor(accent), 4.5, accent);
-  const titlebar = color('titlebar', barShown(look, 'titlebar') ? frame : boardPaint);
-  const rail = color('rail', barShown(look, 'sidebar') ? titlebar === boardPaint ? frame : titlebar : boardPaint);
+  // A bar switched off (Library only) is the surround, whatever colour the theme gives it.
+  const titlebar = barShown(look, 'titlebar') ? color('titlebar', frame) : gutter;
+  const rail = barShown(look, 'sidebar') ? color('rail', barShown(look, 'titlebar') ? titlebar : frame) : gutter;
   // Titlebar and sidebar painted apart never blend: they meet in a straight seam.
   const splitFrame = !surfaces.own && fullHex(rail).toLowerCase() !== fullHex(titlebar).toLowerCase();
   const strengths = frameStrengths(look);
@@ -391,9 +400,9 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const over = (paint: string, strengths: number[]) => paint === 'transparent' ? [frame, ...stops]
     : strengths.map((strength) => strength * (look.library ? 1 : surfaces.frame ?? 1)).flatMap((strength) => strength === 100 ? [paint] : behind.map((under) => composite(paint, under, strength / 100)));
   const blend = differ && look.joint === 'blend' ? [0, 0.25, 0.5, 0.75].map((at) => strengths.sidebar + (strengths.titlebar - strengths.sidebar) * at) : [];
-  const frameSurfaces = titlebar === boardPaint ? [boardSurface, ...boardOverStops] : over(titlebar, [strengths.titlebar, ...blend]);
+  const frameSurfaces = !barShown(look, 'titlebar') ? [gutter] : over(titlebar, [strengths.titlebar, ...blend]);
   const frameInk = checked('frame-ink', clampContrast(ink, 4.5, ...frameSurfaces), 4.5, ...frameSurfaces);
-  const railSurfaces = rail === boardPaint ? [boardSurface, ...boardOverStops] : over(rail, [strengths.sidebar]);
+  const railSurfaces = !barShown(look, 'sidebar') ? [gutter] : over(rail, [strengths.sidebar]);
   const railInk = checked('rail-ink', clampContrast(frameInk, 4.5, ...railSurfaces), 4.5, ...railSurfaces);
   const muted = checked('ink-muted', clampContrast(mix(ink, paper, 0.32), 4.5, ...textSurfaces), 4.5, ...textSurfaces);
   const pattern = overrides['frame-pattern'] ?? 'none';
@@ -405,7 +414,7 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
   const edge = `${fullHex(frameInk)}1f`;
   const frameEdge = splitFrame && !differ && look.joint !== 'clean' && !look.library ? 'transparent' : edge;
   // Keep enough canvas tint for the frame text over a typical native material of this scheme.
-  const frameText = [frameInk, ...(rail === boardPaint ? [] : [railInk])];
+  const frameText = [frameInk, ...(barShown(look, 'sidebar') ? [railInk] : [])];
   const materials = scheme === 'dark' ? ['#202020', '#2c2c2c'] : ['#f3f3f3', '#e4e4e4'];
   const readableAt = (alpha: number) => materials.every((material) => {
     const tint = composite(frame, material, alpha);
@@ -494,14 +503,15 @@ export function resolveRoles(base: ThemeColors, shape: ThemeShape, overrides: Ro
     '--vesta-color-media-shade': roles['art-scrim'],
     '--vesta-board-edge-width': `${shape.boardEdgeWidth ?? 1}px`,
     '--vesta-frame-inset': `${shape.frameInset ?? 16}px`,
-    // Library only: the gutter is the plain canvas, so the background shows only behind the library.
-    '--vesta-frame-gutter': look.library ? 'var(--vesta-color-canvas)' : 'transparent',
+    '--vesta-frame-gutter': 'transparent',
+    // Library only: a ring of plain canvas round the page (board.css), so the background shows only
+    // through the page, behind the library.
     ...(look.library ? {
       '--vesta-board-gutter-fill': 'var(--vesta-color-canvas)',
       ...(!splitFrame && look.joint === 'blend' ? { '--vesta-board-fillet-fill': 'var(--vesta-color-titlebar)' } : {}),
     } : {}),
     '--vesta-rail-fillet': splitFrame || look.joint === 'clean' ? 'none' : '""',
-    '--vesta-board-gutter-corners': splitFrame && strengths.sidebar === 100 && strengths.titlebar === 100 ? '""' : 'none',
+    '--vesta-board-gutter-corners': look.library || splitFrame && strengths.sidebar === 100 && strengths.titlebar === 100 ? '""' : 'none',
     '--vesta-border-width': `${border}px`,
     ...(shape.focusWidth === undefined ? {} : { '--vesta-focus-width': `${shape.focusWidth}px` }),
     ...(extras.shadow ? { '--vesta-shadow-lg': `0 12px 32px ${extras.shadow}` } : {}),

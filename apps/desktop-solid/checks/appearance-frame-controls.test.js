@@ -17,9 +17,12 @@ test('the frame controls lead with Library only and end with where the bars meet
 test('a Library only joint is a valid tweak and draws its own gutter', () => {
   expect(cleanTweaks({ rail: { library: true, sidebar: 0, joint: 'blend' } }).rail).toEqual({ library: true, sidebar: 0, joint: 'blend' });
   expect(cleanTweaks({ rail: { library: 'yes' } }).rail).toBeUndefined();
-  // The frame as usual over a plain canvas gutter; Blend keeps the rounded corner, Clean a seam.
+  // The frame as usual with a ring of plain canvas round the page, never a fill under it, so the
+  // background shows through the library. Blend keeps the rounded corner, Clean a seam.
   const blend = resolveThemeTokens({ ...defaultTheme, rail: { library: true, joint: 'blend' } });
-  expect(blend['--vesta-frame-gutter']).toBe('var(--vesta-color-canvas)');
+  expect(blend['--vesta-frame-gutter']).toBe('initial');
+  expect(blend['--vesta-board-gutter-fill']).toBe('var(--vesta-color-canvas)');
+  expect(blend['--vesta-board-gutter-corners']).toBe('""');
   expect(blend['--vesta-board-fillet-fill']).toContain('var(--vesta-color-titlebar');
   expect(blend['--vesta-frame-seam']).toBe('initial');
   expect(blend['--vesta-color-rail']).toBe('initial');

@@ -743,13 +743,13 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     ].map((key) => [key, "initial"])),
     ...frameTokens(look, frameEdge),
     ...(look.library ? {
-      // The frame as usual, opaque, with the gutter round the page in the plain canvas colour: the
-      // background shows only behind the library. A bar switched off takes the gutter's canvas, so it
-      // goes into the plain surround and the page sits on its own.
+      // The frame as usual, opaque, with a ring round the page in the plain canvas colour (board.css),
+      // so the background shows only through the page, behind the library. A bar switched off takes
+      // the canvas, so it goes into the plain surround and the page sits on its own.
       "--vesta-frame-veil": "transparent",
-      "--vesta-frame-gutter": "var(--vesta-color-canvas)",
       "--vesta-board-gutter-fill": "var(--vesta-color-canvas)",
-      // Blend: the frame's rounded corner over that gutter (board.css).
+      "--vesta-board-gutter-corners": '""',
+      // Blend: the frame's rounded corner in the ring's junction corner (board.css).
       ...(barShown(look, "sidebar") && barShown(look, "titlebar") && look.joint === "blend"
         ? { "--vesta-board-fillet-fill": "var(--vesta-color-titlebar, var(--vesta-theme-frame-fill, var(--vesta-color-chrome)))" }
         : {}),
@@ -839,12 +839,16 @@ export function resolveRecipe(recipe: ThemeRecipe, scheme: Scheme = themeModes(r
   for (const [tone, text] of Object.entries(statusText))
     tokens[`--vesta-color-${tone}-text`] = clampContrast(fromOklch(text[mode]), 4.5, colors["--vesta-color-surface"]!, roles.raised);
   const board = roles.board.slice(0, 7);
+  // The frame's paint is a bar that shows: a titlebar switched off (Library only) is the surround,
+  // and the sidebar beside it keeps the frame colour.
+  const look = themeFrame(values, definition);
+  const paint = !barShown(look, "titlebar") && barShown(look, "sidebar") ? roles.rail : roles.titlebar;
   return {
     roles,
     tokens: {
       ...tokens,
-      "--vesta-color-chrome-solid": roles.titlebar,
-      "--vesta-color-chrome": `color-mix(in oklab, ${roles.titlebar} var(--vesta-theme-chrome-opacity, 100%), transparent)`,
+      "--vesta-color-chrome-solid": paint,
+      "--vesta-color-chrome": `color-mix(in oklab, ${paint} var(--vesta-theme-chrome-opacity, 100%), transparent)`,
       "--vesta-color-panel": `color-mix(in oklab, ${board} var(--vesta-theme-panel-opacity, 100%), transparent)`,
       "--vesta-board-edge-width": `${clamp(values.boardEdgeWidth, 0, 3)}px`,
       "--vesta-theme-canvas-floor": colors["--vesta-theme-canvas-floor"]!,

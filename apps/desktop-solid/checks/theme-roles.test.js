@@ -72,13 +72,24 @@ test('finish and rail settings resolve independently of the content edge', () =>
   const pale = resolveRoles(same, { rail: 'solid' }, {}, 'light').tokens['--vesta-color-canvas-fill'];
   expect(toOklch(pale)[0]).toBeLessThan(toOklch(same.frame)[0]);
   const content = resolveRoles(dark, { rail: 'content', finish: 'flat' }, { titlebar: '#123' }, 'dark');
-  expect(content.roles).toMatchObject({ rail: dark.paper, titlebar: '#123', board: dark.paper });
+  // A sidebar switched off is the surround round the page, a step darker than the frame in dark.
+  expect(content.roles).toMatchObject({ rail: content.tokens['--vesta-color-canvas'], titlebar: '#123', board: dark.paper });
+  const own = resolveRoles(dark, { rail: 'content' }, {}, 'dark');
+  expect(own.roles.rail).toBe(own.tokens['--vesta-color-canvas']);
+  expect(toOklch(own.roles.rail)[0]).toBeCloseTo(toOklch(dark.frame)[0] - 0.04, 2);
+  // A sidebar left on keeps the frame colour whether the titlebar is on or off.
+  const titleOff = resolveRoles(dark, { rail: { library: true, titlebar: 0 } }, {}, 'dark');
+  expect([titleOff.roles.rail, titleOff.roles.titlebar]).toEqual([dark.frame, own.roles.rail]);
   expect(content.tokens['--vesta-rail-fillet']).toBe('none');
   expect(content.tokens['--vesta-board-gutter-corners']).toBe('""');
-  // Library only over a plain canvas gutter, background only behind the library.
-  expect(content.tokens['--vesta-frame-gutter']).toBe('var(--vesta-color-canvas)');
+  // Library only: a ring of plain canvas round the page, never a fill under it, so the background
+  // shows through the library.
+  expect(content.tokens['--vesta-frame-gutter']).toBe('transparent');
+  expect(content.tokens['--vesta-board-gutter-fill']).toBe('var(--vesta-color-canvas)');
   expect(resolveRoles(dark, {}, { rail: '#ABC', titlebar: '#aabbcc' }, 'dark').tokens['--vesta-rail-fillet']).toBe('""');
-  expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
+  // Switched off, a sidebar is the surround even where the theme colours it; switched on, its colour shows.
+  expect(resolveRoles(dark, { rail: 'content' }, { rail: '#abc' }, 'dark').roles.rail).toBe(dark.frame);
+  expect(resolveRoles(dark, { rail: 'solid' }, { rail: '#abc' }, 'dark').roles.rail).toBe('#abc');
   // A sidebar switched off meets the titlebar in a straight seam with no hairline.
   expect(content.tokens['--vesta-frame-seam']).toBeUndefined();
   expect(resolveRoles(dark, { rail: { library: true, joint: 'clean' } }, {}, 'dark').tokens['--vesta-frame-seam']).toMatch(/^#[0-9a-f]{6}1f$/);
@@ -157,8 +168,9 @@ test('v2 frames take the window effect, and the tint never thins past readable f
   const solid = resolveRoles(dark, { rail: 'solid', finish: 'flat' }, {}, 'dark');
   expect(solid.tokens['--vesta-theme-opaque-panel']).toBe(fullHex(solid.roles.board));
   const content = resolveRoles(dark, { rail: 'content', finish: 'glass' }, {}, 'dark');
-  expect(content.tokens['--vesta-theme-opaque-rail']).toBe(content.tokens['--vesta-theme-opaque-panel']);
-  expect(content.tokens['--vesta-theme-opaque-panel']).toBe(composite(dark.paper, dark.frame, 194 / 255));
+  expect(content.tokens['--vesta-theme-opaque-rail']).toBe(content.tokens['--vesta-color-canvas']);
+  // The page sits over the surround.
+  expect(content.tokens['--vesta-theme-opaque-panel']).toBe(composite(dark.paper, content.tokens['--vesta-color-canvas'], 194 / 255));
   const clear = resolveRoles(dark, { rail: 'solid' }, { titlebar: 'transparent', rail: 'transparent' }, 'dark');
   expect(clear.roles.titlebar).toBe('transparent');
   expect(clear.roles.rail).toBe('transparent');

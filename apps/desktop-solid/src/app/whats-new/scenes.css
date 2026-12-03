@@ -196,6 +196,11 @@
   :where([data-vesta='scene-window'])::after {
     --scene-fillet: calc(var(--vesta-radius-container) + var(--shell-sheet-inset) * min(1, var(--vesta-radius-factor, 1) * 4) * (1 - var(--vesta-rail-fillet-lift, 0)));
     --scene-edge: var(--frame-edge-side, transparent);
+    /* The gutter's paint (Library only) is a ring round the page, never under it, so the background
+       shows through the page as in the shell (board.css). */
+    --scene-gutter: var(--vesta-board-gutter-fill, transparent);
+    --scene-ring: calc(var(--shell-sheet-inset) + var(--vesta-radius-container));
+    --scene-corner: transparent calc(var(--vesta-radius-container) - 0.5px), var(--scene-gutter) var(--vesta-radius-container);
 
     content: '';
     grid-area: 2 / 2;
@@ -207,7 +212,14 @@
       linear-gradient(var(--scene-edge), var(--scene-edge)) 0 var(--scene-fillet) / 1px 100% no-repeat,
       radial-gradient(circle at 100% 100%, transparent calc(var(--scene-fillet) - 0.5px), var(--vesta-board-fillet-fill, transparent) var(--scene-fillet))
         0 0 / var(--scene-fillet) var(--scene-fillet) no-repeat,
-      var(--vesta-board-gutter-fill, transparent);
+      radial-gradient(circle at 100% 100%, var(--scene-corner)) 0 0 / var(--scene-ring) var(--scene-ring) no-repeat,
+      radial-gradient(circle at 0 100%, var(--scene-corner)) 100% 0 / var(--scene-ring) var(--scene-ring) no-repeat,
+      radial-gradient(circle at 100% 0, var(--scene-corner)) 0 100% / var(--scene-ring) var(--scene-ring) no-repeat,
+      radial-gradient(circle at 0 0, var(--scene-corner)) 100% 100% / var(--scene-ring) var(--scene-ring) no-repeat,
+      linear-gradient(var(--scene-gutter), var(--scene-gutter)) 0 0 / 100% var(--shell-sheet-inset) no-repeat,
+      linear-gradient(var(--scene-gutter), var(--scene-gutter)) 0 100% / 100% var(--shell-sheet-inset) no-repeat,
+      linear-gradient(var(--scene-gutter), var(--scene-gutter)) 0 0 / var(--shell-sheet-inset) 100% no-repeat,
+      linear-gradient(var(--scene-gutter), var(--scene-gutter)) 100% 0 / var(--shell-sheet-inset) 100% no-repeat;
   }
 
   :where([data-vesta='scene-board']) {
