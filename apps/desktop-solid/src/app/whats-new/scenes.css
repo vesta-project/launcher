@@ -75,6 +75,32 @@
     line-height: var(--vesta-leading-normal);
   }
 
+  /*
+   * The frame as the shell paints it (frame.css, shell.css): the theme's sidebar and titlebar
+   * colours at their own strengths, the sidebar's inner edge and its ink. Flat paints only; the
+   * blend between the two bars is the shell's job, too fine to see at this size.
+   */
+  :where([data-vesta='scene-window']) {
+    --scene-frame: var(--vesta-theme-frame-fill, var(--vesta-color-chrome));
+  }
+
+  :where([data-vesta='scene-rail']) {
+    position: relative;
+    background:
+      linear-gradient(color-mix(in oklab, var(--vesta-frame-veil, transparent) calc(1% * var(--vesta-frame-sidebar, 100)), transparent) 0 0),
+      color-mix(in oklab, var(--vesta-color-rail, var(--scene-frame)) calc(1% * var(--vesta-frame-sidebar, 100)), transparent);
+    color: var(--vesta-color-rail-ink, var(--vesta-color-text));
+  }
+
+  :where([data-vesta='scene-rail'])::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 1px;
+    background: var(--vesta-frame-seam, var(--vesta-color-rail-edge, transparent));
+  }
+
   :where([data-vesta='scene-rail']) {
     grid-row: 1 / -1;
     display: flex;
@@ -107,20 +133,23 @@
   :where([data-vesta='scene-rail-item']) {
     display: grid;
     place-items: center;
-    color: var(--vesta-color-text-muted);
+    color: var(--vesta-color-rail-ink-muted, var(--vesta-color-rail-ink, var(--vesta-color-text-muted)));
   }
 
+  /* The current page: a fill and a soft rim, as in the rail (rail.css). */
   :where([data-vesta='scene-rail-item'][data-current]) {
-    background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--vesta-color-accent) 60%, transparent);
-    color: var(--vesta-color-accent-text);
+    background: var(--vesta-color-selected, color-mix(in oklab, var(--vesta-color-accent) 20%, transparent));
+    box-shadow:
+      inset 0 0 0 1px var(--vesta-color-rail-marker, color-mix(in oklab, var(--vesta-color-selected-text, var(--vesta-color-accent-text)) 14%, transparent)),
+      var(--vesta-edge-selected, 0 0 transparent);
+    color: var(--vesta-color-selected-text, var(--vesta-color-accent-text));
   }
 
   :where([data-vesta='scene-rail-rule']) {
     inline-size: 28px;
     block-size: 1px;
     margin-block: 4px;
-    background: var(--vesta-color-border);
+    background: color-mix(in oklab, var(--vesta-color-rail-ink, var(--vesta-color-text)) 14%, transparent);
   }
 
   :where([data-vesta='scene-rail-instance']) {
@@ -137,7 +166,10 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    color: var(--vesta-color-text-subtle);
+    background:
+      linear-gradient(color-mix(in oklab, var(--vesta-frame-veil, transparent) calc(1% * var(--vesta-frame-titlebar, 100)), transparent) 0 0),
+      color-mix(in oklab, var(--vesta-color-titlebar, var(--scene-frame)) calc(1% * var(--vesta-frame-titlebar, 100)), transparent);
+    color: var(--vesta-color-frame-ink-muted, var(--vesta-color-frame-ink, var(--vesta-color-text-subtle)));
     font-size: var(--vesta-text-sm);
   }
 
@@ -159,18 +191,20 @@
   }
 
   :where([data-vesta='scene-titlebar']) > [data-current] {
-    color: var(--vesta-color-text-muted);
+    color: var(--vesta-color-frame-ink, var(--vesta-color-text-muted));
     font-weight: var(--vesta-weight-semibold);
   }
 
+  /* The page sheet, as in the shell (board.css): the theme's inset, radius and edge. */
   :where([data-vesta='scene-board']) {
     position: relative;
     min-inline-size: 0;
-    margin: 0 12px 12px 0;
+    margin: clamp(0px, var(--vesta-frame-inset, 12px), 16px);
     overflow: hidden;
-    border: var(--vesta-border-width) solid var(--vesta-color-border);
-    border-radius: var(--vesta-radius-xl);
-    background: var(--vesta-color-panel);
+    border: var(--vesta-board-edge-width, var(--vesta-border-width)) solid var(--vesta-color-board-edge, var(--vesta-color-border));
+    border-radius: var(--vesta-radius-container);
+    background: linear-gradient(var(--vesta-finish-veil, transparent), var(--vesta-finish-veil, transparent)), var(--vesta-color-panel);
+    box-shadow: var(--vesta-edge-highlight, 0 0 transparent);
   }
 
   :where([data-vesta='scene-button']) {
