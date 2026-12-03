@@ -637,7 +637,10 @@ pub(super) fn package_themes(bytes: Vec<u8>) -> Result<Vec<AuthorFileV2>, String
         let file = zip
             .by_index_raw(index)
             .map_err(|_| "Could not read VS Code package entry")?;
-        let path = file.name().strip_suffix('/').unwrap_or(file.name());
+        let name = file
+            .name()
+            .map_err(|_| "Could not read VS Code package entry")?;
+        let path = name.strip_suffix('/').unwrap_or(&name);
         relative_path("", path)?;
         total = total.saturating_add(file.size());
         if file.size() > MAX_ENTRY_SIZE || total > MAX_ARCHIVE_SIZE {

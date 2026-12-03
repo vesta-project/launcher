@@ -169,7 +169,7 @@ export function renderRichText(source: string, format: 'markdown' | 'html', labe
     ADD_ATTR: ['allowfullscreen'],
     FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'option', 'link', 'meta', 'base', 'object', 'embed', 'svg', 'math'],
     FORBID_ATTR: ['id', 'name', 'target', 'srcset', 'tabindex', 'contenteditable'],
-  });
+  }) ?? document.createDocumentFragment();
   finish(fragment, labels);
   return fragment;
 }

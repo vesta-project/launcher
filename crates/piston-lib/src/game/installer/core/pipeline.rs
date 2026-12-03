@@ -181,7 +181,7 @@ fn extract_native_jar(zip_bytes: &[u8], dest: &PathBuf) -> Result<()> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let file_name = file.name().to_string();
+        let file_name = file.name()?;
 
         // Skip META-INF and other non-native content
         if file_name.starts_with("META-INF/") || file_name.contains("META-INF") {
@@ -189,7 +189,7 @@ fn extract_native_jar(zip_bytes: &[u8], dest: &PathBuf) -> Result<()> {
         }
 
         if !file.is_dir() {
-            let outpath = dest.join(&file_name);
+            let outpath = dest.join(file_name.as_ref());
 
             if let Some(p) = outpath.parent() {
                 std::fs::create_dir_all(p)?;

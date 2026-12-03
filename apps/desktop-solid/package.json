@@ -22,7 +22,7 @@
   "devDependencies": {
     "@solidjs/diagnostics": "^2.0.3",
     "@solidjs/vite-plugin": "^3.0.1",
-    "@tauri-apps/cli": "2.12.4",
+    "@tauri-apps/cli": "2.13.0",
     "@types/node": "^26.6.6",
     "eslint-plugin-solid": "~0.20.0",
     "oxlint": "~1.90.0",
@@ -34,7 +34,7 @@
     "@kobalte/core": "2.0.0-alpha.2",
     "@solid-primitives/props": "4.0.0",
     "@solidjs/web": "^2.0.3",
-    "@tauri-apps/api": "2.12.4",
+    "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",

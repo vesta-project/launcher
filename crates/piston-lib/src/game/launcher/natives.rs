@@ -54,7 +54,7 @@ async fn extract_jar(jar_path: &Path, output_dir: &Path, library: &UnifiedLibrar
 
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let entry_name = entry.name().to_string();
+            let entry_name = entry.name()?;
             let enclosed = entry
                 .enclosed_name()
                 .ok_or_else(|| anyhow::anyhow!("Native JAR contains unsafe path: {entry_name}"))?;

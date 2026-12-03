@@ -132,7 +132,8 @@ pub(super) async fn normalize(
     let mut expanded = 0u64;
     for n in 0..zip.len() {
         let member = zip.by_index(n).map_err(io)?;
-        if !seen.insert(member.name().to_lowercase())
+        let name = member.name().map_err(io)?;
+        if !seen.insert(name.to_lowercase())
             || member.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
         {
             return Err(conflict("pack_unsafe_archive"));
@@ -143,7 +144,7 @@ pub(super) async fn normalize(
         if expanded > TOTAL_LIMIT || member.size() > FILE_LIMIT {
             return Err(conflict("pack_too_large"));
         }
-        if matches!(member.name(), "modrinth.index.json" | "manifest.json")
+        if matches!(name.as_ref(), "modrinth.index.json" | "manifest.json")
             && member.size() > 1024 * 1024
         {
             return Err(conflict("pack_too_large"));
@@ -333,7 +334,7 @@ pub(super) async fn normalize(
                 zip.by_index(n)
                     .ok()
                     .filter(|f| !f.is_dir())
-                    .map(|f| f.name().to_owned())
+                    .and_then(|f| f.name().ok().map(|name| name.into_owned()))
             })
             .filter(|n| n.starts_with(&prefix))
             .collect();
@@ -390,8 +391,10 @@ fn review_overrides<R: Read + std::io::Seek>(
         if member.is_dir() {
             continue;
         }
-        if let Some(path) = member.name().strip_prefix(&shared)
-            .or_else(|| member.name().strip_prefix("client-overrides/"))
+        let name = member.name().map_err(io)?;
+        if let Some(path) = name
+            .strip_prefix(&shared)
+            .or_else(|| name.strip_prefix("client-overrides/"))
         {
             if !supported_path(path)? {
                 left_out.insert(path.to_owned());
@@ -700,11 +703,11 @@ pub(super) async fn details(
         let mut overrides = std::collections::BTreeSet::new();
         for index in 0..zip.len() {
             let file = zip.by_index(index).map_err(io)?;
-            let name = file
-                .name()
+            let name = file.name().map_err(io)?;
+            let path = name
                 .strip_prefix(metadata.root_prefix.as_deref().unwrap_or(""))
-                .unwrap_or(file.name());
-            if let Some(path) = override_path(name) {
+                .unwrap_or(&name);
+            if let Some(path) = override_path(path) {
                 overrides.insert(path.to_owned());
             }
         }

@@ -1258,7 +1258,8 @@ fn validate_pack(source: &Path, kind: DropKind) -> Result<(), String> {
                 let entry = archive
                     .by_index(index)
                     .map_err(|_| "Shader ZIP is unreadable")?;
-                if entry.name().starts_with("shaders/") {
+                let name = entry.name().map_err(|_| "Shader ZIP is unreadable")?;
+                if name.starts_with("shaders/") {
                     shader = true;
                 }
             }
