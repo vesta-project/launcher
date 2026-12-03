@@ -64,7 +64,7 @@ export function InstallChanges(props: { decisions: readonly string[]; onAdd?: (p
                     {(item) => (
                       <li>
                         <span data-vesta="pack-changes-file">
-                          <span data-vesta="pack-changes-name" title={item.path}>{item.name}</span>
+                          <span data-vesta="pack-changes-name" data-tip={item.path}>{item.name}</span>
                           <Show when={item.folder}><span data-vesta="pack-changes-folder">{item.folder}</span></Show>
                         </span>
                         <Show when={group.kind === 'skipped'}>

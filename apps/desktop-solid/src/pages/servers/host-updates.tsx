@@ -196,7 +196,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                     </Show>
                     <PhaseSwitch>
                       <Match when={recoveryRequired()}>
-                        <p title={current().lastOutcome?.reason ?? current().lastError ?? undefined}>
+                        <p data-tip={current().lastOutcome?.reason ?? current().lastError ?? undefined}>
                           {t('vesta-server.updates.recovery-required')}
                         </p>
                       </Match>
@@ -246,7 +246,7 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
                       </Match>
                       <Match when={rollback()}>
                         {(failed) => (
-                          <p title={outcome()?.reason ?? undefined}>
+                          <p data-tip={outcome()?.reason ?? undefined}>
                             {t('vesta-server.updates.rolled-back', { failed: failed(), active: current().currentVersion })}
                           </p>
                         )}
