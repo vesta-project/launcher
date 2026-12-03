@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/modpack-engine", "crates/vesta-launcher", "crates/piston-lib", "crates/vesta-sandbox", "crates/vesta-server-client", "crates/vesta-host-client"]
 
 [workspace.package]
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.33"
 authors = ["Eatham532"]
 edition = "2021"
 description = "A Minecraft launcher built with Tauri and SolidJS"

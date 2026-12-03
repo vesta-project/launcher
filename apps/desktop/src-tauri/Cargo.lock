@@ -5293,7 +5293,7 @@ dependencies = [
 
 [[package]]
 name = "piston-lib"
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.33"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8464,7 +8464,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-launcher"
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.33"
 dependencies = [
  "anyhow",
  "anyhow-tauri",
@@ -8574,7 +8574,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-sandbox"
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.33"
 dependencies = [
  "landlock",
  "rappct",
@@ -8589,7 +8589,7 @@ dependencies = [
 
 [[package]]
 name = "vesta-server-client"
-version = "0.1.0-alpha.31"
+version = "0.1.0-alpha.33"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
