@@ -30,3 +30,11 @@ test('What\'s New draws its frame with the shell\'s own rules', () => {
   const scenes = readFileSync(new URL('../src/app/whats-new/scenes.css', import.meta.url), 'utf8');
   expect(scenes).toContain("var(--vesta-board-gutter-fill, transparent)");
 });
+
+test('a theme drawn inside another never inherits its frame parts', () => {
+  // What's New paints other built-ins inside the live theme: unset parts must be reset, not left out.
+  const vesta = resolveThemeTokens({ ...defaultTheme });
+  for (const key of ['--vesta-color-rail', '--vesta-rail-fillet-lift', '--vesta-board-gutter-fill', '--vesta-board-gutter-corners']) {
+    expect(vesta[key]).toBe('initial');
+  }
+});

@@ -733,6 +733,13 @@ export function resolveThemeTokens(values: ThemeValues, background?: string): Re
     "--vesta-pack-edge": def.packEdge === false ? "0" : "1",
     ...motionTokens(resolveMotion(undefined, own.motion)),
     ...fineTuneTokens(theme, def),
+    // Every frame part a look can set, unset ("initial") unless this look sets it below, so a copy
+    // of a theme drawn inside another (What's New, Appearance) never inherits the live one's.
+    ...Object.fromEntries([
+      "--vesta-color-rail", "--vesta-color-rail-edge", "--vesta-theme-opaque-rail", "--vesta-rail-fillet",
+      "--vesta-rail-fillet-lift", "--vesta-board-gutter-fill", "--vesta-board-gutter-corners",
+      "--vesta-frame-seam", "--vesta-frame-edge", "--vesta-frame-ramp",
+    ].map((key) => [key, "initial"])),
     ...frameTokens(look, look.library ? "transparent" : frameEdge),
     ...(look.library ? {
       // One opaque colour for the titlebar and the ring round the page, so no frost over just the titlebar.

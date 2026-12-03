@@ -34,13 +34,13 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // glow spots (the chrome at its glass tint, 72% at the usual translucency), with no ramp
   // and no sheet edge.
   expect(byId.vesta["--vesta-theme-frame-fill"]).toBe("color-mix(in oklab, var(--vesta-color-chrome-solid) 72%, transparent)");
-  expect(byId.vesta["--vesta-frame-ramp"]).toBeUndefined();
+  expect([undefined, "initial"]).toContain(byId.vesta["--vesta-frame-ramp"]);
   expect(byId.vesta["--vesta-board-edge-width"]).toBeUndefined();
   expect(byId.vesta["--vesta-theme-background"].startsWith("radial-gradient(")).toBe(true);
   // Solid is the same frame as Vesta's own, and the finish never changes it.
   const solidVesta = resolveThemeTokens({ ...themePresets[0].values, rail: "solid" });
   expect(solidVesta["--vesta-theme-frame-fill"]).toBe(byId.vesta["--vesta-theme-frame-fill"]);
-  expect(solidVesta["--vesta-frame-ramp"]).toBeUndefined();
+  expect([undefined, "initial"]).toContain(solidVesta["--vesta-frame-ramp"]);
   for (const material of ["frosted", "flat"]) {
     const finished = resolveThemeTokens({ ...themePresets[0].values, material });
     expect(finished["--vesta-theme-frame-fill"]).toBe(byId.vesta["--vesta-theme-frame-fill"]);
@@ -86,9 +86,9 @@ test("built-ins declare capabilities; only Vesta opts into glow spots", () => {
   // Two strengths blend along a ramp or meet at a clean edge. The finish never reaches them.
   const bars = resolveThemeTokens({ ...themePresets[0].values, rail: { sidebar: 15, titlebar: 100 } });
   expect(bars["--vesta-frame-ramp"]).toBe("150px");
-  expect(bars["--vesta-frame-seam"]).toBeUndefined();
+  expect([undefined, "initial"]).toContain(bars["--vesta-frame-seam"]);
   const clean = resolveThemeTokens({ ...themePresets[0].values, rail: { sidebar: 15, titlebar: 100, joint: "clean" } });
-  expect(clean["--vesta-frame-ramp"]).toBeUndefined();
+  expect([undefined, "initial"]).toContain(clean["--vesta-frame-ramp"]);
   expect(clean["--vesta-frame-seam"]).toContain("var(--vesta-color-text)");
   expect(clean["--vesta-rail-fillet"]).toBe("none");
   const flatLegacy = resolveThemeTokens({ ...themePresets[6].values, material: "flat" });
@@ -167,7 +167,7 @@ test("each built-in has its own character, not a recolour of Vesta", () => {
   const slate = themePresets.find((preset) => preset.id === "slate");
   expect(byId.slate["--vesta-color-rail"]).toBe("var(--vesta-color-panel)");
   expect(byId.slate["--vesta-edge-raised"]).toContain("inset 0 0 0 1px");
-  expect(resolveThemeTokens({ ...slate.values, rail: "solid", bevel: "soft" })["--vesta-color-rail"]).toBeUndefined();
+  expect([undefined, "initial"]).toContain(resolveThemeTokens({ ...slate.values, rail: "solid", bevel: "soft" })["--vesta-color-rail"]);
   expect([byId.aurora["--vesta-frame-sidebar"], byId.aurora["--vesta-frame-titlebar"]]).toEqual(["0", "30"]);
   expect(byId.haze["--vesta-theme-background"]).toContain("linear-gradient(180deg");
   // No built-in but Vesta has the glow spots.
