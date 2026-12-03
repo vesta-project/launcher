@@ -29,6 +29,8 @@
     justify-content: flex-end;
     align-items: center;
     min-inline-size: 22px;
+    /* The room titlebar.tsx leaves once the breadcrumb has its full width. */
+    max-inline-size: var(--titlebar-pill-room, none);
     block-size: 100%;
   }
 

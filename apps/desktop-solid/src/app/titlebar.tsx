@@ -287,10 +287,10 @@ export function WindowControls() {
  * The end side's reach is its items, not its cell: the cell spans the free column so the status
  * pill can widen, and the empty part of the pill's slot must not push the breadcrumb.
  */
-function visibleExtent(end: HTMLElement, rtl: boolean): { left: number; right: number } {
+function visibleExtent(end: HTMLElement, rtl: boolean, withPill = true): { left: number; right: number } {
   const cell = end.getBoundingClientRect();
   const items = [...end.children].map((child) =>
-    child.matches('[data-vesta="status-pill-slot"]') ? child.querySelector('[data-vesta="status-pill"]') : child,
+    child.matches('[data-vesta="status-pill-slot"]') ? (withPill ? child.querySelector('[data-vesta="status-pill"]') : null) : child,
   ).flatMap((item) => {
     const rect = item?.getBoundingClientRect();
     return rect && rect.width > 0 ? [rect] : [];
@@ -320,15 +320,32 @@ export function Titlebar() {
     const room = Math.max(startReach, endReach);
     const gap = parseFloat(getComputedStyle(header).getPropertyValue('--titlebar-gap')) || 12;
     const centred = frame.width - 2 * (room + gap);
-    const fits = trail ? naturalWidth(trail) <= centred : true;
+    const trailWidth = trail ? naturalWidth(trail) : 0;
+    const fits = trailWidth <= centred;
     header.style.setProperty('--titlebar-room-start', `${fits ? room : startReach}px`);
     header.style.setProperty('--titlebar-room-end', `${fits ? room : endReach}px`);
+    // The breadcrumb wins: the activity bar gets what is left once the trail has its full width,
+    // centred when the rest of the bar lets it be, so it compacts instead of squeezing the trail.
+    const fixed = visibleExtent(end, rtl, false);
+    const fixedReach = Math.ceil(Math.max(0, rtl ? fixed.right - frame.left : frame.right - fixed.left));
+    const itemGap = parseFloat(getComputedStyle(end).columnGap) || 4;
+    const centredRoom = (frame.width - trailWidth) / 2 - gap - fixedReach - itemGap;
+    const sideRoom = frame.width - startReach - trailWidth - 2 * gap - fixedReach - itemGap;
+    const pillRoom = startReach <= (frame.width - trailWidth) / 2 - gap ? centredRoom : sideRoom;
+    header.style.setProperty('--titlebar-pill-room', `${Math.max(22, Math.floor(pillRoom))}px`);
   };
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
   onCleanup(() => observer?.disconnect());
   const watch = (element: HTMLElement) => observer?.observe(element);
   // The pill widens inside its slot without resizing the end cell, so watch it directly.
   onSettled(() => { const pill = end?.querySelector<HTMLElement>('[data-vesta="status-pill"]'); if (pill) watch(pill); });
+  // Items coming and going on the end side (update, guest chip) change what the pill may have.
+  onSettled(() => {
+    if (!end || typeof MutationObserver === 'undefined') return;
+    const items = new MutationObserver(() => requestAnimationFrame(measure));
+    items.observe(end, { childList: true });
+    return () => items.disconnect();
+  });
   // A new place can need more room than the last one: measure once its crumbs are on screen.
   createEffect(() => location().trail.map((crumb) => crumb.label).join('|'), () => {
     const frame = requestAnimationFrame(measure);
