@@ -863,8 +863,8 @@ mod tests {
         let bundle = tempfile::tempdir().unwrap();
         let bundled_jar = bundle.path().join(target);
         std::fs::create_dir_all(bundled_jar.parent().unwrap()).unwrap();
-        let desktop = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src-tauri");
+        let desktop =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri");
         std::fs::copy(desktop.join(source), &bundled_jar).unwrap();
         assert_eq!(
             resolve_exit_handler(Some(bundle.path()), None).unwrap(),
