@@ -97,6 +97,103 @@ impl r2d2::CustomizeConnection<SqliteConnection, r2d2::Error> for SqliteCustomiz
 pub const VESTA_MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations/vesta");
 pub const CONFIG_MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations/config");
 
+/// Backups kept per database. Each is taken right before a launcher update changes the schema.
+const MIGRATION_BACKUPS_KEPT: usize = 3;
+
+/// Copy an existing database before pending migrations change it, so a bad update can be rolled
+/// back by hand. A fresh database (no migrations applied yet) has nothing to keep. A failed copy
+/// is logged and does not block startup: every migration still runs in its own transaction.
+fn backup_before_migrations(
+    conn: &mut SqliteConnection,
+    db_path: &std::path::Path,
+    first_pending: &str,
+) {
+    use diesel::connection::SimpleConnection;
+    use diesel::sql_types::BigInt;
+
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    let applied = diesel::sql_query(
+        "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = '__diesel_schema_migrations'",
+    )
+    .get_result::<Count>(conn)
+    .map(|row| row.count > 0)
+    .unwrap_or(false);
+    if !applied {
+        return;
+    }
+    let Some(dir) = db_path
+        .parent()
+        .map(|parent| parent.join("database-backups"))
+    else {
+        return;
+    };
+    let file = db_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("database.db");
+    let version: String = first_pending
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let target = dir.join(format!("{file}.before-{version}"));
+    if target.exists() {
+        return;
+    }
+    let result = std::fs::create_dir_all(&dir)
+        .map_err(anyhow::Error::from)
+        .and_then(|_| {
+            // VACUUM INTO writes a consistent copy that includes the WAL.
+            let quoted = target.to_string_lossy().replace('\'', "''");
+            conn.batch_execute(&format!("VACUUM INTO '{quoted}'"))
+                .map_err(anyhow::Error::from)
+        });
+    match result {
+        Ok(()) => log::info!(
+            "Saved {} before migrating {}",
+            target.display(),
+            db_path.display()
+        ),
+        Err(error) => {
+            log::warn!(
+                "Unable to back up {} before migrating: {error}",
+                db_path.display()
+            );
+            return;
+        }
+    }
+    prune_migration_backups(&dir, file);
+}
+
+fn prune_migration_backups(dir: &std::path::Path, file: &str) {
+    let prefix = format!("{file}.before-");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut backups: Vec<_> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    backups.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in backups.into_iter().skip(MIGRATION_BACKUPS_KEPT) {
+        if let Err(error) = std::fs::remove_file(&path) {
+            log::warn!("Unable to remove old backup {}: {error}", path.display());
+        }
+    }
+}
+
+/// Refresh query planner statistics where they are stale. Cheap when nothing changed.
+fn optimize(conn: &mut SqliteConnection) {
+    use diesel::connection::SimpleConnection;
+    if let Err(error) = conn.batch_execute("PRAGMA optimize = 0x10002;") {
+        log::debug!("PRAGMA optimize skipped: {error}");
+    }
+}
+
 #[tauri::command]
 pub fn get_db_status() -> Result<serde_json::Value, String> {
     let mut status = serde_json::json!({});
@@ -167,9 +264,13 @@ pub fn init_vesta_pool(path: PathBuf) -> Result<(), anyhow::Error> {
     for m in &pending {
         log::info!("  - Pending: {}", m.name());
     }
+    if let Some(first) = pending.first() {
+        backup_before_migrations(&mut conn, &db_path, &first.name().version().to_string());
+    }
 
     conn.run_pending_migrations(VESTA_MIGRATIONS)
         .map_err(|e| anyhow::anyhow!("Migration failed: {}", e))?;
+    optimize(&mut conn);
 
     log::info!("✓ Vesta database initialized");
 
@@ -205,9 +306,13 @@ pub fn init_config_pool(path: PathBuf) -> Result<(), anyhow::Error> {
     for m in &pending {
         log::info!("  - Pending: {}", m.name());
     }
+    if let Some(first) = pending.first() {
+        backup_before_migrations(&mut conn, &db_path, &first.name().version().to_string());
+    }
 
     conn.run_pending_migrations(CONFIG_MIGRATIONS)
         .map_err(|e| anyhow::anyhow!("Config migration failed: {}", e))?;
+    optimize(&mut conn);
 
     log::info!("✓ Config database initialized");
 
@@ -262,6 +367,73 @@ mod tests {
     use super::*;
     use diesel::migration::MigrationSource;
     use std::collections::HashSet;
+
+    #[test]
+    fn an_update_backs_up_an_existing_database_once_and_a_fresh_one_never() {
+        let dir = tempfile::tempdir().unwrap();
+        let fresh = dir.path().join("fresh.db");
+        let mut conn = SqliteConnection::establish(&fresh.to_string_lossy()).unwrap();
+        backup_before_migrations(&mut conn, &fresh, "2026-01-01-000000");
+        assert!(!dir.path().join("database-backups").exists());
+
+        // An earlier release: every migration but the last two.
+        let path = dir.path().join("vesta.db");
+        let mut conn = SqliteConnection::establish(&path.to_string_lossy()).unwrap();
+        let all = conn.pending_migrations(VESTA_MIGRATIONS).unwrap().len();
+        for _ in 0..all - 2 {
+            conn.run_next_migration(VESTA_MIGRATIONS).unwrap();
+        }
+        let pending = conn.pending_migrations(VESTA_MIGRATIONS).unwrap();
+        let version = pending[0].name().version().to_string();
+        backup_before_migrations(&mut conn, &path, &version);
+        conn.run_pending_migrations(VESTA_MIGRATIONS).unwrap();
+
+        let backup = dir
+            .path()
+            .join("database-backups")
+            .join(format!("vesta.db.before-{version}"));
+        let mut copy = SqliteConnection::establish(&backup.to_string_lossy()).unwrap();
+        assert_eq!(copy.pending_migrations(VESTA_MIGRATIONS).unwrap().len(), 2);
+        let modified = std::fs::metadata(&backup).unwrap().modified().unwrap();
+        backup_before_migrations(&mut conn, &path, &version);
+        assert_eq!(
+            std::fs::metadata(&backup).unwrap().modified().unwrap(),
+            modified
+        );
+    }
+
+    #[test]
+    fn migration_backups_keep_the_newest_few() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..MIGRATION_BACKUPS_KEPT + 2 {
+            let path = dir.path().join(format!("vesta.db.before-{index}"));
+            std::fs::write(&path, b"x").unwrap();
+            let time =
+                std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000 + index as u64);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        }
+        std::fs::write(dir.path().join("app_config.db.before-0"), b"x").unwrap();
+        prune_migration_backups(dir.path(), "vesta.db");
+        let mut left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "app_config.db.before-0",
+                "vesta.db.before-2",
+                "vesta.db.before-3",
+                "vesta.db.before-4"
+            ]
+        );
+    }
 
     #[test]
     fn embedded_migration_versions_are_unique() {
