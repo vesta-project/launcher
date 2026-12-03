@@ -143,3 +143,12 @@ test('the status pill has the free titlebar column to widen into, and the breadc
   expect(source).toContain('const right = visibleExtent(end, rtl);');
   expect(source).toContain('[data-vesta="status-pill"]');
 });
+
+test('a narrow activity bar shows the progress ring alone, not over the instance icon', () => {
+  // Equal specificity: the icon's base rule must come before the container rules that hide it.
+  const pill = read('src/app/status/status-pill.css');
+  const base = pill.indexOf(':where([data-vesta="activity-icon"]) {');
+  const narrow = pill.indexOf('@container status-pill (max-width: 104px)');
+  expect(base).toBeGreaterThan(-1);
+  expect(base).toBeLessThan(narrow);
+});

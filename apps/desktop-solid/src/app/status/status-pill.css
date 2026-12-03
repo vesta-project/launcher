@@ -359,6 +359,50 @@
     outline-offset: 1px;
   }
 
+  /* Activity icon (pill: 16px; panel rows: 28px). Before the narrow rules below, which hide it
+     at the same specificity: after them, it showed through the progress ring. */
+  :where([data-vesta="activity-icon"]) {
+    --activity-icon-size: 16px;
+    --activity-icon-radius: var(--vesta-radius-sm);
+
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--activity-icon-size);
+    block-size: var(--activity-icon-size);
+    overflow: hidden;
+    border-radius: var(--activity-icon-radius);
+    background: var(--vesta-color-fill-active);
+  }
+
+  :where([data-vesta="activity-icon"][data-size="row"]) {
+    --activity-icon-size: 28px;
+    --activity-icon-radius: var(--vesta-radius-control);
+  }
+
+  :where([data-vesta="activity-icon"][data-fallback]) {
+    background: color-mix(
+      in oklab,
+      var(--vesta-color-accent) 45%,
+      var(--vesta-color-surface-raised)
+    );
+    background: var(--vesta-color-accent);
+    color: var(--vesta-color-on-accent);
+  }
+
+  :where([data-vesta="activity-icon"]) :where(img) {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  :where([data-vesta="activity-icon-initials"]) {
+    font-size: calc(var(--activity-icon-size) * 0.45);
+    font-weight: var(--vesta-weight-bold);
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+
   /* Narrow: the label goes first … */
   @container status-pill (max-width: 200px) {
     :where([data-vesta="status-pill-label"]) {
@@ -445,49 +489,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  /* Activity icon (pill: 16px; panel rows: 28px). */
-  :where([data-vesta="activity-icon"]) {
-    --activity-icon-size: 16px;
-    --activity-icon-radius: var(--vesta-radius-sm);
-
-    display: grid;
-    flex: none;
-    place-items: center;
-    inline-size: var(--activity-icon-size);
-    block-size: var(--activity-icon-size);
-    overflow: hidden;
-    border-radius: var(--activity-icon-radius);
-    background: var(--vesta-color-fill-active);
-  }
-
-  :where([data-vesta="activity-icon"][data-size="row"]) {
-    --activity-icon-size: 28px;
-    --activity-icon-radius: var(--vesta-radius-control);
-  }
-
-  :where([data-vesta="activity-icon"][data-fallback]) {
-    background: color-mix(
-      in oklab,
-      var(--vesta-color-accent) 45%,
-      var(--vesta-color-surface-raised)
-    );
-    background: var(--vesta-color-accent);
-    color: var(--vesta-color-on-accent);
-  }
-
-  :where([data-vesta="activity-icon"]) :where(img) {
-    inline-size: 100%;
-    block-size: 100%;
-    object-fit: cover;
-  }
-
-  :where([data-vesta="activity-icon-initials"]) {
-    font-size: calc(var(--activity-icon-size) * 0.45);
-    font-weight: var(--vesta-weight-bold);
-    letter-spacing: -0.02em;
-    line-height: 1;
   }
 
   @keyframes status-spin {
