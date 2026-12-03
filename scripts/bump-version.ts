@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const appRoot = join(import.meta.dir, "..", "apps", "desktop-solid");
+const appRoot = join(import.meta.dir, "..", "apps", "desktop");
 const configFile = join(appRoot, "src-tauri", "tauri.conf.json");
 const packageFile = join(appRoot, "package.json");
 const manifestFile = join(appRoot, "src-tauri", "Cargo.toml");

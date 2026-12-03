@@ -1,6 +1,6 @@
 # Measuring server integration without a live game
 
-Run the bounded in-process console harness from `apps/desktop-solid`:
+Run the bounded in-process console harness from `apps/desktop`:
 
 ```powershell
 bun scripts/measure-server-console.ts

@@ -1,12 +1,12 @@
 # Server hosting UI: world, software and SFTP
 
 Date: 2026-10-24. This is the frontend contract for three owner hosting features in
-`apps/desktop-solid`. Agent routes are defined in the server repository:
+`apps/desktop`. Agent routes are defined in the server repository:
 `docs/operations/world-management.md`, `software-management.md` and `sftp.md`.
 This document fixes the Tauri IPC that the native bridge
 (`crates/vesta-launcher/src/servers` plus `crates/vesta-server-client`) must
 expose. The TypeScript source of truth is
-`apps/desktop-solid/src/features/servers/hosting-native.ts`.
+`apps/desktop/src/features/servers/hosting-native.ts`.
 
 The rules from `native.ts` apply. Argument and DTO fields are camelCase on the JS
 side (`#[serde(rename_all = "camelCase")]` over the agent's snake_case). Revisions,

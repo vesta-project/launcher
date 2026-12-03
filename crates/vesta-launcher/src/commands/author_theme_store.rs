@@ -1190,7 +1190,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut s = Store::read(root.path()).unwrap();
         s.import(include_str!(
-            "../../../../apps/desktop-solid/examples/windows-2000.vestatheme"
+            "../../../../apps/desktop/examples/windows-2000.vestatheme"
         ))
         .unwrap();
         let saved = s.persist(root.path()).unwrap();
@@ -1223,8 +1223,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
         for fixture in [
-            include_str!("../../../../apps/desktop-solid/examples/harbour.vestatheme"),
-            include_str!("../../../../apps/desktop-solid/examples/windows-2000.vestatheme"),
+            include_str!("../../../../apps/desktop/examples/harbour.vestatheme"),
+            include_str!("../../../../apps/desktop/examples/windows-2000.vestatheme"),
         ] {
             let input: serde_json::Value = serde_json::from_str(fixture).unwrap();
             store.import(fixture).unwrap();
@@ -1251,7 +1251,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
         let valid: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+            "../../../../apps/desktop/examples/harbour.vestatheme"
         ))
         .unwrap();
         for (key, bad) in [
@@ -1356,7 +1356,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
         let mut input: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+            "../../../../apps/desktop/examples/harbour.vestatheme"
         ))
         .unwrap();
         input["background"] = serde_json::json!({"stops":["#1b2a33","#24364a","#2d2a44"],"angle":112.5,"harmony":"close"});
@@ -1371,7 +1371,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut store = Store::read(root.path()).unwrap();
         let mut input: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+            "../../../../apps/desktop/examples/harbour.vestatheme"
         ))
         .unwrap();
         input["motion"] = serde_json::json!({
@@ -1402,7 +1402,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut s = Store::read(root.path()).unwrap();
         s.import(include_str!(
-            "../../../../apps/desktop-solid/examples/windows-2000.css"
+            "../../../../apps/desktop/examples/windows-2000.css"
         ))
         .unwrap();
         let saved = s.persist(root.path()).unwrap();
@@ -1704,7 +1704,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut s = Store::read(root.path()).unwrap();
         s.import(include_str!(
-            "../../../../apps/desktop-solid/examples/harbour.vestatheme"
+            "../../../../apps/desktop/examples/harbour.vestatheme"
         ))
         .unwrap();
         let origin = s.themes[0].id.clone();
@@ -1827,7 +1827,7 @@ mod tests {
         assert!(serde_json::to_string(painted).unwrap().contains("#e9a23b"));
 
         s.import(include_str!(
-            "../../../../apps/desktop-solid/examples/windows-2000.vestatheme"
+            "../../../../apps/desktop/examples/windows-2000.vestatheme"
         ))
         .unwrap();
         let file = s.themes.last().unwrap().id.clone();

@@ -44,6 +44,6 @@ but they do not require a separate dependency, submodule, or release pipeline.
 
 - Domain vocabulary: `CONTEXT.md`
 - Runtime guide: `docs/development/LOCALIZATION.md`
-- Frontend Module: `apps/desktop-solid/src/localization/`
+- Frontend Module: `apps/desktop/src/localization/`
 - Tauri Module: `crates/vesta-launcher/src/localization/`
 - Native catalogs: `crates/vesta-launcher/locales/`

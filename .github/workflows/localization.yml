@@ -5,11 +5,11 @@ on:
     paths:
       - ".github/workflows/localization.yml"
       - "crowdin.yml"
-      - "apps/desktop-solid/src/localization/**"
-      - "apps/desktop-solid/checks/*localization.test.*"
-      - "apps/desktop-solid/scripts/validate-locales.ts"
-      - "apps/desktop-solid/package.json"
-      - "apps/desktop-solid/bun.lock"
+      - "apps/desktop/src/localization/**"
+      - "apps/desktop/checks/*localization.test.*"
+      - "apps/desktop/scripts/validate-locales.ts"
+      - "apps/desktop/package.json"
+      - "apps/desktop/bun.lock"
       - "crates/vesta-launcher/locales/**"
       - "crates/vesta-launcher/src/localization/**"
       - "crates/vesta-launcher/src/startup/shell.rs"
@@ -21,11 +21,11 @@ on:
     paths:
       - ".github/workflows/localization.yml"
       - "crowdin.yml"
-      - "apps/desktop-solid/src/localization/**"
-      - "apps/desktop-solid/checks/*localization.test.*"
-      - "apps/desktop-solid/scripts/validate-locales.ts"
-      - "apps/desktop-solid/package.json"
-      - "apps/desktop-solid/bun.lock"
+      - "apps/desktop/src/localization/**"
+      - "apps/desktop/checks/*localization.test.*"
+      - "apps/desktop/scripts/validate-locales.ts"
+      - "apps/desktop/package.json"
+      - "apps/desktop/bun.lock"
       - "crates/vesta-launcher/locales/**"
       - "crates/vesta-launcher/src/localization/**"
       - "crates/vesta-launcher/src/startup/shell.rs"
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/desktop-solid
+        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2

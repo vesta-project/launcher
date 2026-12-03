@@ -735,7 +735,7 @@ mod tests {
     const ALPHA: &str = include_str!("fixtures/vscode/alpha.jsonc");
     const INCLUDE: &str = include_str!("fixtures/vscode/include.jsonc");
     const MAPPED_DARK: &str =
-        include_str!("../../../../apps/desktop-solid/checks/fixtures/vscode-dark-v2.json");
+        include_str!("../../../../apps/desktop/checks/fixtures/vscode-dark-v2.json");
 
     fn mapped(input: &str) -> Value {
         let value = serde_json::to_value(loose_theme(input, "test.jsonc").unwrap()).unwrap();

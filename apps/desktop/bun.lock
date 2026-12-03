@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "vesta-desktop-solid",
+      "name": "vesta-desktop",
       "dependencies": {
         "@fluent/bundle": "^0.19.1",
         "@kobalte/core": "2.0.0-alpha.2",

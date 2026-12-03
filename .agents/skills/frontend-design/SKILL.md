@@ -19,14 +19,14 @@ Before making non-trivial UI changes, inspect the relevant current implementatio
 
 Start with these files when applicable:
 
-- `apps/desktop-solid/AGENTS.md`
+- `apps/desktop/AGENTS.md`
 - `docs/development/FRONTEND.md`
 - `docs/features/THEMING.md`
-- `apps/desktop-solid/src/styles/`
-- `apps/desktop-solid/src/app/`
-- `apps/desktop-solid/src/assets/`
-- `apps/desktop-solid/src/components/`
-- `apps/desktop-solid/ui/`
+- `apps/desktop/src/styles/`
+- `apps/desktop/src/app/`
+- `apps/desktop/src/assets/`
+- `apps/desktop/src/components/`
+- `apps/desktop/ui/`
 - the closest existing page or component to the requested feature
 
 Current code takes priority over old screenshots, stale requirements, generic frontend conventions, or assumptions about how the launcher used to work.
@@ -330,7 +330,7 @@ Use subtle borders from the theme system. Do not add thick decorative borders.
 
 ## Buttons
 
-Use `apps/desktop-solid/ui/button` where possible.
+Use `apps/desktop/ui/button` where possible.
 
 Use established sizes and variants.
 
@@ -463,7 +463,7 @@ This behavior is provided by `vite-plugin-solid-svg` in `vite.config.ts`, with t
 The current asset structure is:
 
 ```text
-apps/desktop-solid/src/assets/
+apps/desktop/src/assets/
   branding/
   icons/
     actions/
@@ -827,13 +827,13 @@ Do this before deciding on cards, badges, layout decoration, or animation.
 
 ### Reuse components
 
-Use existing `apps/desktop-solid/ui/` primitives and `src/components/` composition patterns.
+Use existing `apps/desktop/ui/` primitives and `src/components/` composition patterns.
 
 Extend existing components when the change belongs there.
 
 Do not duplicate shared behavior in page-local code.
 
-When the design needs an icon or visual asset, inspect `apps/desktop-solid/src/assets/` before adding text, inline SVG, a package icon, or a new asset. Reuse the existing categorized SVG library where possible.
+When the design needs an icon or visual asset, inspect `apps/desktop/src/assets/` before adding text, inline SVG, a package icon, or a new asset. Reuse the existing categorized SVG library where possible.
 
 ### Use semantic tokens
 

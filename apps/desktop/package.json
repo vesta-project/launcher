@@ -1,5 +1,5 @@
 {
-  "name": "vesta-desktop-solid",
+  "name": "vesta-desktop",
   "version": "0.2.0-alpha.1",
   "description": "Vesta Launcher rewrite using Solid 2 and Tauri 2",
   "type": "module",

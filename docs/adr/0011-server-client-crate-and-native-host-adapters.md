@@ -6,7 +6,7 @@ Status: Accepted
 
 ## Context
 
-The active frontend is `apps/desktop-solid`, whose native entry point calls
+The active frontend is `apps/desktop`, whose native entry point calls
 `vesta_launcher::run`. The shared Tauri host in `crates/vesta-launcher` owns
 the native server integration.
 

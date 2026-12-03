@@ -854,7 +854,7 @@ mod tests {
     #[test]
     fn exit_handler_packaging_matches_runtime_lookup_without_source_checkout() {
         let config: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../apps/desktop-solid/src-tauri/tauri.conf.json"
+            "../../../../apps/desktop/src-tauri/tauri.conf.json"
         ))
         .unwrap();
         let resources = config["bundle"]["resources"].as_object().unwrap();
@@ -864,7 +864,7 @@ mod tests {
         let bundled_jar = bundle.path().join(target);
         std::fs::create_dir_all(bundled_jar.parent().unwrap()).unwrap();
         let desktop = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop-solid/src-tauri");
+            .join("../../apps/desktop/src-tauri");
         std::fs::copy(desktop.join(source), &bundled_jar).unwrap();
         assert_eq!(
             resolve_exit_handler(Some(bundle.path()), None).unwrap(),

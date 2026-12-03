@@ -181,7 +181,7 @@ dist
 .DS_Store
 /target/
 **/target/**
-/apps/desktop-solid/src-tauri/binaries/
+/apps/desktop/src-tauri/binaries/
 .skin-packs-cache/
 
 # Local AI-tool and audit output (not project source)

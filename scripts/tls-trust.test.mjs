@@ -13,7 +13,7 @@ const atLeast = (version, floor) => {
   return true;
 };
 
-for (const file of ["Cargo.lock","apps/desktop-solid/src-tauri/Cargo.lock"]) {
+for (const file of ["Cargo.lock","apps/desktop/src-tauri/Cargo.lock"]) {
   test(`${file} rejects affected Rust verifier and root bundles`, () => {
     const lock = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     let verifier = false;

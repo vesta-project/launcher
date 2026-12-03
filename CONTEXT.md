@@ -19,7 +19,7 @@ installation status, and optional modpack links.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/instances/`
+- `apps/desktop/src/features/instances/`
 - `crates/vesta-launcher/src/models/instance.rs`
 - `crates/vesta-launcher/src/commands/instances.rs`
 - `crates/vesta-launcher/src/instance/`
@@ -172,7 +172,7 @@ Instance offline-launch notification instead.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/accounts/`
+- `apps/desktop/src/features/accounts/`
 - `crates/piston-lib/src/auth/mod.rs`
 - `crates/piston-lib/src/api/mojang.rs`
 - `crates/vesta-launcher/src/auth/mod.rs`
@@ -210,7 +210,7 @@ Modrinth, CurseForge, or a local archive.
 
 Primary modules:
 
-- `apps/desktop-solid/src/platform/desktop.ts`
+- `apps/desktop/src/platform/desktop.ts`
 - `crates/vesta-launcher/src/tasks/installers/modpack.rs`
 - `crates/vesta-launcher/src/tasks/update_modpack.rs`
 - `crates/piston-lib/src/game/modpack/`
@@ -271,7 +271,7 @@ resourcepack, shader, datapack, modpack, or world.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/browse/`
+- `apps/desktop/src/features/browse/`
 - `crates/vesta-launcher/src/resources/`
 - `crates/vesta-launcher/src/models/resource.rs`
 
@@ -314,7 +314,7 @@ not create Vesta metadata.
 
 Primary modules:
 
-- `apps/desktop-solid/src/pages/library/instance/`
+- `apps/desktop/src/pages/library/instance/`
 - `crates/vesta-launcher/src/worlds/level_dat.rs`
 - `crates/vesta-launcher/src/worlds/mod.rs`
 
@@ -359,7 +359,7 @@ counts/expansion, compression-ratio limits, and regular file/directory entries.
 
 Primary modules:
 
-- `apps/desktop-solid/src/pages/library/instance/`
+- `apps/desktop/src/pages/library/instance/`
 - `crates/vesta-launcher/src/worlds/archive.rs`
 - `crates/vesta-launcher/src/worlds/datapacks.rs`
 - `crates/vesta-launcher/src/worlds/transfer.rs`
@@ -386,7 +386,7 @@ notification policy.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/instances/`
+- `apps/desktop/src/features/instances/`
 - `crates/vesta-launcher/src/resources/reconciliation.rs`
 - `crates/vesta-launcher/src/tasks/resource_reconciliation.rs`
 - `crates/vesta-launcher/src/resources/watcher.rs`
@@ -427,7 +427,7 @@ consent and operation policy remain outside the Installed Resource Ledger.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/file-drop/`
+- `apps/desktop/src/features/file-drop/`
 - `crates/vesta-launcher/src/resources/drop_archive.rs`
 - `crates/vesta-launcher/src/resources/manual_drop.rs`
 - `crates/vesta-launcher/src/resources/source_enrichment.rs`
@@ -477,8 +477,8 @@ work and never gates submission.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/browse/`
-- `apps/desktop-solid/src/pages/browse/`
+- `apps/desktop/src/features/browse/`
+- `apps/desktop/src/pages/browse/`
 - `crates/vesta-launcher/src/resources/sources/mod.rs`
 - `crates/vesta-launcher/src/resources/manager.rs`
 
@@ -507,7 +507,7 @@ another World creates an independent installation.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/browse/`
+- `apps/desktop/src/features/browse/`
 
 ### Instance Draft
 
@@ -523,8 +523,8 @@ parallel global modpack-dialog state.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/installation/`
-- `apps/desktop-solid/src/pages/create/`
+- `apps/desktop/src/features/installation/`
+- `apps/desktop/src/pages/create/`
 
 ### Task
 
@@ -566,7 +566,7 @@ Crowdin targets the native catalogs.
 
 Primary modules:
 
-- `apps/desktop-solid/src/localization/`
+- `apps/desktop/src/localization/`
 - `crates/vesta-launcher/locales/`
 - `crates/vesta-launcher/src/localization/`
 - `crowdin.yml`
@@ -584,8 +584,8 @@ page or control Module rather than the global Keyboard Command Catalog.
 
 Primary modules:
 
-- `apps/desktop-solid/src/features/settings/shortcut-runtime.ts`
-- `apps/desktop-solid/src/pages/settings/sections/shortcuts.tsx`
+- `apps/desktop/src/features/settings/shortcut-runtime.ts`
+- `apps/desktop/src/pages/settings/sections/shortcuts.tsx`
 - `crates/vesta-launcher/src/commands/keybindings.rs`
 - `crates/vesta-launcher/migrations/config/`
 

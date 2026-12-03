@@ -1,7 +1,7 @@
 # Native server automation
 
 The 13 `server_automation_*` commands in `servers_automation.rs` implement
-`apps/desktop-solid/src/features/servers/native-automation.ts` using the shared
+`apps/desktop/src/features/servers/native-automation.ts` using the shared
 pinned-TLS management client and native management intent journal.
 
 - Automation mutations use `Idempotency-Key` derived from the UI intent and
@@ -50,7 +50,7 @@ Verification on 2026-10-22 (Windows):
 - `cargo test -p vesta-server-client`: 66 passed, 5 opt-in tests ignored.
 - `cargo clippy -p vesta-server-client -- -D warnings`: passed.
 - `cargo check -p vesta-launcher`: passed with existing unused/dead-code warnings.
-- `cargo check` in `apps/desktop-solid/src-tauri`: passed with the same warnings.
+- `cargo check` in `apps/desktop/src-tauri`: passed with the same warnings.
 - `bun install --frozen-lockfile` and `bun run typecheck`: passed in this worktree.
 - Server/localization Bun checks: 121 passed across 9 files. PowerShell requires
   expanding `checks/servers-*.test.js` before passing the paths to Bun.

@@ -142,7 +142,7 @@ If no metadata can be resolved, resources remain as manual entries.
 
 Main entry:
 
-- `apps/desktop-solid/src/pages/create/launcher-import-page.tsx`
+- `apps/desktop/src/pages/create/launcher-import-page.tsx`
 
 Added flow:
 
@@ -154,7 +154,7 @@ Added flow:
 
 Utility wrapper:
 
-- `apps/desktop-solid/src/features/launcher-import/index.ts`
+- `apps/desktop/src/features/launcher-import/index.ts`
 
 ## Manual Validation Checklist
 

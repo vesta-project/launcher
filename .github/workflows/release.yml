@@ -61,7 +61,7 @@ jobs:
         run: |
           echo "::group::Bumping Version"
           bun run version:bump ${{ github.event.inputs.bump }}
-          AFTER=$(jq -er '.version' ./apps/desktop-solid/src-tauri/tauri.conf.json)
+          AFTER=$(jq -er '.version' ./apps/desktop/src-tauri/tauri.conf.json)
 
           if [ -z "$AFTER" ] || [ "$AFTER" == "null" ]; then
             echo "Error: Version bump failed - no version found in tauri.conf.json"
@@ -75,7 +75,7 @@ jobs:
           echo "::group::Committing and Tagging"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -- apps/desktop-solid/package.json apps/desktop-solid/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}
+          git add -- apps/desktop/package.json apps/desktop/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}
           git commit -m "chore: bump version to $AFTER"
           git push
           git tag "v$AFTER"
@@ -177,7 +177,7 @@ jobs:
           shared-key: "vesta-tauri-${{ matrix.target }}"
           workspaces: |
             . -> target
-            apps/desktop-solid/src-tauri -> ../.tauri-target
+            apps/desktop/src-tauri -> ../.tauri-target
             crates/piston-lib -> target
           cache-all-crates: true
 
@@ -186,7 +186,7 @@ jobs:
         shell: bash
         run: |
           echo "::group::Installing Frontend Dependencies"
-          cd apps/desktop-solid
+          cd apps/desktop
           bun install --frozen-lockfile
           echo "::endgroup::"
 
@@ -207,7 +207,7 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: ${{ contains(matrix.target, 'apple-darwin') && 'false' || 'true' }}
         run: |
           echo "::group::Building Tauri App for ${{ matrix.target }}"
-          cd apps/desktop-solid
+          cd apps/desktop
 
           bun run tauri:build --target ${{ matrix.target }}
           echo "::endgroup::"
@@ -216,14 +216,14 @@ jobs:
         if: matrix.enabled
         shell: bash
         run: |
-          version=$(jq -er '.version' apps/desktop-solid/src-tauri/tauri.conf.json)
+          version=$(jq -er '.version' apps/desktop/src-tauri/tauri.conf.json)
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "Release tag does not match the rewrite version" >&2
             exit 1
           fi
           target="${{ matrix.target }}"
           bash scripts/package-release-artifacts.sh "$target" "$version" \
-            "apps/desktop-solid/.tauri-target/$target/release/bundle" release-artifacts
+            "apps/desktop/.tauri-target/$target/release/bundle" release-artifacts
 
       - name: Upload build artifacts
         if: matrix.enabled
@@ -258,7 +258,7 @@ jobs:
         id: release_version
         shell: bash
         run: |
-          version=$(jq -er '.version' apps/desktop-solid/src-tauri/tauri.conf.json)
+          version=$(jq -er '.version' apps/desktop/src-tauri/tauri.conf.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Download this attempt's build artifacts

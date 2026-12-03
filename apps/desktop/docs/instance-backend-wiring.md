@@ -1,6 +1,6 @@
 # Instance backend wiring
 
-The Solid 2 instance catalog and management Adapter use the existing shared Rust host. All implementation changes for this task are under `apps/desktop-solid`. Browser previews retain their isolated fixture stores. No Rust commands were added.
+The Solid 2 instance catalog and management Adapter use the existing shared Rust host. All implementation changes for this task are under `apps/desktop`. Browser previews retain their isolated fixture stores. No Rust commands were added.
 
 ## Connected behavior
 
@@ -55,4 +55,4 @@ Import decisions: `core://manual-resource-drop-choice`, `core://manual-resource-
 
 A temporary, removed browser harness mocked the Tauri boundary and verified rendered native resources, resource toggle payloads, launch/kill payloads, linked releases, escaped world navigation/datapack payloads, crash-file reads, live-log filtering and listener disposal. This did not execute real filesystem mutations or start a Minecraft JVM. Ordinary browser console/overview preview was also checked. Development diagnostics still report existing Kobalte dependency issues; UI internals were outside this task's permitted scope. The production build retains the existing large-chunk warning.
 
-Architecture areas touched: rewrite Instance Catalog/management Adapter, Instance Lifecycle observation, Resource Manager/Installed Resource Ledger Adapter, world resource flows, console/crash observation, and Modpack Update Engine Adapter. This document records the changed Interfaces and ownership. The external architecture atlas was read but was not edited because this task permits edits only under `apps/desktop-solid`.
+Architecture areas touched: rewrite Instance Catalog/management Adapter, Instance Lifecycle observation, Resource Manager/Installed Resource Ledger Adapter, world resource flows, console/crash observation, and Modpack Update Engine Adapter. This document records the changed Interfaces and ownership. The external architecture atlas was read but was not edited because this task permits edits only under `apps/desktop`.

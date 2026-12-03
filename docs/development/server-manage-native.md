@@ -1,7 +1,7 @@
 # Native server management
 
 The Rust client and shared Tauri backend implement all 21 commands in
-`apps/desktop-solid/src/features/servers/native-manage.ts`. No frontend source or
+`apps/desktop/src/features/servers/native-manage.ts`. No frontend source or
 contract changes are required. Both launcher shells use the shared registration.
 
 Implemented commands:
@@ -78,7 +78,7 @@ cargo clippy -p vesta-server-client --all-targets -- -D warnings
 cargo check -p vesta-launcher
 ```
 
-Run `cargo check` in `apps/desktop-solid/src-tauri` (the same shared backend).
+Run `cargo check` in `apps/desktop/src-tauri` (the same shared backend).
 Its lockfile, like the root lockfile, adds only the existing chrono dependency
 edge used for chronological snapshot merging. Launcher checks have existing
 warnings in unrelated modules.

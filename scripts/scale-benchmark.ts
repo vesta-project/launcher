@@ -1,6 +1,6 @@
-import { mergePlayers, filterPlayers, filterCounts } from '../apps/desktop-solid/src/features/servers/player-manager';
-import { ConsoleBuffer } from '../apps/desktop-solid/src/features/servers/console-model';
-import { toLogEntries } from '../apps/desktop-solid/src/features/servers/console-view';
+import { mergePlayers, filterPlayers, filterCounts } from '../apps/desktop/src/features/servers/player-manager';
+import { ConsoleBuffer } from '../apps/desktop/src/features/servers/console-model';
+import { toLogEntries } from '../apps/desktop/src/features/servers/console-view';
 const count = Number(process.env.PLAYERS ?? 12000);
 const names = Array.from({length: count}, (_, i) => `Player${String(i).padStart(5, '0')}`);
 const timings: number[] = [];

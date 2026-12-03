@@ -9,7 +9,7 @@ Never compromise on: users' instances, data and migrations; desktop performance;
 - Hosts are separate machines running Vesta Server. The linked-device clients (`vesta-server-client`, `vesta-host-client`) connect to Vesta Server. The launcher must never run remote processes itself.
 
 ## Where things are (only the non-obvious)
-- `apps/desktop-solid`: active Solid frontend and desktop entry point. Put new UI here and follow its AGENTS.md.
+- `apps/desktop`: active Solid frontend and desktop entry point. Put new UI here and follow its AGENTS.md.
 - `crates/vesta-launcher`: Rust backend library, migrations, native catalogs and the Java exit handler.
 - Workspace crates include piston-lib (install/launch), vesta-sandbox, modpack-engine, vesta-server-client and vesta-host-client.
 - `.claude/skills/` is not mirrored: Git has core.symlinks=false on this Windows checkout; use `.agents/skills/` as the source of truth.
@@ -20,7 +20,7 @@ Never compromise on: users' instances, data and migrations; desktop performance;
 - Targeted Rust tests: `cargo test -p <crate>` from the workspace root.
 
 ## Ways to hurt yourself
-- Use an isolated dev profile. The Tauri dev wrapper defaults to `apps/desktop-solid/.dev-profile` unless `VESTA_DEV_PROFILE_DIR` is already set. Verify the effective data directory before launching. Never point at a real launcher profile.
+- Use an isolated dev profile. The Tauri dev wrapper defaults to `apps/desktop/.dev-profile` unless `VESTA_DEV_PROFILE_DIR` is already set. Verify the effective data directory before launching. Never point at a real launcher profile.
 - SQLite has a single writer; keep transactions short.
 - Tauri args are camelCase in JS and snake_case in Rust.
 - Diesel migrations need both `up.sql` and `down.sql`, and must migrate existing user data safely.

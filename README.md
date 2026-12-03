@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/desktop-solid/public/assets/branding/vesta-full.png" alt="Vesta Launcher" width="400" />
+  <img src="apps/desktop/public/assets/branding/vesta-full.png" alt="Vesta Launcher" width="400" />
 </p>
 
 Vesta is a desktop Minecraft launcher for managing instances, modpacks and resources. It supports Vanilla, Fabric, Forge, NeoForge and Quilt, and can manage Minecraft servers on a remote Vesta Host.

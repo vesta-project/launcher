@@ -2,7 +2,7 @@
 
 | Path | Responsibility |
 | --- | --- |
-| [apps/desktop-solid](../../apps/desktop-solid) | Active Solid 2 UI, workbench and Tauri app. The release workflow packages this app. Its native entry point calls the shared `vesta_launcher::run`. |
+| [apps/desktop](../../apps/desktop) | Active Solid 2 UI, workbench and Tauri app. The release workflow packages this app. Its native entry point calls the shared `vesta_launcher::run`. |
 | [crates/vesta-launcher](../../crates/vesta-launcher) | Shared Rust backend. Tauri commands, startup, profile storage, SQLite migrations, native services, task management and game launch. |
 | [crates/vesta-launcher/resources](../../crates/vesta-launcher/resources) | Bundled Java exit handler used when launching Minecraft. |
 | [crates/piston-lib](../../crates/piston-lib) | Minecraft metadata, game installation, runtime preparation and launch primitives. |
@@ -14,4 +14,4 @@ Solid invokes native commands and observes events or channels. Rust owns the dur
 
 ## Desktop packaging
 
-The [desktop Tauri config](../../apps/desktop-solid/src-tauri/tauri.conf.json) owns the app identifier, release assets and installer options. The desktop build script stages the target-specific sandbox helper before Tauri reads bundle resources. The backend crate's Tauri config provides a windowless context for native tests.
+The [desktop Tauri config](../../apps/desktop/src-tauri/tauri.conf.json) owns the app identifier, release assets and installer options. The desktop build script stages the target-specific sandbox helper before Tauri reads bundle resources. The backend crate's Tauri config provides a windowless context for native tests.

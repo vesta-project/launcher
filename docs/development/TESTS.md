@@ -4,7 +4,7 @@ Choose the checks that cover the changed path. See [developer setup](DEVELOPMENT
 
 ## Desktop UI
 
-Run these from `apps/desktop-solid`:
+Run these from `apps/desktop`:
 
 ```sh
 bun test --conditions development checks/<name>.test.js
@@ -23,7 +23,7 @@ cargo test --locked -p vesta-launcher --lib servers::
 cargo test --locked -p piston-lib --lib
 ```
 
-Use the command for the affected crate and add a test filter where appropriate. The active desktop bundle has its own Cargo workspace. For changes to that entry point or its native wiring, run `cargo check --locked --manifest-path apps/desktop-solid/src-tauri/Cargo.toml`.
+Use the command for the affected crate and add a test filter where appropriate. The active desktop bundle has its own Cargo workspace. For changes to that entry point or its native wiring, run `cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`.
 
 ## Native behavior
 

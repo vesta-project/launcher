@@ -52,7 +52,7 @@ parity and the final `stdin_written` outcome.
 - `cargo test -p vesta-server-client`: 38 passed; one opt-in live test ignored.
 - `cargo clippy -p vesta-server-client -- -D warnings`: passed.
 - `cargo check -p vesta-launcher`: passed with existing unrelated warnings.
-- `cargo check` in `apps/desktop-solid/src-tauri`: passed with existing unrelated
+- `cargo check` in `apps/desktop/src-tauri`: passed with existing unrelated
   warnings after the main launcher generated its required sandbox sidecar.
 - Opt-in `real_agent_pair_lifecycle_console_reconnect_revoke`: passed in 14.17s,
   including exact console command, actor/device/self, list parity and outcome.

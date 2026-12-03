@@ -10,8 +10,8 @@
   },
   "bundle": {
     "icon": [
-      "../../apps/desktop-solid/src-tauri/icons/icon.ico",
-      "../../apps/desktop-solid/src-tauri/icons/icon.png"
+      "../../apps/desktop/src-tauri/icons/icon.ico",
+      "../../apps/desktop/src-tauri/icons/icon.png"
     ]
   }
 }

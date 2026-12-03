@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn real_classic_fixture() {
         canonicalize(include_str!(
-            "../../../../apps/desktop-solid/src/styles/themes/windows-2000.css"
+            "../../../../apps/desktop/src/styles/themes/windows-2000.css"
         ))
         .unwrap();
     }

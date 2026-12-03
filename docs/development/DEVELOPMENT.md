@@ -13,9 +13,9 @@ bun install
 bun run vesta:dev
 ```
 
-The root install script installs the dependencies for `apps/desktop-solid`. The dev wrapper uses the separate Vesta Launcher Dev identity and defaults to `apps/desktop-solid/.dev-profile`. Verify that any `VESTA_DEV_PROFILE_DIR` override points to an isolated dev directory. Use the wrapper so the native build and profile settings are applied.
+The root install script installs the dependencies for `apps/desktop`. The dev wrapper uses the separate Vesta Launcher Dev identity and defaults to `apps/desktop/.dev-profile`. Verify that any `VESTA_DEV_PROFILE_DIR` override points to an isolated dev directory. Use the wrapper so the native build and profile settings are applied.
 
-For Web UI work, run `bun run dev` from `apps/desktop-solid`. Vite listens on port 1430. The component workbench uses `bun run workbench` on port 1431. See the [frontend guide](FRONTEND.md) for the code layout.
+For Web UI work, run `bun run dev` from `apps/desktop`. Vite listens on port 1430. The component workbench uses `bun run workbench` on port 1431. See the [frontend guide](FRONTEND.md) for the code layout.
 
 Launcher logs live in `logs/` under the active profile. Minecraft logs live under each instance's game directory. See [desktop startup](../architecture/STARTUP_PROCESS.md) for the order services and UI initialize.
 

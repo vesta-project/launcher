@@ -114,4 +114,4 @@ table's scroll state.
 - Reconciliation Module:
   `crates/vesta-launcher/src/resources/reconciliation.rs`
 - Desktop instance features:
-  `apps/desktop-solid/src/features/instances/`
+  `apps/desktop/src/features/instances/`

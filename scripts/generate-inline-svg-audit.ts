@@ -7,8 +7,8 @@ const repositoryRoot = path.resolve(
 	"..",
 );
 const sourceRoots = [
-	path.join(repositoryRoot, "apps", "desktop-solid", "src"),
-	path.join(repositoryRoot, "apps", "desktop-solid", "ui"),
+	path.join(repositoryRoot, "apps", "desktop", "src"),
+	path.join(repositoryRoot, "apps", "desktop", "ui"),
 ];
 const outputPath = path.join(
 	repositoryRoot,
@@ -49,16 +49,16 @@ async function findTsxFiles(directory: string): Promise<string[]> {
 }
 
 function classify(file: string): Pick<AuditEntry, "priority" | "area"> {
-	if (file.startsWith("apps/desktop-solid/ui/")) {
+	if (file.startsWith("apps/desktop/ui/")) {
 		return { priority: 1, area: "Core UI primitive" };
 	}
-	if (file.startsWith("apps/desktop-solid/src/app/")) {
+	if (file.startsWith("apps/desktop/src/app/")) {
 		return { priority: 2, area: "Application shell" };
 	}
-	if (file.startsWith("apps/desktop-solid/src/components/")) {
+	if (file.startsWith("apps/desktop/src/components/")) {
 		return { priority: 3, area: "Shared application component" };
 	}
-	if (file.startsWith("apps/desktop-solid/src/pages/welcome/")) {
+	if (file.startsWith("apps/desktop/src/pages/welcome/")) {
 		return { priority: 4, area: "Onboarding page" };
 	}
 	return { priority: 5, area: "Feature page" };

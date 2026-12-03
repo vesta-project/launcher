@@ -1,6 +1,6 @@
 # Desktop frontend
 
-The active application is [apps/desktop-solid](../../apps/desktop-solid). It uses Solid 2 and Vite. The [local agent guide](../../apps/desktop-solid/AGENTS.md) covers reactivity and diagnostics.
+The active application is [apps/desktop](../../apps/desktop). It uses Solid 2 and Vite. The [local agent guide](../../apps/desktop/AGENTS.md) covers reactivity and diagnostics.
 
 | Path inside the app | Responsibility |
 | --- | --- |
@@ -12,6 +12,6 @@ The active application is [apps/desktop-solid](../../apps/desktop-solid). It use
 | `workbench/` | Component examples and fixtures |
 | `checks/` | Bun tests for frontend models, view behavior and native boundaries |
 
-Reuse the [UI primitives and tokens](../../apps/desktop-solid/ui/README.md). Keep Tauri calls in the feature's native adapter and keep state that affects multiple screens in the owning feature. Native commands manage durable changes and report long-running progress through tasks and events. See [theming](../features/THEMING.md) for styles and [localization](LOCALIZATION.md) for strings.
+Reuse the [UI primitives and tokens](../../apps/desktop/ui/README.md). Keep Tauri calls in the feature's native adapter and keep state that affects multiple screens in the owning feature. Native commands manage durable changes and report long-running progress through tasks and events. See [theming](../features/THEMING.md) for styles and [localization](LOCALIZATION.md) for strings.
 
-From `apps/desktop-solid`, use `bun run dev` for the web client, `bun run workbench` for component examples, and `bun run tauri:dev` for native behavior with an isolated dev profile.
+From `apps/desktop`, use `bun run dev` for the web client, `bun run workbench` for component examples, and `bun run tauri:dev` for native behavior with an isolated dev profile.
