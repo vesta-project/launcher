@@ -61,6 +61,9 @@
   }
 
   :where([data-vesta='scene-window']) {
+    --shell-sheet-inset: clamp(0px, var(--vesta-frame-inset, 12px), 16px);
+    --rail-junction-top: 32px;
+
     display: grid;
     grid-template-columns: 56px 1fr;
     grid-template-rows: 32px 1fr;
@@ -75,20 +78,9 @@
     line-height: var(--vesta-leading-normal);
   }
 
-  /*
-   * The frame as the shell paints it (frame.css, shell.css): the theme's sidebar and titlebar
-   * colours at their own strengths, the sidebar's inner edge and its ink. Flat paints only; the
-   * blend between the two bars is the shell's job, too fine to see at this size.
-   */
-  :where([data-vesta='scene-window']) {
-    --scene-frame: var(--vesta-theme-frame-fill, var(--vesta-color-chrome));
-  }
-
   :where([data-vesta='scene-rail']) {
     position: relative;
-    background:
-      linear-gradient(color-mix(in oklab, var(--vesta-frame-veil, transparent) calc(1% * var(--vesta-frame-sidebar, 100)), transparent) 0 0),
-      color-mix(in oklab, var(--vesta-color-rail, var(--scene-frame)) calc(1% * var(--vesta-frame-sidebar, 100)), transparent);
+    background: var(--frame-flat);
     color: var(--vesta-color-rail-ink, var(--vesta-color-text));
   }
 
@@ -98,7 +90,7 @@
     inset-block: 0;
     inset-inline-end: 0;
     inline-size: 1px;
-    background: var(--vesta-frame-seam, var(--vesta-color-rail-edge, transparent));
+    background: var(--frame-seam, var(--vesta-color-rail-edge, transparent));
   }
 
   :where([data-vesta='scene-rail']) {
@@ -167,8 +159,8 @@
     justify-content: center;
     gap: 6px;
     background:
-      linear-gradient(color-mix(in oklab, var(--vesta-frame-veil, transparent) calc(1% * var(--vesta-frame-titlebar, 100)), transparent) 0 0),
-      color-mix(in oklab, var(--vesta-color-titlebar, var(--scene-frame)) calc(1% * var(--vesta-frame-titlebar, 100)), transparent);
+      linear-gradient(var(--frame-seam-line), var(--frame-seam-line)) 0 100% / 100% 1px no-repeat,
+      var(--frame-band, var(--frame-flat));
     color: var(--vesta-color-frame-ink-muted, var(--vesta-color-frame-ink, var(--vesta-color-text-subtle)));
     font-size: var(--vesta-text-sm);
   }
@@ -196,10 +188,32 @@
   }
 
   /* The page sheet, as in the shell (board.css): the theme's inset, radius and edge. */
+  /*
+   * The gutter round the page, as board.css draws it: the frame's hairline along the titlebar,
+   * round the junction fillet (rail.css) and down the sidebar, over the gutter's own paint
+   * (Library only paints it, in the titlebar or the sidebar colour).
+   */
+  :where([data-vesta='scene-window'])::after {
+    --scene-fillet: calc(var(--vesta-radius-container) + var(--shell-sheet-inset) * min(1, var(--vesta-radius-factor, 1) * 4) * (1 - var(--vesta-rail-fillet-lift, 0)));
+    --scene-edge: var(--frame-edge-side, transparent);
+
+    content: '';
+    grid-area: 2 / 2;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 100% 100%, transparent calc(var(--scene-fillet) - 1.25px), var(--scene-edge) calc(var(--scene-fillet) - 0.75px), var(--scene-edge) calc(var(--scene-fillet) - 0.25px), transparent var(--scene-fillet))
+        0 0 / var(--scene-fillet) var(--scene-fillet) no-repeat,
+      var(--frame-edge-top, linear-gradient(transparent, transparent)) var(--scene-fillet) 0 / 100% 1px no-repeat,
+      linear-gradient(var(--scene-edge), var(--scene-edge)) 0 var(--scene-fillet) / 1px 100% no-repeat,
+      var(--vesta-board-gutter-fill, transparent);
+  }
+
   :where([data-vesta='scene-board']) {
+    grid-area: 2 / 2;
+    z-index: 1;
     position: relative;
     min-inline-size: 0;
-    margin: clamp(0px, var(--vesta-frame-inset, 12px), 16px);
+    margin: var(--shell-sheet-inset);
     overflow: hidden;
     border: var(--vesta-board-edge-width, var(--vesta-border-width)) solid var(--vesta-color-board-edge, var(--vesta-color-border));
     border-radius: var(--vesta-radius-container);
