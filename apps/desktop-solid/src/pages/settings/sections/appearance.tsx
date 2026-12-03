@@ -802,8 +802,18 @@ export function AppearanceSettings(props: { dropElement: () => HTMLElement | und
         <Switch size="sm" aria-label={label('library')} disabled={tuneOff()} checked={frame().library} onChange={setLibrary} />
       </Knob>
     ),
-    sidebar: () => frame().library ? <BarSwitch name="sidebar" /> : <Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />,
-    titlebar: () => frame().library ? <BarSwitch name="titlebar" /> : <Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />,
+    // A row can stay in place while Library only turns on or off (a custom theme's tabs), so the
+    // switch or the slider is chosen in the row, not when it is made.
+    sidebar: () => (
+      <Show when={frame().library} fallback={<Range name="sidebar" max={100} step={5} unit="%" value={frame().sidebar} set={(next, commit) => tuneFrame({ sidebar: next }, commit)} />}>
+        <BarSwitch name="sidebar" />
+      </Show>
+    ),
+    titlebar: () => (
+      <Show when={frame().library} fallback={<Range name="titlebar" max={100} step={5} unit="%" value={frame().titlebar} set={(next, commit) => tuneFrame({ titlebar: next }, commit)} />}>
+        <BarSwitch name="titlebar" />
+      </Show>
+    ),
     joint: () => <Choice name="joint" value={frame().joint} options={named('frame', joints)} set={(next) => setJoint(next as Joint)} />,
     frameInset: () => <Range name="frameInset" max={32} unit="px" value={tuned()?.frameInset ?? shape().frameInset ?? 16} set={(next, commit) => setTweak('frameInset', next, commit)} />,
     finish: () => <Choice name="finish" value={finish()} options={named('style', finishes)} set={(next) => setTweak('finish', next)} />,
