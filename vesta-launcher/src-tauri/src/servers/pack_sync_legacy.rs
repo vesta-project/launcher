@@ -151,7 +151,7 @@ pub(super) async fn normalize(
         }
     }
     // The shared parser determines Minecraft/loader identities and provider pins.
-    let metadata = get_modpack_metadata(&source).map_err(|_| conflict("pack_invalid_index"))?;
+    let metadata = get_modpack_metadata(&source).map_err(unreadable_pack)?;
     let override_folder = if seen.contains("manifest.json") {
         let manifest: Value =
             serde_json::from_slice(&read_member(&mut zip, "manifest.json", 1024 * 1024)?)
@@ -478,6 +478,12 @@ fn admit(files: &BTreeMap<String, (u64, String)>, total: u64, path: &str, size: 
     Ok(())
 }
 
+/// The parser's reason stays in the log; the launcher shows the stable code.
+fn unreadable_pack(error: anyhow::Error) -> Error {
+    log::warn!("Server pack could not be read: {error:#}");
+    conflict("pack_invalid_index")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -715,7 +721,7 @@ pub(super) async fn details(
     }
     tokio::task::spawn_blocking(move || {
         let metadata = with_identity(
-            get_modpack_metadata(&source).map_err(|_| conflict("pack_invalid_index"))?,
+            get_modpack_metadata(&source).map_err(unreadable_pack)?,
             identity,
         );
         let mut zip =
@@ -756,3 +762,4 @@ fn with_identity(
     }
     metadata
 }
+
