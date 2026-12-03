@@ -35,7 +35,7 @@ Never compromise on: users' instances, data and migrations; desktop performance;
 - Build from the shared UI primitives (buttons, inputs, sliders, dialogs, form patterns). A genuinely new screen design is fine; restyled one-off basics are not.
 
 ## When the task involves Hosts
-- Read the relevant `docs/architecture/SERVER_*.md` documents and ADRs first.
+- Start with `docs/architecture/SERVERS.md` and the linked contracts and ADRs.
 - Hosts are remote. Design and test connections and onboarding for a different machine.
 - Gate each action on the permission it needs. A missing optional capability must not hide unrelated settings.
 

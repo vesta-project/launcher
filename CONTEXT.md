@@ -19,8 +19,7 @@ installation status, and optional modpack links.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/instances.ts`
-- `vesta-launcher/src/stores/instances.ts`
+- `apps/desktop-solid/src/features/instances/`
 - `vesta-launcher/src-tauri/src/models/instance.rs`
 - `vesta-launcher/src-tauri/src/commands/instances.rs`
 - `vesta-launcher/src-tauri/src/instance/`
@@ -173,11 +172,11 @@ Instance offline-launch notification instead.
 
 Primary modules:
 
+- `apps/desktop-solid/src/features/accounts/`
 - `crates/piston-lib/src/auth/mod.rs`
 - `crates/piston-lib/src/api/mojang.rs`
 - `vesta-launcher/src-tauri/src/auth/mod.rs`
 - `vesta-launcher/src-tauri/src/instance/launch_preparation.rs`
-- `vesta-launcher/src/utils/auth.ts`
 
 ### Startup Orchestrator
 
@@ -211,6 +210,7 @@ Modrinth, CurseForge, or a local archive.
 
 Primary modules:
 
+- `apps/desktop-solid/src/platform/desktop.ts`
 - `vesta-launcher/src-tauri/src/tasks/installers/modpack.rs`
 - `vesta-launcher/src-tauri/src/tasks/update_modpack.rs`
 - `crates/piston-lib/src/game/modpack/`
@@ -271,8 +271,7 @@ resourcepack, shader, datapack, modpack, or world.
 
 Primary modules:
 
-- `vesta-launcher/src/stores/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/`
+- `apps/desktop-solid/src/features/browse/`
 - `vesta-launcher/src-tauri/src/resources/`
 - `vesta-launcher/src-tauri/src/models/resource.rs`
 
@@ -315,10 +314,9 @@ not create Vesta metadata.
 
 Primary modules:
 
+- `apps/desktop-solid/src/pages/library/instance/`
 - `vesta-launcher/src-tauri/src/worlds/level_dat.rs`
 - `vesta-launcher/src-tauri/src/worlds/mod.rs`
-- `vesta-launcher/src/stores/worlds.ts`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/tabs/WorldsTab.tsx`
 
 ### World Manifest
 
@@ -361,14 +359,13 @@ counts/expansion, compression-ratio limits, and regular file/directory entries.
 
 Primary modules:
 
+- `apps/desktop-solid/src/pages/library/instance/`
 - `vesta-launcher/src-tauri/src/worlds/archive.rs`
 - `vesta-launcher/src-tauri/src/worlds/datapacks.rs`
 - `vesta-launcher/src-tauri/src/worlds/transfer.rs`
 - `vesta-launcher/src-tauri/src/tasks/world_install.rs`
 - `vesta-launcher/src-tauri/src/tasks/world_transfer.rs`
 - `vesta-launcher/src-tauri/src/commands/worlds.rs`
-- `vesta-launcher/src/components/worlds/WorldSelectionDialog.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/tabs/WorldDatapacksView.tsx`
 
 ### Resource Reconciliation
 
@@ -389,12 +386,11 @@ notification policy.
 
 Primary modules:
 
+- `apps/desktop-solid/src/features/instances/`
 - `vesta-launcher/src-tauri/src/resources/reconciliation.rs`
 - `vesta-launcher/src-tauri/src/tasks/resource_reconciliation.rs`
 - `vesta-launcher/src-tauri/src/resources/watcher.rs`
 - `vesta-launcher/src-tauri/src/resources/manager.rs`
-- `vesta-launcher/src/stores/instance-resource-overview.ts`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/`
 
 ### Manual Resource Drop
 
@@ -431,12 +427,11 @@ consent and operation policy remain outside the Installed Resource Ledger.
 
 Primary modules:
 
+- `apps/desktop-solid/src/features/file-drop/`
 - `vesta-launcher/src-tauri/src/resources/drop_archive.rs`
 - `vesta-launcher/src-tauri/src/resources/manual_drop.rs`
 - `vesta-launcher/src-tauri/src/resources/source_enrichment.rs`
 - `vesta-launcher/src-tauri/src/resources/manual_dependencies.rs`
-- `vesta-launcher/src/stores/manual-resource-drops.ts`
-- `vesta-launcher/src/components/resources/ManualResourceDropDialog.tsx`
 - `docs/features/FILE_DROP.md`
 
 ### Resource Browse Session
@@ -482,16 +477,8 @@ work and never gates submission.
 
 Primary modules:
 
-- `vesta-launcher/src/stores/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-browser.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-toolbar.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/filter-popover.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details-loading.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details-loading-state.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-version-focus.tsx`
-- `vesta-launcher/src/utils/resource-install-progress.ts`
-- `vesta-launcher/src/utils/resource-task-id.ts`
+- `apps/desktop-solid/src/features/browse/`
+- `apps/desktop-solid/src/pages/browse/`
 - `vesta-launcher/src-tauri/src/resources/sources/mod.rs`
 - `vesta-launcher/src-tauri/src/resources/manager.rs`
 
@@ -520,12 +507,7 @@ another World creates an independent installation.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/resource-install-intent.ts`
-- `vesta-launcher/src/utils/datapack-compatibility-confirm.ts`
-- `vesta-launcher/src/utils/resources.ts`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-card.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-details.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/resources/resource-instance-selection-dialog.tsx`
+- `apps/desktop-solid/src/features/browse/`
 
 ### Instance Draft
 
@@ -541,10 +523,8 @@ parallel global modpack-dialog state.
 
 Primary modules:
 
-- `vesta-launcher/src/utils/instance-draft.ts`
-- `vesta-launcher/src/components/pages/mini-pages/install/components/InstallForm.tsx`
-- `vesta-launcher/src/components/pages/mini-pages/instance-details/instance-details.tsx`
-- `vesta-launcher/src/components/pages/init/steps/first-instance-step.tsx`
+- `apps/desktop-solid/src/features/installation/`
+- `apps/desktop-solid/src/pages/create/`
 
 ### Task
 
@@ -579,18 +559,16 @@ Primary modules:
 ### Localization
 
 The shared user-language boundary for frontend and native launcher surfaces.
-Fluent catalogs are repo-owned release inputs synchronized through Crowdin.
-The frontend Module owns reactive language application, document direction,
-browser formatting, and English fallback. The Tauri Module embeds the same
-catalogs for native shell text and owns persisted preference validation and
-system-locale negotiation.
+The Solid app owns its Fluent catalogs, reactive language selection, document
+direction, browser formatting, and English fallback. The Tauri module embeds
+separate native catalogs for shell text and owns native language preferences.
+Crowdin targets the native and retained frontend catalogs.
 
 Primary modules:
 
+- `apps/desktop-solid/src/localization/`
 - `vesta-launcher/locales/`
-- `vesta-launcher/src/localization/`
 - `vesta-launcher/src-tauri/src/localization/`
-- `vesta-launcher/src/components/pages/mini-pages/settings/general/GeneralTab.tsx`
 - `crowdin.yml`
 
 ### Keyboard Command Catalog
@@ -606,8 +584,8 @@ page or control Module rather than the global Keyboard Command Catalog.
 
 Primary modules:
 
-- `vesta-launcher/src/keybindings/`
-- `vesta-launcher/src/components/pages/mini-pages/settings/keyboard/`
+- `apps/desktop-solid/src/features/settings/shortcut-runtime.ts`
+- `apps/desktop-solid/src/pages/settings/sections/shortcuts.tsx`
 - `vesta-launcher/src-tauri/src/commands/keybindings.rs`
 - `vesta-launcher/src-tauri/migrations/config/`
 
@@ -620,24 +598,22 @@ certificate fingerprints do not appoint an owner or replace stable server IDs.
 
 ### Server Client
 
-The planned framework-independent `crates/vesta-server-client` owns the remote
-protocol, TLS trust, device sessions, bounded connection scheduling, streams and
-operation reconciliation. It uses the host's async runtime and does not depend
-on Tauri, the server runtime or `piston-lib`. It starts fresh from the rewritten
-launcher rather than importing the discarded integration experiment.
+The framework-independent `crates/vesta-server-client` owns per-server protocol,
+sessions, bounded scheduling, streams and operation reconciliation. The
+`crates/vesta-host-client` crate owns Host discovery and Host-scoped requests.
 
 ### Server Manager
 
-The planned profile-scoped Tauri adapter shares client connections across
+The profile-scoped Tauri adapter shares client connections across
 windows and owns saved connections, native credential/signing adapters, tasks,
 notifications and scoped IPC subscriptions. Solid owns user interaction and
 presentation. Local client-game installation remains in the existing Instance
 and `piston-lib` modules; server processes remain owned by the remote agent.
 
-Primary design:
+Implementation and ownership:
 
 - `docs/adr/0011-server-client-crate-and-native-host-adapters.md`
-- `docs/architecture/SERVER_CLIENT_BACKEND.md`
+- `docs/architecture/SERVERS.md`
 
 ### Architecture Memory
 

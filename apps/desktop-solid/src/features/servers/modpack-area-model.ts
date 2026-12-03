@@ -19,9 +19,8 @@ import type {
 /* ---- Rollout ---- */
 
 /**
- * The single switch for the "Same as the server's modpack" player offering. The agent fails
- * closed (`pack_unavailable`) until its independent delivery stream ships, so the choice is
- * shown disabled ("Coming soon"). Flip to true once MODPACK-REDESIGN.md says delivery is live.
+ * Enables the "Same as the server's modpack" player offering.
+ * The agent returns `pack_unavailable` if it cannot serve the pack.
  */
 export const SERVER_MODPACK_DELIVERY_LIVE = true;
 

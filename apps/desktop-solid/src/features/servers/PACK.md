@@ -1,13 +1,6 @@
-# Client modpack workspace UI handoff — Stage 2
+# Client modpack workspace
 
-Stage 3 client installation, linking, signed update checks and launch enforcement
-are now available; see [PACK-SYNC.md](./PACK-SYNC.md) and `native-pack-sync.ts`.
-
-`native-pack.ts` is spread into `serversNative`, so all methods are available from
-`serversApi()` in native mode and browser fixtures. No pages or
-`features/browse/server-install.ts` were edited. The approved model remains in
-`docs/architecture/SERVER_RESOURCES_PLAN.md`; agent operations/HTTP details are in
-`V:\server-connections-mvp\docs\operations\pack-workspace.md`.
+The [server implementation map](../../../../../docs/architecture/SERVERS.md) explains how the client pack relates to the server modpack. The workspace commands live in `native-pack.ts`. For installing or updating a player's linked instance, see [client pack sync](PACK-SYNC.md).
 
 ## Editing and release flow
 
@@ -136,23 +129,3 @@ parsing/confinement and authenticated publication are covered by agent Rust/TLS
 tests. No production provider download or publication is performed by tests.
 Linked client-instance sync, signing/server binding, rollback rejection and consent
 for executable changes are described separately in [PACK-SYNC.md](./PACK-SYNC.md).
-
-## Validation on 2026-10-26
-
-- Native client: 112 tests passed, seven environment/live tests ignored;
-  all-target clippy with `-D warnings` passed.
-- `cargo check -p vesta-launcher` passed with existing unrelated warnings.
-  `bun run typecheck` passed; all six new pack checks and localization pass.
-- Full server/localization selection: 330 passed / one failure, reproduced on a
-  second full run. The existing console reactivity test exceeds its 8 ms
-  `HOT_SCOPE_TIME` budget in the combined run and passes alone. The installed
-  Solid diagnostic guide was consulted; no threshold/diagnostic suppression or
-  unrelated console/page edits were made.
-- Agent latest workspace tests: 12 passed. Protocol 85, state 114, control
-  integration 28, transport 47 unit + 120 HTTPS passed. The full serial control
-  unit run had 1,026 passes / two ignored / one simulated-old-schema fixture
-  failure; its v8 downgrade fixture was corrected and passed its targeted rerun.
-  Touched agent crates pass all-target clippy with `-D warnings`.
-- PowerShell does not expand Bun's wildcard itself here. The full selection was
-  run with `Get-ChildItem checks/servers-*.test.js` paths explicitly enumerated,
-  together with `checks/localization.test.mjs`.

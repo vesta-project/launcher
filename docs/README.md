@@ -1,69 +1,20 @@
-# Documentation Index
+# Vesta Launcher documentation
 
-Welcome to the Vesta Launcher documentation. This folder is organized by topic to help you navigate the system.
+## Start here
 
-## 📋 [Current Tasks & Cleanup](tasks/TASKS.md)
-Check this index for ongoing documentation work and areas needing contribution.
+- [Developer setup](development/DEVELOPMENT.md)
+- [Repository layout and architecture](architecture/ARCHITECTURE.md)
+- [Targeted checks](development/TESTS.md)
+- [Contributing](development/CONTRIBUTING.md)
 
-## 🏗️ Architecture & Core
-- [Architecture Overview](architecture/ARCHITECTURE.md) — Patterns and high-level design.
-- [Architecture Decisions](adr/README.md) — Load-bearing architecture decisions.
-- [Server Client Backend](architecture/SERVER_CLIENT_BACKEND.md) — Crate boundaries, native integration, resource budgets and implementation stages for the rewritten launcher.
-- [Server Frontend](architecture/SERVER_FRONTEND.md) — Information architecture, flows, budgets, IPC surface, tests and milestones for server management in the rewrite.
-- [Piston Metadata](architecture/PISTON_METADATA.md) — Unified metadata system architecture.
-- [Instance Management Plan](architecture/INSTANCE_MANAGEMENT_PLAN.md) — Future planning for instances.
+## Implementation
 
-## ⚙️ Development & Testing
-- [Getting Started](development/DEVELOPMENT.md) — Setup, Bun, and workflows.
-- [Database Guide](development/DATABASE_GUIDE.md) — Diesel ORM and SQLite patterns.
-- [Migration Guide](development/MIGRATION_GUIDE.md) — How to handle schema changes.
-- [Testing Guide](development/TESTS.md) — How to verify changes.
-- [Contributing](development/CONTRIBUTING.md) — Guidelines for PRs.
-- [Preferences & Style](development/vesta_preferences.md) — Coding and UI conventions.
-- [Quick Reference](development/QUICK_REFERENCE.md) — Handy commands.
-- [Frontend Patterns](development/FRONTEND.md) — SolidJS performance patterns, store management, and component architecture.
-- [Localization](development/LOCALIZATION.md) — Fluent runtime, Crowdin synchronization, and locale rollout.
+| Area | Where to look |
+| --- | --- |
+| Desktop UI | [Frontend](development/FRONTEND.md), [startup](architecture/STARTUP_PROCESS.md), [theming](features/THEMING.md), [tray](features/TRAY.md), [localization](development/LOCALIZATION.md) |
+| Instances and launch | [Instance management](features/INSTANCE_MANAGEMENT.md), [launcher import](features/LAUNCHER_IMPORT.md), [launch process](launch/launch_process.md), [Java](launch/jre_and_java.md), [sandbox decision](adr/0010-instance-os-sandbox-vesta-sandbox-crate.md) |
+| Installation and resources | [Installer implementation](installation/INSTALLER_IMPLEMENTATION.md), [resources](features/RESOURCES.md), [modpack updates](features/MODPACK_UPDATING.md), [file drops](features/FILE_DROP.md) |
+| Vesta Server | [Hosts, server management and packs](architecture/SERVERS.md) |
+| Persistence | [Database and migrations](development/DATABASE_GUIDE.md), [migration guide](development/MIGRATION_GUIDE.md), [cache and mirrors](schemas/CACHE_MIRRORS.md) |
 
-## 📥 Installation & Versions
-- [General Installation](installation/VERSIONS.md) — How game versions are handled.
-- [Forge Installation](installation/forge_installation.md)
-- [Forge/NeoForge Detail](installation/FORGE_NEOFORGE_DETAILS.md) — Deep dive into Forge/NeoForge logic.
-- [Fabric Installation](installation/fabric_installation.md)
-- [NeoForge Installation](installation/neoforge_installation.md)
-- [Quilt Installation](installation/quilt_installation.md)
-- [Flow Analysis](installation/INSTALLATION_FLOW_ANALYSIS.md)
-- [Implementation Details](installation/INSTALLER_IMPLEMENTATION.md)
-- [Modpack Export](installation/MODPACK_EXPORT.md) — Exporting instances as Modrinth/CurseForge modpacks
-
-## 🚀 Launching
-- [Launch Process](launch/launch_process.md) — JVM args, process handling.
-- [JRE & Java Guide](launch/jre_and_java.md) — Version mapping and detection.
-- [Quick Check](launch/launch_quickcheck.md) — Troubleshooting launch issues.
-- [Windows/Antivirus Guide](launch/windows_antivirus_guide.md) — Windows-specific permissions and antivirus troubleshooting.
-
-## ✨ Features
-- [Notification Usage](features/NOTIFICATION_USAGE.md) — Task reporting and UI toasts.
-- [Theming System](features/THEMING.md) — Theme customization and application.
-- [Tray/Minimize Functionality](features/tray_minimize_guide.md) — System tray integration and minimize behavior.
-- [Instance Management](features/instance_management.md) — Advanced instance management and modpack linking.
-- [Auto-Mod Installation](features/auto_mod_installation.md) — Automatic mod deployment and integrity verification.
-- [Resources System](features/RESOURCES.md) — Mod/resource browsing, installation, and management.
-- [Modpack Updating](features/MODPACK_UPDATING.md) — Delta-based modpack update engine with config merging and user-change protection.
-- [Pinning System](features/PINNING.md) — Sidebar pinning for quick access to pages.
-- [Desktop Shortcuts](features/SHORTCUTS.md) — Cross-platform shortcut creation and branding.
-- [Instance Management](features/INSTANCE_MANAGEMENT.md) — Instance creation, maintenance, and modpack linking.
-- [Guest Mode](features/GUEST_MODE.md) — Temporary sessions with data isolation.
-- [File Drop System](features/FILE_DROP.md) — Drag-and-drop file handling with visual feedback.
-- [CLI Arguments and Deep Links](features/CLI_DEEP_LINKS.md) — Command-line integration and vesta:// protocol handling.
-
-## 📝 Project
-- [Project Requirements](project/PROJECT_REQUIREMENTS.md) — Scope and goals.
-
-## 🔒 Legal
-- [Privacy Policy](legal/PRIVACY_POLICY.md) — Telemetry collection and opt-out controls.
-
-## 🔬 Schemas & Examples
-- [Cache and Mirror Systems](schemas/CACHE_MIRRORS.md) — Caching architecture and mirror configuration.
-- [Configuration and Cache Schemas](schemas/cache_index_schemas.md)
-- [Mirror Config Example](schemas/mirrors.example.json)
-- [Vesta Config Example](schemas/vesta.config.example.json)
+See the [domain glossary](../CONTEXT.md) for shared terminology and the [ADRs](adr/README.md) for decisions and their rationale. [Privacy policy](legal/PRIVACY_POLICY.md).

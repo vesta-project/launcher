@@ -1,9 +1,6 @@
-# Linked client pack sync — Stage 3 UI handoff
+# Client pack sync
 
-Implemented on `feat/frontend-rewrite`, with the matching signed consumption
-transport on agent `feat/launcher-compat`. The approved scope is
-`docs/architecture/SERVER_RESOURCES_PLAN.md`. No pages or
-`features/browse/server-install.ts` were edited.
+The bindings in `native-pack-sync.ts` support installation, linking and update checks for the client pack offered by a server. See the [server implementation map](../../../../../docs/architecture/SERVERS.md) for ownership.
 
 ## Contract and server page
 
@@ -146,26 +143,3 @@ paths, hash checks, owned-file conflicts and rollback/recovery. Agent HTTPS test
 exercise signed optional/required/current status, minimum-only changes, pack-user
 authority and exact current-artifact download. No production pairing/publication,
 provider download or Minecraft launch is performed by validation.
-
-### Validation on 2026-10-26
-
-- Eight native pack-sync regressions passed. The Windows test harness needed the
-  existing Common-Controls v6 manifest workaround on its disposable executable.
-  A later PDB-limit/disk-full rebuild used
-  `cargo test -p vesta-launcher --lib pack_sync --no-run --config 'profile.test.package.vesta-launcher.debug=0'`,
-  then ran that executable after embedding the manifest. Project build settings
-  were not changed. Generated PDB/incremental caches were relocated from `target`
-  to `C:\Users\eatha\AppData\Local\Temp\vesta-pack-sync-*` to recover workspace space.
-- The full `vesta-server-client` suite passed; environment/live tests retain their
-  existing ignores. Client and agent transport all-target Clippy with
-  `-D warnings` passed. Agent transport unit tests: 47 passed; HTTPS: 121 passed
-  with `--test-threads=1`. The default parallel HTTPS run exhausted shared
-  password KDF/rate budgets; no production budget was changed.
-- `cargo check -p vesta-launcher` passed with existing unrelated warnings.
-  Full-launcher strict Clippy is blocked by 37 existing findings outside these
-  modules (including Windows-only unused imports/dead code and older Clippy
-  style findings); no diagnostic was suppressed to claim a clean full-app run.
-- Desktop `bun run typecheck` passed. Full server/instance/localization selection:
-  377 passed across 32 files. The existing shortcut harness used URL `.pathname`,
-  which produced `/V:/...` on Windows; its test-only entrypoint now uses
-  `fileURLToPath`. No page or Browse install implementation was changed.

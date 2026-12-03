@@ -4,11 +4,6 @@ The 13 `server_automation_*` commands in `servers_automation.rs` implement
 `apps/desktop-solid/src/features/servers/native-automation.ts` using the shared
 pinned-TLS management client and native management intent journal.
 
-Contract checked against `V:/server-connections-mvp`, branch
-`feat/launcher-compat`, `docs/operations/management-api-contract.md` section 4A,
-`vesta-transport/src/manage_automation.rs`, the automation engine/model, and the
-session projection implementation.
-
 - Automation mutations use `Idempotency-Key` derived from the UI intent and
   native server/device identity. Update, delete and enabled mutations send
   `expected_revision` in JSON. These automation routes do **not** use `If-Match`.

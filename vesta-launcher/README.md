@@ -1,7 +1,5 @@
-# Tauri + Solid
+# Shared launcher backend and retained frontend
 
-This template should help get you started developing with Tauri and Solid in Vite.
+The active app is [apps/desktop-solid](../apps/desktop-solid). It uses the shared Rust backend in [src-tauri](src-tauri) and bundles the [Java exit handler](resources/exit-handler) from this directory.
 
-## Recommended IDE Setup
-
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+The earlier frontend remains in `src/` and `ui/`. See the [architecture overview](../docs/architecture/ARCHITECTURE.md) for the current layout and [localization](../docs/development/LOCALIZATION.md) for the remaining CI and Crowdin references.

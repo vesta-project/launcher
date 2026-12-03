@@ -1,6 +1,6 @@
-# Server client follow-up contract and verification
+# Server client behavior and test-agent setup
 
-The Rust DTO and Tauri commands implement `apps/desktop-solid/src/features/servers/native.ts` as of the server-client follow-up. No Solid source changes are required.
+For the current module boundaries, see [Vesta Server integration](../architecture/SERVERS.md).
 
 ## Credentials and restart
 
@@ -29,7 +29,7 @@ Journal entries from the earlier implementation retain their original wire-key d
 Build the agent and its owned inert-child test executable in the read-only source checkout:
 
 ```powershell
-cd V:\server-connections-mvp
+Set-Location '<server-checkout>'
 cargo build -p vesta-agent
 cargo test -p vesta-transport --test https --no-run
 ```
@@ -37,11 +37,11 @@ cargo test -p vesta-transport --test https --no-run
 Use the printed `https-<hash>.exe` path below. The test copies that executable to a new scratch instance. Its `management_inert_child` accepts stop/list and echoes other stdin; it downloads no Minecraft or Java. The fixture copies the agent binary into scratch and records both input binary SHA-256 hashes in `fixture-binaries.json`, keeping CLI calls stable if another task rebuilds the source checkout. The fixture creates fresh test TLS material, a loopback listener, an explicit advertised HTTPS endpoint, registry metadata, and test-only EULA acceptance for this inert process. All agent state and logs stay outside either checkout. The fixture stops the inert child and agent on completion or failure. Scratch is retained for inspection; its private TLS key and server database are test artifacts and should not be published.
 
 ```powershell
-cd V:\launcher-server-followup
+Set-Location '<launcher-checkout>'
 $env:VESTA_LIVE_AGENT = '1'
-$env:VESTA_AGENT_BIN = 'V:\server-connections-mvp\target\debug\vesta-agent.exe'
-$env:VESTA_AGENT_INERT_BIN = 'V:\server-connections-mvp\target\debug\deps\https-<hash>.exe'
-$env:VESTA_LIVE_SCRATCH = 'V:\tmp\vesta-e2e'
+$env:VESTA_AGENT_BIN = '<server-checkout>\target\debug\vesta-agent.exe'
+$env:VESTA_AGENT_INERT_BIN = '<server-checkout>\target\debug\deps\https-<hash>.exe'
+$env:VESTA_LIVE_SCRATCH = '<scratch-directory>'
 cargo test -p vesta-server-client --test live_agent -- --ignored --nocapture
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-server-manager-live.ps1
 ```
@@ -51,16 +51,3 @@ The Windows runner builds the ignored launcher lib-test and embeds the committed
 The first test covers discover/pin, real code redemption, signed session, session capabilities, conditional status reads, pushed status, start, console output and matching cursors, generation-bound stop, a fresh-client stop receipt replay, changed-payload refusal, two-step kill, stored-vault reconnect and CLI revocation classification. The second uses the actual `ServerManager` and a windowless Tauri handle to cover unavailable-store preflight (including Minecraft), same-code memory-only redemption, restart dropping temporary connections, durable uncertain retries, coarse-event behavior and persistent-manager restart/revocation.
 
 Both live tests are ignored by default and require explicit opt-in. Normal `cargo test -p vesta-server-client` also compiles/runs the actual production storage/credential adapter's focused tests without a Tauri runtime. OS-vault persistence in the live tests is real; only the manager test's unavailable-store case uses a test-only denied adapter.
-
-## Observed verification (2026-10-21, Windows)
-
-- `cargo test -p vesta-server-client`: 29 passed, one live test ignored by default.
-- `cargo clippy -p vesta-server-client -- -D warnings`: passed.
-- `cargo check -p vesta-launcher`: passed, with pre-existing unrelated warnings.
-- `cargo check` in `apps/desktop-solid/src-tauri`: passed, with pre-existing unrelated warnings.
-- Opt-in client live E2E: all 12 logged steps passed, including 60 authoritative capabilities, identical console page/stream cursors, a fresh-client stop receipt replay, two-step kill, stored OS-vault reconnect and CLI revocation. Scratch instance: `V:\tmp\vesta-e2e\launcher-0Y5sYT`; log: `V:\tmp\vesta-live-client.log`.
-- Actual `ServerManager` live E2E via the Windows test runner: all five logged groups passed. An unavailable-store rejection left the same code usable for memory-only pairing; restart removed it. Persistent enrollment and uncertain-intent recovery worked; changing action/payload conflicted. Twenty detail samples emitted zero global events and twenty invalidations coalesced to one event. Successful interactive status preserved an active Retry-After deadline. A new manager immediately reloaded the OS-vault device after a recent persisted observation, reconnected, then classified and published CLI revocation. Scratch instance: `V:\tmp\vesta-e2e\launcher-zyR9A4`; log: `V:\tmp\vesta-live-manager-run.log`.
-
-The agent was built on `feat/launcher-compat` at `15ce227176fd154b99079e16f95c19fb4f1e027c`. No agent source was edited by this task. Its worktree had unrelated uncommitted changes when final status was read; verification used the working-copy binary, not a clean exported release. No Minecraft distribution or Java was downloaded or launched. The live child was the repository's `management_inert_child` fixture. Minecraft/Mojang enrollment success and Linux/macOS vault behavior were not exercised. Console content was redacted by the real agent (for example, `[redacted] say [redacted]`); matching raw marker text would be an incorrect test expectation.
-
-The final client and manager runs used identical pinned inputs: agent SHA-256 `1fa10154bc3cb32c51b36fef836ae4139b55bea8c3d9cf7d7a0639b55c3f0694`, inert-test executable SHA-256 `b2f58d43f202008b4e30ca9a729a93aa092fe5260694c469aa659ad517e5bea0`. Transient `server_busy` admission/read refusals were observed during repeated runs with streams and concurrent builds; operation observation retries bounded read refusals with backoff. The final successful client run took 15.11 seconds; the final manager run took 12.59 seconds.

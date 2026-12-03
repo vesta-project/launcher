@@ -104,14 +104,10 @@ An additional opt-in real-agent test covers list/read/write/validator conflicts,
 null-validator rename replay, trash/restore, upload/download, real gzip log pages
 and raw/decoded downloads, typed properties and weakening confirmation, and
 device revocation. It uses the existing inert-child
-fixture, no Minecraft/Java install:
+fixture. Set the variables in [the test-agent setup guide](server-client-followup.md) before running:
 
 ```powershell
-$env:VESTA_LIVE_AGENT = '1'
-$env:VESTA_AGENT_BIN = 'V:\server-connections-mvp\target\debug\vesta-agent.exe'
-$env:VESTA_AGENT_INERT_BIN = 'V:\server-connections-mvp\target\debug\deps\https-<hash>.exe'
-$env:VESTA_LIVE_SCRATCH = 'V:\launcher-server-files\target\live-files'
-cargo test -p vesta-server-client --test live_agent_files -- --ignored --nocapture
+cargo test --locked -p vesta-server-client --test live_agent_files -- --ignored --nocapture
 ```
 
 The fixture listener has a 64 KiB body ceiling, so its upload is intentionally

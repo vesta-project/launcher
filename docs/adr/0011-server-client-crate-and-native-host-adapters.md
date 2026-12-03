@@ -2,7 +2,7 @@
 
 Date: 2026-10-21
 
-Status: Accepted architecture; implementation planned
+Status: Accepted
 
 ## Context
 
@@ -37,8 +37,7 @@ intermittent connection.
 - Connection budgets, backpressure and uncertain mutation outcomes are part of
   the client API, rather than optional optimizations added after the UI.
 
-The [backend plan](../architecture/SERVER_CLIENT_BACKEND.md) defines the proposed
-module map, initial budgets, compatibility rules and implementation gates.
+See the [implementation map](../architecture/SERVERS.md) for the current module boundaries and tests.
 
 ## Consequences
 

@@ -1,110 +1,13 @@
 # Localization
 
-Vesta keeps its source strings and translated catalogs in the launcher
-repository. Crowdin is the translation workspace and opens reviewed translation
-pull requests back to this repository; it is not a second source repository.
+## Current desktop UI
 
-This keeps each application revision tied to the exact catalogs it was tested
-and released with.
+The Solid app uses [Project Fluent](https://projectfluent.org/) with English strings in [the desktop catalogs](../../apps/desktop-solid/src/localization/locales/en). Add new message IDs to [messages.ts](../../apps/desktop-solid/src/localization/messages.ts) and render them through `t()`. Fluent uses hyphens in IDs where the TypeScript IDs use dots. Keep placeholders in the catalog so translators can change the sentence order.
 
-## Runtime design
+[The Solid localization runtime](../../apps/desktop-solid/src/localization/index.ts) applies the language preference and handles fallback and formatting. The active UI currently registers English. To check the catalogs, run `bun test --conditions development checks/localization.test.mjs` from `apps/desktop-solid`.
 
-Vesta uses [Project Fluent](https://projectfluent.org/) (`.ftl`) catalogs shared
-by both runtime halves:
+## Native UI and retained catalogs
 
-- `vesta-launcher/locales/en/` is the source catalog.
-- `vesta-launcher/locales/<locale>/` contains Crowdin translations.
-- `vesta-launcher/locales/manifest.json` declares locale metadata and controls
-  which locales are visible in Settings.
-- `vesta-launcher/src/localization/` owns SolidJS translation, locale
-  negotiation, direction, and `Intl` formatting.
-- `vesta-launcher/src-tauri/src/localization/` embeds the same catalogs for
-  native UI such as the system tray.
+The [native localization module](../../vesta-launcher/src-tauri/src/localization) embeds [the shared native catalogs](../../vesta-launcher/locales) for surfaces such as the system tray. [Crowdin](../../crowdin.yml) and the [localization workflow](../../.github/workflows/localization.yml) still target those catalogs and validate the retained frontend. The Solid app's catalogs are in a separate tree.
 
-English is the final fallback. The default preference is `system`, which tries
-the operating-system locale and falls back to English. Changing the language in
-Settings applies immediately and persists in `app_config.language`.
-
-## Add and release a locale
-
-Before Crowdin exports a new target locale, add it to
-`locales/manifest.json`. Keep it disabled until it is reviewed:
-
-```json
-{
-  "code": "fr",
-  "name": "French",
-  "nativeName": "Français",
-  "direction": "ltr",
-  "enabled": false
-}
-```
-
-The code must be a valid BCP 47 language tag accepted by browser `Intl` APIs and
-Rust `unic-langid`. Use `"direction": "rtl"` for right-to-left locales.
-A disabled locale may be declared before its directory exists; validation will
-report that it is awaiting its first Crowdin export. Enabled locales must have
-at least one valid `.ftl` catalog.
-
-When translation quality is sufficient:
-
-1. Review the Crowdin translation pull request.
-2. Run `bun run i18n:check` from `vesta-launcher/`.
-3. Change the locale's `enabled` flag to `true`.
-4. Test system selection, explicit selection, restart persistence, long text,
-   and the native tray on at least one desktop platform.
-
-Missing translated messages safely fall back to English, so a locale may launch
-before it reaches 100% coverage. Unknown message IDs, malformed Fluent syntax,
-duplicate IDs or locale codes, invalid locale metadata, attribute-only messages,
-and changed variables fail validation.
-
-## Add or change source text
-
-Add a stable semantic message ID to the relevant English catalog:
-
-```ftl
-instance-launch-failed = Could not launch { $instanceName }
-```
-
-Use it in SolidJS:
-
-```ts
-t("instance-launch-failed", { instanceName })
-```
-
-Use it in Rust:
-
-```rust
-let mut args = FluentArgs::new();
-args.set("instanceName", instance_name);
-localization.format("instance-launch-failed", Some(&args))
-```
-
-Reuse a stable `generic-label-*` message when the same label has the same meaning
-across screens; keep screen-specific IDs when context changes the meaning. Keep
-variables unchanged in translations. Prefer complete messages over concatenated
-fragments so translators can reorder words. Add translator context as an FTL
-comment immediately above an ambiguous message.
-
-## Verification
-
-From `vesta-launcher/`:
-
-```sh
-bun run i18n:check
-bun run test --run src/localization/index.test.ts scripts/validate-locales.test.ts
-bun run build
-```
-
-From the repository root:
-
-```sh
-cargo test -p vesta-launcher localization::tests
-```
-
-The first implementation localizes the language settings surface, Settings
-navigation/loading states, and native tray. Migrating the remaining UI strings
-is incremental: move strings into the nearest domain catalog as each screen is
-touched. `bun run build` and Tauri production builds run catalog validation
-before bundling.
+Run `bun run i18n:check` from `vesta-launcher` for catalog and manifest validation. The locale manifest controls which native locales are enabled. Review the catalogs and test the tray before enabling another locale.

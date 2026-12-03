@@ -1,6 +1,6 @@
 # Server resources UI handoff — Stage 1
 
-The approved model is in `docs/architecture/SERVER_RESOURCES_PLAN.md`. Resources
+See the [server implementation map](../../../../../docs/architecture/SERVERS.md). Resources
 are live server content, independent of the client pack draft. This backend never
 modifies that draft. All additions are feature/native files; pages are untouched.
 

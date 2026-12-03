@@ -4,6 +4,9 @@ Date: 2026-07-24
 
 Status: Accepted
 
+The separate Solid 2 desktop catalog now lives alongside the native catalogs in
+this repository. See the [current catalog layout](../development/LOCALIZATION.md).
+
 ## Context
 
 The SolidJS frontend and the Tauri host both present user-facing text. Crowdin
