@@ -220,17 +220,14 @@ pub(super) async fn normalize(
                         let hash = hashes
                             .get("sha1")
                             .ok_or_else(|| conflict("pack_download_unavailable"))?;
-                        let (project, version) = resources
+                        // The pack's own index decides what the client gets (`unsupported` above),
+                        // as for a pack installed from Browse. A project page calling itself
+                        // server-only (Boids, structure mods) must not fail a pack that ships it.
+                        let (_, version) = resources
                             .get_by_hash(crate::models::SourcePlatform::Modrinth, hash)
                             .await
                             .map_err(io)?;
                         compatible(&version, loader, path.starts_with("mods/"))?;
-                        if project.environment.is_some_and(|e| {
-                            e.client_requirement
-                                == Some(crate::models::resource::SideRequirement::Unsupported)
-                        }) {
-                            return Err(conflict("pack_incompatible_runtime"));
-                        }
                         let scratch = staged.lock().unwrap().scratch();
                         if let Some(ctx) = progress {
                             ctx.set_file_name(&path);
