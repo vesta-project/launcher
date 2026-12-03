@@ -28,3 +28,9 @@ Use the command for the affected crate and add a test filter where appropriate. 
 ## Native behavior
 
 Run the launcher with [the dev wrapper](DEVELOPMENT.md#development) and confirm the effective profile before testing. Checks that require a running Vesta Server use a separate test agent. See [test-agent setup](server-client-followup.md) and [performance checks](server-performance.md).
+
+## Release upgrades
+
+Run `cargo test --locked -p vesta-launcher --test upgrade_profile` from the repository root. It builds a disposable profile at the v0.1.0-alpha.33 schema and checks that startup migrations preserve a saved account, instance and settings.
+
+For an installer smoke test, use a disposable VM or a dedicated test machine. Install the previous release and create a test profile with an instance and a changed setting. Install the candidate over it, confirm the profile and settings are present, then launch the saved instance. Repeat for each platform you plan to ship.
