@@ -134,6 +134,17 @@
     opacity: 0.6;
   }
 
+  /*
+   * A banner stays sharp at the top. Behind the copy it is blurred, so lettering or motion in
+   * the art can't compete with the name and facts drawn over it.
+   */
+  :where([data-vesta='project-header-veil']) {
+    position: absolute;
+    inset: 0;
+    backdrop-filter: blur(8px);
+    mask-image: linear-gradient(to top, black 30%, transparent 80%);
+  }
+
   /* Legibility: dark from the bottom (text) and the end (actions). */
   :where([data-vesta='project-header-art'])::after {
     content: '';

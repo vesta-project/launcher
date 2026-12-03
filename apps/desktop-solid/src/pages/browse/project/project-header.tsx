@@ -91,7 +91,13 @@ export function ProjectHeader(props: {
             </Show>
           }
         >
-          {(url) => <img src={url()} alt="" decoding="async" onLoad={loaded} onError={failed} />}
+          {(url) => (
+            <>
+              <img src={url()} alt="" decoding="async" onLoad={loaded} onError={failed} />
+              {/* Softens the banner where the name and facts sit, so busy art (big text, GIFs) can't fight them. */}
+              <span data-vesta="project-header-veil" />
+            </>
+          )}
         </Show>
       </div>
       <div data-vesta="project-header-main">
