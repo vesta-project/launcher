@@ -293,10 +293,10 @@
   /* ---- Open group ---- */
   /* The finishes set --overlay-bg with up to three attributes. The group's colour wins over all of them. */
   :root[data-vesta-material] .library-folder-popup[data-vesta='dialog'] {
-    --library-folder-tint: hsl(var(--library-folder-hue, 205) 45% 50%);
-    /* Same base and mix as the group tile. The overlay token already carries the theme
+    --library-folder-paint: hsl(var(--library-folder-hue, 205) 45% 50%);
+    /* Same base and mix as the group tile at rest. The overlay token already carries the theme
        accent, which drowned out the group's own colour. */
-    --overlay-bg: color-mix(in oklab, var(--vesta-color-surface-raised), var(--library-folder-tint) 12%);
+    --overlay-bg: color-mix(in oklab, var(--vesta-color-surface-raised), var(--library-folder-paint) 12%);
     --instance-card-neutral-edge: transparent;
   }
 
