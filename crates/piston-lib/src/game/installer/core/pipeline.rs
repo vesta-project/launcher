@@ -48,7 +48,7 @@ pub async fn process_and_download_libraries(
 
     // 3. Download and extract native libraries
     if !native_libs.is_empty() {
-        let natives_dir = spec.natives_dir();
+        let natives_dir = plan.natives_dir.clone();
         tokio::fs::create_dir_all(&natives_dir).await?;
 
         let total_natives = native_libs.len();

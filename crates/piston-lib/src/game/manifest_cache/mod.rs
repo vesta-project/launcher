@@ -395,6 +395,34 @@ impl ManifestCache {
         log::info!("Manifest cache warmed.");
     }
 
+    /// Reuse the published version index to refresh only installed version
+    /// details whose revision changed. Call from background metadata work.
+    pub async fn refresh_installed_versions(
+        &self,
+        data_dir: &Path,
+        installed: &[String],
+    ) -> Result<()> {
+        if self.offline || installed.is_empty() {
+            return Ok(());
+        }
+        let index = self.get_or_fetch("minecraft").await?;
+        let index: MojangVersionManifest = serde_json::from_value((*index).clone())?;
+        let versions: HashMap<_, _> = index
+            .versions
+            .into_iter()
+            .map(|version| (version.id, version.time))
+            .collect();
+        for id in installed {
+            if let Some(published) = versions.get(id) {
+                if let Err(error) = super::runtime_metadata::refresh(data_dir, id, published).await
+                {
+                    log::warn!("Unable to refresh Minecraft {id} metadata: {error:#}");
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Build the combined PistonMetadata response from individual cached manifests.
     /// This is what the frontend expects.
     pub async fn build_piston_metadata(&self) -> Result<PistonMetadata> {

@@ -4,6 +4,7 @@ pub mod launcher;
 pub mod manifest_cache;
 pub mod metadata;
 pub mod modpack;
+mod runtime_metadata;
 pub mod runtime_plan;
 pub mod runtime_preparation;
 

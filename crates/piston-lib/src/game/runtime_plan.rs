@@ -3,6 +3,7 @@ use crate::game::java_policy::{java_requirement_from_version_detail_value, JavaR
 use crate::game::launcher::types::LaunchSpec;
 use crate::game::launcher::unified_manifest::UnifiedManifest;
 use crate::game::launcher::version_parser::{merge_manifests, Artifact, VersionManifest};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -76,6 +77,7 @@ pub struct RuntimePlan {
     pub manifest_path: PathBuf,
     pub manifest_source: ManifestSource,
     pub manifest: UnifiedManifest,
+    pub(crate) installed_manifest: Option<UnifiedManifest>,
     pub installed_client_jar: PathBuf,
     pub vanilla_client_jar: PathBuf,
     pub client_jar: PathBuf,
@@ -120,7 +122,7 @@ impl RuntimePlan {
 
         let vanilla = resolve_manifest_chain(&request, &request.version_id, &mut HashSet::new())?;
         let manifest = load_selected_manifest(&request, &installed_id, &selected_path)?;
-        Self::build(request, vanilla, manifest, selected_path, source)
+        Self::build(request, vanilla, manifest, selected_path, source, false)
     }
 
     pub fn from_manifests(
@@ -136,7 +138,7 @@ impl RuntimePlan {
         };
         let selected_path = manifest_path(&request, &installed_id);
         let manifest = UnifiedManifest::merge(vanilla.clone(), loader, request.os);
-        Self::build(request, vanilla, manifest, selected_path, source)
+        Self::build(request, vanilla, manifest, selected_path, source, true)
     }
 
     pub fn validate_launch_spec(&self, spec: &LaunchSpec) -> Result<(), RuntimePlanError> {
@@ -152,12 +154,38 @@ impl RuntimePlan {
 
     fn build(
         request: RuntimeRequest,
-        vanilla: VersionManifest,
+        mut vanilla: VersionManifest,
         mut manifest: UnifiedManifest,
         manifest_path: PathBuf,
         manifest_source: ManifestSource,
+        installing: bool,
     ) -> Result<Self, RuntimePlanError> {
         manifest.apply_native_arch_policy(request.os);
+        let mut natives_dir = request.data_dir.join("natives").join(&request.version_id);
+        let installed_manifest =
+            super::runtime_metadata::refreshed_version(&request.data_dir, &vanilla).and_then(
+                |latest| {
+                    let before = native_library_revision(&manifest);
+                    let original = (installing && request.is_modded()).then(|| manifest.clone());
+                    let fresh = UnifiedManifest::merge(latest.clone(), None, request.os);
+                    if request.is_modded() {
+                        let baseline = UnifiedManifest::merge(vanilla.clone(), None, request.os);
+                        manifest.refresh_inherited_libraries(&baseline, fresh.libraries);
+                        manifest.asset_index = fresh.asset_index;
+                        manifest.assets = fresh.assets;
+                        manifest.logging = fresh.logging;
+                    } else {
+                        manifest = fresh;
+                    }
+                    let after = native_library_revision(&manifest);
+                    if before != after {
+                        // Don't load binaries extracted from a previous metadata revision.
+                        natives_dir.push(after);
+                    }
+                    vanilla = latest;
+                    original
+                },
+            );
         let installed_version_id = request.installed_version_id();
         let installed_client_jar = request
             .versions_dir()
@@ -189,12 +217,13 @@ impl RuntimePlan {
 
         Ok(Self {
             libraries_dir: request.data_dir.join("libraries"),
-            natives_dir: request.data_dir.join("natives").join(&request.version_id),
+            natives_dir,
             request,
             installed_version_id,
             manifest_path,
             manifest_source,
             manifest,
+            installed_manifest,
             installed_client_jar,
             vanilla_client_jar,
             client_jar,
@@ -203,6 +232,19 @@ impl RuntimePlan {
             java_requirement,
         })
     }
+}
+
+fn native_library_revision(manifest: &UnifiedManifest) -> String {
+    let mut hash = Sha256::new();
+    for library in &manifest.libraries {
+        if library.is_native || library.classifier.is_some() {
+            hash.update(library.path.as_bytes());
+            if let Some(checksum) = &library.sha1 {
+                hash.update(checksum.as_bytes());
+            }
+        }
+    }
+    format!("{:x}", hash.finalize())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -289,7 +331,7 @@ fn load_selected_manifest(
     }
 
     let resolved = resolve_manifest_chain(request, installed_id, &mut HashSet::new())?;
-    Ok(UnifiedManifest::from(resolved))
+    Ok(UnifiedManifest::merge(resolved, None, request.os))
 }
 
 fn resolve_manifest_chain(
@@ -365,6 +407,89 @@ mod tests {
             .join(format!("{}.json", manifest.id));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, serde_json::to_vec(manifest).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn cached_republish_updates_vanilla_and_inherited_libraries_offline() {
+        use crate::game::manifest_cache::CachedManifest;
+
+        let dir = tempdir().unwrap();
+        let os = OsType::Linux;
+        let mut vanilla = manifest("test-release", None);
+        vanilla.time = Some("2026-11-20T00:00:00Z".into());
+        vanilla.libraries = serde_json::from_value(serde_json::json!([
+            { "name": "example:font:1" },
+            { "name": "example:font:1:natives-linux", "downloads": { "artifact": {} } },
+            { "name": "example:overridden:1" },
+        ]))
+        .unwrap();
+        write_manifest(dir.path(), &vanilla);
+        let mut latest = vanilla.clone();
+        latest.time = Some("2026-09-15T00:00:00Z".into());
+        latest.libraries[0].name = "example:font:2".into();
+        latest.libraries[1].name = "example:font:2:natives-linux".into();
+        latest.libraries[2].name = "example:overridden:2".into();
+        let cache = dir.path().join("manifests/versions/test-release.json");
+        std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        std::fs::write(
+            cache,
+            serde_json::to_vec(&CachedManifest {
+                etag: None,
+                last_modified: Some("Thu, 03 Dec 2026 14:51:22 GMT".into()),
+                fetched_at: chrono::Utc::now(),
+                data: serde_json::to_value(latest).unwrap(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let mut req = RuntimeRequest {
+            version_id: vanilla.id.clone(),
+            os,
+            ..request(dir.path(), None)
+        };
+        let stock = RuntimePlan::resolve_installed(req.clone()).unwrap();
+        req.modloader = Some(ModloaderType::Fabric);
+        req.modloader_version = Some("1".into());
+        let mut loader = manifest(&req.installed_version_id(), Some(&vanilla.id));
+        loader.libraries = serde_json::from_value(serde_json::json!([
+            { "name": "example:overridden:loader" },
+        ]))
+        .unwrap();
+        let repair = RuntimePlan::from_manifests(req.clone(), vanilla, Some(loader)).unwrap();
+        std::fs::create_dir_all(repair.manifest_path.parent().unwrap()).unwrap();
+        repair
+            .installed_manifest
+            .as_ref()
+            .unwrap()
+            .save_to_path(&repair.manifest_path)
+            .unwrap();
+        let resolved = RuntimePlan::resolve_installed(req).unwrap();
+
+        for plan in [&stock, &repair, &resolved] {
+            assert!(plan
+                .manifest
+                .libraries
+                .iter()
+                .any(|lib| lib.name == "example:font:2"));
+            assert!(!plan
+                .manifest
+                .libraries
+                .iter()
+                .any(|lib| lib.name == "example:font:1"));
+            assert_ne!(plan.natives_dir, dir.path().join("natives/test-release"));
+        }
+        assert_eq!(repair.manifest.libraries, resolved.manifest.libraries);
+        assert!(resolved
+            .manifest
+            .libraries
+            .iter()
+            .any(|lib| lib.name == "example:overridden:loader"));
+        assert!(!resolved
+            .manifest
+            .libraries
+            .iter()
+            .any(|lib| lib.name == "example:overridden:2"));
     }
 
     fn launch_spec(root: PathBuf) -> LaunchSpec {

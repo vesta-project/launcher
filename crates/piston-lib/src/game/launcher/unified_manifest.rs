@@ -33,7 +33,7 @@ pub struct UnifiedManifest {
 }
 
 /// A resolved library with all conditional rules already applied.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedLibrary {
     pub name: String,
@@ -72,6 +72,57 @@ pub struct SidedDataEntry {
 }
 
 impl UnifiedManifest {
+    /// A resolved loader manifest already contains its vanilla libraries.
+    /// Rebase groups that still match the installed vanilla baseline and
+    /// preserve groups that the loader supplied or replaced.
+    pub(crate) fn refresh_inherited_libraries(
+        &mut self,
+        baseline: &Self,
+        fresh: Vec<UnifiedLibrary>,
+    ) {
+        fn groups(libraries: &[UnifiedLibrary]) -> HashMap<&str, Vec<&UnifiedLibrary>> {
+            let mut groups: HashMap<_, Vec<_>> = HashMap::new();
+            for library in libraries {
+                groups
+                    .entry(library_group(library))
+                    .or_default()
+                    .push(library);
+            }
+            groups
+        }
+
+        let previous = groups(&baseline.libraries);
+        let installed = groups(&self.libraries);
+        let latest = groups(&fresh);
+        let changed: std::collections::HashSet<String> = previous
+            .keys()
+            .chain(latest.keys())
+            .copied()
+            .filter(|group| {
+                previous.get(group) == installed.get(group)
+                    && previous.get(group) != latest.get(group)
+            })
+            .map(str::to_owned)
+            .collect();
+        let mut pending = changed.clone();
+        for library in std::mem::take(&mut self.libraries) {
+            let group = library_group(&library);
+            if !changed.contains(group) {
+                self.libraries.push(library);
+            } else if pending.remove(group) {
+                if let Some(replacements) = latest.get(group) {
+                    self.libraries
+                        .extend(replacements.iter().map(|&lib| lib.clone()));
+                }
+            }
+        }
+        self.libraries.extend(
+            fresh
+                .into_iter()
+                .filter(|lib| pending.contains(library_group(lib))),
+        );
+    }
+
     pub fn merge(vanilla: VersionManifest, modloader: Option<VersionManifest>, os: OsType) -> Self {
         let mut id = vanilla.id.clone();
         let mut main_class = vanilla.main_class.clone().unwrap_or_default();
@@ -955,6 +1006,10 @@ fn deduplicate_args(args: &mut Vec<Argument>) {
 /// `group:artifact:version:classifier`. This function returns the first
 /// two colon-separated components (`group:artifact`), which is the correct
 /// key for library deduplication.
+fn library_group(library: &UnifiedLibrary) -> &str {
+    maven_group_artifact(&library.name).unwrap_or(&library.name)
+}
+
 fn maven_group_artifact(coord: &str) -> Option<&str> {
     let first_colon = coord.find(':')?;
     let rest = &coord[first_colon + 1..];

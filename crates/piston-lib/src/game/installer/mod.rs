@@ -348,10 +348,7 @@ async fn install_instance_inner(
 
         tokio::fs::create_dir_all(version_json_path.parent().unwrap()).await?;
 
-        let version_url = format!(
-            "https://launcher-meta.modrinth.com/minecraft/v0/versions/{}.json",
-            spec.version_id
-        );
+        let version_url = super::runtime_metadata::version_url(&spec.version_id)?.to_string();
         download_to_path(client, &version_url, &version_json_path, None, &*reporter)
             .await
             .with_context(|| format!("Failed to download version info for {}", spec.version_id))?;
@@ -588,7 +585,7 @@ async fn install_instance_inner(
             let installed_dir = spec.versions_dir().join(&installed_id);
             tokio::fs::create_dir_all(&installed_dir).await?;
             let version_json_path = installed_dir.join(format!("{}.json", installed_id));
-            let unified_for_save = unified.clone();
+            let unified_for_save = runtime_plan.installed_manifest.unwrap_or(unified);
             tokio::task::spawn_blocking(move || unified_for_save.save_to_path(&version_json_path))
                 .await??;
         }
