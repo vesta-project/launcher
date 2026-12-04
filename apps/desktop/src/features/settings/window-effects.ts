@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { createEffect, createSignal, onSettled } from "solid-js";
 import { resolvedScheme } from "../../app/preferences";
 import { setting } from "./config";
+import { createThemeStylesheet } from "./theme-stylesheet";
 import { createWindowEffectDrain, resolveWindowEffect, windowEffectCover } from "./window-effect-model";
 
 export type { Scheme, WindowEffectRequest } from "./window-effect-model";
@@ -58,7 +59,7 @@ export function useWindowEffects(): Promise<void> {
     };
   });
   // The app-wide strength, in a sheet of its own: themes never set or lock it.
-  const strengthSheet = document.createElement("style");
+  const strengthSheet = createThemeStylesheet();
   strengthSheet.dataset.vestaThemeStyles = "window-effect";
   document.head.append(strengthSheet);
   createEffect(

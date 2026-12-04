@@ -15,7 +15,7 @@ export default function Document(props: ParentProps) {
         <link rel="icon" href="/favicon.ico" />
         <title>Vesta Launcher</title>
         {/* Cascade order for the whole app, declared before any other CSS. */}
-        <style>{'@layer reset, ui, launcher, theme, preferences; @layer theme.generated, theme.pack, theme.author;'}</style>
+        <style data-vesta-theme-cascade>{'@layer reset, ui, launcher, theme, preferences; @layer theme.generated, theme.pack, theme.author;'}</style>
         <HydrationScript />
       </head>
       <body>{props.children}</body>

@@ -1,5 +1,6 @@
 import { t } from '../../localization';
 import { clampContrast } from './theme-colors';
+import { createThemeStylesheet } from './theme-stylesheet';
 import styles from './theme-preview-prompt.css?raw';
 
 /**
@@ -44,7 +45,7 @@ export function showThemePreviewPrompt(keep: () => void, undo: () => void) {
   host.dataset.vestaThemePreviewPrompt = '';
   host.setAttribute('popover', 'manual');
   const shadow = host.attachShadow({ mode: 'open' });
-  const style = document.createElement('style');
+  const style = createThemeStylesheet();
   style.textContent = styles;
 
   const title = document.createElement('strong');

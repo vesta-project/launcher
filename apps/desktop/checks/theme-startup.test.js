@@ -84,7 +84,10 @@ function dom() {
   globalThis.window = {setTimeout,clearTimeout,requestAnimationFrame:callback=>setTimeout(callback,0),cancelAnimationFrame:clearTimeout,addEventListener(){},removeEventListener(){}};
   globalThis.document = {
     visibilityState:'hidden', documentElement:{dataset:{},style:[]},
-    head:{append(...nodes){sheets.push(...nodes);}},
+    head:{
+      append(...nodes){sheets.push(...nodes);},
+      querySelector(selector){return selector === 'style[data-vesta-theme-cascade]' ? {nonce:'packaged-style-nonce'} : null;},
+    },
     createElement(tag){return tag==='canvas'?{getContext:()=>null}:{dataset:{},textContent:'',remove(){}};},
     addEventListener(name,fn){events.set(name,fn);},removeEventListener(name){events.delete(name);},
   };
@@ -100,6 +103,7 @@ test('hidden startup waits for the canonical custom sheet before presenting; ref
     expect(runtime.probe.calls).not.toContain('present_window_when_ready');
     runtime.probe.reads[0].resolve(snapshot(runtime)); await mounted.ready; await tick(runtime);
     expect(runtime.authorThemesReady()).toBe(true);
+    expect(environment.sheets.map(sheet=>sheet.nonce)).toEqual(Array(3).fill('packaged-style-nonce'));
     expect(environment.sheets.find(sheet=>sheet.dataset.vestaThemeStyles==='author').textContent).toContain('--custom-test: ready');
     expect(document.documentElement.dataset.vestaAuthorTheme).toBe('custom');
     expect(runtime.probe.scheme).toBe('light');

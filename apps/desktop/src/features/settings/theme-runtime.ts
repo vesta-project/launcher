@@ -16,6 +16,7 @@ import {
 } from "./theme-model";
 import { themeModes, type Pattern, type Scheme, type ThemeRecipe } from './theme-roles';
 import { applyBaseTweaks, applyTweaks } from './theme-tweaks';
+import { createThemeStylesheet } from './theme-stylesheet';
 import "./theme-runtime.css";
 
 /**
@@ -94,12 +95,12 @@ export function useThemeRuntime() {
   // Three sheets with different lifetimes, so frequent edits never reparse the others:
   // the grain image (once), the generated tokens (each theme change, e.g. a hue drag) and
   // the author theme (only when the chosen import or its preview changes).
-  const grainSheet = document.createElement('style');
+  const grainSheet = createThemeStylesheet();
   grainSheet.dataset.vestaThemeStyles = 'grain';
   if (grain) grainSheet.textContent = generatedThemeStyles({ '--vesta-theme-grain-image': `url("${grain}")` });
-  const generated = document.createElement('style');
+  const generated = createThemeStylesheet();
   generated.dataset.vestaThemeStyles = 'generated';
-  const author = document.createElement('style');
+  const author = createThemeStylesheet();
   author.dataset.vestaThemeStyles = 'author';
   document.head.append(grainSheet, generated, author);
   const appearance = () => shownAppearance() ?? startupAppearance;
