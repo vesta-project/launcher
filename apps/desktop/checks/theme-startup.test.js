@@ -268,16 +268,16 @@ test('personal motion overrides the full recipe and follows native config across
     await runtime.refreshConfig(true);
     await tick(runtime);
     expect(runtime.probe.config.motion_style).toBe('brisk');
-    expect(generated()).toContain('--vesta-motion-speed: 0.8;');
-    expect(generated()).toContain('--vesta-motion-distance: 4px;');
-    expect(generated()).toContain('--vesta-motion-stagger: 25ms;');
+    expect(generated()).toContain('--vesta-motion-speed: 0.75;');
+    expect(generated()).toContain('--vesta-motion-distance: 0px;');
+    expect(generated()).toContain('--vesta-motion-stagger: 15ms;');
     expect(generated()).toContain('--vesta-motion-lift: 0px;');
     expect(generated()).toContain('--vesta-ease-enter: var(--vesta-ease-out);');
 
     runtime.probe.saved = { ...custom, revision: 2, selected: 'vesta' };
     await runtime.refreshConfig(true);
     await tick(runtime);
-    expect(generated()).toContain('--vesta-motion-speed: 0.8;');
+    expect(generated()).toContain('--vesta-motion-speed: 0.75;');
     runtime.probe.saved = { ...custom, revision: 3 };
     runtime.probe.config.motion_style = 'future';
     await runtime.refreshConfig(true);
