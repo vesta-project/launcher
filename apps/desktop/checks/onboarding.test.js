@@ -1,7 +1,50 @@
 import { describe, expect, test } from 'bun:test';
 import { OnboardingFlow, hostSteps, resumeStep, resolveSetup } from '../src/features/onboarding/flow';
+import { bindCreditsDrag } from '../src/pages/welcome/credits-drag';
 const microsoft = { account_type: 'Microsoft', is_expired: false };
 const guest = { account_type: 'Guest', is_expired: false };
+
+test('credits allow a slightly shaky click and treat longer mouse movement as one window drag', () => {
+  const view = new EventTarget();
+  const stage = Object.assign(new EventTarget(), { ownerDocument: { defaultView: view } });
+  const controller = new AbortController();
+  let drags = 0;
+  const dragged = bindCreditsDrag(stage, () => drags++, controller.signal);
+  const pointer = (target, type, fields = {}) => target.dispatchEvent(Object.assign(new Event(type), {
+    pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1, screenX: 100, screenY: 100, ...fields,
+  }));
+
+  pointer(stage, 'pointerdown');
+  pointer(view, 'pointermove', { screenX: 102, screenY: 102 });
+  pointer(view, 'pointerup');
+  expect(dragged()).toBe(false);
+  expect(drags).toBe(0);
+
+  pointer(stage, 'pointerdown');
+  pointer(view, 'pointermove', { screenX: 106, pointerId: 2 });
+  expect(drags).toBe(0);
+  pointer(view, 'pointermove', { screenX: 106 });
+  pointer(view, 'pointermove', { screenX: 120 });
+  pointer(view, 'pointerup');
+  expect(dragged()).toBe(true);
+  expect(drags).toBe(1);
+
+  pointer(stage, 'pointerdown', { pointerType: 'touch' });
+  pointer(view, 'pointermove', { screenX: 106, pointerType: 'touch' });
+  expect(dragged()).toBe(false);
+  expect(drags).toBe(1);
+
+  pointer(stage, 'pointerdown');
+  pointer(view, 'pointercancel');
+  pointer(view, 'pointermove', { screenX: 106 });
+  expect(drags).toBe(1);
+
+  pointer(stage, 'pointerdown');
+  controller.abort();
+  pointer(view, 'pointermove', { screenX: 106 });
+  expect(drags).toBe(1);
+});
+
 function setup(config = {}, initialAccount = null) {
   let account = initialAccount;
   const calls = { persisted: [], reset: 0, complete: 0, guest: 0, routes: [], cancel: 0 };

@@ -90,7 +90,8 @@ export function WelcomePage() {
         </div>
       </header>
 
-      <main data-vesta="welcome-stage">
+      {/* The credits use stage clicks to advance. Opt out of the inherited native drag region. */}
+      <main data-vesta="welcome-stage" data-tauri-drag-region={onboarding.step() === 'credits' ? 'false' : undefined}>
         <section data-vesta="welcome-card" data-step={onboarding.step()}>
           <Show when={onboarding.step()} keyed>
             {(step) => (

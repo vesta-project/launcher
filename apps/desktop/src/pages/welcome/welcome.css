@@ -136,6 +136,10 @@
     padding: var(--vesta-space-4) var(--vesta-space-4) var(--vesta-space-8);
   }
 
+  :where([data-vesta='welcome-stage'][data-tauri-drag-region='false']) {
+    user-select: none;
+  }
+
   :where([data-vesta='welcome-card']) {
     container: welcome-card / inline-size;
     display: flex;

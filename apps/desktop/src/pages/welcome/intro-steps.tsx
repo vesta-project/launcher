@@ -1,9 +1,12 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Button, Switch } from '@vesta/ui';
 import { For, Show, onSettled } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { openExternal } from '../../features/links/external-links';
 import { firstInstance, onboarding } from '../../features/onboarding';
 import { t } from '../../localization';
+import { bindCreditsDrag } from './credits-drag';
 import { createWelcomeIntro } from './welcome-intro';
 import { WelcomeLogo } from './welcome-logo';
 
@@ -65,8 +68,14 @@ export function CreditsStep() {
       void onboarding.next();
     };
     const advance = setTimeout(next, 6000);
-    const stage = document.querySelector('[data-vesta="welcome-stage"]');
-    const arm = setTimeout(() => stage?.addEventListener('click', next), 50);
+    const stage = document.querySelector<HTMLElement>('[data-vesta="welcome-stage"]');
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const dragged = stage && isTauri() ? bindCreditsDrag(stage, () => {
+      void getCurrentWindow().startDragging().catch(() => {});
+    }, signal) : undefined;
+    const click = () => { if (!dragged?.()) next(); };
+    const arm = setTimeout(() => stage?.addEventListener('click', click, { signal }), 50);
     const key = (event: KeyboardEvent) => {
       if (event.repeat) return;
       next();
@@ -75,7 +84,7 @@ export function CreditsStep() {
     return () => {
       clearTimeout(advance);
       clearTimeout(arm);
-      stage?.removeEventListener('click', next);
+      listeners.abort();
       window.removeEventListener('keydown', key);
     };
   });
