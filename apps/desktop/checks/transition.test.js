@@ -274,6 +274,24 @@ test('reduced motion and a failed capture apply immediately and release suppress
   expect(themeHeld()).toBeUndefined();
 });
 
+test('macOS theme changes apply synchronously even when view transitions are available', async () => {
+  const wasTauri = globalThis.isTauri;
+  globalThis.isTauri = true;
+  window.__VESTA_OS__ = 'macos';
+  try {
+    let painted = false;
+    const applied = swapTheme(() => { painted = true; });
+    expect(painted).toBe(true);
+    expect(runs).toHaveLength(0);
+    await applied;
+    await afterPaint();
+    expect(themeHeld()).toBeUndefined();
+  } finally {
+    globalThis.isTauri = wasTauri;
+    delete window.__VESTA_OS__;
+  }
+});
+
 test('theme and page captures stop each other and restore names before the next capture', async () => {
   const first = swapTheme(() => 'slate');
   press();

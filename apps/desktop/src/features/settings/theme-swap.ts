@@ -1,4 +1,5 @@
 import { flush } from 'solid-js';
+import { detectPlatform } from '../../app/platform';
 import { ownViewTransition } from '../../app/view-transition';
 
 let latest: symbol | undefined;
@@ -53,7 +54,8 @@ export async function swapTheme<T>(apply: () => T): Promise<T> {
   latest = swap;
   root.setAttribute('data-vesta-theme-swap', '');
   // The attribute, not reducedMotion(): that module imports config, which needs author-themes first.
-  if (document.startViewTransition && !document.hidden && !root.hasAttribute('data-vesta-reduced-motion')) {
+  // Apply directly in WKWebView so the palette change cannot wait on a window snapshot.
+  if (document.startViewTransition && !document.hidden && !root.hasAttribute('data-vesta-reduced-motion') && detectPlatform() !== 'macos') {
     try {
       transition = document.startViewTransition(run);
       void transition.ready.catch(() => undefined);
