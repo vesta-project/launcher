@@ -359,6 +359,8 @@ jobs:
 
   publish_updater_manifest:
     needs: [publish]
+    # Tag builds and no-bump dispatches skip bump-version. Promote after publish succeeds.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
