@@ -9,13 +9,12 @@ export type { FeatureRelease, Highlight, SceneName } from './releases';
 /**
  * "What's new" after an update. The host remembers the version of the previous launch; the
  * first launch after a feature release shows its highlights once, and someone arriving from the
- * old launcher gets the welcome back sequence instead. The host records the new version on every
- * launch, so nothing needs marking as seen here.
+ * old launcher gets the welcome back sequence instead.
  */
 const [moment, setMoment] = createSignal<Moment | undefined>(undefined, { name: 'whatsNewMoment' });
 let checked = false;
 
-/** Releases whose highlights were shown here, so the update prompt sends you to them only once. */
+/** Releases whose highlights have already been seen. */
 const SEEN_KEY = 'vesta:whats-new-seen';
 function seenVersions(): string[] {
   try {
@@ -29,13 +28,6 @@ function markSeen(version: string) {
   const seen = seenVersions();
   if (seen.includes(version)) return;
   try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, version])); } catch { /* a convenience only */ }
-}
-
-/** The newest release with highlights that this app version has reached. */
-export function reachedRelease(appVersion: string): string | undefined {
-  return featuredVersions
-    .filter((version) => compareCores(version, appVersion) <= 0)
-    .sort((a, b) => compareCores(b, a))[0];
 }
 
 export const whatsNew = {
@@ -66,14 +58,6 @@ export const whatsNew = {
     const current = moment();
     if (current) markSeen(current.version);
     setMoment(undefined);
-  },
-  /**
-   * Where the update prompt's changelog link goes: this version's highlights while they are
-   * still unseen, otherwise undefined (the full changelog).
-   */
-  unseenFor(appVersion: string): string | undefined {
-    const version = reachedRelease(appVersion);
-    return version && !seenVersions().includes(version) ? version : undefined;
   },
 };
 
