@@ -145,7 +145,7 @@ function PaintScene() {
   return (
     <For each={looks()}>
       {(look, index) => (
-        <div data-vesta="scene-paint-look" style={{ '--i': index(), '--n': looks().length }}>
+        <div data-vesta="scene-paint-look" style={{ '--i': index() }}>
           <Fit width={820} height={470}>
             <div data-vesta="scene-themed" data-vesta-scheme={look.scheme} data-vesta-accent={look.neutral ? 'neutral' : 'hue'} style={look.tokens}>
               <Window place="library" crumbs={[t('nav.library')]} instances={[art1, art2, art3]} corner={look.name}>
