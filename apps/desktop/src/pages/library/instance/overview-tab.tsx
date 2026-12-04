@@ -14,7 +14,7 @@ import {
   playInstance,
   type InstanceEntry,
 } from "../../../features/instances/catalog";
-import { nativeInstances, launchNativeTarget } from "../../../features/instances/native-service";
+import { nativeInstances, nativeRecord, launchNativeTarget } from "../../../features/instances/native-service";
 import { mutateNativeScreenshot } from "../../../features/instances/native-details";
 import { copyScreenshot } from "../../../features/instances/screenshot-clipboard";
 import { t } from "../../../localization";
@@ -29,7 +29,7 @@ import { LinkedPack } from './linked-pack';
 export function OverviewTab(props: { entry: InstanceEntry }) {
   const id = () => props.entry.instance.id;
   const [directWorld, setDirectWorld] = createSignal(false);
-  createEffect(id, (instanceId) => {
+  createEffect(() => [id(), props.entry.instance.minecraftVersion, props.entry.instance.modloader, nativeRecord(id())?.modloaderVersion, props.entry.state.kind] as const, ([instanceId]) => {
     setDirectWorld(false);
     if (!nativeInstances) return;
     let stale = false;
@@ -68,7 +68,6 @@ export function OverviewTab(props: { entry: InstanceEntry }) {
     }
   };
 
-  const play = (worldId: string) => nativeInstances && directWorld() ? void launchNativeTarget(id(), { kind: 'world', folder: worldId }) : playInstance(id());
   return (
     <div data-vesta="overview">
       <div data-vesta="overview-main">
@@ -102,10 +101,12 @@ export function OverviewTab(props: { entry: InstanceEntry }) {
                         <span>{world.lastPlayed}</span>
                       </span>
                     </button>
-                    <button type="button" data-card-play="" data-variant="launch" data-running={props.entry.state.kind === "running" ? "" : undefined} class="overview-world-play" disabled={!idle()}
-                      aria-label={t("overview.play-named", { name: world.name })} onClick={() => play(world.id)}>
-                      <Icon name="icons/actions/play" size={14} />
-                    </button>
+                    <Show when={directWorld() && world.directLaunchable}>
+                      <button type="button" data-card-play="" data-variant="launch" data-running={props.entry.state.kind === "running" ? "" : undefined} class="overview-world-play" disabled={!idle() || world.running}
+                        aria-label={t("overview.play-named", { name: world.name })} onClick={() => void launchNativeTarget(id(), { kind: "world", folder: world.id })}>
+                        <Icon name="icons/actions/play" size={14} />
+                      </button>
+                    </Show>
                   </li>
                 )}
               </For>

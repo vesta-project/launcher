@@ -10,28 +10,21 @@ use anyhow::{bail, Result};
 /// See test_fixtures/quickplay-loaders.md for manifest/source evidence.
 pub fn supports_quick_play(version: &str, loader: Option<ModloaderType>) -> bool {
     let parts: Vec<_> = version.split('.').collect();
-    (parts.len() == 2 || parts.len() == 3)
-        && parts
+    if !(2..=3).contains(&parts.len())
+        || !parts
             .iter()
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-        && parts[0] == "1"
-        && matches!(parts[1], "20" | "21")
-        && match loader {
-            Some(ModloaderType::NeoForge) => {
-                parts[1] == "21"
-                    || parts
-                        .get(2)
-                        .and_then(|patch| patch.parse::<u32>().ok())
-                        .is_some_and(|p| p >= 2)
-            }
-            None
-            | Some(
-                ModloaderType::Vanilla
-                | ModloaderType::Fabric
-                | ModloaderType::Forge
-                | ModloaderType::Quilt,
-            ) => true,
-        }
+    {
+        return false;
+    }
+    match (parts[0], parts[1]) {
+        ("1", "20") if loader == Some(ModloaderType::NeoForge) => parts
+            .get(2)
+            .and_then(|patch| patch.parse::<u32>().ok())
+            .is_some_and(|patch| patch >= 2),
+        ("1", "20" | "21") | ("26", "1" | "2" | "3") => true,
+        _ => false,
+    }
 }
 
 pub fn server_address(host: &str, port: Option<u16>) -> Result<String> {
@@ -86,6 +79,14 @@ pub fn parse_server_address(address: &str) -> Result<LaunchTarget> {
     })
 }
 
+pub fn valid_world_folder(folder: &str) -> bool {
+    !folder.is_empty()
+        && folder != "."
+        && folder != ".."
+        && !folder.contains(['/', '\\', ':'])
+        && !folder.chars().any(char::is_control)
+}
+
 pub fn validate_target(spec: &LaunchSpec, manifest: &UnifiedManifest) -> Result<()> {
     let supported = supports_quick_play(&spec.version_id, spec.modloader);
     if spec.target != LaunchTarget::None && !supported {
@@ -93,12 +94,7 @@ pub fn validate_target(spec: &LaunchSpec, manifest: &UnifiedManifest) -> Result<
     }
     match &spec.target {
         LaunchTarget::World { folder } => {
-            if folder.is_empty()
-                || folder == "."
-                || folder == ".."
-                || folder.contains(['/', '\\', ':'])
-                || folder.chars().any(char::is_control)
-            {
+            if !valid_world_folder(folder) {
                 bail!("Invalid world folder");
             }
             let saves = dunce::canonicalize(spec.game_dir.join("saves"))?;
@@ -240,6 +236,9 @@ mod tests {
             assert!(parse_server_address(bad).is_err(), "{bad}");
         }
         assert!(supports_quick_play("1.21.1", Some(ModloaderType::Fabric)));
+        for version in ["26.1.2", "26.2", "26.3"] {
+            assert!(supports_quick_play(version, None));
+        }
         for version in ["1.19.4", "1.12.2", "23w14a", "1.21-pre1", "1.22"] {
             assert!(!supports_quick_play(version, None));
         }

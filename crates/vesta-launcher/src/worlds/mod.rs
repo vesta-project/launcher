@@ -59,6 +59,8 @@ pub struct WorldSummary {
     pub game_version: Option<String>,
     pub storage_family: StorageFamilyDto,
     pub level_status: LevelStatusDto,
+    #[serde(default)]
+    pub direct_launchable: bool,
     pub metadata_status: MetadataStatusDto,
     pub datapack_count: usize,
     pub managed_datapack_count: usize,
@@ -220,6 +222,8 @@ fn summarize_world(
                 .count()
         })
         .unwrap_or(0);
+    let direct_launchable = level.status == LevelStatus::Valid
+        && piston_lib::game::launcher::targets::valid_world_folder(&folder_name);
 
     WorldSummary {
         world_ref: WorldRef {
@@ -243,6 +247,7 @@ fn summarize_world(
         data_version: level.data_version,
         game_version,
         storage_family: level.storage_family.into(),
+        direct_launchable,
         level_status: level.status.into(),
         metadata_status: manifest_read.status.into(),
         datapack_count: count_datapacks(world_root),

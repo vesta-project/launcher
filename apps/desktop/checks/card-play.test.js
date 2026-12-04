@@ -26,3 +26,12 @@ test('instance, server and Overview world actions share hover, keyboard and runn
   expect(overview).not.toContain('li[data-latest]) > .overview-world-play');
   expect(overview).not.toMatch(/\.overview-world-play[^}]*opacity:/);
 });
+
+test('world Play requires both runtime support and an eligible save', () => {
+  const overview = source('pages/library/instance/overview-tab.tsx');
+  const worlds = source('pages/library/instance/worlds-tab.tsx');
+  const header = source('pages/library/instance/instance-header.tsx');
+  expect(overview).toContain('when={directWorld() && world.directLaunchable}');
+  expect(worlds).toContain('destinations().supported && world.directLaunchable');
+  expect(header).toContain('filter(world => world.directLaunchable)');
+});

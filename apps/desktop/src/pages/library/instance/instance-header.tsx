@@ -10,7 +10,7 @@ import {
 } from "../../../features/instances/catalog";
 import { route } from "../../../app/router";
 import {
-  instancePending, nativeInstances, launchNativeTarget, type LaunchTarget,
+  instancePending, nativeInstances, nativeRecord, launchNativeTarget, type LaunchTarget,
 } from "../../../features/instances/native-service";
 import { t } from "../../../localization";
 import { activities } from "../../../features/activity/activity-store";
@@ -145,7 +145,7 @@ export function InstanceHeader(props: {
   const instance = () => props.entry.instance;
   const action = () => primaryAction(props.entry);
   const [destinations, setDestinations] = createSignal<{ supported: boolean; servers: { name: string; target: LaunchTarget | null }[] }>({ supported: false, servers: [] });
-  createEffect(() => [instance().id, props.entry.state.kind] as const, ([id]) => {
+  createEffect(() => [instance().id, instance().minecraftVersion, instance().modloader, nativeRecord(instance().id)?.modloaderVersion, props.entry.state.kind] as const, ([id]) => {
     setDestinations({ supported: false, servers: [] });
     if (!nativeInstances) return;
     let stale = false;
@@ -199,9 +199,9 @@ export function InstanceHeader(props: {
             {action().label}
           </Button>
           {/* Joined to Play inside its slot. */}
-          <Show when={props.entry.state.kind === 'idle' && destinations().supported && (worldsFor(instance().id).length || destinations().servers.some(server => server.target))}>
+          <Show when={props.entry.state.kind === 'idle' && destinations().supported && (worldsFor(instance().id).some(world => world.directLaunchable) || destinations().servers.some(server => server.target))}>
             <Menu trigger={(triggerProps) => <IconButton {...triggerProps} data-split label={t('overview.continue-playing')} icon={<Icon name="icons/controls/chevron-down" />} disabled={instancePending(instance().id)} />}>
-              <For each={worldsFor(instance().id)}>{world => <MenuItem icon={<Icon name="icons/content/globe" />} disabled={world.running} onSelect={() => void launchNativeTarget(instance().id, { kind: 'world', folder: world.id })}>{world.name}</MenuItem>}</For>
+              <For each={worldsFor(instance().id).filter(world => world.directLaunchable)}>{world => <MenuItem icon={<Icon name="icons/content/globe" />} disabled={world.running} onSelect={() => void launchNativeTarget(instance().id, { kind: 'world', folder: world.id })}>{world.name}</MenuItem>}</For>
               <For each={destinations().servers.filter(server => server.target)}>{server => <MenuItem icon={<Icon name="icons/content/globe" />} onSelect={() => { if (server.target) void launchNativeTarget(instance().id, server.target); }}>{server.name}</MenuItem>}</For>
             </Menu>
           </Show>

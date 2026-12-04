@@ -44,9 +44,14 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
   const [destinations, setDestinations] = createSignal<{ instanceId: string; supported: boolean; servers: { name: string; address: string; icon: string | null; target: LaunchTarget | null }[] }>({ instanceId: "", supported: false, servers: [] }, { name: "worlds.destinations" });
   /** Servers saved in this instance (servers.dat), for the list under the worlds. */
   const servers = () => (destinations().instanceId === id() ? destinations().servers : []);
-  createEffect(() => [id(), props.entry.state.kind] as const, ([instanceId]) => {
+  createEffect(() => [id(), props.entry.instance.minecraftVersion, props.entry.instance.modloader, nativeRecord(id())?.modloaderVersion, props.entry.state.kind] as const, ([instanceId]) => {
     if (!nativeInstances) return;
     let stale = false;
+    setDestinations(current => ({
+      instanceId,
+      supported: false,
+      servers: current.instanceId === instanceId ? current.servers : [],
+    }));
     onCleanup(() => { stale = true; });
     void Promise.all([
       invoke<boolean>('instance_direct_launch_support', { instanceId: Number(instanceId) }),
@@ -217,7 +222,7 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
                             {world.lastPlayed}
                             <span>{world.sizeMb} MB</span>
                           </span>
-                          <Show when={(destinations().instanceId === id() && destinations().supported)}>
+                          <Show when={destinations().instanceId === id() && destinations().supported && world.directLaunchable}>
                             <Button size="sm" variant="outline" disabled={busy() || world.running} aria-label={t("worlds.play-target", { name: world.name })} onClick={() => void launchNativeTarget(id(), { kind: 'world', folder: world.id })}>{t("worlds.play")}</Button>
                           </Show>
                           <Menu

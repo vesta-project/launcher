@@ -5,6 +5,7 @@ export interface WorldRef { instanceId: number; directoryName: string }
 export interface NativeWorld {
   ref: WorldRef; displayName: string; lastPlayedAt: string | null; sizeBytes: number;
   iconDataUrl: string | null; running: boolean; gameVersion?: string | null;
+  directLaunchable?: boolean;
 }
 export interface NativeResource {
   id: number; platform: string; remote_id: string; remote_version_id: string;
@@ -39,7 +40,8 @@ export function resourceSource(platform: string | null, manual = false): Install
 export function worldFromNative(row: NativeWorld, fallbackIcon: string): WorldInfo {
   return { id: row.ref.directoryName, name: row.displayName, lastPlayed: row.lastPlayedAt ?? '',
     sizeMb: Math.round(row.sizeBytes / 1024 / 1024), image: row.iconDataUrl ?? fallbackIcon,
-    mode: 'Unknown', days: undefined, running: row.running, gameVersion: row.gameVersion ?? undefined };
+    mode: 'Unknown', days: undefined, running: row.running, directLaunchable: row.directLaunchable,
+    gameVersion: row.gameVersion ?? undefined };
 }
 /** A world directory is opaque identity; it can itself contain the text `/world/`. */
 export function resourceScope(scope: string): { instanceId: string; world?: WorldRef } {

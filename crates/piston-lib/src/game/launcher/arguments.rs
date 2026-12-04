@@ -382,8 +382,10 @@ fn evaluate_rules(
         // Feature checks (e.g., is_demo_user, has_custom_resolution)
         if matches {
             if let Some(features) = &rule.features {
-                for (k, v) in features.iter() {
-                    let required = v.unwrap_or(true);
+                for (k, v) in features {
+                    // Mirrored and previously installed manifests can serialize
+                    // an unset feature as null. Only booleans constrain a rule.
+                    let Some(required) = *v else { continue };
                     let satisfied = match k.as_str() {
                         "is_demo_user" => {
                             // Demo user detection: match launcher defaults.
@@ -1060,6 +1062,48 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn neoforge_quick_play_ignores_unset_realms_feature_in_installed_rules() {
+        use crate::game::launcher::targets::{self, validate_target_arguments};
+        use crate::game::metadata::ModloaderType;
+
+        let os = OsType::current();
+        let mut manifest = UnifiedManifest::from(
+            serde_json::from_str::<VersionManifest>(include_str!(
+                "../../test_fixtures/quickplay-1.21.json"
+            ))
+            .unwrap(),
+        );
+        manifest.main_class = "cpw.mods.bootstraplauncher.BootstrapLauncher".into();
+        for argument in &mut manifest.game_arguments {
+            if let Argument::Conditional { rules, .. } = argument {
+                for rule in rules {
+                    if let Some(features) = &mut rule.features {
+                        features
+                            .entry("is_quick_play_realms".into())
+                            .or_insert(None);
+                    }
+                }
+            }
+        }
+        let mut spec = test_launch_spec("probe", "1.21.1", "instance".into(), "data".into());
+        spec.modloader = Some(ModloaderType::NeoForge);
+        for target in [
+            LaunchTarget::None,
+            LaunchTarget::World {
+                folder: "My World".into(),
+            },
+            targets::parse_server_address("localhost").unwrap(),
+            LaunchTarget::Realm { id: "123".into() },
+        ] {
+            spec.target = target;
+            validate_target_arguments(&spec, &manifest).unwrap();
+            assert!(build_game_arguments(&spec, &manifest, os)
+                .iter()
+                .any(|arg| arg == "--quickPlayPath"));
         }
     }
 

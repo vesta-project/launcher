@@ -47,6 +47,7 @@ export interface WorldInfo {
   /** Days played in game. */
   days?: number;
   running?: boolean;
+  directLaunchable?: boolean;
   gameVersion?: string;
 }
 

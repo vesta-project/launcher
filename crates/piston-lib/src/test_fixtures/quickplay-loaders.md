@@ -1,7 +1,9 @@
 # Direct launch evidence (2026-11-02)
 
-Support remains bounded to stable Minecraft 1.20.x and 1.21.x. NeoForge starts
-at 1.20.2. Snapshots, prereleases and other release families remain disabled.
+Support is bounded to stable Minecraft 1.20.x, 1.21.x, 26.1.x, 26.2.x and 26.3.x.
+Mojang's December 3 manifests for the 26.x releases include the Quick Play path
+and target flags. NeoForge starts at 1.20.2. The installed loader entry point
+and resolved arguments still determine availability for each instance.
 The UI calls `direct_launch_supported`, resolves the installed RuntimePlan and
 probes both world and server arguments via `validate_target_arguments`.
 An unrecognized Forge/NeoForge/Quilt main class or missing/duplicated manifest
