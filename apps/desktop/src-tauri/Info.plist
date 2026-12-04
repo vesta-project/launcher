@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Vesta Launcher uses your local network to find and connect to Vesta Servers.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_vesta._tcp</string>
+    </array>
     <key>NSMicrophoneUsageDescription</key>
     <string>Vesta Launcher needs access to your microphone for in-game voice chat mods.</string>
 </dict>
