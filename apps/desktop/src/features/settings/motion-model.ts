@@ -18,7 +18,7 @@ export type MotionSpec = { template?: MotionTemplate } & Partial<MotionValues>;
 export const motionPresets: Record<MotionTemplate, MotionValues> = {
   classic: { speed: 1, distance: 6, enterScale: 0.96, pressScale: 0.97, stagger: 40, lift: 3, easing: 'out' },
   brisk: { speed: 0.75, distance: 0, enterScale: 1, pressScale: 0.99, stagger: 15, lift: 0, easing: 'out' },
-  drift: { speed: 1.25, distance: 12, enterScale: 0.98, pressScale: 0.98, stagger: 60, lift: 3, easing: 'smooth' },
+  drift: { speed: 1.25, distance: 12, enterScale: 1, pressScale: 0.98, stagger: 60, lift: 3, easing: 'smooth' },
   spring: { speed: 1.1, distance: 8, enterScale: 0.9, pressScale: 0.95, stagger: 45, lift: 3, easing: 'spring' },
 };
 
@@ -63,7 +63,8 @@ export function resolveMotion(spec?: MotionSpec, fallback: MotionTemplate = 'cla
 export function motionTokens(values: MotionValues, supportsSpring = springSupported): Record<string, string> {
   const enter = {
     out: 'var(--vesta-ease-out)',
-    smooth: 'var(--vesta-ease-smooth)',
+    // Ease into the movement as well as out of it. Classic starts at full speed.
+    smooth: 'cubic-bezier(0.42, 0, 0.4, 1)',
     spring: supportsSpring ? SPRING_EASE : SPRING_FALLBACK,
   };
   return {

@@ -33,6 +33,11 @@ test('templates have sized tokens, bounded durations and a spring fallback', () 
     '--vesta-motion-lift': '3px',
     '--vesta-ease-enter': 'var(--vesta-ease-out)',
   });
+  expect(tokensFor('drift')).toMatchObject({
+    '--vesta-motion-distance': '12px',
+    '--vesta-motion-enter-scale': '1',
+    '--vesta-ease-enter': 'cubic-bezier(0.42, 0, 0.4, 1)',
+  });
   expect(motionTokens(motionPresets.spring, true)['--vesta-ease-enter']).toBe(SPRING_EASE);
   expect(motionTokens(motionPresets.spring, false)['--vesta-ease-enter']).toBe(SPRING_FALLBACK);
   for (const { speed, enterScale } of Object.values(motionPresets)) {
