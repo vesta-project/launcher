@@ -65,8 +65,9 @@ CREATE TABLE config (
 
 ### Event Handling
 
+The launcher checks after the initial settings load when Check on startup is enabled. Opening Updates and about also checks for updates.
+
 Listens for backend-emitted events:
-- `core://check-for-updates`: Initiates update check on startup
 - `core://update-available`: Handles available update notifications
 - `core://download-app-update`: Triggers download process
 - `core://install-app-update`: Starts installation and restart

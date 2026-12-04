@@ -138,7 +138,5 @@ pub fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     crate::startup::metadata::submit_manifest_generation(app.handle().clone());
     crate::startup::accounts::validate_active_session(app.handle().clone());
 
-    crate::startup::updates::schedule_update_check(app.handle().clone());
-
     Ok(())
 }

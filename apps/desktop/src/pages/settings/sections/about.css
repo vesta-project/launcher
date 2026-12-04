@@ -7,29 +7,24 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--vesta-space-4);
+    justify-content: space-between;
+    gap: var(--vesta-space-3) var(--vesta-space-6);
     padding: var(--vesta-space-4);
     border: var(--vesta-border-width) solid var(--vesta-color-border);
     border-radius: var(--vesta-radius-container);
-    background:
-      radial-gradient(
-        90% 160% at 0% 0%,
-        color-mix(in oklab, var(--vesta-color-accent) 22%, transparent),
-        transparent 70%
-      ),
-      var(--vesta-color-surface-raised);
+    background: var(--vesta-color-surface-raised);
   }
 
   :where([data-vesta='prefs-about'] img) {
     flex: none;
-    inline-size: 56px;
-    block-size: 56px;
     border-radius: var(--vesta-radius-sm);
     object-fit: contain;
   }
 
-  :where([data-vesta='prefs-about'] > div:first-of-type) {
-    flex: 1 1 160px;
+  :where([data-vesta='prefs-about-identity']) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
     min-inline-size: 0;
   }
 
@@ -43,6 +38,7 @@
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
   :where([data-vesta='prefs-links']) {
@@ -55,27 +51,29 @@
 
   :where([data-vesta='prefs-about-update']) {
     display: flex;
-    flex: none;
     flex-wrap: wrap;
-    max-inline-size: 100%;
     align-items: center;
-    gap: var(--vesta-space-3);
+    justify-content: space-between;
+    gap: var(--vesta-space-2) var(--vesta-space-4);
+    min-inline-size: 0;
   }
 
   :where([data-vesta='prefs-about-status']) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--vesta-space-1-5);
-    color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
+    min-inline-size: 0;
   }
 
-  :where([data-vesta='prefs-about-status'][data-state='current']) {
-    color: var(--vesta-color-success-text, var(--vesta-color-accent-text));
+  :where([data-vesta='prefs-about-actions']) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    max-inline-size: 100%;
   }
 
-  :where([data-vesta='prefs-about-status'][data-state='available']) {
-    color: var(--vesta-color-accent-text);
+  :where(.prefs-about-progress) {
+    inline-size: 120px;
+    max-inline-size: 100%;
   }
 
   :where([data-vesta='prefs-links'] button) {

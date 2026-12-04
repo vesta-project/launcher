@@ -392,6 +392,7 @@ export async function refreshConfig(force = false) {
     const current = untrack(config);
     setLocale(current.language as LocalePreference);
     setScheme(current.theme);
+    return current;
   } catch (reason) {
     if (!(reason instanceof CacheInvalidatedError))
       console.error("Unable to load launcher settings:", reason);
@@ -399,7 +400,7 @@ export async function refreshConfig(force = false) {
 }
 
 /** Loads the host config at startup and follows `config-updated`. Call from the shell. */
-export function useConfigSync() {
+export function useConfigSync(onLoaded: (initial: LauncherConfig) => void) {
   if (!native) return;
   onSettled(() => {
     const stops: (() => void)[] = [];
@@ -411,6 +412,11 @@ export function useConfigSync() {
         if (!disposed) void refreshConfig(true);
       }, 50);
     };
+    const loadStartupConfig = async () => {
+      if (disposed) return;
+      const initial = await refreshConfig(true);
+      if (!disposed && initial) onLoaded(initial);
+    };
     void Promise.all(
       ["config-updated", "rewrite-theme-updated"].map(async (event) => {
         const stop = await listen(event, scheduleRefresh);
@@ -418,12 +424,7 @@ export function useConfigSync() {
         else stops.push(stop);
       }),
     )
-      .then(() => {
-        if (!disposed) void refreshConfig(true);
-      })
-      .catch(() => {
-        if (!disposed) void refreshConfig(true);
-      });
+      .then(loadStartupConfig, loadStartupConfig);
     return () => {
       disposed = true;
       clearTimeout(timer);

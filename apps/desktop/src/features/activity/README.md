@@ -177,8 +177,8 @@ render these actions but do not invoke native launch for those IDs.
   installed rows rather than carrying numerical progress. `new-instance-install.ts`
   and `instances/native-service.ts` consume notification and instance lifecycle events
   to reconcile creation/failures; they retain that domain responsibility.
-- Launcher self-update: startup/updates.rs emits core://check-for-updates; the shared
-  rewrite settings/updates.ts now retains plugin Update, downloads through plugin
+- Launcher self-update checks after the initial config loads if Check on startup is enabled,
+  and whenever Updates and about opens. The shared settings/updates.ts retains plugin Update, downloads through plugin
   progress callbacks, installs then invokes existing restart_app action. Separate
   updaterState; never fed into activities. Download/install action events are wired.
 - Legacy `src/utils/notifications.ts`, notification store and `src/utils/updater.ts`

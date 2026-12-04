@@ -1,6 +1,6 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { isTauri } from '@tauri-apps/api/core';
-import { Button, Dialog } from '@vesta/ui';
+import { Button, Dialog, IconButton, Progress } from '@vesta/ui';
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { openImport } from '../../../features/installation/import-request';
 import { Icon } from '../../../components/icon';
@@ -9,7 +9,7 @@ import { SettingRow } from '../../../components/setting-row';
 import { resetOnboarding } from '../../../features/onboarding';
 import { tour } from '../../../features/onboarding/tour';
 import { resetConfig, setting, updateSetting } from '../../../features/settings/config';
-import { updateStatus, checkForUpdates } from '../../../features/settings/updates';
+import { checkForUpdates, downloadUpdate, restartToUpdate, updateStatus } from '../../../features/settings/updates';
 import { t } from '../../../localization';
 import { openChangelog } from '../../../features/changelog/dialog-state';
 import { Card, ToggleRow } from '../parts';
@@ -38,46 +38,100 @@ const links = [
 
 const openLink = (url: string) => void openExternal(url);
 
+function LauncherUpdate() {
+  const [restarting, setRestarting] = createSignal(false);
+  const status = () => updateStatus().state;
+  const progress = () => updateStatus().progress;
+  const statusText = () => {
+    const { state, version, error } = updateStatus();
+    const release = { version: version ?? '' };
+    switch (state) {
+      case 'idle': return '';
+      case 'checking': return t('prefs.about.checking');
+      case 'current': return t('prefs.about.up-to-date');
+      case 'available': return error ? t('prefs.about.download-failed') : t('prefs.about.update-available', release);
+      case 'downloading': return t('prefs.about.downloading', release);
+      case 'ready':
+        if (restarting()) return t('prefs.about.installing', release);
+        return error ? t('prefs.about.install-failed') : t('prefs.about.update-ready', release);
+      case 'error': return t('prefs.about.check-failed');
+    }
+  };
+  const restart = async () => {
+    setRestarting(true);
+    try {
+      await restartToUpdate();
+    } catch {
+      // The shared updater keeps the error and the downloaded release for retry.
+    } finally {
+      setRestarting(false);
+    }
+  };
+
+  return (
+    <div data-vesta="prefs-about-update">
+      <Show when={status() !== 'idle'}>
+        <div data-vesta="prefs-about-status" role="status" data-tip={updateStatus().error}>
+          <strong>{statusText()}</strong>
+        </div>
+      </Show>
+      <div data-vesta="prefs-about-actions">
+        <Show when={status() === 'available'}>
+          <Button tone="accent" icon={<Icon name="icons/actions/download" />} onClick={() => void downloadUpdate().catch(() => undefined)}>
+            {t(updateStatus().error ? 'prefs.about.retry-download' : 'prefs.about.download-update')}
+          </Button>
+        </Show>
+        <Show when={status() === 'downloading'}>
+          <Progress
+            size="sm"
+            class="prefs-about-progress"
+            aria-label={t('activity.update-downloading', { version: updateStatus().version ?? '' })}
+            value={progress() === undefined ? undefined : Math.floor(progress()! * 100)}
+          />
+        </Show>
+        <Show when={status() === 'ready'}>
+          <Button tone="accent" icon={<Icon name="icons/actions/reload" />} disabled={restarting()} onClick={() => void restart()}>
+            {t('prefs.about.restart-update')}
+          </Button>
+        </Show>
+        <Show when={status() === 'idle'}>
+          <Button variant="outline" icon={<Icon name="icons/actions/refresh" />} onClick={() => void checkForUpdates()}>
+            {t('prefs.about.check-now')}
+          </Button>
+        </Show>
+        <Show when={status() !== 'idle' && status() !== 'downloading' && status() !== 'ready'}>
+          <IconButton
+            variant="outline"
+            label={t('prefs.about.check-now')}
+            disabled={status() === 'checking'}
+            icon={<Icon name="icons/actions/refresh" />}
+            onClick={() => void checkForUpdates()}
+          />
+        </Show>
+      </div>
+    </div>
+  );
+}
+
 export function AboutSettings() {
   const [version, setVersion] = createSignal('0.2.0-dev');
-  const status = () => updateStatus().state;
   const [resetting, setResetting] = createSignal(false);
-  const checkNow = () => void checkForUpdates();
   onSettled(() => {
-    if (isTauri()) void getVersion().then(setVersion);
+    if (!isTauri()) return;
+    void getVersion().then(setVersion);
+    void checkForUpdates();
   });
   return (
     <>
       <section data-vesta="prefs-about">
-        <img src="/favicon.ico" alt="" width="56" height="56" draggable="false" />
-        <div>
-          <h3>Vesta Launcher</h3>
-          <p>{t('prefs.about.version', { version: version() })}</p>
+        <div data-vesta="prefs-about-identity">
+          <img src="/favicon.ico" alt="" width="40" height="40" draggable="false" />
+          <div>
+            <h3>Vesta Launcher</h3>
+            <p>{t('prefs.about.installed-version', { version: version() })}</p>
+          </div>
         </div>
-        <div data-vesta="prefs-about-update">
-          <Show when={status() !== 'idle'}>
-            <span data-vesta="prefs-about-status" data-state={status()} role="status">
-              <Show when={status() === 'current'}>
-                <Icon name="icons/controls/success" size={14} />
-              </Show>
-              {status() === 'error'
-                ? updateStatus().error
-                : status() === 'checking'
-                  ? t('prefs.about.checking')
-                  : status() === 'current'
-                    ? t('prefs.about.up-to-date')
-                    : `${t('prefs.about.update-available')} ${updateStatus().version ?? ''}`}
-            </span>
-          </Show>
-          <Button
-            variant="outline"
-            disabled={status() === 'checking'}
-            icon={<Icon name="icons/actions/refresh" />}
-            onClick={checkNow}
-          >
-            {t('prefs.about.check-now')}
-          </Button>
-        </div>
+        <LauncherUpdate />
       </section>
 
       <Card title={t('prefs.about.updates')}>

@@ -1,9 +1,8 @@
 use crate::notifications::manager::NotificationManager;
 use crate::notifications::models::{CreateNotificationInput, NotificationAction, NotificationType};
-use crate::utils::config::get_app_config;
 use crate::utils::version_tracking::VersionTrackingRepository;
 use std::sync::OnceLock;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 /// The launcher version recorded before this launch, captured before anything updates it.
 /// `None` means no earlier launch was ever recorded (a fresh install).
@@ -91,23 +90,6 @@ pub fn notify_current_version(app_handle: tauri::AppHandle) {
             }
             Ok(false) => log::debug!("Launcher version is up to date in tracking."),
             Err(error) => log::error!("Failed to check launcher version: {}", error),
-        }
-    });
-}
-
-pub fn schedule_update_check(app_handle: tauri::AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-
-        let config = match get_app_config() {
-            Ok(config) => config,
-            Err(error) => {
-                log::error!("Failed to get app config for update check: {}", error);
-                return;
-            }
-        };
-        if config.startup_check_updates {
-            let _ = app_handle.emit("core://check-for-updates", ());
         }
     });
 }

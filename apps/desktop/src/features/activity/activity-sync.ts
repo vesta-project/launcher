@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { configureActivityCancellation, receiveActivity, reportActivityError, stopActivityTimers, activities, retireHostActivities, flushActivityProgress } from './activity-store';
 import { receiveNotification, updateNotification, type HostNotification } from './notifications';
-import { checkForUpdates, downloadUpdate, restartToUpdate } from '../settings/updates';
+import { downloadUpdate, restartToUpdate } from '../settings/updates';
 import { nativeRecord, displayImage } from '../instances/native-service';
 import { formatActivityText } from './activity-text';
 import { locale, t } from '../../localization';
@@ -102,7 +102,6 @@ export function startActivitySync(): () => void {
         register<HostNotification>('core://notification', inboxEvent),
         register<HostNotification>('core://notification-progress', inboxEvent),
         register<Parameters<typeof updateNotification>[0]>('core://notification-updated', inboxUpdate),
-        register('core://check-for-updates', () => { void checkForUpdates(); }),
         register('core://download-app-update', () => { void downloadUpdate().catch(reportActivityError); }),
         register('core://install-app-update', () => { void restartToUpdate().catch(reportActivityError); }),
       ]);

@@ -11,6 +11,7 @@ import { Shell } from './app/shell';
 import { initializeLocalization } from './localization';
 import { usePreferences } from './app/preferences';
 import { useConfigSync } from './features/settings/config';
+import { checkForUpdates, updateStatus } from './features/settings/updates';
 import { useReducedMotion } from './features/settings/reduced-motion';
 import { useThemeRuntime } from './features/settings/theme-runtime';
 import { useWindowEffects } from './features/settings/window-effects';
@@ -26,7 +27,11 @@ export default function App() {
   const themeReady = useThemeRuntime();
   // The window is presented once theme and first native material are in place (the latter bounded).
   const effectReady = useWindowEffects();
-  useConfigSync();
+  useConfigSync((initial) => {
+    if (initial.startup_check_updates && untrack(updateStatus).state === 'idle') {
+      void checkForUpdates();
+    }
+  });
   useReducedMotion();
   // One-time start-up: its reads are snapshots, never dependencies.
   createEffect(
