@@ -68,7 +68,7 @@ export function LibraryFolderTile(props: {
         <span data-vesta="library-folder-preview" aria-hidden="true">
           <For each={previewCells(props.members)}>
             {(cell) => cell.kind === 'member'
-              ? <img data-vesta="library-folder-mini" src={cell.image} alt="" draggable="false" />
+              ? <span data-vesta="library-folder-mini"><img src={cell.image} alt="" draggable="false" /></span>
               : <span data-vesta="library-folder-extra">+{cell.count}</span>}
           </For>
         </span>
