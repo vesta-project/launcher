@@ -5,6 +5,7 @@ import { Icon } from "../../../components/icon";
 import { releaseChangelog, type LinkedPack, type PackRelease } from "../../../features/instances/versions";
 import { t } from "../../../localization";
 import { changeKind, loaderName } from "./pack-update-dialog";
+import { visibleReleases } from "./release-filter";
 import "./versions-tab.css";
 
 /**
@@ -16,17 +17,7 @@ export function PackReleaseList(props: { pack: LinkedPack; minecraft: string; bu
   const titleId = createUniqueId();
   const [releaseFilter, setReleaseFilter] = createSignal("stable", { name: "pack-releases:filter" });
   const [releaseQuery, setReleaseQuery] = createSignal("", { name: "pack-releases:query" });
-  const releases = createMemo(
-    () => {
-      const query = releaseQuery().trim().toLowerCase();
-      return props.pack.releases.filter(
-        (item) =>
-          (releaseFilter() === "all" || item.channel === "release" || item.id === props.pack.installed) &&
-          (!query || item.label.toLowerCase().includes(query) || item.minecraft.toLowerCase().includes(query)),
-      );
-    },
-    { name: "versionsPackReleases" },
-  );
+  const releases = createMemo(() => visibleReleases(props.pack, releaseFilter(), releaseQuery()), { name: "versionsPackReleases" });
   return (
     <section data-vesta="pack-releases" aria-labelledby={titleId}>
       <header data-vesta="pack-releases-head">
