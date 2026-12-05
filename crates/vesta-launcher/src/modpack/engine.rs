@@ -676,13 +676,20 @@ async fn fetch_target_manifest(
         let mut response = response;
         let mut data = Vec::with_capacity(total.unwrap_or(0).min(512 * 1024 * 1024) as usize);
         let mut last_percent = -1;
+        // Chunks can be a few KB; publishing each one floods the activity store and the UI.
+        let mut last_bytes_report: Option<std::time::Instant> = None;
         while let Some(chunk) = response
             .chunk()
             .await
             .map_err(|error| format!("Download read failed: {}", error))?
         {
             data.extend_from_slice(&chunk);
-            ctx.update_bytes(data.len() as u64, total);
+            if last_bytes_report
+                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(150))
+            {
+                last_bytes_report = Some(std::time::Instant::now());
+                ctx.update_bytes(data.len() as u64, total);
+            }
             if let Some(total) = total.filter(|total| *total > 0) {
                 let percent = 10 + (data.len() as f64 / total as f64 * 3.0).min(3.0) as i32;
                 if percent != last_percent {
@@ -691,6 +698,7 @@ async fn fetch_target_manifest(
                 }
             }
         }
+        ctx.update_bytes(data.len() as u64, total);
         if !version.hash.is_empty() {
             let actual = crate::utils::hash::calculate_sha1_from_bytes(&data);
             if actual.to_lowercase() != version.hash.to_lowercase() {

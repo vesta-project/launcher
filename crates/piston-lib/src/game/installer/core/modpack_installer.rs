@@ -795,6 +795,46 @@ mod destination_tests {
         assert!(error.to_string().contains("Path traversal"), "{error:#}");
         assert_eq!(workspace.path().read_dir().unwrap().count(), 0);
     }
+
+    struct NoLookups;
+    impl ModpackResolver for NoLookups {
+        fn resolve_curseforge(
+            &self,
+            _project_id: Option<u32>,
+            _file_id: u32,
+            _hash: Option<String>,
+        ) -> futures::future::BoxFuture<'static, Result<ModpackResolvedCF>> {
+            Box::pin(async { Err(anyhow::anyhow!("not used")) })
+        }
+    }
+
+    fn manifest_with_mods(count: usize) -> ModpackManifest {
+        let mods: Vec<_> = (0..count)
+            .map(|index| serde_json::json!({
+                "source": { "source": "modrinth", "project_id": format!("p{index}"), "version_id": "v", "url": "https://example.invalid/a.jar" },
+                "path": format!("mods/{index}.jar"), "sha1": "aa", "sha512": "bb", "size": 1
+            }))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "source": "Modrinth", "name": "Pack", "version": "1", "installed_at": "", "minecraft_version": "1.21.1",
+            "modloader": { "type": "fabric", "version": null }, "mods": mods,
+            "overrides": { "extracted": [] }
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn enrichment_progress_ends_at_the_total() {
+        let calls = std::sync::Mutex::new(Vec::new());
+        let record = |done, total| calls.lock().unwrap().push((done, total));
+        let mut manifest = manifest_with_mods(3);
+        enrich_platform_mod_hashes_with_progress(&mut manifest, Some(&NoLookups), &record).await;
+        assert_eq!(*calls.lock().unwrap(), vec![(0, 3), (1, 3), (2, 3), (3, 3)]);
+
+        calls.lock().unwrap().clear();
+        enrich_platform_mod_hashes_with_progress(&mut manifest, None, &record).await;
+        assert!(calls.lock().unwrap().is_empty());
+    }
 }
 
 /// Fill missing sha1/url from each mod's origin platform API (after disk backfill).
@@ -895,4 +935,5 @@ pub async fn enrich_platform_mod_hashes_with_progress(
             }
         }
     }
+    on_progress(total, total);
 }
