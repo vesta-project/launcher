@@ -8,6 +8,10 @@ The Solid app uses [Project Fluent](https://projectfluent.org/) with English str
 
 ## Native UI
 
-The [native localization module](../../crates/vesta-launcher/src/localization) embeds [native catalogs](../../crates/vesta-launcher/locales) for surfaces such as the system tray. [Crowdin](../../crowdin.yml) synchronizes those catalogs. The [localization workflow](../../.github/workflows/localization.yml) checks the Solid and native catalogs.
+The [native localization module](../../crates/vesta-launcher/src/localization) embeds [native catalogs](../../crates/vesta-launcher/locales) for surfaces such as the system tray. The [localization workflow](../../.github/workflows/localization.yml) checks the Solid and native catalogs.
 
 Run `bun run i18n:check` from `apps/desktop` to validate native manifest metadata, message IDs and interpolation variables. From the repository root, run `cargo test --locked -p vesta-launcher --lib localization::tests` to check native Fluent syntax and runtime behavior. The native locale manifest controls which locales are enabled.
+
+## Crowdin sync
+
+Configure the Crowdin GitHub integration in source-and-translation-files mode with `main` as the source branch and the root [crowdin.yml](../../crowdin.yml) as its config. It maps the desktop and native English Fluent catalogs and exports each locale alongside the English directory in the corresponding catalog tree. Crowdin uses a service branch for translation pull requests back to `main`.
