@@ -803,11 +803,22 @@ pub async fn enrich_platform_mod_hashes(
     manifest: &mut ModpackManifest,
     resolver: Option<&dyn ModpackResolver>,
 ) {
+    enrich_platform_mod_hashes_with_progress(manifest, resolver, &|_, _| {}).await;
+}
+
+/// Same as [`enrich_platform_mod_hashes`], reporting `(done, total)` mod entries as it goes.
+pub async fn enrich_platform_mod_hashes_with_progress(
+    manifest: &mut ModpackManifest,
+    resolver: Option<&dyn ModpackResolver>,
+    on_progress: &(dyn Fn(usize, usize) + Sync),
+) {
     let Some(resolver) = resolver else {
         return;
     };
 
-    for m in &mut manifest.mods {
+    let total = manifest.mods.len();
+    for (index, m) in manifest.mods.iter_mut().enumerate() {
+        on_progress(index, total);
         match &mut m.source {
             ModSource::Modrinth {
                 project_id,

@@ -11,7 +11,7 @@ use crate::sync::manifest_bootstrap::{self, TaskBootstrapProgress};
 use crate::sync::merger::{merge_config, MergeResult};
 use crate::sync::safeguards;
 use crate::sync::staging::{RollbackRotation, RollbackSnapshot, StagingDir};
-use crate::tasks::installers::modpack::enrich_manifest_platform_hashes;
+use crate::tasks::installers::modpack::enrich_manifest_platform_hashes_with_progress;
 use crate::tasks::manager::TaskContext;
 use piston_lib::game::modpack::manifest::ModpackManifest;
 use piston_lib::game::modpack::parser::{read_zip_override_entry, read_zip_override_text};
@@ -126,7 +126,7 @@ pub async fn plan(
         Some(6),
     );
     let (new_manifest, zip_path) =
-        fetch_target_manifest(app_handle, instance, target_version_id).await?;
+        fetch_target_manifest(app_handle, instance, target_version_id, ctx).await?;
     let format = new_manifest.source;
 
     ctx.set_stage("verifying");
@@ -629,6 +629,7 @@ async fn fetch_target_manifest(
     app_handle: &tauri::AppHandle,
     instance: &Instance,
     target_version_id: &str,
+    ctx: &TaskContext,
 ) -> Result<(ModpackManifest, PathBuf), String> {
     let resource_manager: State<'_, ResourceManager> = app_handle.state();
     let platform = match instance.modpack_platform.as_deref() {
@@ -668,10 +669,28 @@ async fn fetch_target_manifest(
                 response.status()
             ));
         }
-        let data = response
-            .bytes()
+        // Stream so the activity shows real bytes instead of sitting at "Loading metadata".
+        ctx.set_stage("downloading");
+        ctx.update_full(10, "Downloading modpack...".to_string(), Some(0), Some(6));
+        let total = response.content_length();
+        let mut response = response;
+        let mut data = Vec::with_capacity(total.unwrap_or(0).min(512 * 1024 * 1024) as usize);
+        let mut last_percent = -1;
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|error| format!("Download read failed: {}", error))?;
+            .map_err(|error| format!("Download read failed: {}", error))?
+        {
+            data.extend_from_slice(&chunk);
+            ctx.update_bytes(data.len() as u64, total);
+            if let Some(total) = total.filter(|total| *total > 0) {
+                let percent = 10 + (data.len() as f64 / total as f64 * 3.0).min(3.0) as i32;
+                if percent != last_percent {
+                    last_percent = percent;
+                    ctx.update_overall_progress(percent);
+                }
+            }
+        }
         if !version.hash.is_empty() {
             let actual = crate::utils::hash::calculate_sha1_from_bytes(&data);
             if actual.to_lowercase() != version.hash.to_lowercase() {
@@ -687,7 +706,18 @@ async fn fetch_target_manifest(
 
     let mut manifest = manifest::build_new_manifest(&zip_path, instance.modpack_id.clone())
         .map_err(|error| format!("Failed to parse new modpack manifest: {}", error))?;
-    enrich_manifest_platform_hashes(app_handle, &mut manifest).await;
+    ctx.set_stage("locating_files");
+    ctx.update_full(
+        13,
+        "Looking up modpack files...".to_string(),
+        Some(0),
+        Some(6),
+    );
+    let report = |done: usize, total: usize| {
+        ctx.update_items(done as u64, Some(total as u64));
+        ctx.update_overall_progress(13 + (done * 2 / total.max(1)) as i32);
+    };
+    enrich_manifest_platform_hashes_with_progress(app_handle, &mut manifest, &report).await;
     Ok((manifest, zip_path))
 }
 
