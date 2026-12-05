@@ -305,6 +305,8 @@ export const messageIds = [
   "server-pack.provider-help",
   "server-pack.provider-newer",
   "server-pack.change-version",
+  "server-pack.releases-loading",
+  "server-pack.releases-failed",
   "server-pack.customize",
   "server-pack.customize-title",
   "server-pack.customize-description",

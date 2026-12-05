@@ -90,6 +90,8 @@ server-pack-provider-newer = { $count ->
    *[other] { $count } newer versions
 }
 server-pack-change-version = Change version
+server-pack-releases-loading = Loading versions...
+server-pack-releases-failed = Could not load this pack's versions.
 server-pack-customize = Customize
 server-pack-customize-title = Customize this modpack?
 server-pack-customize-description = Customizing turns the provider pack into a custom pack you can edit.
