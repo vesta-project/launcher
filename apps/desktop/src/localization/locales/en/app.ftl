@@ -238,11 +238,6 @@ transfer-pack-copied =
         [one] 1 modpack resource stays here and is copied.
        *[other] { $count } modpack resources stay here and are copied.
     }
-transfer-cannot-go =
-    { $count ->
-        [one] 1 can't go there: the destination doesn't take that type.
-       *[other] { $count } can't go there: the destination doesn't take those types.
-    }
 transfer-versions-note = Tracked resources install in the version that fits. Other files are copied as they are.
 transfer-copied =
     { $count ->
@@ -268,7 +263,9 @@ transfer-done = Done
 transfer-imported = Files: { $added } added, { $existing } already there, { $skipped } skipped.
 transfer-originals-kept = The originals stay where they were.
 transfer-reason-unsupported = The destination doesn't take this type yet.
+transfer-reason-plugin = Plugins only run on a server.
 transfer-reason-no-world = The server has no world to put it in yet.
-transfer-reason-incompatible = No version fits the destination.
 transfer-reason-exists = Already there, so it was skipped.
 transfer-reason-failed = Couldn't copy it. Try again.
+transfer-warning-unchecked = Copied as is: this file has no info to check it against the destination.
+transfer-target-blocked = { $count } of { $total } can't go: { $reason }

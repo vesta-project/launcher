@@ -858,6 +858,34 @@ export function versionFit(
   return gameVersionMatches(version.game_versions, target.minecraftVersion) ? { kind: 'loader' } : { kind: 'game' };
 }
 
+export type InstanceFit =
+  | { kind: 'fits'; choice?: VersionChoice; warning?: 'fabric-on-quilt' | 'forge-on-neoforge' }
+  | { kind: 'incompatible'; reason: 'vanilla' | 'loader' | 'game-version' | 'no-version' };
+
+/**
+ * Whether a project can go into an instance, shared by the Browse picker and Copy to. With a
+ * pinned version that version decides; otherwise the project's categories, then (when given)
+ * its version list. Without versions the answer stays optimistic, as the install retries them.
+ */
+export function instanceFit(
+  target: InstallTarget,
+  input: { project: Pick<ResourceProject, 'categories'>; kind: ResourceType; source?: SourceId; versions?: readonly ResourceVersion[]; pinned?: ResourceVersion },
+): InstanceFit {
+  const { project, kind, source, versions, pinned } = input;
+  if (pinned) {
+    const fit = versionFit(pinned, target, kind, source);
+    if (fit.kind !== 'fits') return { kind: 'incompatible', reason: fit.kind === 'game' ? 'game-version' : fit.kind };
+    if (!fit.borrowedLoader) return { kind: 'fits' };
+    return { kind: 'fits', warning: loaderOf(target) === 'quilt' ? 'fabric-on-quilt' : 'forge-on-neoforge' };
+  }
+  const compatibility = projectCompatibility(project, kind, target);
+  if (compatibility.kind === 'incompatible') return { kind: 'incompatible', reason: compatibility.reason };
+  const warning = compatibility.kind === 'warning' ? compatibility.reason : undefined;
+  if (!versions) return { kind: 'fits', warning };
+  const choice = selectInstallVersion(versions, target, kind, source);
+  return choice ? { kind: 'fits', choice, warning } : { kind: 'incompatible', reason: 'no-version' };
+}
+
 export type ChannelFilter = 'all' | ReleaseType;
 
 export interface VersionFilter {

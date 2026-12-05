@@ -1,24 +1,26 @@
 import { Button, Dialog, SegmentedControl, Select, toast } from "@vesta/ui";
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { Metadata } from "../../../components/metadata";
 import { buildTargetOptions } from "../../../features/browse/browse-targets";
 import { cachedServerSoftware, serverSoftware } from "../../../features/browse/server-install";
 import { instances } from "../../../features/instances/catalog";
 import {
-  runTransfer, transferConflict, transferRoute, type ConflictPolicy, type SkipReason, type TransferItem, type TransferMode,
-  type TransferResult, type TransferTarget,
+  checkItem, runTransfer, targetSummary, transferConflict, type ConflictPolicy, type InfoMap, type TransferItem,
+  type TransferMode, type TransferResult, type TransferTarget,
 } from "../../../features/instances/resource-transfer";
-import { loadTargetState, transferPorts } from "../../../features/instances/transfer-native";
+import { loadItemInfo, loadTargetState, transferPorts } from "../../../features/instances/transfer-native";
 import { invalidateServerResources } from "../../../features/servers/resources";
 import { CONTENT_RESOURCES } from "../../../features/servers/server-resources";
 import { serverSnapshots } from "../../../features/servers/store";
 import { t } from "../../../localization";
+import type { MessageId } from "../../../localization/messages";
 
 /**
- * Copy or move resources from an instance or a server to another instance or server. Tracked
- * resources install there from their provider in a version that fits; other files are copied.
- * Anything already there is skipped unless the user picks replace or keep both, and every
- * skipped item is listed with its reason.
+ * Copy or move resources from an instance or a server to another instance or server. Each
+ * destination says up front what can't go there and why, with the same checks as installing
+ * from Browse. Tracked resources install there from their provider in a version that fits;
+ * other files are copied. Anything already there is skipped unless the user picks replace or
+ * keep both, and every skipped item is listed with its reason.
  */
 export function TransferDialog(props: {
   items: TransferItem[];
@@ -33,28 +35,64 @@ export function TransferDialog(props: {
   const [policy, setPolicy] = createSignal<ConflictPolicy>("skip", { name: "transfer:policy" });
   const [running, setRunning] = createSignal(false, { name: "transfer:running" });
   const [result, setResult] = createSignal<TransferResult | undefined>(undefined, { name: "transfer:result" });
-  const options = createMemo(() => buildTargetOptions({
-    instances: instances().map((entry) => entry.instance).filter((entry) => entry.id !== props.from.instanceId),
-    snapshots: serverSnapshots().filter((snapshot) => snapshot.connection.id !== props.from.connectionId),
-    software: cachedServerSoftware,
-    kind: "mod",
-  }), { name: "transfer:options" });
-  const selectOptions = createMemo(() => [
-    ...options().instances.map((option) => ({ value: option.value, label: option.name, description: <Metadata parts={[option.minecraftVersion, option.modloader]} /> })),
-    ...options().servers.filter((option) => option.canInstall).map((option) => ({
-      value: option.value, label: option.name, disabled: option.unreachable,
-      description: <Metadata parts={[t("transfer.server"), option.minecraftVersion, option.software ?? undefined]} />,
-    })),
-  ], { name: "transfer:select-options" });
+  const [info, setInfo] = createSignal<InfoMap | undefined>(undefined, { name: "transfer:info" });
+  const [software, setSoftware] = createSignal<Record<string, string | null>>({}, { name: "transfer:software" });
+
+  // Read once per opening, as Browse does: each project's details and versions, and each
+  // reachable server's software (it decides whether mods or plugins can go there).
+  let open = true;
+  onCleanup(() => { open = false; });
+  void loadItemInfo(untrack(() => props.items)).then((loaded) => { if (open) setInfo(loaded); });
+  for (const snapshot of untrack(serverSnapshots)) {
+    const id = snapshot.connection.id;
+    if (id === untrack(() => props.from.connectionId) || snapshot.state.phase !== "online" || cachedServerSoftware(id) !== undefined) continue;
+    void serverSoftware(id).then((value) => { if (open) setSoftware((current) => ({ ...current, [id]: value })); });
+  }
+
+  const options = createMemo(() => {
+    const known = software();
+    return buildTargetOptions({
+      instances: instances().map((entry) => entry.instance).filter((entry) => entry.id !== props.from.instanceId),
+      snapshots: serverSnapshots().filter((snapshot) => snapshot.connection.id !== props.from.connectionId),
+      software: (id) => (id in known ? known[id] : cachedServerSoftware(id)),
+      kind: "mod",
+    });
+  }, { name: "transfer:options" });
+  const targets = createMemo(() => [
+    ...options().instances.map((option): [string, TransferTarget] => [option.value,
+      { kind: "instance", id: option.id, name: option.name, minecraftVersion: option.minecraftVersion, modloader: option.modloader }]),
+    ...options().servers.filter((option) => option.canInstall).map((option): [string, TransferTarget] => [option.value,
+      { kind: "server", id: option.id, name: option.name, server: option }]),
+  ], { name: "transfer:targets" });
+
+  const tracked = () => props.items.some((item) => item.project);
+  /** What a destination row says: nothing when all fits, else how many can't go and why. */
+  const rowNote = (target: TransferTarget) => {
+    if (tracked() && !info()) return { text: t("browse.status-checking"), blocked: 0 };
+    const summary = targetSummary(props.items, target, info() ?? new Map());
+    if (!summary.blocked || !summary.reason) return { text: undefined, blocked: 0 };
+    return {
+      text: t("transfer.target-blocked", { count: summary.blocked, total: props.items.length, reason: t(summary.reason) }),
+      blocked: summary.blocked,
+    };
+  };
+  const selectOptions = createMemo(() => targets().map(([value, target]) => {
+    const note = rowNote(target);
+    const server = target.kind === "server" ? target.server : undefined;
+    const parts = target.kind === "instance"
+      ? [target.minecraftVersion, target.modloader]
+      : [t("transfer.server"), server!.minecraftVersion ?? undefined, server!.software ?? undefined];
+    return {
+      value, label: target.name,
+      disabled: note.blocked === props.items.length || (server ? server.connection !== "online" : false),
+      description: <Metadata parts={[...parts, note.text]} />,
+    };
+  }), { name: "transfer:select-options" });
 
   // Read what the destination already has once it is picked; conflicts come from this.
   createEffect(targetValue, (value) => {
     setState(undefined);
-    const instance = options().instances.find((option) => option.value === value);
-    const server = options().servers.find((option) => option.value === value);
-    const base = instance
-      ? { kind: "instance" as const, id: instance.id, name: instance.name, minecraftVersion: instance.minecraftVersion, modloader: instance.modloader }
-      : server ? { kind: "server" as const, id: server.id, name: server.name, target: { minecraftVersion: server.minecraftVersion, software: server.software } } : undefined;
+    const base = targets().find(([key]) => key === value)?.[1];
     if (!base) return;
     void loadTargetState(base).then((loaded) => { if (targetValue() === value) setState(loaded); }, () => {
       if (targetValue() === value) toast.show({ title: t("transfer.target-unreadable", { target: base.name }), tone: "danger" });
@@ -62,7 +100,17 @@ export function TransferDialog(props: {
   });
 
   const movable = () => props.items.some((item) => item.movable);
-  const blocked = () => { const target = state(); return target ? props.items.filter((item) => typeof transferRoute(item, target) === "object").length : 0; };
+  /** Items that can't go or come with a warning, for the chosen destination. */
+  const notes = createMemo(() => {
+    const target = state();
+    if (!target) return [];
+    return props.items.flatMap((item) => {
+      const check = checkItem(item, target, info()?.get(item.key));
+      const text: MessageId | undefined = check.ok ? check.warning : check.reason;
+      return text ? [{ item, text, blocked: !check.ok }] : [];
+    });
+  }, { name: "transfer:notes" });
+  const blocked = () => notes().filter((note) => note.blocked).length;
   const conflicts = () => { const target = state(); return target ? props.items.filter((item) => transferConflict(item, target)).length : 0; };
   const packCount = () => props.items.filter((item) => !item.movable).length;
 
@@ -71,16 +119,12 @@ export function TransferDialog(props: {
     if (!chosen || running()) return;
     setRunning(true);
     try {
-      // Server software decides plugin and mod versions; read it fresh rather than from the cache.
-      const resolved: TransferTarget = chosen.kind === "server" && !chosen.target.software
-        ? { ...chosen, target: { ...chosen.target, software: await serverSoftware(chosen.id).catch(() => null) } }
-        : chosen;
-      const outcome = await runTransfer(props.items, resolved, mode(), transferPorts(props.onRemove), policy());
-      if (resolved.kind === "server") invalidateServerResources(resolved.id, CONTENT_RESOURCES);
+      const outcome = await runTransfer(props.items, chosen, mode(), transferPorts(props.onRemove), policy(), info() ?? new Map());
+      if (chosen.kind === "server") invalidateServerResources(chosen.id, CONTENT_RESOURCES);
       const done = outcome.copied.length + outcome.moved.length;
       const partial = outcome.imported && outcome.imported.added + outcome.imported.duplicates < outcome.imported.items.length;
       if (!outcome.skipped.length && !partial) {
-        toast.show({ title: t(mode() === "move" ? "transfer.moved" : "transfer.copied", { count: done, target: resolved.name }), tone: "success" });
+        toast.show({ title: t(mode() === "move" ? "transfer.moved" : "transfer.copied", { count: done, target: chosen.name }), tone: "success" });
         props.onClose(true);
         return;
       }
@@ -91,14 +135,13 @@ export function TransferDialog(props: {
     }
   };
 
-  const reasonText = (reason: SkipReason) => t(`transfer.reason-${reason}`);
   return (
     <Dialog
       open
       size="sm"
       closeLabel={t("nav.close")}
       title={t(mode() === "move" ? "transfer.title-move" : "transfer.title", { count: props.items.length })}
-      onOpenChange={(open) => { if (!open && !running()) props.onClose(!!result()); }}
+      onOpenChange={(value) => { if (!value && !running()) props.onClose(!!result()); }}
       footer={
         <Show when={!result()} fallback={<Button tone="accent" onClick={() => props.onClose(true)}>{t("transfer.done")}</Button>}>
           <Button variant="ghost" disabled={running()} onClick={() => props.onClose(false)}>{t("common.cancel")}</Button>
@@ -130,6 +173,18 @@ export function TransferDialog(props: {
             onChange={setTargetValue}
             options={selectOptions()}
           />
+          <Show when={notes().length}>
+            <ul data-vesta="transfer-skipped">
+              <For each={notes()}>
+                {(note) => (
+                  <li data-blocked={note.blocked ? "" : undefined}>
+                    <strong>{note.item.name}</strong>
+                    <span>{t(note.text)}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
           <Show when={conflicts()}>
             <p data-vesta="transfer-note">{t("transfer.already-there", { count: conflicts() })}</p>
             <SegmentedControl
@@ -146,9 +201,6 @@ export function TransferDialog(props: {
           </Show>
           <Show when={mode() === "move" && packCount()}>
             <p data-vesta="transfer-note">{t("transfer.pack-copied", { count: packCount() })}</p>
-          </Show>
-          <Show when={blocked()}>
-            <p data-vesta="transfer-note">{t("transfer.cannot-go", { count: blocked() })}</p>
           </Show>
           <p data-vesta="transfer-note">{t("transfer.versions-note")}</p>
         </div>
@@ -171,9 +223,9 @@ export function TransferDialog(props: {
             <ul data-vesta="transfer-skipped">
               <For each={outcome().skipped}>
                 {(entry) => (
-                  <li>
+                  <li data-blocked="">
                     <strong>{entry.item.name}</strong>
-                    <span>{reasonText(entry.reason)}</span>
+                    <span>{t(entry.reason)}</span>
                   </li>
                 )}
               </For>

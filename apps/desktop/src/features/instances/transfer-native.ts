@@ -9,7 +9,7 @@ import { readServerResource } from '../servers/resources';
 import { contentResource, worldResource } from '../servers/server-resources';
 import { serverCommand } from '../servers/store';
 import { nativeInstances } from './native-service';
-import type { ImportOutcome, TransferOrigin, TransferPorts, TransferTarget } from './resource-transfer';
+import type { ImportOutcome, ItemInfo, TransferItem, TransferOrigin, TransferPorts, TransferTarget } from './resource-transfer';
 
 /** Native wire shape of a transfer source; paths on this machine never leave Rust. */
 const wireSource = (origin: TransferOrigin) => origin.kind === 'instance'
@@ -82,15 +82,12 @@ export async function removeServerItems(connectionId: string, origins: TransferO
   }
 }
 
-type ServerBase = Omit<Extract<TransferTarget, { kind: 'server' }>, 'items' | 'accepts' | 'world'>;
-type InstanceBase = Omit<Extract<TransferTarget, { kind: 'instance' }>, 'installed'>;
-
 /**
  * Adds what the target already holds, from data the app already reads (the instance's rows,
  * the server's cached inventory), so conflicts are known before anything is sent. The server
  * still checks each write against the hash it expects.
  */
-export async function loadTargetState(target: InstanceBase | ServerBase): Promise<TransferTarget> {
+export async function loadTargetState(target: TransferTarget): Promise<TransferTarget> {
   if (target.kind === 'instance') {
     const rows = await fetchInstalled(target.id).catch(() => []);
     return { ...target, installed: rows.filter((row) => row.remote_id).map((row) => ({ id: row.id, platform: row.platform, remoteId: row.remote_id })) };
@@ -101,9 +98,25 @@ export async function loadTargetState(target: InstanceBase | ServerBase): Promis
     .then((view) => (view.exists ? view.name : null), () => null);
   return {
     ...target,
-    target: { ...target.target, software: target.target.software ?? inventory.software, minecraftVersion: target.target.minecraftVersion ?? inventory.minecraftVersion },
+    // The inventory is the authority on software and version, as in Browse.
+    server: { ...target.server, software: inventory.software, minecraftVersion: inventory.minecraftVersion || target.server.minecraftVersion },
     items: inventory.items,
-    accepts: { mod: inventory.capabilities.modsSupported, plugin: inventory.capabilities.pluginsSupported },
-    world: world ?? null,
+    world,
   };
+}
+
+/** Project and versions for each tracked item, through the Browse caches; failures stay unknown. */
+export async function loadItemInfo(items: readonly TransferItem[]): Promise<Map<string, ItemInfo>> {
+  const info = new Map<string, ItemInfo>();
+  await Promise.all(items.map(async (item) => {
+    const project = item.project;
+    if (!project) return;
+    const source = project.source as SourceId;
+    const [details, versions] = await Promise.all([
+      loadProject(source, project.id).catch(() => undefined),
+      loadVersions(source, project.id).catch(() => undefined),
+    ]);
+    info.set(item.key, { project: details, versions });
+  }));
+  return info;
 }
