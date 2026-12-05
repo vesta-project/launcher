@@ -101,10 +101,11 @@ overview-copy-screenshot = Copy { $title }
 overview-screenshot-copied = Screenshot copied
 overview-screenshot-copy-failed = Could not copy screenshot
 
-resources-all-types = All types
+resources-filter-all = All
 resources-mods = Mods
 resources-resource-packs = Resource packs
 resources-shaders = Shaders
+resources-datapacks = Datapacks
 resources-mod = Mod
 resources-pack = Pack
 resources-shader = Shader

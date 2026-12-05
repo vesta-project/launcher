@@ -10,7 +10,7 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
-  Select,
+  SegmentedControl,
   Switch,
   TextField,
 } from "@vesta/ui";
@@ -53,12 +53,13 @@ function searchText(item: InstalledResource) {
   if (text === undefined) searchTexts.set(item, text = `${item.name} ${item.author || item.filename} ${item.filename}`.toLowerCase());
   return text;
 }
-const filters = () => [
-  { value: "all", label: t("resources.all-types") },
-  { value: "mod", label: t("resources.mods") },
-  { value: "resourcepack", label: t("resources.resource-packs") },
-  { value: "shader", label: t("resources.shaders") },
-];
+const filterLabels = {
+  mod: "resources.mods",
+  resourcepack: "resources.resource-packs",
+  shader: "resources.shaders",
+  datapack: "resources.datapacks",
+} as const satisfies Record<ResourceKind, string>;
+const filterOrder = Object.keys(filterLabels) as ResourceKind[];
 const kindLabel: Record<
   string,
   "resources.mod" | "resources.pack" | "resources.shader" | "resources.datapack"
@@ -130,6 +131,16 @@ function ResourceList(props: {
   });
 
   const all = () => resourcesFor(props.scope);
+  // Same filter as the server resources tab: only types that are actually here, hidden for one type.
+  const kinds = createMemo(() => {
+    const present = new Set(all().map((item) => item.kind));
+    return filterOrder.filter((kind) => present.has(kind));
+  }, { name: "resources:kinds" });
+  const activeFilter = (): Filter => (filter() === "all" || kinds().includes(filter() as ResourceKind) ? filter() : "all");
+  const filterOptions = createMemo(() => [
+    { value: "all", label: t("resources.filter-all") },
+    ...kinds().map((kind) => ({ value: kind, label: t(filterLabels[kind]) })),
+  ], { name: "resources:filters" });
   const pack = () =>
     props.world
       ? undefined
@@ -140,7 +151,7 @@ function ResourceList(props: {
   const visible = createMemo(
     () => {
       const needle = query().trim().toLowerCase();
-      const kind = filter();
+      const kind = activeFilter();
       return sorted().filter((item) => (kind === "all" || item.kind === kind) && (!needle || searchText(item).includes(needle)));
     },
     { name: "resources:visible" },
@@ -184,7 +195,7 @@ function ResourceList(props: {
   const clear = () => setSelected([]);
   const toggle = (id: string, on: boolean) =>
     setSelected((list) => selectVisible(list, [id], on));
-  const showKind = () => !props.world && filter() === "all";
+  const showKind = () => !props.world && activeFilter() === "all";
 
   type ResourceRow = { id: string; kind: "resource"; item: InstalledResource };
   type ListRow = ResourceRow | { id: string; kind: "pack" | "own" };
@@ -410,19 +421,19 @@ function ResourceList(props: {
           when={count()}
           fallback={
             <div data-vesta="resources-tools" class="resources-bar">
-              <Show when={!props.world}>
-                <Select
+              <Show when={!props.world && kinds().length > 1}>
+                <SegmentedControl
                   size="sm"
                   aria-label={t("resources.resource-type")}
-                  value={filter()}
+                  value={activeFilter()}
                   onChange={(value) => setFilter(value as Filter)}
-                  options={filters()}
-                  class="resources-type"
+                  options={filterOptions()}
                 />
               </Show>
               <TextField
                 size="sm"
                 class="resources-search"
+                icon={<Icon name="icons/content/search" size={14} />}
                 aria-label={t("resources.search")}
                 placeholder={t(
                   props.world
