@@ -170,11 +170,33 @@ export function isExecutableContent(path: string): boolean {
 }
 
 /** Folders first, then ASCII case-insensitive name, then exact name (the agent's order). */
-export function sortEntries(entries: readonly FileEntry[]): FileEntry[] {
-  return entries.toSorted((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+export type FileSortKey = 'name' | 'size' | 'modified';
+export interface FileSort { key: FileSortKey; descending: boolean }
+export const defaultFileSort: FileSort = { key: 'name', descending: false };
+/** Clicking the active column flips it; a new column starts where it is most useful (big or recent first). */
+export function nextFileSort(current: FileSort, key: FileSortKey): FileSort {
+  return current.key === key ? { key, descending: !current.descending } : { key, descending: key !== 'name' };
+}
+export function parseFileSort(value: string | null | undefined): FileSort {
+  const [key, direction] = (value ?? '').split(':');
+  return key === 'name' || key === 'size' || key === 'modified' ? { key, descending: direction === 'desc' } : defaultFileSort;
+}
+export const formatFileSort = (sort: FileSort) => `${sort.key}:${sort.descending ? 'desc' : 'asc'}`;
+
+/** Folders always come first; ties fall back to the name so the order is stable. */
+export function sortEntries(entries: readonly FileEntry[], sort: FileSort = defaultFileSort): FileEntry[] {
+  const byName = (a: FileEntry, b: FileEntry) => {
     const lower = a.name.toLowerCase().localeCompare(b.name.toLowerCase(), 'en');
     return lower || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  };
+  const direction = sort.descending ? -1 : 1;
+  return entries.toSorted((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+    let primary = 0;
+    if (sort.key === 'size') primary = Number(a.size) - Number(b.size);
+    else if (sort.key === 'modified') primary = (a.modifiedAtMs ?? -Infinity) - (b.modifiedAtMs ?? -Infinity);
+    if (Number.isNaN(primary)) primary = 0;
+    return primary ? primary * direction : byName(a, b) * (sort.key === 'name' ? direction : 1);
   });
 }
 
