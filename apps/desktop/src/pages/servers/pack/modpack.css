@@ -1938,6 +1938,12 @@
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
   }
+
+  /* The shared release list reflows on the pack-view container, as it does on instances. */
+  :where([data-vesta="modpack-releases-list"]) {
+    container: pack-view / inline-size;
+  }
+
   /* Change version: a back step and title over the shared release list. */
   :where([data-vesta="modpack-releases-head"]) {
     display: flex;

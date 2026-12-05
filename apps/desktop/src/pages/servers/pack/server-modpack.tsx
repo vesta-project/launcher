@@ -181,9 +181,20 @@ const releaseChannel = (value: string): PackRelease['channel'] => (value === 'be
 function ServerPackReleases(props: { onClose: () => void }) {
   const area = useModpackArea();
   const provider = () => linkProvider(area.link().source);
+  const [loadState, setLoadState] = createSignal<'loading' | 'failed' | 'ready'>('loading', { name: 'modpack-server:release-load' });
+  let loadRun = 0;
+  const load = () => {
+    const value = untrack(provider);
+    if (!value) return;
+    const run = ++loadRun;
+    setLoadState('loading');
+    loadVersions(value.provider, value.projectId).then(
+      () => { if (run === loadRun) setLoadState('ready'); },
+      () => { if (run === loadRun) setLoadState('failed'); },
+    );
+  };
   createEffect(() => { const value = provider(); return value ? `${value.provider}:${value.projectId}` : null; }, (key) => {
-    const value = key ? untrack(provider) : null;
-    if (value) void loadVersions(value.provider, value.projectId).catch(() => {});
+    if (key) load();
   }, { name: 'modpack-server:release-versions' });
   const minecraft = () => area.workspace()?.serverMinecraftVersion ?? '';
   const name = () => area.linkProject()?.name ?? provider()?.projectId ?? '';
@@ -219,8 +230,21 @@ function ServerPackReleases(props: { onClose: () => void }) {
         <h3>{t('server-pack.change-version')}</h3>
       </header>
       <Show when={blocked()}>{(reason) => <p data-vesta="server-callout" data-tone="neutral">{t(reason())}</p>}</Show>
-      <Show when={pack()}>
-        {(value) => <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} />}
+      <Show when={loadState() === 'failed'}>
+        <div data-vesta="server-callout" data-tone="danger">
+          <span>{t('server-pack.releases-failed')}</span>
+          <Button size="sm" variant="ghost" onClick={load}>{t('common.retry')}</Button>
+        </div>
+      </Show>
+      <Show when={loadState() === 'loading' && !pack()?.releases.length}>
+        <p data-vesta="server-callout" data-tone="neutral">{t('server-pack.releases-loading')}</p>
+      </Show>
+      <Show when={loadState() === 'ready' || (loadState() === 'loading' && pack()?.releases.length) ? pack() : undefined}>
+        {(value) => (
+          <div data-vesta="modpack-releases-list">
+            <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} />
+          </div>
+        )}
       </Show>
     </div>
   );
