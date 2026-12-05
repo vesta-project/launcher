@@ -576,6 +576,21 @@ pub async fn enrich_manifest_platform_hashes(
     .await;
 }
 
+/// [`enrich_manifest_platform_hashes`] with `(done, total)` progress over the manifest's mods.
+pub async fn enrich_manifest_platform_hashes_with_progress(
+    app_handle: &tauri::AppHandle,
+    manifest: &mut piston_lib::game::modpack::manifest::ModpackManifest,
+    on_progress: &(dyn Fn(usize, usize) + Sync),
+) {
+    let resolver = PistonModpackResolver::new(app_handle.clone());
+    piston_lib::game::installer::core::modpack_installer::enrich_platform_mod_hashes_with_progress(
+        manifest,
+        Some(&resolver),
+        on_progress,
+    )
+    .await;
+}
+
 fn manifest_resource_candidates(
     instance_id: i32,
     game_dir: &std::path::Path,
