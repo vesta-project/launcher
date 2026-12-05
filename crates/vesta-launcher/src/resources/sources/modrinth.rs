@@ -295,8 +295,17 @@ fn map_environment(values: &[String]) -> Option<ResourceEnvironment> {
             _ => {}
         }
     }
-    use crate::models::resource::SideRequirement::{Optional, Required, Unsupported};
-    let mut requirements = None;
+    use crate::models::resource::SideRequirement::{self, Optional, Required, Unsupported};
+    // A project with several builds (mod, datapack, plugin) lists one value per build. Each
+    // side takes the most it is used anywhere, so a server-only datapack never hides the
+    // mod build that also runs on clients.
+    let rank = |side: SideRequirement| match side {
+        Unsupported => 0,
+        Optional => 1,
+        Required => 2,
+    };
+    let widest = |a: SideRequirement, b: SideRequirement| if rank(b) > rank(a) { b } else { a };
+    let mut requirements: Option<(SideRequirement, SideRequirement)> = None;
     for value in values {
         let sides = match value.as_str() {
             "client_and_server" => (Required, Required),
@@ -310,8 +319,10 @@ fn map_environment(values: &[String]) -> Option<ResourceEnvironment> {
             | "client_or_server_prefers_server" => (Optional, Optional),
             _ => continue,
         };
-        requirements = Some(sides);
-        break;
+        requirements = Some(match requirements {
+            Some((client, server)) => (widest(client, sides.0), widest(server, sides.1)),
+            None => sides,
+        });
     }
     (client || server).then_some(ResourceEnvironment {
         client,
@@ -1409,6 +1420,21 @@ mod tests {
         assert!(optional.client);
         assert!(optional.server);
         assert!(map_environment(&["unknown".to_string()]).is_none());
+    }
+
+    #[test]
+    fn several_builds_combine_their_sides() {
+        use crate::models::resource::SideRequirement::{Optional, Required};
+        // VeinMiner: a server-only datapack, a mod clients may add, and a plugin.
+        let sides = map_environment(&[
+            "server_only".into(),
+            "server_only_client_optional".into(),
+            "unknown".into(),
+        ])
+        .unwrap();
+        assert_eq!(sides.client_requirement, Some(Optional));
+        assert_eq!(sides.server_requirement, Some(Required));
+        assert!(sides.client && sides.server);
     }
 
     #[test]
