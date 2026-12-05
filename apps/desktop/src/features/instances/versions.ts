@@ -356,10 +356,7 @@ export interface UpdatePreview {
   /** Provider changelog text, when the platform supplies one. */
   changelog?: string;
   review?: PackSyncPreview;
-  /**
-   * Resource-level diff. The native update engine does not expose a dry run, so
-   * these stay undefined outside the browser fixtures and the dialog says so.
-   */
+  /** File-level changes; only server-pack reviews know them, shown as a one-line summary. */
   added?: string[];
   removed?: string[];
   updated?: string[];
@@ -393,10 +390,8 @@ export async function previewPackUpdate(pack: LinkedPack, release: PackRelease):
   }
   const changelog = await releaseChangelog(pack.source, pack.projectId, release.id).catch(() => undefined);
   if (nativeInstances) return { changelog };
-  const downgrade = pack.releases.findIndex((item) => item.id === release.id) > pack.releases.findIndex((item) => item.id === pack.installed);
-  return downgrade
-    ? { changelog, added: ["Create Deco (0.4)"], removed: ["Mod Menu", "Iris Shaders"], updated: ["Sodium 0.6.1 to 0.5.8"] }
-    : { changelog, added: ["Mod Menu"], removed: [], updated: ["Sodium 0.5.8 to 0.6.1", "Lithium 0.14 to 0.15", "Iris 1.7 to 1.8", "Create 6.0.1 to 6.0.3"] };
+  // Provider packs have no dry run natively either; the fixture mirrors that.
+  return { changelog };
 }
 
 /* ---- Linking an unlinked instance ---- */
