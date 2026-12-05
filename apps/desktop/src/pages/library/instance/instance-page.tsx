@@ -1,6 +1,6 @@
 import { useNativePack, versionStore } from '../../../features/instances/versions';
 import { serverLinkOf } from '../../../features/browse/server-links';
-import { Badge, Button, Tab, TabList, TabPanel, Tabs } from "@vesta/ui";
+import { Button, Tab, TabList, TabPanel, Tabs } from "@vesta/ui";
 import {
   For,
   Show,
@@ -133,9 +133,7 @@ function InstanceContent(props: { id: string }) {
       : route().detail === "settings"
         ? previousTab()
         : "overview";
-  const updates = () =>
-    resourcesFor(props.id).filter((item) => item.update).length;
-  /** Counts shown beside a section; updates take over the resources count. */
+  /** Counts shown beside a section. Pending updates live in the resources tab, not here. */
   const count = (tab: string) => {
     if (tab === "resources") return resourcesFor(props.id).length;
     if (tab === "worlds") return worldsFor(props.id).length;
@@ -179,9 +177,6 @@ function InstanceContent(props: { id: string }) {
                       value: tab.id,
                       label: t(tab.label),
                       icon: tab.icon,
-                      note: tab.id === "resources" && updates()
-                        ? t("instance.updates-count", { count: updates() })
-                        : undefined,
                     }))}
                   />
                 }
@@ -193,11 +188,7 @@ function InstanceContent(props: { id: string }) {
                       value={tab.id}
                       icon={<Icon name={tab.icon} />}
                       badge={
-                        tab.id === "resources" && updates() ? (
-                          <Badge size="sm" tone="accent">
-                            {t("instance.updates-count", { count: updates() })}
-                          </Badge>
-                        ) : count(tab.id) !== undefined ? (
+                        count(tab.id) !== undefined ? (
                           <span data-vesta="instance-tab-count">
                             {formatNumber(count(tab.id)!)}
                           </span>
