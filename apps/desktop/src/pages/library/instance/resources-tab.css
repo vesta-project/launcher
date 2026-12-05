@@ -331,6 +331,24 @@
     min-block-size: 52px;
   }
 
+  /* The pack's own update sits on its row, after the count, in the row's accent. */
+  :where([data-vesta="resource-pack-head"]) {
+    display: flex;
+    inline-size: 100%;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    padding-inline-end: var(--instance-gutter);
+  }
+
+  :where([data-vesta="resource-pack-head"]) > :where([data-vesta="resource-group"]) {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .resource-pack-update {
+    flex: none;
+  }
+
   .resource-pack-row :where([data-vesta="resource-group"] > img) {
     inline-size: 32px;
     block-size: 32px;

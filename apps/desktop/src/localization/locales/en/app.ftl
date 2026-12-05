@@ -102,6 +102,8 @@ overview-screenshot-copied = Screenshot copied
 overview-screenshot-copy-failed = Could not copy screenshot
 
 resources-filter-all = All
+resources-check-updates = Check for updates
+resources-checking-updates = Checking for updates…
 resources-mods = Mods
 resources-resource-packs = Resource packs
 resources-shaders = Shaders

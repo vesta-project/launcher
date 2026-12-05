@@ -1087,6 +1087,8 @@ export const messageIds = [
   "overview.screenshot-copied",
   "overview.screenshot-copy-failed",
   "resources.filter-all",
+  "resources.check-updates",
+  "resources.checking-updates",
   "resources.mods",
   "resources.resource-packs",
   "resources.shaders",

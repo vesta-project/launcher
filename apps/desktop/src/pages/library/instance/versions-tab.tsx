@@ -21,7 +21,6 @@ import {
   applyEngineVersion,
   unlinkPack,
   linkPack,
-  previewPackUpdate,
   releaseChangelog,
   searchPacks,
   packReleases,
@@ -31,7 +30,6 @@ import {
   type PackCandidate,
   type PackRelease,
   type PackSource,
-  type UpdatePreview,
 } from "../../../features/instances/versions";
 import type { InstanceEntry } from "../../../features/instances/catalog";
 import { loadMetadata } from "../../../features/instances/metadata";
@@ -41,6 +39,7 @@ import { Icon } from "../../../components/icon";
 import { t } from "../../../localization";
 import "./versions-tab.css";
 import { PackIdentity, packVersionLabel } from "./pack-identity";
+import { PackUpdateDialog, changeKind, loaderName } from "./pack-update-dialog";
 import { ServerUnlinkDialog, serverUpdateTarget, useModrinthServer } from "./server-link";
 
 export function VersionsTab(props: { entry: InstanceEntry }) {
@@ -64,7 +63,6 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
     release?: PackRelease;
   }>();
   const [previewing, setPreviewing] = createSignal<PackRelease>();
-  const [preview, setPreview] = createSignal<UpdatePreview>();
   const [linking, setLinking] = createSignal(false);
   const [unlinking, setUnlinking] = createSignal<"keep" | "delete">();
   const pack = () => store.state().pack;
@@ -73,21 +71,6 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
   const [unlinkingServer, setUnlinkingServer] = createSignal(false, { name: "versions:server-unlinking" });
   const updateTarget = (linked: LinkedPack) =>
     listing.identity() ? serverUpdateTarget(linked, listing.status()) : packUpdateTarget(linked);
-  createEffect(
-    () => previewing(),
-    (release) => {
-      setPreview(undefined);
-      const current = untrack(pack);
-      if (!release || !current) return;
-      let stale = false;
-      void previewPackUpdate(current, release).then((data) => {
-        if (!stale) setPreview(data);
-      });
-      return () => {
-        stale = true;
-      };
-    },
-  );
   const busy = () =>
     instancePending(id()) || ["running", "warming", "installing"].includes(props.entry.state.kind);
   const engine = (): EngineVersion => ({
@@ -443,93 +426,7 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
       </Dialog>
       <Show when={previewing()}>
         {(release) => (
-          <Dialog
-            closeLabel={t('nav.close')}
-            title={t(`linking.preview-title-${changeKind(pack(), release())}`, { version: release().label })}
-            open
-            onOpenChange={(open) => {
-              if (!open) setPreviewing(undefined);
-            }}
-            footer={
-              <>
-                <Button variant="ghost" onClick={() => setPreviewing(undefined)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  tone={changeKind(pack(), release()) === "downgrade" ? "danger" : "accent"}
-                  disabled={busy()}
-                  onClick={() => {
-                    void applyEngineVersion(id(), release(), release().id);
-                    setPreviewing(undefined);
-                  }}
-                >
-                  {t(`linking.preview-apply-${changeKind(pack(), release())}`)}
-                </Button>
-              </>
-            }
-          >
-            {/* Only what actually changes: an unchanged game or loader is noise. */}
-            <dl data-vesta="version-comparison">
-              <dt>{t("versions.pack-version")}</dt>
-              <dd>
-                {pack()?.installedLabel ?? pack()?.installed} → {release().label}
-              </dd>
-              <Show when={release().minecraft && release().minecraft !== store.state().engine.minecraft}>
-                <dt>{t("versions.minecraft-version")}</dt>
-                <dd>{store.state().engine.minecraft} → {release().minecraft}</dd>
-              </Show>
-              <Show when={release().loader && release().loader !== store.state().engine.loader}>
-                <dt>{t("versions.modloader")}</dt>
-                <dd>{loaderName(store.state().engine.loader)} → {loaderName(release().loader)}</dd>
-              </Show>
-            </dl>
-            <Show
-              when={preview()}
-              fallback={<p data-vesta="version-muted">{t("linking.preview-loading")}</p>}
-            >
-              {(data) => (
-                <>
-                  <Show when={changeSummary(data())}>
-                    {(summary) => (
-                      <Show when={changedFiles(data()).length} fallback={<p data-vesta="change-summary">{summary()}</p>}>
-                        {/* Server packs know their exact files; keep them one click away. */}
-                        <details data-vesta="change-summary">
-                          <summary>{summary()}</summary>
-                          <ul>
-                            <For each={changedFiles(data()).slice(0, FILE_LIMIT)}>{(path) => <li>{path}</li>}</For>
-                            <Show when={changedFiles(data()).length > FILE_LIMIT}>
-                              <li>{t("linking.preview-more-files", { count: changedFiles(data()).length - FILE_LIMIT })}</li>
-                            </Show>
-                          </ul>
-                        </details>
-                      </Show>
-                    )}
-                  </Show>
-                  <Show
-                    when={data().changelog}
-                    fallback={<Show when={!changeSummary(data())}><p data-vesta="version-muted">{t("linking.preview-no-details")}</p></Show>}
-                  >
-                    {(text) => (
-                      <div data-vesta="pack-notes">
-                        <h4>{t("linking.preview-whats-new")}</h4>
-                        <pre data-vesta="release-notes">{text()}</pre>
-                      </div>
-                    )}
-                  </Show>
-                </>
-              )}
-            </Show>
-            <Show when={changeKind(pack(), release()) === "downgrade"}>
-              <p data-vesta="version-warning">{t("linking.preview-downgrade-warning")}</p>
-            </Show>
-            <div data-vesta="keep-note">
-              <Icon name="icons/controls/success" size={16} />
-              <span>
-                <strong>{t("linking.preview-keep-title")}</strong>
-                <small>{t("linking.preview-keep-description")}</small>
-              </span>
-            </div>
-          </Dialog>
+          <PackUpdateDialog instanceId={id()} release={release()} busy={busy()} onClose={() => setPreviewing(undefined)} />
         )}
       </Show>
       <ServerUnlinkDialog
@@ -585,13 +482,6 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
 }
 
 /** Releases are ordered newest first, so a larger index than the installed one is older. */
-function changeKind(pack: LinkedPack | undefined, release: PackRelease): "update" | "downgrade" | "switch" {
-  if (!pack) return "switch";
-  const installed = pack.releases.findIndex((item) => item.id === pack.installed);
-  const target = pack.releases.findIndex((item) => item.id === release.id);
-  if (installed < 0 || target < 0) return "switch";
-  return target < installed ? "update" : "downgrade";
-}
 const channelTone = { release: "success", beta: "warning", alpha: "danger" } as const;
 
 /** Direction of a change relative to the installed release. */
@@ -607,22 +497,6 @@ function ChannelBadge(props: { channel: PackRelease["channel"] }) {
     </Badge>
   );
 }
-/** "3 added · 4 updated" for reviews that know their file changes; empty otherwise. */
-function changeSummary(data: UpdatePreview): string {
-  const parts = [
-    data.added?.length ? t("linking.preview-count-added", { count: data.added.length }) : "",
-    data.removed?.length ? t("linking.preview-count-removed", { count: data.removed.length }) : "",
-    data.updated?.length ? t("linking.preview-count-updated", { count: data.updated.length }) : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
-}
-
-const FILE_LIMIT = 50;
-const changedFiles = (data: UpdatePreview) => [...(data.added ?? []), ...(data.updated ?? []), ...(data.removed ?? [])];
-
-const loaderName = (id: string) =>
-  id === "neoforge" ? "NeoForge" : id ? id.charAt(0).toUpperCase() + id.slice(1) : "";
-
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 function formatDate(value: string | undefined) {
   if (!value) return "";
