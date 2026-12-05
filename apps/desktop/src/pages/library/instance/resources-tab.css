@@ -48,11 +48,6 @@
     );
   }
 
-  .resources-type {
-    flex: none;
-    inline-size: 140px;
-  }
-
   .resources-search {
     flex: 1;
     min-inline-size: 120px;
@@ -391,10 +386,6 @@
 
     .resource-table .col-version {
       display: none;
-    }
-
-    .resources-type {
-      inline-size: 112px;
     }
   }
 
