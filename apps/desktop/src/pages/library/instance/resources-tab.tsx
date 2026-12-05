@@ -418,6 +418,9 @@ function ResourceList(props: {
               onSelect={() => void revealNativeResource(props.scope, item().id)}>
               {t("resources.show-in-folder")}
             </MenuItem>
+            <MenuItem icon={<Icon name="icons/actions/copy" />} onSelect={() => setTransferring([item()])}>
+              {t("resources.copy-to")}
+            </MenuItem>
             <MenuSeparator />
             <MenuItem
               disabled={busy() || !canRemove([item().id])}
@@ -522,16 +525,14 @@ function ResourceList(props: {
               >
                 {t(anyEnabled() ? "common.disable" : "common.enable")}
               </Button>
-              <Show when={!props.world}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  icon={<Icon name="icons/actions/copy" />}
-                  onClick={() => setTransferring(all().filter((item) => selectedSet().has(item.id)))}
-                >
-                  {t("resources.copy-to")}
-                </Button>
-              </Show>
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<Icon name="icons/actions/copy" />}
+                onClick={() => setTransferring(all().filter((item) => selectedSet().has(item.id)))}
+              >
+                {t("resources.copy-to")}
+              </Button>
               <Button
                 size="sm"
                 disabled={busy() || !canRemove([...selectedSet()])}

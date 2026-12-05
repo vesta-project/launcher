@@ -1,5 +1,7 @@
 import { ResourceImage } from '../../../components/resource-image';
-import { Button, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Switch, TextField, toast } from '@vesta/ui';
+import { Button, Checkbox, IconButton, Menu, MenuItem, MenuSeparator, SegmentedControl, Switch, TextField, toast } from '@vesta/ui';
+import { SelectionBar } from '../../../components/selection-bar';
+import { selectVisible } from '../../../features/instances/interaction-utils';
 import { Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { navigate } from '../../../app/router';
 import { EmptyState } from '../../../components/empty-state';
@@ -71,7 +73,8 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const query = search.applied;
   const setQuery = search.set;
   const [menuKey, setMenuKey] = createSignal<string | null>(null, { name: 'server-content:menu' });
-  const [copying, setCopying] = createSignal<TransferItem | undefined>(undefined, { name: 'server-content:copying' });
+  const [copying, setCopying] = createSignal<TransferItem[] | undefined>(undefined, { name: 'server-content:copying' });
+  const [selected, setSelected] = createSignal<string[]>([], { name: 'server-content:selection' });
   const [expanded, setExpanded] = createSignal(true, { name: 'server-content:expanded' });
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set(), { name: 'server-content:busy' });
   const [viewport, setViewport] = createSignal<HTMLDivElement | undefined>(undefined, { name: 'server-content:viewport' });
@@ -163,6 +166,24 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       ...(own.length ? [{id:'group:own',kind:'group' as const,group:'own' as const,count:own.length},...own] : [])];
   }, {name:'server-content:grouped'});
   const visibleCount = () => listed().filter((row) => row.kind === 'entry').length;
+  /* ---- Selection: rows with settled bytes can be copied together. ---- */
+  const selectable = (entry: ServerContentEntry) => !!entry.sha256 && !entry.pending;
+  const visibleEntries = createMemo(() => rows().flatMap((row) => (row.kind === 'entry' ? [row.row] : [])), { name: 'server-content:visible-entries' });
+  const selectableKeys = createMemo(() => visibleEntries().filter((row) => selectable(row.entry)).map((row) => row.key), { name: 'server-content:selectable' });
+  const selectedRows = createMemo(() => {
+    const keys = new Set(selected());
+    return models().filter((row) => keys.has(row.key) && selectable(row.entry));
+  }, { name: 'server-content:selected-rows' });
+  const selectedSet = createMemo(() => new Set(selectedRows().map((row) => row.key)), { name: 'server-content:selected-set' });
+  const allSelected = () => selectableKeys().length > 0 && selectableKeys().every((key) => selectedSet().has(key));
+  const someSelected = () => !allSelected() && selectableKeys().some((key) => selectedSet().has(key));
+  const clearSelection = () => setSelected([]);
+  const transferItem = (row: ContentRowModel): TransferItem => {
+    const managed = isModpackOwned(row.entry, owned());
+    // Modpack files can be copied, never moved.
+    const gate = gates();
+    return { ...serverItem(id(), row.entry, row.name), movable: !!gate && rowActions(row.entry, gate, false, managed).remove };
+  };
   const summary = createMemo(() => ({...pendingSummary(inventory()?.items ?? [], props.snapshot), count: inventory()?.deferredWrites ?? 0, running: pendingSummary([], props.snapshot).running && !!inventory()?.needsRestart}), { name: 'server-content:pending' });
   const canRestart = () => lifecycleControls(props.snapshot).restart;
 
@@ -312,6 +333,11 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
           if ((event.target as Element).closest('a,button,input,[role="switch"],[role="menuitem"]')) return;
           const path = link(); if (path) navigate(path);
         }}>
+        <div data-vesta="table-cell" role="cell" class="col-check">
+          <Checkbox size="sm" aria-label={t('resources.select-resource', { name: row().name })}
+            disabled={!selectable(entry())} checked={selectedSet().has(row().key)}
+            onChange={(on) => setSelected((list) => selectVisible(list, [row().key], on))} />
+        </div>
         <div data-vesta="table-cell" role="cell" class="col-name">
           <a data-vesta="resource-identity" href={link() ? `#${link()}` : undefined}
             onPointerEnter={() => { const provider = entry().provider ?? entry().displayProvider; if (provider) prefetchProject(provider.provider, provider.projectId); }}
@@ -393,7 +419,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
               </MenuItem>
               <Show when={entry().sha256 && !entry().pending}>
                 <MenuItem icon={<Icon name="icons/actions/copy" />}
-                  onSelect={() => setCopying({ ...serverItem(id(), entry(), row().name), movable: !managed() && actions().remove })}>
+                  onSelect={() => setCopying([transferItem(row())])}>
                   {t('resources.copy-to')}
                 </MenuItem>
               </Show>
@@ -416,7 +442,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
 
   const groupRow = (row: () => Extract<ListRow, { kind: 'group' }>) => (
     <div data-vesta="table-row" role="presentation" class={{'resource-group-row':true,'resource-pack-row':row().group === 'pack'}}>
-      <div data-vesta="table-cell" role="cell" aria-colspan={4}>
+      <div data-vesta="table-cell" role="cell" aria-colspan={5}>
         <Show when={row().group === 'pack'} fallback={
           <div data-vesta="resource-group">
             <Icon name={row().group === 'own' ? 'icons/content/layers' : kindIcon[row().group as ServerContentEntry['kind']]} size={14} />
@@ -441,6 +467,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   return (
     <div data-vesta="resources" data-server-content="">
       <div data-vesta="resources-toolbar">
+        <Show when={selectedRows().length} fallback={
         <div data-vesta="resources-tools" class="resources-bar">
           <Show when={kinds().length > 1}>
             <SegmentedControl size="sm" aria-label={t('server-content.filter-label')} options={filterOptions()}
@@ -458,6 +485,13 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             <Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-content.add')}</Button>
           </Show>
         </div>
+        }>
+          <SelectionBar label={t('resources.selected', { count: selectedRows().length })} clearLabel={t('resources.clear-selection')} onClear={clearSelection}>
+            <Button size="sm" variant="outline" icon={<Icon name="icons/actions/copy" />} onClick={() => setCopying(selectedRows().map(transferItem))}>
+              {t('resources.copy-to')}
+            </Button>
+          </SelectionBar>
+        </Show>
       </div>
 
       <Show when={summary().running && summary().count}>
@@ -502,7 +536,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
           {(value) => (
             <Show when={visibleCount()} fallback={<ContentEmpty inventory={value()} query={query()} onClear={() => setQuery('')} />}>
               <div data-vesta="table-scroll" class="resource-table server-content-table">
-                <div data-vesta="table" role="table" aria-label={t('server-content.tab')} aria-colcount={4} aria-rowcount={rows().length + 1}>
+                <div data-vesta="table" role="table" aria-label={t('server-content.tab')} aria-colcount={5} aria-rowcount={rows().length + 1}>
                   <VirtualList
                     items={rows()}
                     key={(row) => row.id}
@@ -517,6 +551,10 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
                     bodyHook="table-body"
                     header={
                       <div data-vesta="table-row" role="row" aria-rowindex={1}>
+                        <div data-vesta="table-head" role="columnheader" class="col-check">
+                          <Checkbox size="sm" aria-label={t('resources.select-all')} checked={allSelected()} indeterminate={someSelected()}
+                            disabled={!selectableKeys().length} onChange={(on) => setSelected((list) => selectVisible(list, selectableKeys(), on))} />
+                        </div>
                         <div data-vesta="table-head" role="columnheader" class="col-name">{t('resources.name-column')}</div>
                         <div data-vesta="table-head" role="columnheader" class="col-version">{t('resources.version-column')}</div>
                         <div data-vesta="table-head" role="columnheader" class="col-enabled">{t('resources.enabled-column')}</div>
@@ -538,10 +576,10 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       </div>
       <Show when={copying()}>
         {(item) => (
-          <TransferDialog from={{ connectionId: id() }} items={[item()]}
+          <TransferDialog from={{ connectionId: id() }} items={item()}
             onRemove={(moved) => removeServerItems(id(), moved.map((entry) => entry.origin))
               .then(() => invalidateServerResources(id(), CONTENT_RESOURCES))}
-            onClose={() => setCopying(undefined)} />
+            onClose={(done) => { setCopying(undefined); if (done) clearSelection(); }} />
         )}
       </Show>
     </div>
