@@ -39,6 +39,8 @@ export interface LinkedPack {
   projectId?: string;
   installed: string;
   installedLabel?: string;
+  /** The Minecraft version the instance actually runs; update offers must match it. */
+  minecraft?: string;
   releases: PackRelease[];
 }
 const previewMinecraftVersions = [
@@ -275,7 +277,7 @@ function nativePack(id: string, versions: NativeVersion[] = [], name?: string, b
   const installed = record.modpackVersionId ?? '';
   if (!releases.some((release) => release.id === installed)) releases.push({ ...engine, id: installed, label: installed, experimental: false, channel: 'release', changes: '' });
   return { instanceId: record.id, name: name || record.name, icon: displayImage(record), projectId: record.modpackId ?? undefined, source: record.modpackPlatform === 'server' ? 'Server' : record.modpackPlatform === 'curseforge' ? 'CurseForge' : 'Modrinth',
-    installed, installedLabel: releases.find((release) => release.id === installed)?.label, releases };
+    installed, installedLabel: releases.find((release) => release.id === installed)?.label, minecraft: engine.minecraft, releases };
 }
 export function useNativePack(id: string) {
   if (!nativeInstances) return;
@@ -336,7 +338,7 @@ export function useNativePack(id: string) {
  * deliberate choice in the versions list, not an update prompt.
  */
 export function packUpdateTarget(pack: LinkedPack): PackRelease | undefined {
-  const current = pack.releases.find((item) => item.id === pack.installed)?.minecraft;
+  const current = pack.minecraft || pack.releases.find((item) => item.id === pack.installed)?.minecraft;
   const fits = (item: PackRelease) => !current || item.id === pack.installed
     || (item.minecraftVersions?.length ? item.minecraftVersions.includes(current) : item.minecraft === current);
   const candidates = pack.releases.filter(fits);
