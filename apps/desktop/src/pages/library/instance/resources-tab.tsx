@@ -15,7 +15,7 @@ import {
   TextField,
 } from "@vesta/ui";
 import { Show, createMemo, createSignal, untrack } from "solid-js";
-import { revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
+import { loadNativeResources, revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
 import {
   nativeInstances,
   instancePending,
@@ -40,7 +40,9 @@ import {
 } from "../../../features/instances/details";
 import type { InstanceEntry } from "../../../features/instances/catalog";
 import { selectVisible } from "../../../features/instances/interaction-utils";
-import { versionStore } from "../../../features/instances/versions";
+import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } from "../../../features/instances/versions";
+import { PackUpdateDialog } from "./pack-update-dialog";
+import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
 import "./resources-tab.css";
 
@@ -131,6 +133,22 @@ function ResourceList(props: {
   });
 
   const all = () => resourcesFor(props.scope);
+  // A provider pack with a newer release shows it on its own row, opening the Versions dialog.
+  const listing = useModrinthServer(untrack(() => props.entry.instance.id));
+  const packTarget = () => {
+    const value = pack();
+    if (!value || value.source === "Server") return undefined;
+    return listing.identity() ? serverUpdateTarget(value, listing.status()) : packUpdateTarget(value);
+  };
+  const [reviewing, setReviewing] = createSignal<PackRelease | undefined>(undefined, { name: "resources:pack-review" });
+  const [checking, setChecking] = createSignal(false, { name: "resources:checking" });
+  const checkUpdates = async () => {
+    if (checking()) return;
+    setChecking(true);
+    // The pack's own releases are checked too, so a new pack version shows on its row.
+    try { await Promise.all([loadNativeResources(props.scope, true), props.world ? undefined : refreshNativePack(props.entry.instance.id)]); }
+    finally { setChecking(false); }
+  };
   // Same filter as the server resources tab: only types that are actually here, hidden for one type.
   const kinds = createMemo(() => {
     const present = new Set(all().map((item) => item.kind));
@@ -224,7 +242,8 @@ function ResourceList(props: {
           if (!row) resourceRows.set(item, row = { id: `resource:${item.id}`, kind: "resource" as const, item });
           return row;
         }));
-      if (bundled.length) {
+      // A linked pack always gets its row (and its update button), even with no bundled files yet.
+      if (bundled.length || (pack() && !props.world && !query() && activeFilter() === "all")) {
         result.push({ id: "group:pack", kind: "pack" });
         if (expanded() || query()) add(bundled);
         if (own.length) result.push({ id: "group:own", kind: "own" });
@@ -443,7 +462,13 @@ function ResourceList(props: {
                 value={search.text()}
                 onChange={setQuery}
               />
-              <Show when={updates().length}>
+              <Show when={updates().length} fallback={
+                <Show when={nativeInstances}>
+                  <Button size="sm" variant="outline" disabled={checking()} onClick={() => void checkUpdates()}>
+                    {t(checking() ? "resources.checking-updates" : "resources.check-updates")}
+                  </Button>
+                </Show>
+              }>
                 <Button
                   size="sm"
                   variant="outline"
@@ -509,7 +534,7 @@ function ResourceList(props: {
 
       <div data-vesta="resources-list" tabindex={0} ref={setViewport}>
         <Show
-          when={visible().length}
+          when={rows().length}
           fallback={
             <EmptyState
               variant="inline"
@@ -644,6 +669,7 @@ function ResourceList(props: {
                               </div>
                             }
                           >
+                            <div data-vesta="resource-pack-head">
                             <button
                               type="button"
                               data-vesta="resource-group"
@@ -676,6 +702,22 @@ function ResourceList(props: {
                                 {groups().bundled.length}
                               </span>
                             </button>
+                            <Show when={packTarget()}>
+                              {(target) => (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  tone="accent"
+                                  class="resource-pack-update"
+                                  icon={<Icon name="icons/actions/download" size={14} />}
+                                  disabled={busy()}
+                                  onClick={() => setReviewing(target())}
+                                >
+                                  {t("versions.update-to", { version: target().label })}
+                                </Button>
+                              )}
+                            </Show>
+                            </div>
                           </Show>
                         </div>
                       </div>
@@ -694,6 +736,11 @@ function ResourceList(props: {
         </Show>
       </div>
 
+      <Show when={reviewing()}>
+        {(release) => (
+          <PackUpdateDialog instanceId={props.entry.instance.id} release={release()} busy={busy()} onClose={() => setReviewing(undefined)} />
+        )}
+      </Show>
       <Dialog
         closeLabel={t('nav.close')}
         title={t(
