@@ -21,6 +21,8 @@ export interface PackRelease extends EngineVersion {
   channel: ReleaseChannel;
   publishedAt?: string;
   changes: string;
+  /** Every Minecraft version the release declares; `minecraft` is the one we would install. */
+  minecraftVersions?: string[];
 }
 export type ReleaseChannel = "release" | "beta" | "alpha";
 export type PackSource = "Modrinth" | "CurseForge" | "Server";
@@ -37,6 +39,8 @@ export interface LinkedPack {
   projectId?: string;
   installed: string;
   installedLabel?: string;
+  /** The Minecraft version the instance actually runs; update offers must match it. */
+  minecraft?: string;
   releases: PackRelease[];
 }
 const previewMinecraftVersions = [
@@ -263,14 +267,17 @@ function nativePack(id: string, versions: NativeVersion[] = [], name?: string, b
     return { instanceId: record.id, name: name || record.name, icon: displayImage(record), projectId: binding && record.modpackPlatform !== 'server' ? record.modpackId : undefined, source: record.modpackPlatform === 'modrinth' ? 'Modrinth' : record.modpackPlatform === 'curseforge' ? 'CurseForge' : 'Server', serverId: binding?.connectionId, installed,
       releases: [{ ...engine, id: installed, label: installed, experimental: false, channel: 'release', changes: '' }] };
   }
-  const releases: PackRelease[] = releaseOrder(versions).map((version) => ({ ...engine, minecraft: version.game_versions[0] ?? engine.minecraft,
+  const releases: PackRelease[] = releaseOrder(versions).map((version) => ({ ...engine,
+    // CurseForge files often list several game versions; prefer the one this instance runs.
+    minecraft: version.game_versions.includes(engine.minecraft) ? engine.minecraft : version.game_versions[0] ?? engine.minecraft,
+    minecraftVersions: version.game_versions,
     loader: version.loaders.find((loader) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader)) ?? engine.loader,
     id: version.id, label: version.version_number, experimental: version.release_type !== 'release',
     channel: channelOf(version.release_type), publishedAt: typeof version.published_at === 'string' ? version.published_at.slice(0, 10) : undefined, changes: '' }));
   const installed = record.modpackVersionId ?? '';
   if (!releases.some((release) => release.id === installed)) releases.push({ ...engine, id: installed, label: installed, experimental: false, channel: 'release', changes: '' });
   return { instanceId: record.id, name: name || record.name, icon: displayImage(record), projectId: record.modpackId ?? undefined, source: record.modpackPlatform === 'server' ? 'Server' : record.modpackPlatform === 'curseforge' ? 'CurseForge' : 'Modrinth',
-    installed, installedLabel: releases.find((release) => release.id === installed)?.label, releases };
+    installed, installedLabel: releases.find((release) => release.id === installed)?.label, minecraft: engine.minecraft, releases };
 }
 export function useNativePack(id: string) {
   if (!nativeInstances) return;
@@ -325,9 +332,17 @@ export function useNativePack(id: string) {
   });
 }
 
-/** Newest stable release (or newest of any channel) when it is ahead of the installed one. */
+/**
+ * Newest stable release (or newest of any channel) when it is ahead of the installed one.
+ * Only releases for the installed Minecraft version count; moving Minecraft versions is a
+ * deliberate choice in the versions list, not an update prompt.
+ */
 export function packUpdateTarget(pack: LinkedPack): PackRelease | undefined {
-  const latest = pack.releases.find((item) => item.channel === "release") ?? pack.releases[0];
+  const current = pack.minecraft || pack.releases.find((item) => item.id === pack.installed)?.minecraft;
+  const fits = (item: PackRelease) => !current || item.id === pack.installed
+    || (item.minecraftVersions?.length ? item.minecraftVersions.includes(current) : item.minecraft === current);
+  const candidates = pack.releases.filter(fits);
+  const latest = candidates.find((item) => item.channel === "release") ?? candidates[0];
   if (!latest || latest.id === pack.installed) return undefined;
   const installed = pack.releases.findIndex((item) => item.id === pack.installed);
   return installed < 0 || pack.releases.indexOf(latest) < installed ? latest : undefined;

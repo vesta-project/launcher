@@ -76,6 +76,19 @@ test('server-sourced links are the same linked pack with the server as source, n
   expect(api.packUpdateTarget({ ...pack, installed: '14' })).toBeUndefined();
 }));
 
+test('pack updates only offer releases for the installed Minecraft version', () => harness(async (api) => {
+  const rel = (id, minecraftVersions) => ({ id, label: id, channel: 'release', minecraft: minecraftVersions[0], minecraftVersions });
+  const pack = { installed: 'a', releases: [rel('c', ['1.21.1']), rel('b', ['1.20.1', '1.20']), rel('a', ['1.20.1'])] };
+  expect(api.packUpdateTarget(pack)).toMatchObject({ id: 'b' });
+  expect(api.packUpdateTarget({ ...pack, installed: 'b' })).toBeUndefined();
+  // The instance's own version wins over what the linked release declares.
+  expect(api.packUpdateTarget({ ...pack, minecraft: '1.21.1' })).toMatchObject({ id: 'c' });
+  // An installed release missing from the list still filters by the instance version.
+  expect(api.packUpdateTarget({ ...pack, installed: 'gone', minecraft: '1.20.1' })).toMatchObject({ id: 'b' });
+  // Releases without a version list match on their single Minecraft version.
+  const bare = { installed: 'a', minecraft: '1.20.1', releases: [{ id: 'x', label: 'x', channel: 'release', minecraft: '1.21.1' }, { id: 'y', label: 'y', channel: 'release', minecraft: '1.20.1' }, rel('a', ['1.20.1'])] };
+  expect(api.packUpdateTarget(bare)).toMatchObject({ id: 'y' });
+}));
 test('server pack status waits for installation and checks once it completes', () => harness(async (api, c) => {
   Object.assign(c.record, { modpackPlatform: 'server', modpackId: 'server-id', installationStatus: 'installing' });
   c.binding = { connectionId: 'conn-1' };
