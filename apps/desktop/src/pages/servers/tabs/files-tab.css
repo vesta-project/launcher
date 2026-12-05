@@ -161,6 +161,29 @@
     font-weight: var(--vesta-weight-semibold);
   }
 
+  :where([data-vesta="server-file-sort"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--vesta-space-1);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  :where([data-vesta="server-file-sort"]):is(:hover, [data-active]) {
+    color: var(--vesta-color-text);
+  }
+
+  :where([data-vesta="server-file-sort"]):focus-visible {
+    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
+    outline-offset: 2px;
+    border-radius: var(--vesta-radius-sm);
+  }
+
   :where([data-vesta="server-file-row"]) {
     min-block-size: 44px;
     border-block-end: var(--vesta-border-width) solid var(--vesta-color-border);

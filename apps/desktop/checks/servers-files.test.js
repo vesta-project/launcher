@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 import {
   childPath, decodeRouteSegments, encodeRouteSegments, fileActions, folderActions, isExecutableContent, isSafeSegment,
-  nameProblem, openMode, protectedHome, saveTextFile, sortEntries, splitPath, uploadProblem, WRITE_LIMIT,
+  nameProblem, openMode, protectedHome, saveTextFile, sortEntries, nextFileSort, parseFileSort, splitPath, uploadProblem, WRITE_LIMIT,
 } from '../src/features/servers/files-model';
 import {
   diffChanges, effectiveValue, parseProperties, propertyDef, valueProblem, weakeningKeys,
@@ -53,6 +53,31 @@ describe('[paths] game-root segments', () => {
       { name: 'b.txt', kind: 'file' }, { name: 'Zeta', kind: 'directory' }, { name: 'A.txt', kind: 'file' }, { name: 'alpha', kind: 'directory' },
     ].map((entry) => ({ ...entry, size: '0', modifiedAtMs: null }));
     expect(sortEntries(entries).map((entry) => entry.name)).toEqual(['alpha', 'Zeta', 'A.txt', 'b.txt']);
+  });
+  test('size and modified sorts keep folders first and fall back to names', () => {
+    const entries = [
+      { name: 'small.txt', kind: 'file', size: '10', modifiedAtMs: 300 },
+      { name: 'big.jar', kind: 'file', size: '9000', modifiedAtMs: 100 },
+      { name: 'same.txt', kind: 'file', size: '10', modifiedAtMs: null },
+      { name: 'mods', kind: 'directory', size: '0', modifiedAtMs: 50 },
+    ];
+    expect(sortEntries(entries, { key: 'size', descending: true }).map((entry) => entry.name)).toEqual(['mods', 'big.jar', 'same.txt', 'small.txt']);
+    expect(sortEntries(entries, { key: 'modified', descending: true }).map((entry) => entry.name)).toEqual(['mods', 'small.txt', 'big.jar', 'same.txt']);
+    expect(sortEntries(entries, { key: 'name', descending: true }).map((entry) => entry.name)).toEqual(['mods', 'small.txt', 'same.txt', 'big.jar']);
+    expect(nextFileSort({ key: 'name', descending: false }, 'size')).toEqual({ key: 'size', descending: true });
+    expect(nextFileSort({ key: 'size', descending: true }, 'size')).toEqual({ key: 'size', descending: false });
+    expect(parseFileSort('modified:desc')).toEqual({ key: 'modified', descending: true });
+    expect(parseFileSort('bogus')).toEqual({ key: 'name', descending: false });
+  });
+  test('undated files stay last and huge sizes compare exactly', () => {
+    const entries = [
+      { name: 'a.txt', kind: 'file', size: '9007199254740993', modifiedAtMs: null },
+      { name: 'b.txt', kind: 'file', size: '9007199254740992', modifiedAtMs: 200 },
+      { name: 'c.txt', kind: 'file', size: '1', modifiedAtMs: 100 },
+    ];
+    expect(sortEntries(entries, { key: 'modified', descending: false }).map((entry) => entry.name)).toEqual(['c.txt', 'b.txt', 'a.txt']);
+    expect(sortEntries(entries, { key: 'modified', descending: true }).map((entry) => entry.name)).toEqual(['b.txt', 'c.txt', 'a.txt']);
+    expect(sortEntries(entries, { key: 'size', descending: true }).map((entry) => entry.name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
   });
 });
 

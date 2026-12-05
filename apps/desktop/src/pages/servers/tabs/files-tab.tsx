@@ -14,7 +14,7 @@ import type { MessageId } from '../../../localization/messages';
 import { errorMessage } from '../../../features/servers/errors';
 import {
   baseName, childPath, decodeRouteSegments, encodeRouteSegments, fileActions, fileIcon, fileKind, folderActions, formatBytes,
-  isArchivedLog, isExecutableContent, nameProblem, openMode, parentPath, planUploads, protectedAccess, selectionRange, sortEntries, uploadConflict, uploadLabel,
+  isArchivedLog, isExecutableContent, nameProblem, openMode, parentPath, planUploads, protectedAccess, selectionRange, sortEntries, nextFileSort, parseFileSort, formatFileSort, type FileSort, type FileSortKey, uploadConflict, uploadLabel,
   type ConflictChoice,
 } from '../../../features/servers/files-model';
 import { IntentMemo, age, newIntentId } from '../../../features/servers/model';
@@ -50,6 +50,15 @@ const writeShowChecks = (on: boolean) => {
   try { globalThis.localStorage?.setItem(CHECKS_KEY, on ? 'shown' : 'hidden'); } catch { /* storage blocked: keep it for this session */ }
 };
 
+/** The list's sort column and direction. Kept per device like the checkbox column. */
+const SORT_KEY = 'vesta.server-files.sort';
+const readSort = () => {
+  try { return parseFileSort(globalThis.localStorage?.getItem(SORT_KEY)); } catch { return parseFileSort(null); }
+};
+const writeSort = (sort: FileSort) => {
+  try { globalThis.localStorage?.setItem(SORT_KEY, formatFileSort(sort)); } catch { /* storage blocked: keep it for this session */ }
+};
+
 type Opened = { path: string; mode: 'editor' | 'log' };
 export type NameRequest = { kind: 'file' | 'folder' | 'rename'; entry?: Pick<FileEntry, 'name'> };
 /** Files waiting in the upload dialog, the folder they go to, and its listing for conflicts. */
@@ -79,7 +88,19 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   const [showChecks, setShowChecksSignal] = createSignal(readShowChecks(), { name: 'server-files:show-checks' });
   const setShowChecks = (on: boolean) => { setShowChecksSignal(on); writeShowChecks(on); };
   const [sftpOpen, setSftpOpen] = createSignal(false, { name: 'server-files:sftp-open' });
-  const sorted = createMemo(() => sortEntries(entries()), { name: 'server-files:sorted' });
+  const [sort, setSort] = createSignal<FileSort>(readSort(), { name: 'server-files:sort' });
+  const sortBy = (key: FileSortKey) => { const next = nextFileSort(sort(), key); setSort(next); writeSort(next); };
+  const sorted = createMemo(() => sortEntries(entries(), sort()), { name: 'server-files:sorted' });
+  const SortHeader = (headerProps: { column: FileSortKey; label: string }) => (
+    <span role="columnheader" aria-sort={sort().key === headerProps.column ? (sort().descending ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" data-vesta="server-file-sort" data-active={sort().key === headerProps.column ? '' : undefined} onClick={() => sortBy(headerProps.column)}>
+        {headerProps.label}
+        <Show when={sort().key === headerProps.column}>
+          <Icon name={sort().descending ? 'icons/navigation/arrow-down' : 'icons/navigation/arrow-up'} size={12} />
+        </Show>
+      </button>
+    </span>
+  );
   const pathOf = (entry: FileEntry) => (directory() ? `${directory()}/${entry.name}` : entry.name);
 
   // ---- Selection: names in this folder, cleared on navigation. Only rows you can move to
@@ -480,9 +501,9 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
                       </Show>
                     </span>
                     </Show>
-                    <span role="columnheader">{t('server-files.name')}</span>
-                    <span role="columnheader">{t('server-files.size')}</span>
-                    <span role="columnheader">{t('server-files.modified')}</span>
+                    <SortHeader column="name" label={t('server-files.name')} />
+                    <SortHeader column="size" label={t('server-files.size')} />
+                    <SortHeader column="modified" label={t('server-files.modified')} />
                     <span role="columnheader" aria-label={t('server-files.actions')} />
                   </div>
                   <For each={sorted()}>
