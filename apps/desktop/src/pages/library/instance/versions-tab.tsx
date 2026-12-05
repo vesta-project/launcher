@@ -481,7 +481,6 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
   );
 }
 
-/** Releases are ordered newest first, so a larger index than the installed one is older. */
 const channelTone = { release: "success", beta: "warning", alpha: "danger" } as const;
 
 /** Direction of a change relative to the installed release. */

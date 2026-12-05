@@ -279,11 +279,16 @@ function nativePack(id: string, versions: NativeVersion[] = [], name?: string, b
   return { instanceId: record.id, name: name || record.name, icon: displayImage(record), projectId: record.modpackId ?? undefined, source: record.modpackPlatform === 'server' ? 'Server' : record.modpackPlatform === 'curseforge' ? 'CurseForge' : 'Modrinth',
     installed, installedLabel: releases.find((release) => release.id === installed)?.label, minecraft: engine.minecraft, releases };
 }
+/** Live pack refreshers by instance, so "Check for updates" can re-read the pack without the cache. */
+const packRefreshers = new Map<string, (force: boolean) => Promise<void>>();
+export function refreshNativePack(id: string): Promise<void> {
+  return packRefreshers.get(id)?.(true) ?? Promise.resolve();
+}
 export function useNativePack(id: string) {
   if (!nativeInstances) return;
   onSettled(() => {
     let disposed = false, revision = 0;
-    const refresh = async () => {
+    const refresh = async (force = false) => {
       const record = nativeRecord(id);
       const projectId = record?.modpackId?.trim();
       const platform = record?.modpackPlatform;
@@ -311,7 +316,7 @@ export function useNativePack(id: string) {
       const current = ++revision;
       try {
         const [versions, project] = await Promise.allSettled([
-          invoke<NativeVersion[]>('get_resource_versions', { platform, projectId, ignoreCache: false }),
+          invoke<NativeVersion[]>('get_resource_versions', { platform, projectId, ignoreCache: force }),
           invoke<{name:string}>('get_resource_project', { platform, id: projectId }),
         ]);
         if (disposed || current !== revision || nativeRecord(id)?.modpackId !== record.modpackId
@@ -328,7 +333,12 @@ export function useNativePack(id: string) {
     let stop: (() => void) | undefined;
     void listen<{id:number}>('core://instance-updated', ({payload}) => { if (String(payload.id) === id) void refresh(); }).then((unlisten) => { if (disposed) unlisten(); else stop = unlisten; }).catch(reportInstanceError);
     void refresh();
-    return () => { disposed = true; stop?.(); };
+    packRefreshers.set(id, refresh);
+    return () => {
+      disposed = true;
+      stop?.();
+      if (packRefreshers.get(id) === refresh) packRefreshers.delete(id);
+    };
   });
 }
 

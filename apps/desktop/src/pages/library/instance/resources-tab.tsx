@@ -40,7 +40,7 @@ import {
 } from "../../../features/instances/details";
 import type { InstanceEntry } from "../../../features/instances/catalog";
 import { selectVisible } from "../../../features/instances/interaction-utils";
-import { packUpdateTarget, versionStore, type PackRelease } from "../../../features/instances/versions";
+import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } from "../../../features/instances/versions";
 import { PackUpdateDialog } from "./pack-update-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
@@ -145,7 +145,8 @@ function ResourceList(props: {
   const checkUpdates = async () => {
     if (checking()) return;
     setChecking(true);
-    try { await loadNativeResources(props.scope, true); }
+    // The pack's own releases are checked too, so a new pack version shows on its row.
+    try { await Promise.all([loadNativeResources(props.scope, true), props.world ? undefined : refreshNativePack(props.entry.instance.id)]); }
     finally { setChecking(false); }
   };
   // Same filter as the server resources tab: only types that are actually here, hidden for one type.
@@ -241,7 +242,8 @@ function ResourceList(props: {
           if (!row) resourceRows.set(item, row = { id: `resource:${item.id}`, kind: "resource" as const, item });
           return row;
         }));
-      if (bundled.length) {
+      // A linked pack always gets its row (and its update button), even with no bundled files yet.
+      if (bundled.length || (pack() && !props.world && !query() && activeFilter() === "all")) {
         result.push({ id: "group:pack", kind: "pack" });
         if (expanded() || query()) add(bundled);
         if (own.length) result.push({ id: "group:own", kind: "own" });
@@ -532,7 +534,7 @@ function ResourceList(props: {
 
       <div data-vesta="resources-list" tabindex={0} ref={setViewport}>
         <Show
-          when={visible().length}
+          when={rows().length}
           fallback={
             <EmptyState
               variant="inline"

@@ -12,6 +12,7 @@ import {
 import { t } from "../../../localization";
 import "./versions-tab.css";
 
+/** Releases are ordered newest first, so a larger index than the installed one is older. */
 export function changeKind(pack: LinkedPack | undefined, release: PackRelease): "update" | "downgrade" | "switch" {
   if (!pack) return "switch";
   const installed = pack.releases.findIndex((item) => item.id === pack.installed);
@@ -59,6 +60,7 @@ export function PackUpdateDialog(props: { instanceId: string; release: PackRelea
         stale = true;
       };
     },
+  { name: "pack-update:preview-effect" },
   );
   return (
     <Dialog
