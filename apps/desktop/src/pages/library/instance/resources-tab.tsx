@@ -42,6 +42,7 @@ import type { InstanceEntry } from "../../../features/instances/catalog";
 import { selectVisible } from "../../../features/instances/interaction-utils";
 import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } from "../../../features/instances/versions";
 import { PackUpdateDialog } from "./pack-update-dialog";
+import { TransferDialog } from "./transfer-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
 import "./resources-tab.css";
@@ -191,6 +192,7 @@ function ResourceList(props: {
     { name: "resources:selected" },
   );
   const count = () => selectedSet().size;
+  const [transferring, setTransferring] = createSignal<InstalledResource[] | undefined>(undefined, { name: "resources:transferring" });
   const allSelected = () =>
     ids().length > 0 && ids().every((id) => selectedSet().has(id));
   const someSelected = () =>
@@ -519,6 +521,16 @@ function ResourceList(props: {
               >
                 {t(anyEnabled() ? "common.disable" : "common.enable")}
               </Button>
+              <Show when={!props.world}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  icon={<Icon name="icons/actions/copy" />}
+                  onClick={() => setTransferring(all().filter((item) => selectedSet().has(item.id)))}
+                >
+                  {t("resources.copy-to")}
+                </Button>
+              </Show>
               <Button
                 size="sm"
                 disabled={busy() || !canRemove([...selectedSet()])}
@@ -736,6 +748,12 @@ function ResourceList(props: {
         </Show>
       </div>
 
+      <Show when={transferring()}>
+        {(items) => (
+          <TransferDialog instanceId={props.entry.instance.id} scope={props.scope} items={items()}
+            onClose={(done) => { setTransferring(undefined); if (done) clear(); }} />
+        )}
+      </Show>
       <Show when={reviewing()}>
         {(release) => (
           <PackUpdateDialog instanceId={props.entry.instance.id} release={release()} busy={busy()} onClose={() => setReviewing(undefined)} />

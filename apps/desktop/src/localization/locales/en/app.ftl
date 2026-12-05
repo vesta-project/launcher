@@ -213,3 +213,45 @@ links-trust-site = Always open links to { $value }
 links-open = Open link
 links-stay = Stay in app
 links-preview-project = { $name } on { $source }
+
+resources-copy-to = Copy to…
+transfer-title =
+    { $count ->
+        [one] Copy 1 resource
+       *[other] Copy { $count } resources
+    }
+transfer-title-move =
+    { $count ->
+        [one] Move 1 resource
+       *[other] Move { $count } resources
+    }
+transfer-mode = Copy or move
+transfer-copy = Copy
+transfer-move = Move
+transfer-copy-action = Copy
+transfer-move-action = Move
+transfer-destination = To
+transfer-choose-destination = Choose an instance or server
+transfer-server = Server
+transfer-pack-copied =
+    { $count ->
+        [one] 1 modpack resource stays here and is copied.
+       *[other] { $count } modpack resources stay here and are copied.
+    }
+transfer-cannot-go =
+    { $count ->
+        [one] 1 can't go there: it's a local file or a type the destination doesn't take.
+       *[other] { $count } can't go there: they're local files or types the destination doesn't take.
+    }
+transfer-versions-note = Each one installs in the version that fits the destination.
+transfer-copied =
+    { $count ->
+        [one] Copied 1 resource to { $target }
+       *[other] Copied { $count } resources to { $target }
+    }
+transfer-moved =
+    { $count ->
+        [one] Moved 1 resource to { $target }
+       *[other] Moved { $count } resources to { $target }
+    }
+transfer-skipped = { $count } skipped
