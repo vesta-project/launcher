@@ -468,16 +468,20 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
               </>
             }
           >
+            {/* Only what actually changes: an unchanged game or loader is noise. */}
             <dl data-vesta="version-comparison">
-              <dt>{t("linking.preview-engine")}</dt>
-              <dd style={{ display: 'flex', gap: 'var(--vesta-space-2)', 'flex-wrap': 'wrap' }}>
-                <span>Minecraft {store.state().engine.minecraft} → {release().minecraft || store.state().engine.minecraft}</span>
-                <span>{store.state().engine.loader} → {release().loader}</span>
-              </dd>
               <dt>{t("versions.pack-version")}</dt>
               <dd>
                 {pack()?.installedLabel ?? pack()?.installed} → {release().label}
               </dd>
+              <Show when={release().minecraft && release().minecraft !== store.state().engine.minecraft}>
+                <dt>{t("versions.minecraft-version")}</dt>
+                <dd>{store.state().engine.minecraft} → {release().minecraft}</dd>
+              </Show>
+              <Show when={release().loader && release().loader !== store.state().engine.loader}>
+                <dt>{t("versions.modloader")}</dt>
+                <dd>{loaderName(store.state().engine.loader)} → {loaderName(release().loader)}</dd>
+              </Show>
             </dl>
             <Show
               when={preview()}
@@ -485,18 +489,32 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
             >
               {(data) => (
                 <>
-                  <Show
-                    when={data().added || data().removed || data().updated}
-                    fallback={<p data-vesta="version-muted">{t("linking.preview-unavailable")}</p>}
-                  >
-                    <div data-vesta="diff">
-                      <DiffGroup tone="success" label={t("linking.preview-added")} items={data().added} />
-                      <DiffGroup tone="danger" label={t("linking.preview-removed")} items={data().removed} />
-                      <DiffGroup tone="accent" label={t("linking.preview-updated")} items={data().updated} />
-                    </div>
+                  <Show when={changeSummary(data())}>
+                    {(summary) => (
+                      <Show when={changedFiles(data()).length} fallback={<p data-vesta="change-summary">{summary()}</p>}>
+                        {/* Server packs know their exact files; keep them one click away. */}
+                        <details data-vesta="change-summary">
+                          <summary>{summary()}</summary>
+                          <ul>
+                            <For each={changedFiles(data()).slice(0, FILE_LIMIT)}>{(path) => <li>{path}</li>}</For>
+                            <Show when={changedFiles(data()).length > FILE_LIMIT}>
+                              <li>{t("linking.preview-more-files", { count: changedFiles(data()).length - FILE_LIMIT })}</li>
+                            </Show>
+                          </ul>
+                        </details>
+                      </Show>
+                    )}
                   </Show>
-                  <Show when={data().changelog}>
-                    {(text) => <pre data-vesta="release-notes">{text()}</pre>}
+                  <Show
+                    when={data().changelog}
+                    fallback={<Show when={!changeSummary(data())}><p data-vesta="version-muted">{t("linking.preview-no-details")}</p></Show>}
+                  >
+                    {(text) => (
+                      <div data-vesta="pack-notes">
+                        <h4>{t("linking.preview-whats-new")}</h4>
+                        <pre data-vesta="release-notes">{text()}</pre>
+                      </div>
+                    )}
                   </Show>
                 </>
               )}
@@ -589,24 +607,18 @@ function ChannelBadge(props: { channel: PackRelease["channel"] }) {
     </Badge>
   );
 }
-function DiffGroup(props: { tone: "success" | "danger" | "accent"; label: string; items?: string[] }) {
-  return (
-    <Show when={props.items}>
-      {(items) => (
-        <section data-vesta="diff-group" data-tone={props.tone}>
-          <h4>
-            {props.label} <Badge size="sm" tone={props.tone}>{items().length}</Badge>
-          </h4>
-          <ul>
-            <For each={items()} fallback={<li data-vesta="version-muted">{t("linking.preview-nothing")}</li>}>
-              {(item) => <li>{item}</li>}
-            </For>
-          </ul>
-        </section>
-      )}
-    </Show>
-  );
+/** "3 added · 4 updated" for reviews that know their file changes; empty otherwise. */
+function changeSummary(data: UpdatePreview): string {
+  const parts = [
+    data.added?.length ? t("linking.preview-count-added", { count: data.added.length }) : "",
+    data.removed?.length ? t("linking.preview-count-removed", { count: data.removed.length }) : "",
+    data.updated?.length ? t("linking.preview-count-updated", { count: data.updated.length }) : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
+
+const FILE_LIMIT = 50;
+const changedFiles = (data: UpdatePreview) => [...(data.added ?? []), ...(data.updated ?? []), ...(data.removed ?? [])];
 
 const loaderName = (id: string) =>
   id === "neoforge" ? "NeoForge" : id ? id.charAt(0).toUpperCase() + id.slice(1) : "";
