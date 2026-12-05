@@ -30,6 +30,9 @@ pub struct LevelDat {
     pub version_name: Option<String>,
     pub version_id: Option<i32>,
     pub legacy_version: Option<i32>,
+    /// `GameType` (0 survival, 1 creative, 2 adventure, 3 spectator).
+    pub game_type: Option<i32>,
+    pub hardcore: bool,
     pub storage_family: StorageFamily,
     pub status: LevelStatus,
     pub source_path: PathBuf,
@@ -44,6 +47,8 @@ impl LevelDat {
             version_name: None,
             version_id: None,
             legacy_version: None,
+            game_type: None,
+            hardcore: false,
             storage_family: StorageFamily::Unknown,
             status: LevelStatus::Unreadable,
             source_path: world_root.join("level.dat"),
@@ -143,6 +148,15 @@ fn parse_nbt_bytes(bytes: &[u8], path: &Path) -> Result<LevelDat, String> {
         .and_then(number_as_i64)
         .and_then(|value| i32::try_from(value).ok());
 
+    let game_type = data
+        .get("GameType")
+        .and_then(number_as_i64)
+        .and_then(|value| i32::try_from(value).ok());
+    let hardcore = data
+        .get("hardcore")
+        .and_then(number_as_i64)
+        .is_some_and(|value| value != 0);
+
     let storage_family = match legacy_version {
         Some(19_132) => StorageFamily::McRegion,
         Some(19_133) => StorageFamily::Anvil,
@@ -158,6 +172,8 @@ fn parse_nbt_bytes(bytes: &[u8], path: &Path) -> Result<LevelDat, String> {
         version_name,
         version_id,
         legacy_version,
+        game_type,
+        hardcore,
         storage_family,
         status: LevelStatus::Valid,
         source_path: path.to_path_buf(),
@@ -321,5 +337,33 @@ mod tests {
         assert!(read_level_gzip_bytes(&compressed)
             .unwrap_err()
             .contains("supported level.dat size"));
+    }
+    #[test]
+    fn reads_game_type_and_hardcore() {
+        #[derive(Serialize)]
+        struct Data {
+            #[serde(rename = "GameType")]
+            game_type: i32,
+            hardcore: i8,
+        }
+        let temp = TempDir::new().unwrap();
+        write_level(
+            &temp.path().join("level.dat"),
+            Data {
+                game_type: 1,
+                hardcore: 0,
+            },
+        );
+        let level = read_world_level(temp.path());
+        assert_eq!(level.game_type, Some(1));
+        assert!(!level.hardcore);
+        write_level(
+            &temp.path().join("level.dat"),
+            Data {
+                game_type: 0,
+                hardcore: 1,
+            },
+        );
+        assert!(read_world_level(temp.path()).hardcore);
     }
 }

@@ -1,4 +1,4 @@
-import { t } from '../../localization';
+import { locale, t } from '../../localization';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createSignal, onSettled, untrack } from 'solid-js';
@@ -139,7 +139,7 @@ async function readNativeWorlds(id: string, force: boolean) {
     const worlds = await worldCache.read(id, async () => {
       const rows = await invoke<NativeWorld[]>('list_instance_worlds', { instanceId: Number(id), forceRefresh: force });
       const fallback = iconFor(id);
-      return rows.map((row) => worldFromNative(row, fallback));
+      return rows.map((row) => worldFromNative(row, fallback, Date.now(), locale()));
     });
     if (worldCache.peek(id)?.data === worlds) patch(id, { worlds });
   } catch (reason) { if (!(reason instanceof CacheInvalidatedError)) reportInstanceError(reason); }
