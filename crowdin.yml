@@ -4,6 +4,12 @@ commit_message: "chore(i18n): update %original_file_name% for %language%"
 append_commit_message: false
 
 files:
+  - source: /apps/desktop/src/localization/locales/en/*.ftl
+    translation: /apps/desktop/src/localization/locales/%locale%/%original_file_name%
+    type: ftl
+    update_option: update_as_unapproved
+    skip_untranslated_strings: true
+
   - source: /crates/vesta-launcher/locales/en/*.ftl
     translation: /crates/vesta-launcher/locales/%locale%/%original_file_name%
     type: ftl
