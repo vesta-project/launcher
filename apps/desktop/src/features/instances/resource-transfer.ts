@@ -21,6 +21,8 @@ const serverKinds: Partial<Record<ResourceKind, ServerContentKind>> = { mod: 'mo
 /** Why an item cannot go to this target before any lookup, or undefined when it may. */
 export function transferBlocker(resource: InstalledResource, target: TransferTarget): SkipReason | undefined {
   if (!resource.project) return 'local';
+  // Datapacks live in a world; an instance as a whole cannot take one.
+  if (target.kind === 'instance' && resource.kind === 'datapack') return 'unsupported';
   if (target.kind === 'server') {
     if (resource.project.source === 'smithed') return 'unsupported';
     if (!serverKinds[resource.kind]) return 'unsupported';

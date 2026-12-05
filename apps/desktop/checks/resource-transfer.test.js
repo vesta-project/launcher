@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { movable, runTransfer, transferBlocker, transferVersion } from '../src/features/instances/resource-transfer';
 
 const resource = (id, extra = {}) => ({ id, kind: 'mod', filename: `${id}.jar`, name: id, author: '', version: '1', enabled: true, sizeKb: 1,
@@ -14,6 +18,8 @@ describe('resource transfer', () => {
     expect(transferBlocker(resource('a', { kind: 'shader' }), server)).toBe('unsupported');
     expect(transferBlocker(resource('a', { project: { source: 'smithed', id: 'x' } }), server)).toBe('unsupported');
     expect(transferBlocker(resource('a'), server)).toBeUndefined();
+    expect(transferBlocker(resource('a', { kind: 'datapack' }), instance)).toBe('unsupported');
+    expect(transferBlocker(resource('a', { kind: 'datapack' }), server)).toBeUndefined();
   });
   test("keeps the source's version when it fits, otherwise the best fitting one", () => {
     const versions = [{ ...version('new', ['1.21.1']), published_at: '2026-02' }, { ...version('old', ['1.21.1']), published_at: '2026-01' }, version('other', ['1.20.1'])];
@@ -51,5 +57,47 @@ describe('resource transfer', () => {
     });
     expect(result.skipped.map((entry) => entry.reason)).toEqual(['failed']);
     expect(removed).toEqual([]);
+  });
+});
+
+/** browse-api with the native boundary and fixtures stubbed, so it runs in fixture mode. */
+async function browseApi() {
+  const directory = await mkdtemp(join(tmpdir(), 'vesta-transfer-'));
+  const stubs = {
+    '@tauri-apps/api/core': 'export const invoke = async () => { throw new Error("native"); };',
+    '@tauri-apps/api/event': 'export const listen = async () => () => {};',
+    '../instances/native-service': 'export const nativeInstances = false;',
+    './browse-fixtures': 'export const fixtureCategories = [], fixtureCurseforgeCategories = [], fixtureProjects = [], fixtureSearch = () => [], fixtureVersionDetails = {}, fixtureVersions = {};',
+  };
+  try {
+    const built = await Bun.build({ entrypoints: [fileURLToPath(new URL('../src/features/browse/browse-api.ts', import.meta.url))], target: 'bun',
+      plugins: [{ name: 'browse-api-boundaries', setup(build) {
+        build.onResolve({ filter: /.*/ }, ({ path }) => path in stubs ? { path, namespace: 'stub' } : undefined);
+        build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: stubs[path], loader: 'js' }));
+      } }] });
+    if (!built.success) throw new AggregateError(built.logs, 'browse-api harness failed');
+    const path = join(directory, 'browse-api.mjs');
+    await Bun.write(path, built.outputs[0]);
+    return await import(pathToFileURL(path).href);
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+describe('waiting for an install', () => {
+  const project = (id) => ({ source: 'modrinth', id, name: id });
+  const ver = (id) => ({ ...version(id, ['1.21.1']), project_id: 'p' });
+  test('resolves only once the resource is in the instance', async () => {
+    const api = await browseApi();
+    let landed = false;
+    const wait = api.installResourceAndWait({ instanceId: 'w', project: project('wait'), version: ver('w1'), type: 'mod' }).then(() => { landed = true; });
+    await Bun.sleep(200);
+    expect(landed).toBe(false);
+    await wait;
+    expect((await api.fetchInstalled('w')).some((row) => row.remote_id === 'wait' && row.remote_version_id === 'w1')).toBe(true);
+  });
+  test('times out instead of reporting success', async () => {
+    const api = await browseApi();
+    await expect(api.installResourceAndWait({ instanceId: 's', project: project('slow'), version: ver('s1'), type: 'mod' }, 50)).rejects.toThrow('timed out');
   });
 });

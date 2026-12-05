@@ -1,7 +1,7 @@
 import { Button, Dialog, SegmentedControl, Select, toast } from "@vesta/ui";
 import { Show, createMemo, createSignal } from "solid-js";
 import { Metadata } from "../../../components/metadata";
-import { installResource } from "../../../features/browse/browse-api";
+import { installResourceAndWait } from "../../../features/browse/browse-api";
 import type { SourceId } from "../../../features/browse/browse-model";
 import { loadProject, loadVersions } from "../../../features/browse/browse-projects";
 import { buildTargetOptions } from "../../../features/browse/browse-targets";
@@ -63,8 +63,12 @@ export function TransferDialog(props: { instanceId: string; scope: string; items
       const result = await runTransfer(props.items.map((resource) => ({ resource, versionId: versionOf(resource) })), resolved, mode(), {
         versions: (source, id) => loadVersions(source as SourceId, id),
         project: (source, id) => loadProject(source as SourceId, id),
-        installInstance: (instanceId, project, version, type) => installResource({ instanceId, project, version, type }),
-        installServer: (id, request) => serverCommand((api) => api.contentInstall(id, request, crypto.randomUUID())),
+        // Wait for each copy to really land; a move removes the original afterwards.
+        installInstance: (instanceId, project, version, type) => installResourceAndWait({ instanceId, project, version, type }),
+        installServer: async (id, request) => {
+          const change = await serverCommand((api) => api.contentInstall(id, request, crypto.randomUUID()));
+          if (change.error || change.state === 'cancelled') throw new Error(change.error ?? 'cancelled');
+        },
         remove: (resources) => removeResources(props.scope, resources.map((item) => item.id)),
       });
       if (resolved.kind === "server" && (result.copied.length || result.moved.length)) invalidateServerResources(resolved.id, CONTENT_RESOURCES);
