@@ -192,12 +192,24 @@ export function sortEntries(entries: readonly FileEntry[], sort: FileSort = defa
   const direction = sort.descending ? -1 : 1;
   return entries.toSorted((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
+    if (sort.key === 'modified') {
+      // Unknown dates go last in both directions.
+      const known = Number(a.modifiedAtMs != null) - Number(b.modifiedAtMs != null);
+      if (known) return -known;
+    }
     let primary = 0;
-    if (sort.key === 'size') primary = Number(a.size) - Number(b.size);
-    else if (sort.key === 'modified') primary = (a.modifiedAtMs ?? -Infinity) - (b.modifiedAtMs ?? -Infinity);
-    if (Number.isNaN(primary)) primary = 0;
+    if (sort.key === 'size') primary = compareSizes(a.size, b.size);
+    else if (sort.key === 'modified' && a.modifiedAtMs != null && b.modifiedAtMs != null) primary = Math.sign(a.modifiedAtMs - b.modifiedAtMs);
     return primary ? primary * direction : byName(a, b) * (sort.key === 'name' ? direction : 1);
   });
+}
+
+/** Sizes are decimal byte strings and may pass the safe-integer range; compare them exactly. */
+function compareSizes(a: string, b: string): number {
+  const parse = (value: string) => (/^\d+$/.test(value) ? BigInt(value) : undefined);
+  const left = parse(a), right = parse(b);
+  if (left === undefined || right === undefined) return 0;
+  return left === right ? 0 : left < right ? -1 : 1;
 }
 
 export function formatBytes(size: string | number): string {

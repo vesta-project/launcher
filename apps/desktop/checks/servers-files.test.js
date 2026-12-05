@@ -69,6 +69,16 @@ describe('[paths] game-root segments', () => {
     expect(parseFileSort('modified:desc')).toEqual({ key: 'modified', descending: true });
     expect(parseFileSort('bogus')).toEqual({ key: 'name', descending: false });
   });
+  test('undated files stay last and huge sizes compare exactly', () => {
+    const entries = [
+      { name: 'a.txt', kind: 'file', size: '9007199254740993', modifiedAtMs: null },
+      { name: 'b.txt', kind: 'file', size: '9007199254740992', modifiedAtMs: 200 },
+      { name: 'c.txt', kind: 'file', size: '1', modifiedAtMs: 100 },
+    ];
+    expect(sortEntries(entries, { key: 'modified', descending: false }).map((entry) => entry.name)).toEqual(['c.txt', 'b.txt', 'a.txt']);
+    expect(sortEntries(entries, { key: 'modified', descending: true }).map((entry) => entry.name)).toEqual(['b.txt', 'c.txt', 'a.txt']);
+    expect(sortEntries(entries, { key: 'size', descending: true }).map((entry) => entry.name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+  });
 });
 
 describe('[files] fixture semantics', () => {
