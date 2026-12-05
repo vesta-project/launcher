@@ -1,4 +1,5 @@
-//! Manual drop application. Decisions live outside Task Manager; only local
+//! Local resource import: files dropped onto an instance or copied from another
+//! instance or server. Decisions live outside Task Manager; only local
 //! publication holds its shared filesystem exclusions and a worker permit.
 use crate::notifications::manager::{ActionHandler, NotificationManager};
 use crate::notifications::models::{
@@ -41,7 +42,7 @@ pub struct ResourceSelection {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ManualDropResponse {
+pub struct ResourceImportResponse {
     #[serde(default)]
     pub selections: Vec<ResourceSelection>,
     #[serde(default)]
@@ -74,9 +75,9 @@ struct ChoiceEvent {
     expires_at: String,
 }
 
-/// Register with `.manage(ManualDropManager::default())` during app setup.
+/// Register with `.manage(ResourceImportManager::default())` during app setup.
 #[derive(Clone, Default)]
-pub struct ManualDropManager {
+pub struct ResourceImportManager {
     inner: Arc<CoordinatorState>,
 }
 
@@ -128,10 +129,10 @@ struct PendingDecision {
     operation_id: String,
     deadline: Instant,
     plan: DecisionPlan,
-    sender: oneshot::Sender<ManualDropResponse>,
+    sender: oneshot::Sender<ResourceImportResponse>,
 }
 
-fn validate_response(plan: &DecisionPlan, response: &ManualDropResponse) -> Result<(), String> {
+fn validate_response(plan: &DecisionPlan, response: &ResourceImportResponse) -> Result<(), String> {
     if response.cancel {
         if !response.selections.is_empty() || response.download_dependencies || response.remember {
             return Err("Cancellation cannot include resource or dependency choices".into());
@@ -198,7 +199,7 @@ impl CoordinatorState {
         Ok(())
     }
 
-    fn submit(&self, decision_id: &str, response: ManualDropResponse) -> Result<(), String> {
+    fn submit(&self, decision_id: &str, response: ResourceImportResponse) -> Result<(), String> {
         let mut pending = self
             .pending
             .lock()
@@ -238,7 +239,7 @@ impl CoordinatorState {
 }
 
 fn manager(app: &AppHandle) -> Result<Arc<CoordinatorState>, String> {
-    app.try_state::<ManualDropManager>()
+    app.try_state::<ResourceImportManager>()
         .map(|s| s.inner.clone())
         .ok_or_else(|| "Manual resource drops are unavailable".into())
 }
@@ -281,7 +282,44 @@ fn validate_instance(instance: &crate::models::instance::Instance) -> Result<Pat
 }
 
 /// Returns after validation and creation of the operation notice, before inspection.
+/// Where imported files come from; only the notice wording and how long it stays differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportOrigin {
+    /// Files the user dropped onto an instance; the result stays in notifications.
+    Drop,
+    /// Files copied from another instance or a server; the copy dialog reports the result,
+    /// so the notice clears itself once done.
+    Copy,
+}
+
+/// Sent when an import ends, for callers (such as a move) that must wait for its result.
+pub const FINISHED_EVENT: &str = "core://resource-import-finished";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FinishedEvent {
+    operation_id: String,
+    instance_id: i32,
+    added: usize,
+    duplicates: usize,
+    skipped: usize,
+    cancelled: bool,
+    error: Option<String>,
+}
+
 pub fn start(app: AppHandle, instance_id: i32, paths: Vec<String>) -> Result<String, String> {
+    start_with(app, instance_id, paths, ImportOrigin::Drop, ())
+}
+
+/// Starts an import. `keep_alive` is dropped only after the import ends (for example the
+/// temporary folder holding files downloaded from a server).
+pub fn start_with<K: Send + 'static>(
+    app: AppHandle,
+    instance_id: i32,
+    paths: Vec<String>,
+    origin: ImportOrigin,
+    keep_alive: K,
+) -> Result<String, String> {
     validate_paths(&paths)?;
     let state = manager(&app)?;
     let instance = crate::commands::instances::get_instance(instance_id)
@@ -315,15 +353,17 @@ pub fn start(app: AppHandle, instance_id: i32, paths: Vec<String>) -> Result<Str
     if notices
         .create(CreateNotificationInput {
             client_key: Some(operation.notice_key()),
-            title: Some(format!(
-                "Adding dropped resources to {}",
-                operation.instance_name
-            )),
+            title: Some(match origin {
+                ImportOrigin::Drop => {
+                    format!("Adding dropped resources to {}", operation.instance_name)
+                }
+                ImportOrigin::Copy => format!("Copying resources to {}", operation.instance_name),
+            }),
             description: Some("Inspecting archive…".into()),
             notification_type: Some(NotificationType::Progress),
             dismissible: Some(false),
             progress: Some(-1),
-            show_on_completion: Some(true),
+            show_on_completion: Some(origin == ImportOrigin::Drop),
             actions,
             metadata: NotificationContext::instance(
                 instance_id,
@@ -342,6 +382,7 @@ pub fn start(app: AppHandle, instance_id: i32, paths: Vec<String>) -> Result<Str
     let id = operation.id.clone();
     tauri::async_runtime::spawn(async move {
         let result = coordinate(&app, &state, operation.clone(), paths).await;
+        let finished = finished_event(&operation, &result);
         match result {
             Ok(report) => finish(&app, &operation, report.summary(), report.severity()),
             Err(error) => finish(
@@ -359,6 +400,8 @@ pub fn start(app: AppHandle, instance_id: i32, paths: Vec<String>) -> Result<Str
         if let Ok(mut operations) = state.operations.lock() {
             operations.remove(&operation.id);
         };
+        drop(keep_alive);
+        let _ = app.emit(FINISHED_EVENT, finished);
     });
     Ok(id)
 }
@@ -366,7 +409,7 @@ pub fn start(app: AppHandle, instance_id: i32, paths: Vec<String>) -> Result<Str
 pub fn submit(
     app: &AppHandle,
     decision_id: &str,
-    response: ManualDropResponse,
+    response: ResourceImportResponse,
 ) -> Result<(), String> {
     manager(app)?.submit(decision_id, response)
 }
@@ -388,8 +431,8 @@ pub fn cancel(app: &AppHandle, operation_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-struct CancelManualDrop;
-impl ActionHandler for CancelManualDrop {
+struct CancelResourceImport;
+impl ActionHandler for CancelResourceImport {
     fn auto_dismiss(&self, _app: &AppHandle, _key: Option<&str>) -> bool {
         false
     }
@@ -412,9 +455,12 @@ impl ActionHandler for CancelManualDrop {
 pub fn register_notification_actions(app: &AppHandle) {
     if let (Some(notices), Some(state)) = (
         app.try_state::<NotificationManager>(),
-        app.try_state::<ManualDropManager>(),
+        app.try_state::<ResourceImportManager>(),
     ) {
-        notices.register_action("cancel_manual_resource_drop", Arc::new(CancelManualDrop));
+        notices.register_action(
+            "cancel_manual_resource_drop",
+            Arc::new(CancelResourceImport),
+        );
         state
             .inner
             .actions_registered
@@ -484,7 +530,7 @@ async fn request_choice(
     plan: DecisionPlan,
     dependencies: Vec<DependencyChoice>,
     notes: Vec<String>,
-) -> Result<ManualDropResponse, String> {
+) -> Result<ResourceImportResponse, String> {
     progress(
         app,
         operation,
@@ -666,7 +712,7 @@ async fn coordinate(
             instance_id: operation.instance_id,
             candidates: inspected.candidates.clone(),
         },
-        &ManualDropResponse {
+        &ResourceImportResponse {
             selections: selections.clone(),
             ..Default::default()
         },
@@ -905,6 +951,28 @@ async fn process_dependencies(
         ));
     }
     Ok(())
+}
+
+fn finished_event(operation: &Operation, result: &Result<ApplyReport, String>) -> FinishedEvent {
+    let (report, error) = match result {
+        Ok(report) => (report.clone(), None),
+        Err(error) => (
+            ApplyReport {
+                cancelled: operation.cancelled(),
+                ..Default::default()
+            },
+            Some(error.clone()),
+        ),
+    };
+    FinishedEvent {
+        operation_id: operation.id.clone(),
+        instance_id: operation.instance_id,
+        added: report.added,
+        duplicates: report.duplicates,
+        skipped: report.skipped,
+        cancelled: report.cancelled,
+        error,
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1648,7 +1716,7 @@ mod tests {
         operation: &Operation,
         plan: DecisionPlan,
         deadline: Instant,
-    ) -> (String, oneshot::Receiver<ManualDropResponse>) {
+    ) -> (String, oneshot::Receiver<ResourceImportResponse>) {
         let (sender, receiver) = oneshot::channel();
         let id = Uuid::new_v4().to_string();
         state.pending.lock().unwrap().insert(
@@ -1662,8 +1730,8 @@ mod tests {
         );
         (id, receiver)
     }
-    fn response(selections: Vec<ResourceSelection>) -> ManualDropResponse {
-        ManualDropResponse {
+    fn response(selections: Vec<ResourceSelection>) -> ResourceImportResponse {
+        ResourceImportResponse {
             selections,
             ..Default::default()
         }
@@ -1732,7 +1800,7 @@ mod tests {
         .is_err());
         assert!(validate_response(
             &resource_plan(),
-            &ManualDropResponse {
+            &ResourceImportResponse {
                 download_dependencies: true,
                 selections: vec![selection("one", DropKind::Mod)],
                 ..Default::default()
@@ -1741,7 +1809,7 @@ mod tests {
         .is_err());
         assert!(validate_response(
             &DecisionPlan::Dependencies,
-            &ManualDropResponse {
+            &ResourceImportResponse {
                 remember: true,
                 ..Default::default()
             }
@@ -1749,7 +1817,7 @@ mod tests {
         .is_ok());
         assert!(validate_response(
             &resource_plan(),
-            &ManualDropResponse {
+            &ResourceImportResponse {
                 cancel: true,
                 ..Default::default()
             }
@@ -1757,7 +1825,7 @@ mod tests {
         .is_ok());
         assert!(validate_response(
             &resource_plan(),
-            &ManualDropResponse {
+            &ResourceImportResponse {
                 cancel: true,
                 selections: vec![selection("one", DropKind::Mod)],
                 ..Default::default()
@@ -1834,7 +1902,8 @@ mod tests {
         assert!(validate_paths(&[format!("{absolute}\0")]).is_err());
         #[cfg(windows)]
         assert!(validate_paths(&["/file.jar".into()]).is_err());
-        let defaults: ManualDropResponse = serde_json::from_value(serde_json::json!({})).unwrap();
+        let defaults: ResourceImportResponse =
+            serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!defaults.download_dependencies && !defaults.remember && !defaults.cancel);
         assert_eq!(
             ApplyReport::default().severity(),

@@ -131,7 +131,7 @@ pub fn run(context: tauri::Context) {
                     transfers.prune_expired().await;
                 }
             });
-            resources::manual_drop::register_notification_actions(app.handle());
+            resources::resource_import::register_notification_actions(app.handle());
             Ok(())
         })
         .manage(utils::dialog_manager::DialogManager::new())
@@ -140,7 +140,7 @@ pub fn run(context: tauri::Context) {
         .manage(servers::files::DroppedFiles::default())
         .manage(utils::windows::MiniWindowRegistry::default())
         .manage(utils::launch_intents::PendingLaunchIntents::new())
-        .manage(resources::manual_drop::ManualDropManager::default())
+        .manage(resources::resource_import::ResourceImportManager::default())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
@@ -422,6 +422,8 @@ pub fn run(context: tauri::Context) {
             commands::file_drop::start_resource_drop,
             commands::file_drop::submit_resource_drop_choice,
             commands::file_drop::cancel_resource_drop,
+            commands::resource_transfer::resource_transfer_stage,
+            commands::resource_transfer::resource_transfer_import,
             utils::file_drop::create_file_drop_overlay,
             utils::file_drop::position_overlay,
             commands::pinning::get_pinned_pages,
