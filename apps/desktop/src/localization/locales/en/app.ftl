@@ -240,10 +240,10 @@ transfer-pack-copied =
     }
 transfer-cannot-go =
     { $count ->
-        [one] 1 can't go there: it's a local file or a type the destination doesn't take.
-       *[other] { $count } can't go there: they're local files or types the destination doesn't take.
+        [one] 1 can't go there: the destination doesn't take that type.
+       *[other] { $count } can't go there: the destination doesn't take those types.
     }
-transfer-versions-note = Each one installs in the version that fits the destination.
+transfer-versions-note = Tracked resources install in the version that fits. Other files are copied as they are.
 transfer-copied =
     { $count ->
         [one] Copied 1 resource to { $target }
@@ -254,4 +254,21 @@ transfer-moved =
         [one] Moved 1 resource to { $target }
        *[other] Moved { $count } resources to { $target }
     }
-transfer-skipped = { $count } skipped
+transfer-target-unreadable = Couldn't read what { $target } has right now.
+transfer-already-there =
+    { $count ->
+        [one] 1 is already there.
+       *[other] { $count } are already there.
+    }
+transfer-conflicts = When it's already there
+transfer-conflict-skip = Skip
+transfer-conflict-replace = Replace
+transfer-conflict-keep = Keep both
+transfer-done = Done
+transfer-imported = Files: { $added } added, { $existing } already there, { $skipped } skipped.
+transfer-originals-kept = The originals stay where they were.
+transfer-reason-unsupported = The destination doesn't take this type yet.
+transfer-reason-no-world = The server has no world to put it in yet.
+transfer-reason-incompatible = No version fits the destination.
+transfer-reason-exists = Already there, so it was skipped.
+transfer-reason-failed = Couldn't copy it. Try again.

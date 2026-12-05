@@ -15,7 +15,8 @@ import {
   TextField,
 } from "@vesta/ui";
 import { Show, createMemo, createSignal, untrack } from "solid-js";
-import { loadNativeResources, revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
+import { loadNativeResources, nativeDetails, revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
+import { instanceItem } from "../../../features/instances/resource-transfer";
 import {
   nativeInstances,
   instancePending,
@@ -750,7 +751,11 @@ function ResourceList(props: {
 
       <Show when={transferring()}>
         {(items) => (
-          <TransferDialog instanceId={props.entry.instance.id} scope={props.scope} items={items()}
+          <TransferDialog
+            from={{ instanceId: props.entry.instance.id }}
+            items={items().map((resource) => instanceItem(props.entry.instance.id, resource,
+              nativeDetails(props.scope).rows.find((row) => String(row.id) === resource.id)?.remote_version_id || undefined))}
+            onRemove={(moved) => removeResources(props.scope, moved.map((item) => item.ref))}
             onClose={(done) => { setTransferring(undefined); if (done) clear(); }} />
         )}
       </Show>

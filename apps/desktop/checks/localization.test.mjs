@@ -57,6 +57,8 @@ const args = {
   added: 1,
   updated: 2,
   removed: 0,
+  existing: 1,
+  skipped: 1,
   provider: "Modrinth",
   software: "Fabric",
   revision: "15",

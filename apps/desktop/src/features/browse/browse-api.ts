@@ -172,6 +172,8 @@ export interface InstallRequest {
   version: ResourceVersion;
   type: ResourceType;
   compatibilityAcknowledged?: boolean;
+  /** Installed row this one replaces (another version of the same project). */
+  replacementResourceId?: number;
 }
 
 /** Returns the host task id. */
@@ -188,7 +190,7 @@ export async function installResource(request: InstallRequest): Promise<string> 
       version,
       installType: type,
       compatibilityAcknowledged: request.compatibilityAcknowledged ?? false,
-      replacementResourceId: null,
+      replacementResourceId: request.replacementResourceId ?? null,
     });
   }
   const scope = request.world ? `${request.instanceId}/world/${request.world.directoryName}` : request.instanceId;

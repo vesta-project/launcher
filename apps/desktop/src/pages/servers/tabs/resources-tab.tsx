@@ -29,6 +29,9 @@ import { putOperations, serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
+import { serverItem, type TransferItem } from '../../../features/instances/resource-transfer';
+import { removeServerItems } from '../../../features/instances/transfer-native';
+import { TransferDialog } from '../../library/instance/transfer-dialog';
 import '../../library/instance/resources-tab.css';
 import './resources-tab.css';
 
@@ -68,6 +71,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const query = search.applied;
   const setQuery = search.set;
   const [menuKey, setMenuKey] = createSignal<string | null>(null, { name: 'server-content:menu' });
+  const [copying, setCopying] = createSignal<TransferItem | undefined>(undefined, { name: 'server-content:copying' });
   const [expanded, setExpanded] = createSignal(true, { name: 'server-content:expanded' });
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set(), { name: 'server-content:busy' });
   const [viewport, setViewport] = createSignal<HTMLDivElement | undefined>(undefined, { name: 'server-content:viewport' });
@@ -387,6 +391,12 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
                 onSelect={() => navigate(`/servers/${id()}/files/${entry().path.split('/').slice(0, -1).map(encodeURIComponent).join('/')}`)}>
                 {t('server-content.show-in-files')}
               </MenuItem>
+              <Show when={entry().sha256 && !entry().pending}>
+                <MenuItem icon={<Icon name="icons/actions/copy" />}
+                  onSelect={() => setCopying({ ...serverItem(id(), entry(), row().name), movable: !managed() && actions().remove })}>
+                  {t('resources.copy-to')}
+                </MenuItem>
+              </Show>
               <MenuSeparator />
               <Show when={actions().managed} fallback={
                 <MenuItem tone="danger" icon={<Icon name="icons/actions/delete" />} disabled={working() || !actions().remove}
@@ -526,8 +536,14 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
           )}
         </Show>
       </div>
-
-
+      <Show when={copying()}>
+        {(item) => (
+          <TransferDialog from={{ connectionId: id() }} items={[item()]}
+            onRemove={(moved) => removeServerItems(id(), moved.map((entry) => entry.origin))
+              .then(() => invalidateServerResources(id(), CONTENT_RESOURCES))}
+            onClose={() => setCopying(undefined)} />
+        )}
+      </Show>
     </div>
   );
 }

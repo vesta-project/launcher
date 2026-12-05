@@ -424,4 +424,24 @@
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
   }
+
+  /* What stayed behind, one line each with its reason. */
+  :where([data-vesta="transfer-skipped"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="transfer-skipped"]) > li {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :where([data-vesta="transfer-skipped"]) > li > span {
+    color: var(--vesta-color-text-muted);
+  }
 }

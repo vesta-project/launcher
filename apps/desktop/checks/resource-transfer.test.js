@@ -3,60 +3,105 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { movable, runTransfer, transferBlocker, transferVersion } from '../src/features/instances/resource-transfer';
+import {
+  instanceItem, keepBothName, runTransfer, serverItem, serverPath, transferConflict, transferRoute, transferVersion,
+} from '../src/features/instances/resource-transfer';
 
 const resource = (id, extra = {}) => ({ id, kind: 'mod', filename: `${id}.jar`, name: id, author: '', version: '1', enabled: true, sizeKb: 1,
   source: 'Modrinth', icon: '', project: { source: 'modrinth', id: `p-${id}` }, ...extra });
+const item = (id, extra = {}) => instanceItem('1', resource(id, extra));
 const version = (id, game, loaders = ['fabric'], release_type = 'release') =>
   ({ id, project_id: 'p', version_number: id, game_versions: game, loaders, download_url: '', file_name: '', release_type, published_at: id });
-const instance = { kind: 'instance', id: '9', name: 'Other', minecraftVersion: '1.21.1', modloader: 'fabric' };
-const server = { kind: 'server', id: 'conn', name: 'SMP', target: { minecraftVersion: '1.21.1', software: 'fabric' } };
+const entry = (path, extra = {}) => ({ kind: 'mod', path, filename: path.split('/').at(-1), size: '1', enabled: true, sha256: `sha-${path}`,
+  provider: null, declared: null, pending: null, pendingId: null, pendingError: null, ...extra });
+const instance = { kind: 'instance', id: '9', name: 'Other', minecraftVersion: '1.21.1', modloader: 'fabric', installed: [] };
+const server = (extra = {}) => ({ kind: 'server', id: 'conn', name: 'SMP', target: { minecraftVersion: '1.21.1', software: 'fabric' },
+  items: [], accepts: { mod: true, plugin: false }, world: 'world', ...extra });
+const ports = (log, overrides = {}) => ({
+  versions: async () => [version('v', ['1.21.1'])],
+  project: async (source, id) => ({ source, id, name: id }),
+  installInstance: async (target, project, _version, _type, replace) => { log.push(['instance', project.id, replace]); },
+  installServer: async (_id, request) => { log.push(['server', request.projectId, request.path, request.expectedSha256]); },
+  importFiles: async (_id, origins) => { log.push(['import', origins.length]); return { added: origins.length, duplicates: 0, skipped: 0, cancelled: false, error: null }; },
+  uploadFile: async (_id, _origin, path, sha) => { log.push(['upload', path, sha]); },
+  remove: (items) => { log.push(['remove', ...items.map((entry) => entry.ref)]); },
+  ...overrides,
+});
 
 describe('resource transfer', () => {
-  test('local files and types a server does not take are blocked up front', () => {
-    expect(transferBlocker(resource('a', { project: undefined }), instance)).toBe('local');
-    expect(transferBlocker(resource('a', { kind: 'shader' }), server)).toBe('unsupported');
-    expect(transferBlocker(resource('a', { project: { source: 'smithed', id: 'x' } }), server)).toBe('unsupported');
-    expect(transferBlocker(resource('a'), server)).toBeUndefined();
-    expect(transferBlocker(resource('a', { kind: 'datapack' }), instance)).toBe('unsupported');
-    expect(transferBlocker(resource('a', { kind: 'datapack' }), server)).toBeUndefined();
+  test('tracked resources reinstall, other files copy, and unsupported types say so', () => {
+    expect(transferRoute(item('a'), instance)).toBe('provider');
+    expect(transferRoute(item('a', { project: undefined }), instance)).toBe('file');
+    // Datapacks go through the import, which asks for a watched world.
+    expect(transferRoute(item('a', { kind: 'datapack' }), instance)).toBe('file');
+    expect(transferRoute(item('a'), server())).toBe('provider');
+    expect(transferRoute(item('a', { project: undefined }), server())).toBe('file');
+    expect(transferRoute(item('a', { project: { source: 'smithed', id: 'x' }, kind: 'datapack' }), server())).toBe('file');
+    expect(transferRoute(item('a', { kind: 'shader' }), server())).toEqual({ skip: 'unsupported' });
+    expect(transferRoute(item('a', { kind: 'resourcepack' }), server())).toEqual({ skip: 'unsupported' });
+    expect(transferRoute(item('a'), server({ accepts: { mod: false, plugin: true } }))).toEqual({ skip: 'unsupported' });
+    expect(transferRoute(item('a', { kind: 'datapack' }), server({ world: null }))).toEqual({ skip: 'no-world' });
+    const plugin = serverItem('src', entry('plugins/x.jar', { kind: 'plugin' }));
+    expect(transferRoute(plugin, instance)).toEqual({ skip: 'unsupported' });
+  });
+  test('server paths and conflicts come from what the target already has', () => {
+    expect(serverPath(item('a', { kind: 'datapack', filename: 'a.zip' }), server())).toBe('world/datapacks/a.zip');
+    const target = server({ items: [entry('mods/a.jar'), entry('mods/other.jar', { provider: { provider: 'modrinth', projectId: 'p-b', versionId: 'x' } })] });
+    expect(transferConflict(item('a'), target)?.entry.path).toBe('mods/a.jar');
+    expect(transferConflict(item('b'), target)?.entry.path).toBe('mods/other.jar');
+    expect(transferConflict(item('c'), target)).toBeUndefined();
+    expect(transferConflict(item('a'), { ...instance, installed: [{ id: 5, platform: 'modrinth', remoteId: 'p-a' }] })).toEqual({ kind: 'instance', resourceId: 5 });
+    expect(keepBothName('a.jar', (name) => name === 'a (2).jar')).toBe('a (3).jar');
   });
   test("keeps the source's version when it fits, otherwise the best fitting one", () => {
     const versions = [{ ...version('new', ['1.21.1']), published_at: '2026-02' }, { ...version('old', ['1.21.1']), published_at: '2026-01' }, version('other', ['1.20.1'])];
-    expect(transferVersion(versions, resource('a'), instance, 'old')?.id).toBe('old');
-    expect(transferVersion(versions, resource('a'), instance, 'other')?.id).toBe('new');
-    expect(transferVersion([version('x', ['1.20.1'])], resource('a'), instance)).toBeUndefined();
+    expect(transferVersion(versions, item('a'), instance, 'old')?.id).toBe('old');
+    expect(transferVersion(versions, item('a'), instance, 'other')?.id).toBe('new');
+    expect(transferVersion([version('x', ['1.20.1'])], item('a'), instance)).toBeUndefined();
+  });
+  test('conflicts are skipped and explained by default; replace sends the hash it expects', async () => {
+    const target = server({ items: [entry('mods/a.jar'), entry('mods/local.jar')] });
+    const items = [item('a'), item('local', { project: undefined })];
+    const skipped = await runTransfer(items, target, 'copy', ports([]));
+    expect(skipped.skipped.map((entry) => [entry.item.ref, entry.reason])).toEqual([['a', 'exists'], ['local', 'exists']]);
+    const log = [];
+    await runTransfer(items, target, 'copy', ports(log), 'replace');
+    expect(log).toEqual([['server', 'p-a', 'mods/a.jar', 'sha-mods/a.jar'], ['upload', 'mods/local.jar', 'sha-mods/local.jar']]);
+    const kept = [];
+    const result = await runTransfer(items, target, 'copy', ports(kept), 'keep');
+    expect(kept).toEqual([['upload', 'mods/local (2).jar', null]]);
+    expect(result.skipped.map((entry) => entry.reason)).toEqual(['exists']);
   });
   test('move removes only resources you added; pack resources are copied', async () => {
-    const removed = [];
-    const installs = [];
-    const ports = {
-      versions: async () => [version('v', ['1.21.1'])],
-      project: async (source, id) => ({ source, id, name: id }),
-      installInstance: async (target, project) => { installs.push(project.id); },
-      installServer: async () => {},
-      remove: (items) => { removed.push(...items.map((item) => item.id)); },
-    };
-    const own = resource('own');
-    const bundled = resource('bundled', { bundled: true });
-    const local = resource('local', { project: undefined });
-    const result = await runTransfer([{ resource: own }, { resource: bundled }, { resource: local }], instance, 'move', ports);
-    expect(installs).toEqual(['p-own', 'p-bundled']);
-    expect(result.moved.map((item) => item.id)).toEqual(['own']);
-    expect(result.copied.map((item) => item.id)).toEqual(['bundled']);
-    expect(result.skipped).toEqual([{ resource: local, reason: 'local' }]);
-    expect(removed).toEqual(['own']);
-    expect(movable(bundled)).toBe(false);
+    const log = [];
+    const own = item('own');
+    const bundled = item('bundled', { bundled: true });
+    const local = item('local', { project: undefined });
+    const result = await runTransfer([own, bundled, local], instance, 'move', ports(log));
+    expect(log).toEqual([['instance', 'p-own', undefined], ['instance', 'p-bundled', undefined], ['import', 1], ['remove', 'own', 'local']]);
+    expect(result.moved.map((entry) => entry.ref)).toEqual(['own', 'local']);
+    expect(result.copied.map((entry) => entry.ref)).toEqual(['bundled']);
+  });
+  test('a partial import keeps every original and reports its counts', async () => {
+    const log = [];
+    const files = [item('x', { project: undefined }), item('y', { project: undefined })];
+    const result = await runTransfer(files, instance, 'move', ports(log, {
+      importFiles: async () => ({ added: 1, duplicates: 0, skipped: 1, cancelled: false, error: null }),
+    }));
+    expect(log.some((entry) => entry[0] === 'remove')).toBe(false);
+    expect(result.imported).toMatchObject({ added: 1, skipped: 1, failed: false });
+    expect(result.moved).toEqual([]);
   });
   test('a failed install is reported and never removes the source', async () => {
-    const removed = [];
-    const result = await runTransfer([{ resource: resource('a') }], server, 'move', {
-      versions: async () => [version('v', ['1.21.1'])], project: async () => ({}),
-      installInstance: async () => {}, installServer: async () => { throw new Error('offline'); },
-      remove: (items) => { removed.push(...items); },
-    });
+    const log = [];
+    const result = await runTransfer([item('a')], server(), 'move', ports(log, { installServer: async () => { throw new Error('offline'); } }));
     expect(result.skipped.map((entry) => entry.reason)).toEqual(['failed']);
-    expect(removed).toEqual([]);
+    expect(log).toEqual([]);
+  });
+  test('server items keep their verified identity and modpack files stay put', () => {
+    const owned = serverItem('c', entry('mods/m.jar', { modpackOwned: true, provider: { provider: 'curseforge', projectId: '7', versionId: '8' } }));
+    expect(owned).toMatchObject({ movable: false, project: { source: 'curseforge', id: '7' }, versionId: '8', ref: 'mods/m.jar' });
+    expect(serverItem('c', entry('world/datapacks/d.zip', { kind: 'datapack' })).kind).toBe('datapack');
   });
 });
 
