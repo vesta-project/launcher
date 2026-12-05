@@ -1067,7 +1067,6 @@ export const messageIds = [
   "instance.versions",
   "instance.console",
   "instance.crash",
-  "instance.updates-count",
   "overview.continue-playing",
   "overview.no-worlds",
   "overview.create-or-import-world",
