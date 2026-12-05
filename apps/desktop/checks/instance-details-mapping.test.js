@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createFluentBundle, formatLocalizedMessage } from '../src/localization/catalog';
-import { logCatchup, parseNativeCrash, resourceFromNative, resourceScope, worldFromNative, worldRouteId, worldTransferNeedsAcknowledgement } from '../src/features/instances/native-details-model';
+import { logCatchup, parseNativeCrash, resourceFromNative, resourceScope, worldFromNative, worldPlayed, worldRouteId, worldTransferNeedsAcknowledgement } from '../src/features/instances/native-details-model';
 
 describe('native instance detail boundaries', () => {
   test('resource identity uses the ledger ID and exact update artifact', () => {
@@ -23,6 +23,8 @@ describe('native instance detail boundaries', () => {
       sizeBytes: 0, iconDataUrl: null, running: false, gameMode: 'creative' }, 'fallback', Date.parse('2026-04-09T08:14:39Z'), 'en');
     expect(played.mode).toBe('Creative');
     expect(played.lastPlayed).toBe('3 days ago');
+    expect(worldPlayed(played, Date.parse('2026-04-13T08:14:39Z'), 'en')).toBe('7 days ago');
+    expect(worldPlayed(world, Date.now())).toBe('');
     expect(worldRouteId('%broken')).toBeUndefined();
     expect(resourceScope(`9/world/${directoryName}`)).toEqual({ instanceId: '9', world: { instanceId: 9, directoryName } });
     expect(resourceScope('9')).toEqual({ instanceId: '9' });

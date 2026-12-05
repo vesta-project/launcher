@@ -13,8 +13,8 @@ import {
   Select,
   TextField,
 } from "@vesta/ui";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { worldRouteId, worldTransferNeedsAcknowledgement } from "../../../features/instances/native-details-model";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
+import { worldPlayed, worldRouteId, worldTransferNeedsAcknowledgement } from "../../../features/instances/native-details-model";
 import { nativeInstances, nativeRecord, instancePending, launchNativeTarget, type LaunchTarget } from "../../../features/instances/native-service";
 import { importNativeWorld } from "../../../features/instances/native-import-dialog";
 import { openNativeWorld } from "../../../features/instances/native-details";
@@ -35,12 +35,15 @@ import {
   type InstanceEntry,
 } from "../../../features/instances/catalog";
 import { ResourcesTab } from "./resources-tab";
-import { t } from "../../../localization";
+import { locale, t } from "../../../localization";
 import "./worlds-tab.css";
 
 export function WorldsTab(props: { entry: InstanceEntry }) {
   const busy = () => nativeInstances && (instancePending(props.entry.instance.id) || ["running", "warming", "installing"].includes(props.entry.state.kind));
   const id = () => props.entry.instance.id;
+  // Relative world times ("2 hours ago") keep moving while the page is open.
+  const [now, setNow] = createSignal(Date.now(), { name: "worlds:clock" });
+  onSettled(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); });
   const [destinations, setDestinations] = createSignal<{ instanceId: string; supported: boolean; servers: { name: string; address: string; icon: string | null; target: LaunchTarget | null }[] }>({ instanceId: "", supported: false, servers: [] }, { name: "worlds.destinations" });
   /** Servers saved in this instance (servers.dat), for the list under the worlds. */
   const servers = () => (destinations().instanceId === id() ? destinations().servers : []);
@@ -221,7 +224,7 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
                             </span>
                           </button>
                           <span data-vesta="world-meta">
-                            {world.lastPlayed}
+                            {worldPlayed(world, now(), locale())}
                             <span>{world.sizeMb} MB</span>
                           </span>
                           <Show when={destinations().instanceId === id() && destinations().supported && world.directLaunchable}>
@@ -307,7 +310,7 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
                       {world().mode}
                     </span>
                   </Show>
-                  <Show when={world().days !== undefined}><span>{t("worlds.day-count", { count: world().days ?? 0 })}</span></Show><span>{world().lastPlayed}</span><span>{t("worlds.megabytes", { size: world().sizeMb })}</span>
+                  <Show when={world().days !== undefined}><span>{t("worlds.day-count", { count: world().days ?? 0 })}</span></Show><span>{worldPlayed(world(), now(), locale())}</span><span>{t("worlds.megabytes", { size: world().sizeMb })}</span>
                 </span>
               </div>
               <span data-vesta="world-detail-section">

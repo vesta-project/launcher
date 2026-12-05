@@ -41,6 +41,8 @@ export interface WorldInfo {
   id: string;
   name: string;
   lastPlayed: string;
+  /** Raw ISO timestamp when known; views format it against a ticking clock. */
+  lastPlayedAt?: string;
   sizeMb: number;
   mode: "Survival" | "Creative" | "Adventure" | "Spectator" | "Hardcore" | "Unknown";
   image: string;

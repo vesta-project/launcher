@@ -1,6 +1,6 @@
 import { Button, Dialog, IconButton, ImageViewer } from "@vesta/ui";
 import { invoke } from '@tauri-apps/api/core';
-import { For, Show, createSignal, createEffect, onCleanup } from "solid-js";
+import { For, Show, createSignal, createEffect, onCleanup, onSettled } from "solid-js";
 import { navigate } from "../../../app/router";
 import { Icon } from "../../../components/icon";
 import {
@@ -17,7 +17,8 @@ import {
 import { nativeInstances, nativeRecord, launchNativeTarget } from "../../../features/instances/native-service";
 import { mutateNativeScreenshot } from "../../../features/instances/native-details";
 import { copyScreenshot } from "../../../features/instances/screenshot-clipboard";
-import { t } from "../../../localization";
+import { locale, t } from "../../../localization";
+import { worldPlayed } from "../../../features/instances/native-details-model";
 import "./overview-tab.css";
 import "../../../components/card-play.css";
 import { LinkedPack } from './linked-pack';
@@ -29,6 +30,9 @@ import { LinkedPack } from './linked-pack';
 export function OverviewTab(props: { entry: InstanceEntry }) {
   const id = () => props.entry.instance.id;
   const [directWorld, setDirectWorld] = createSignal(false);
+  // Relative world times ("2 hours ago") keep moving while the page is open.
+  const [now, setNow] = createSignal(Date.now(), { name: "overview:clock" });
+  onSettled(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); });
   createEffect(() => [id(), props.entry.instance.minecraftVersion, props.entry.instance.modloader, nativeRecord(id())?.modloaderVersion, props.entry.state.kind] as const, ([instanceId]) => {
     setDirectWorld(false);
     if (!nativeInstances) return;
@@ -98,7 +102,7 @@ export function OverviewTab(props: { entry: InstanceEntry }) {
                       <span data-vesta="overview-world-name">{world.name}</span>
                       <span data-vesta="overview-world-meta">
                         <Show when={world.mode !== "Unknown"}><span data-vesta="mode-tag" data-mode={world.mode.toLowerCase()}>{world.mode}</span></Show>
-                        <span>{world.lastPlayed}</span>
+                        <span>{worldPlayed(world, now(), locale())}</span>
                       </span>
                     </button>
                     <Show when={directWorld() && world.directLaunchable}>

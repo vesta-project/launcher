@@ -44,9 +44,14 @@ export function resourceSource(platform: string | null, manual = false): Install
 }
 export function worldFromNative(row: NativeWorld, fallbackIcon: string, now = Date.now(), locale?: string): WorldInfo {
   return { id: row.ref.directoryName, name: row.displayName, lastPlayed: formatRelative(row.lastPlayedAt, now, locale),
+    lastPlayedAt: row.lastPlayedAt ?? undefined,
     sizeMb: Math.round(row.sizeBytes / 1024 / 1024), image: row.iconDataUrl ?? fallbackIcon,
     mode: (row.gameMode && worldModes[row.gameMode]) || 'Unknown', days: undefined, running: row.running, directLaunchable: row.directLaunchable,
     gameVersion: row.gameVersion ?? undefined };
+}
+/** Last-played text for display; re-formats the real timestamp so an open page does not go stale. */
+export function worldPlayed(world: WorldInfo, now: number, locale?: string): string {
+  return world.lastPlayedAt ? formatRelative(world.lastPlayedAt, now, locale) : world.lastPlayed;
 }
 /** A world directory is opaque identity; it can itself contain the text `/world/`. */
 export function resourceScope(scope: string): { instanceId: string; world?: WorldRef } {
