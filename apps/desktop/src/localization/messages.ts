@@ -2020,6 +2020,8 @@ export const messageIds = [
   "linking.preview-count-added",
   "linking.preview-count-removed",
   "linking.preview-count-updated",
+  "linking.preview-more-files",
+  "linking.preview-no-details",
   "linking.preview-keep-title",
   "linking.preview-keep-description",
   "linking.preview-downgrade-warning",

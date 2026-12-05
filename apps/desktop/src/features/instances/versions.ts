@@ -389,8 +389,7 @@ export async function previewPackUpdate(pack: LinkedPack, release: PackRelease):
     return { review, added: review.changes.filter(c => c.operation === 'add').map(c => c.path), removed: review.changes.filter(c => c.operation === 'remove').map(c => c.path), updated: review.changes.filter(c => c.operation === 'update').map(c => c.path) };
   }
   const changelog = await releaseChangelog(pack.source, pack.projectId, release.id).catch(() => undefined);
-  if (nativeInstances) return { changelog };
-  // Provider packs have no dry run natively either; the fixture mirrors that.
+  // Provider packs have no dry run; only server packs report their file changes.
   return { changelog };
 }
 

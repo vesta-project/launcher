@@ -477,6 +477,19 @@
     font-size: var(--vesta-text-sm);
   }
 
+  :where([data-vesta='change-summary'] summary) {
+    cursor: default;
+  }
+
+  :where([data-vesta='change-summary'] ul) {
+    margin: var(--vesta-space-2) 0 0;
+    padding-inline-start: var(--vesta-space-4);
+    max-height: 12rem;
+    overflow: auto;
+    font-family: var(--vesta-font-mono);
+    font-size: var(--vesta-text-xs);
+  }
+
   :where([data-vesta='pack-notes'] h4) {
     margin: 0 0 var(--vesta-space-2);
     font-size: var(--vesta-text-sm);

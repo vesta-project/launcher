@@ -490,9 +490,25 @@ export function VersionsTab(props: { entry: InstanceEntry }) {
               {(data) => (
                 <>
                   <Show when={changeSummary(data())}>
-                    {(summary) => <p data-vesta="change-summary">{summary()}</p>}
+                    {(summary) => (
+                      <Show when={changedFiles(data()).length} fallback={<p data-vesta="change-summary">{summary()}</p>}>
+                        {/* Server packs know their exact files; keep them one click away. */}
+                        <details data-vesta="change-summary">
+                          <summary>{summary()}</summary>
+                          <ul>
+                            <For each={changedFiles(data()).slice(0, FILE_LIMIT)}>{(path) => <li>{path}</li>}</For>
+                            <Show when={changedFiles(data()).length > FILE_LIMIT}>
+                              <li>{t("linking.preview-more-files", { count: changedFiles(data()).length - FILE_LIMIT })}</li>
+                            </Show>
+                          </ul>
+                        </details>
+                      </Show>
+                    )}
                   </Show>
-                  <Show when={data().changelog}>
+                  <Show
+                    when={data().changelog}
+                    fallback={<Show when={!changeSummary(data())}><p data-vesta="version-muted">{t("linking.preview-no-details")}</p></Show>}
+                  >
                     {(text) => (
                       <div data-vesta="pack-notes">
                         <h4>{t("linking.preview-whats-new")}</h4>
@@ -600,6 +616,9 @@ function changeSummary(data: UpdatePreview): string {
   ].filter(Boolean);
   return parts.join(" · ");
 }
+
+const FILE_LIMIT = 50;
+const changedFiles = (data: UpdatePreview) => [...(data.added ?? []), ...(data.updated ?? []), ...(data.removed ?? [])];
 
 const loaderName = (id: string) =>
   id === "neoforge" ? "NeoForge" : id ? id.charAt(0).toUpperCase() + id.slice(1) : "";
