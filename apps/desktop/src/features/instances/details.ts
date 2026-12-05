@@ -42,7 +42,7 @@ export interface WorldInfo {
   name: string;
   lastPlayed: string;
   sizeMb: number;
-  mode: "Survival" | "Creative" | "Hardcore" | "Unknown";
+  mode: "Survival" | "Creative" | "Adventure" | "Spectator" | "Hardcore" | "Unknown";
   image: string;
   /** Days played in game. */
   days?: number;

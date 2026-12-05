@@ -57,6 +57,9 @@ pub struct WorldSummary {
     pub icon_data_url: Option<String>,
     pub data_version: Option<i32>,
     pub game_version: Option<String>,
+    /// survival | creative | adventure | spectator | hardcore
+    #[serde(default)]
+    pub game_mode: Option<String>,
     pub storage_family: StorageFamilyDto,
     pub level_status: LevelStatusDto,
     #[serde(default)]
@@ -246,6 +249,7 @@ fn summarize_world(
         icon_data_url: read_world_icon(world_root),
         data_version: level.data_version,
         game_version,
+        game_mode: game_mode_label(level.game_type, level.hardcore),
         storage_family: level.storage_family.into(),
         direct_launchable,
         level_status: level.status.into(),
@@ -438,6 +442,20 @@ impl From<MetadataStatus> for MetadataStatusDto {
             MetadataStatus::Future => Self::Future,
         }
     }
+}
+
+fn game_mode_label(game_type: Option<i32>, hardcore: bool) -> Option<String> {
+    if hardcore {
+        return Some("hardcore".to_string());
+    }
+    let label = match game_type? {
+        0 => "survival",
+        1 => "creative",
+        2 => "adventure",
+        3 => "spectator",
+        _ => return None,
+    };
+    Some(label.to_string())
 }
 
 #[cfg(test)]

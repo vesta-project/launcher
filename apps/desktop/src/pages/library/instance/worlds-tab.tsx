@@ -208,12 +208,14 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
                             <span data-vesta="world-copy">
                               <strong>{world.name}</strong>
                               <span>
-                                <span
-                                  data-vesta="mode-tag"
-                                  data-mode={world.mode.toLowerCase()}
-                                >
-                                  {world.mode}
-                                </span>
+                                <Show when={world.mode !== "Unknown"}>
+                                  <span
+                                    data-vesta="mode-tag"
+                                    data-mode={world.mode.toLowerCase()}
+                                  >
+                                    {world.mode}
+                                  </span>
+                                </Show>
                                 <Show when={world.days !== undefined}>{t("worlds.day-count", { count: world.days ?? 0 })}</Show>
                               </span>
                             </span>
@@ -297,12 +299,14 @@ export function WorldsTab(props: { entry: InstanceEntry }) {
               <div data-vesta="world-detail-copy">
                 <h2>{world().name}</h2>
                 <span>
-                  <span
-                    data-vesta="mode-tag"
-                    data-mode={world().mode.toLowerCase()}
-                  >
-                    {world().mode}
-                  </span>
+                  <Show when={world().mode !== "Unknown"}>
+                    <span
+                      data-vesta="mode-tag"
+                      data-mode={world().mode.toLowerCase()}
+                    >
+                      {world().mode}
+                    </span>
+                  </Show>
                   <Show when={world().days !== undefined}><span>{t("worlds.day-count", { count: world().days ?? 0 })}</span></Show><span>{world().lastPlayed}</span><span>{t("worlds.megabytes", { size: world().sizeMb })}</span>
                 </span>
               </div>

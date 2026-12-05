@@ -97,7 +97,7 @@ export function OverviewTab(props: { entry: InstanceEntry }) {
                       <img src={world.image} alt="" draggable="false" />
                       <span data-vesta="overview-world-name">{world.name}</span>
                       <span data-vesta="overview-world-meta">
-                        <span data-vesta="mode-tag" data-mode={world.mode.toLowerCase()}>{world.mode}</span>
+                        <Show when={world.mode !== "Unknown"}><span data-vesta="mode-tag" data-mode={world.mode.toLowerCase()}>{world.mode}</span></Show>
                         <span>{world.lastPlayed}</span>
                       </span>
                     </button>

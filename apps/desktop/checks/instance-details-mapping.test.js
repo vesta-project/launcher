@@ -19,6 +19,10 @@ describe('native instance detail boundaries', () => {
       lastPlayedAt: null, sizeBytes: 1048576, iconDataUrl: null, running: true }, 'fallback');
     expect(world).toMatchObject({ id: directoryName, mode: 'Unknown', days: undefined, lastPlayed: '', sizeMb: 1, running: true });
     expect(worldRouteId(encodeURIComponent(world.id))).toBe(directoryName);
+    const played = worldFromNative({ ref: { instanceId: 9, directoryName }, displayName: 'My world', lastPlayedAt: '2026-04-06T08:14:39.954+00:00',
+      sizeBytes: 0, iconDataUrl: null, running: false, gameMode: 'creative' }, 'fallback', Date.parse('2026-04-09T08:14:39Z'), 'en');
+    expect(played.mode).toBe('Creative');
+    expect(played.lastPlayed).toBe('3 days ago');
     expect(worldRouteId('%broken')).toBeUndefined();
     expect(resourceScope(`9/world/${directoryName}`)).toEqual({ instanceId: '9', world: { instanceId: 9, directoryName } });
     expect(resourceScope('9')).toEqual({ instanceId: '9' });
