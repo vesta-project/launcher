@@ -10,7 +10,6 @@ import { navigate } from '../../../app/router';
 import { gate } from '../../../features/servers/capabilities';
 import { baseName, contentName, isModpackOwned, providerLookups } from '../../../features/servers/content-model';
 import { IntentMemo, lifecycleControls } from '../../../features/servers/model';
-import { offerModpack } from '../../../features/servers/modpack-handoff';
 import {
   linkProvider, linkSourceKind, linkSourceLabel, updateCheckOutcome, type UnlinkChoice, type UpdateCheck,
 } from '../../../features/servers/modpack-area-model';
@@ -26,6 +25,8 @@ import { ServerErrorNote } from '../parts';
 import { useModpackArea } from './area';
 import { FirstRun } from './first-run';
 import { ModpackLinkCard } from './link-card';
+import { PackReleaseList } from '../../library/instance/pack-release-list';
+import type { LinkedPack, PackRelease } from '../../../features/instances/versions';
 
 /**
  * Server → Modpack → Server modpack: the server installation's own, optional link. Unlinked it
@@ -33,11 +34,14 @@ import { ModpackLinkCard } from './link-card';
  */
 export function ServerModpack() {
   const area = useModpackArea();
+  // "Change version" swaps the overview for the pack's release list, like an instance's Versions.
+  const [choosing, setChoosing] = createSignal(false, { name: 'modpack-server:choosing' });
   return (
     <div data-vesta="modpack-scroll">
       <Show when={area.link().phase !== 'unlinked'} fallback={<FirstRun section="server" />}>
+        <Show when={!choosing()} fallback={<ServerPackReleases onClose={() => setChoosing(false)} />}>
         <div data-vesta="modpack-server">
-          <LinkCard />
+          <LinkCard onChangeVersion={() => setChoosing(true)} />
           <PendingPanel />
           <div data-vesta="modpack-overview">
             <div data-vesta="modpack-overview-main">
@@ -48,6 +52,7 @@ export function ServerModpack() {
             </aside>
           </div>
         </div>
+        </Show>
       </Show>
     </div>
   );
@@ -71,7 +76,7 @@ function useVersionLabel() {
 }
 
 /** The link as one card: identity, source, installed version, update state and actions. */
-function LinkCard() {
+function LinkCard(props: { onChangeVersion: () => void }) {
   const area = useModpackArea();
   const label = useVersionLabel();
   const [check, setCheck] = createSignal<UpdateCheck>({ step: 'idle' }, { name: 'modpack-server:update' });
@@ -110,11 +115,7 @@ function LinkCard() {
   }, { name: 'modpack-server:recheck' });
 
   const reviewUpdate = (next: PackInstallSource) => area.startInstall({ source: next, name: name(), mode: 'update' });
-  const changeVersion = () => {
-    const value = provider();
-    if (!value) return;
-    offerModpack({ serverId: area.id(), provider: value.provider, projectId: value.projectId, versionId: null, name: name(), iconUrl: area.linkProject()?.icon_url ?? null });
-  };
+  const changeVersion = () => { if (provider()) props.onChangeVersion(); };
 
   return (
     <ModpackLinkCard phase={area.link().phase} path={path()} icon={area.linkIcon()} name={name()} source={kind()} sourceName={sourceName()}
@@ -152,7 +153,7 @@ function LinkCard() {
               {t('server-pack.link-check')}
             </MenuItem>
             <Show when={provider()}>
-              <MenuItem icon={<Icon name="icons/actions/swap" />} disabled={!area.link().canChange || !canManage()} onSelect={changeVersion}>{t('server-pack.change-version')}</MenuItem>
+              <MenuItem icon={<Icon name="icons/actions/swap" />} disabled={!area.link().canChange} onSelect={changeVersion}>{t('server-pack.change-version')}</MenuItem>
             </Show>
             <MenuItem icon={<Icon name="icons/content/storage" />} onSelect={() => transitionTo(`/servers/${area.id()}/resources`)}>{t('server-pack.link-open-resources')}</MenuItem>
             <MenuSeparator />
@@ -167,6 +168,61 @@ function LinkCard() {
       </Show>
       <Show when={unlinking()}><UnlinkDialog name={name()} onClose={() => setUnlinking(false)} /></Show>
     </ModpackLinkCard>
+  );
+}
+
+const packLoaders = ['fabric', 'forge', 'neoforge', 'quilt'];
+const releaseChannel = (value: string): PackRelease['channel'] => (value === 'beta' || value === 'alpha' ? value : 'release');
+
+/**
+ * The linked provider pack's releases, drawn exactly like an instance's Versions list. Picking
+ * one starts the usual install review for that version.
+ */
+function ServerPackReleases(props: { onClose: () => void }) {
+  const area = useModpackArea();
+  const provider = () => linkProvider(area.link().source);
+  createEffect(() => { const value = provider(); return value ? `${value.provider}:${value.projectId}` : null; }, (key) => {
+    const value = key ? untrack(provider) : null;
+    if (value) void loadVersions(value.provider, value.projectId).catch(() => {});
+  }, { name: 'modpack-server:release-versions' });
+  const minecraft = () => area.workspace()?.serverMinecraftVersion ?? '';
+  const name = () => area.linkProject()?.name ?? provider()?.projectId ?? '';
+  const pack = createMemo((): LinkedPack | undefined => {
+    const value = provider();
+    if (!value) return undefined;
+    const installed = linkProvider(area.link().installed?.source ?? null)?.versionId ?? value.versionId;
+    const versions = [...(peekVersions(value.provider, value.projectId) ?? [])]
+      .sort((a, b) => String(b.published_at ?? '').localeCompare(String(a.published_at ?? '')));
+    const releases: PackRelease[] = versions.map((version) => ({
+      id: version.id, label: version.version_number, channel: releaseChannel(version.release_type), changes: '',
+      minecraft: version.game_versions.includes(minecraft()) ? minecraft() : version.game_versions[0] ?? '',
+      minecraftVersions: version.game_versions,
+      loader: version.loaders.find((loader) => packLoaders.includes(loader)) ?? '', loaderVersion: '',
+      publishedAt: typeof version.published_at === 'string' ? version.published_at.slice(0, 10) : undefined,
+    }));
+    return {
+      name: name(), icon: area.linkIcon() ?? '', source: value.provider === 'curseforge' ? 'CurseForge' : 'Modrinth', projectId: value.projectId,
+      installed, installedLabel: releases.find((release) => release.id === installed)?.label, releases,
+    };
+  }, { name: 'modpack-server:releases' });
+  const blocked = () => (!area.gates().installOnServer ? area.installBlocker() ?? 'server-pack.stop-to-install' : !area.link().canChange ? 'server-pack.link-wait-restart' as const : null);
+  const pick = (release: PackRelease) => {
+    const value = untrack(provider);
+    if (!value || untrack(blocked)) return;
+    props.onClose();
+    area.startInstall({ source: { source: 'provider', provider: value.provider, projectId: value.projectId, versionId: release.id }, name: untrack(name), mode: 'update' });
+  };
+  return (
+    <div data-vesta="modpack-server" data-releases="">
+      <header data-vesta="modpack-releases-head">
+        <Button size="sm" variant="ghost" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => props.onClose()}>{t('server-pack.back')}</Button>
+        <h3>{t('server-pack.change-version')}</h3>
+      </header>
+      <Show when={blocked()}>{(reason) => <p data-vesta="server-callout" data-tone="neutral">{t(reason())}</p>}</Show>
+      <Show when={pack()}>
+        {(value) => <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} />}
+      </Show>
+    </div>
   );
 }
 

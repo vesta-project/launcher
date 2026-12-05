@@ -1938,4 +1938,15 @@
     color: var(--vesta-color-text-subtle);
     font-size: var(--vesta-text-xs);
   }
+  /* Change version: a back step and title over the shared release list. */
+  :where([data-vesta="modpack-releases-head"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="modpack-releases-head"] h3) {
+    margin: 0;
+    font-size: var(--vesta-text-md);
+  }
 }
