@@ -1,10 +1,10 @@
 use crate::schema::account;
 use diesel::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// Microsoft account for authentication
 ///
-/// Stores OAuth tokens and user information for Microsoft authentication.
+/// Stores account metadata and encrypted credential data.
 #[derive(Selectable, Insertable, AsChangeset, Debug, Clone, Queryable)]
 #[diesel(table_name = account)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -13,8 +13,7 @@ pub struct Account {
     pub uuid: String,
     pub username: String,
     pub display_name: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
+    pub(crate) encrypted_credentials: Option<Vec<u8>>,
     pub token_expires_at: Option<String>,
     pub is_active: bool,
     pub skin_url: Option<String>,
@@ -61,14 +60,13 @@ pub struct AccountDisplay {
 }
 
 /// New account (without id for insertion)
-#[derive(Insertable, Serialize, Deserialize, Debug, Clone)]
+#[derive(Insertable, Debug, Clone)]
 #[diesel(table_name = account)]
 pub struct NewAccount {
     pub uuid: String,
     pub username: String,
     pub display_name: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
+    pub(crate) encrypted_credentials: Option<Vec<u8>>,
     pub token_expires_at: Option<String>,
     pub is_active: bool,
     pub skin_url: Option<String>,
@@ -92,8 +90,7 @@ impl Default for Account {
             uuid: String::new(),
             username: String::new(),
             display_name: None,
-            access_token: None,
-            refresh_token: None,
+            encrypted_credentials: None,
             token_expires_at: None,
             is_active: true,
             skin_url: None,
@@ -118,8 +115,7 @@ impl Default for NewAccount {
             uuid: String::new(),
             username: String::new(),
             display_name: None,
-            access_token: None,
-            refresh_token: None,
+            encrypted_credentials: None,
             token_expires_at: None,
             is_active: true,
             skin_url: None,

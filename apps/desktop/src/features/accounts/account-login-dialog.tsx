@@ -30,6 +30,11 @@ export function AccountLoginDialog() {
   };
   const waiting = () => loginState().phase === 'waiting' && loginState().code;
   const device = createDeviceCode(() => waiting() ? loginState().expiresAt : undefined, copy, openSignIn);
+  const storageUnavailable = () => loginState().errorCode === 'credential_store_unavailable';
+  const retry = () => {
+    const sessionOnly = loginState().sessionOnly;
+    return closeAccountLogin().then(() => startAccountLogin(sessionOnly));
+  };
   return (
     <Dialog
       title={t('account.sign-in')}
@@ -44,12 +49,15 @@ export function AccountLoginDialog() {
         <Show when={waiting()} fallback={
           <>
             <Button variant="ghost" onClick={() => void closeAccountLogin()}>{t('common.cancel')}</Button>
+            <Show when={storageUnavailable()}>
+              <Button variant="outline" onClick={() => void startAccountLogin(true)}>{t('account.sign-in-session-only')}</Button>
+            </Show>
             <Show when={loginState().phase === 'error' && loginState().retryable}>
-              <Button onClick={() => { setFeedback(undefined); void startAccountLogin(); }}>{t('common.retry')}</Button>
+              <Button onClick={() => { setFeedback(undefined); void startAccountLogin(loginState().sessionOnly); }}>{t('common.retry')}</Button>
             </Show>
           </>
         }>
-          <DeviceCodeActions state={device} cancel={() => void closeAccountLogin()} retry={() => void closeAccountLogin().then(startAccountLogin)} />
+          <DeviceCodeActions state={device} cancel={() => void closeAccountLogin()} retry={() => void retry()} />
         </Show>
       }
     >
@@ -71,7 +79,7 @@ export function AccountLoginDialog() {
         }>
           <div role="alert" data-vesta="account-login-error">
             <Icon name="icons/status/error" size={18} />
-            <p>{loginState().error}</p>
+            <p>{storageUnavailable() ? t('account.credential-store-unavailable') : loginState().error}</p>
           </div>
         </Show>
         <Show when={feedback() === 'failed' || feedback() === 'open-failed'}>

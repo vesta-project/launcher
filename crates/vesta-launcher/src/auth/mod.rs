@@ -4,6 +4,15 @@
 
 pub mod notification_actions;
 
+mod account_session;
+pub(crate) mod credential_upgrade;
+mod credentials;
+
+pub(crate) use account_session::upgrade_on_startup;
+use account_session::{lock_account, require_access, Session};
+use credentials::{CredentialError, CredentialKey, Tokens};
+use zeroize::Zeroizing;
+
 use anyhow::Result;
 use chrono::{Duration, Utc};
 use diesel::prelude::*;
@@ -140,6 +149,13 @@ impl AuthFailure {
             )
     }
 
+    pub(crate) fn is_local_credential_failure(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "credential_store_unavailable" | "credentials_missing"
+        )
+    }
+
     fn is_session_expired(&self) -> bool {
         self.code == "session_expired" || self.code == "authentication_rejected"
     }
@@ -270,9 +286,9 @@ fn emit_auth_failure(app_handle: &AppHandle, failure: &AuthFailure) {
 
 /// Start Microsoft OAuth device-code login flow
 #[tauri::command]
-pub async fn start_login(app: AppHandle) -> Result<(), String> {
+pub async fn start_login(app: AppHandle, session_only: Option<bool>) -> Result<(), String> {
     // Create cancel channel
-    let (tx, rx) = oneshot::channel::<()>();
+    let (tx, mut rx) = oneshot::channel::<()>();
     {
         let mut sender = CANCEL_SENDER.lock().unwrap();
         *sender = Some(tx);
@@ -281,6 +297,19 @@ pub async fn start_login(app: AppHandle) -> Result<(), String> {
     // Emit start event
     app.emit("vesta://auth", AuthStage::Start)
         .map_err(|e| e.to_string())?;
+
+    let key = match account_session::sign_in_key(session_only.unwrap_or_default()).await {
+        Ok(key) => key,
+        Err(error) => {
+            emit_auth_failure(&app, &error);
+            return Ok(());
+        }
+    };
+
+    if rx.try_recv().is_ok() {
+        let _ = app.emit("vesta://auth", AuthStage::Cancelled);
+        return Ok(());
+    }
 
     // Get OAuth client
     let client = match get_auth_client() {
@@ -329,7 +358,7 @@ pub async fn start_login(app: AppHandle) -> Result<(), String> {
         match result {
             Ok(Some(token_response)) => {
                 // Exchange for Minecraft token and save account
-                match process_login_completion(app_clone.clone(), token_response).await {
+                match process_login_completion(app_clone.clone(), token_response, key).await {
                     Ok((uuid_res, username_res)) => {
                         let _ = app_clone.emit(
                             "vesta://auth",
@@ -575,6 +604,7 @@ async fn poll_with_cancellation(
 async fn process_login_completion(
     app_handle: AppHandle,
     token_response: oauth2::basic::BasicTokenResponse,
+    key: Option<CredentialKey>,
 ) -> std::result::Result<(String, String), AuthFailure> {
     let microsoft_access_token = token_response.access_token().secret();
     let refresh_token_val = token_response
@@ -583,20 +613,20 @@ async fn process_login_completion(
         .secret()
         .clone();
 
-    let expires_in_secs = token_response
-        .expires_in()
-        .unwrap_or(std::time::Duration::from_secs(3600))
-        .as_secs();
-
-    let token_expires_at_val = Utc::now() + Duration::seconds(expires_in_secs as i64);
-
     // Exchange for Minecraft token
     let minecraft_token = piston_lib::auth::exchange_for_minecraft_token(microsoft_access_token)
         .await
         .map_err(AuthFailure::from)?;
 
-    let minecraft_access_token = minecraft_token.access_token().clone();
-    let minecraft_access_token_str = minecraft_access_token.clone().into_inner();
+    let expires_in_secs = minecraft_token.expires_in() as i64;
+    let token_expires_at_val = Utc::now()
+        + Duration::seconds(if expires_in_secs > 0 {
+            expires_in_secs
+        } else {
+            3600
+        });
+    let minecraft_access_token_str =
+        Zeroizing::new(minecraft_token.access_token().clone().into_inner());
 
     match verify_game_ownership(&minecraft_access_token_str)
         .await
@@ -636,7 +666,15 @@ async fn process_login_completion(
 
     log::info!("[auth] Completed token exchange and profile fetch");
 
-    // Save to database
+    let _operation = lock_account(&normalized_uuid).await;
+    let tokens = Tokens {
+        access: Some(minecraft_access_token_str.to_string()),
+        refresh: Some(refresh_token_val),
+    };
+    let blob = key
+        .as_ref()
+        .map(|key| key.seal(&normalized_uuid, &tokens))
+        .transpose()?;
     let mut conn = get_vesta_conn()
         .map_err(|error| AuthFailure::internal(format!("Failed to get database: {error}")))?;
 
@@ -658,79 +696,81 @@ async fn process_login_completion(
 
     let resolved_theme_data = theme_data_for_account(&resolved_theme_data);
 
-    // Set all other accounts to inactive
-    diesel::update(account)
-        .set(is_active.eq(false))
-        .execute(&mut conn)
-        .map_err(|error| {
-            AuthFailure::internal(format!("Failed to deactivate other accounts: {error}"))
-        })?;
+    use diesel::connection::SimpleConnection;
+    conn.batch_execute("PRAGMA secure_delete = ON;")
+        .map_err(|_| AuthFailure::internal("Unable to prepare the account database."))?;
+    conn.immediate_transaction(|conn| {
+        // Set all other accounts to inactive
+        diesel::update(account)
+            .set(is_active.eq(false))
+            .execute(conn)?;
 
-    if existing_account.is_none() {
-        // Insert new account
-        log::info!("[auth] Inserting new account");
+        if existing_account.is_none() {
+            // Insert new account
+            log::info!("[auth] Inserting new account");
 
-        let new_account = NewAccount {
-            uuid: normalized_uuid.clone(),
-            username: profile.name.clone(),
-            display_name: Some(profile.name.clone()),
-            access_token: Some(minecraft_access_token.into_inner()),
-            refresh_token: Some(refresh_token_val),
-            token_expires_at: Some(token_expires_at_val.to_rfc3339()),
-            is_active: true,
-            skin_url: skin_url_val,
-            cape_url: cape_url_val,
-            skin_variant: skin_variant_val.clone(),
-            created_at: Some(now_str.clone()),
-            updated_at: Some(now_str.clone()),
-            theme_id: Some(current_config.theme_id),
-            theme_data: Some(resolved_theme_data.clone()),
-            theme_background_opacity: current_config.theme_background_opacity,
-            account_type: "Microsoft".to_string(),
-            ..Default::default()
-        };
+            let new_account = NewAccount {
+                uuid: normalized_uuid.clone(),
+                username: profile.name.clone(),
+                display_name: Some(profile.name.clone()),
+                encrypted_credentials: blob,
+                token_expires_at: Some(token_expires_at_val.to_rfc3339()),
+                is_active: true,
+                skin_url: skin_url_val,
+                cape_url: cape_url_val,
+                skin_variant: skin_variant_val.clone(),
+                created_at: Some(now_str.clone()),
+                updated_at: Some(now_str.clone()),
+                theme_id: Some(current_config.theme_id),
+                theme_data: Some(resolved_theme_data.clone()),
+                theme_background_opacity: current_config.theme_background_opacity,
+                account_type: "Microsoft".to_string(),
+                ..Default::default()
+            };
 
-        diesel::insert_into(account)
-            .values(&new_account)
-            .execute(&mut conn)
-            .map_err(|error| AuthFailure::internal(format!("Failed to insert account: {error}")))?;
+            diesel::insert_into(account)
+                .values(&new_account)
+                .execute(conn)?;
 
-        log::info!("[auth] Account inserted successfully");
-    } else {
-        let existing_skin_url = existing_account
-            .as_ref()
-            .and_then(|acct| acct.skin_url.as_deref());
-        let skin_url_changed = existing_skin_url != skin_url_val.as_deref();
-        let next_skin_data = if skin_url_changed {
-            None
+            log::info!("[auth] Account inserted successfully");
         } else {
-            existing_account.and_then(|acct| acct.skin_data)
-        };
+            let existing_skin_url = existing_account
+                .as_ref()
+                .and_then(|acct| acct.skin_url.as_deref());
+            let skin_url_changed = existing_skin_url != skin_url_val.as_deref();
+            let next_skin_data = if skin_url_changed {
+                None
+            } else {
+                existing_account.and_then(|acct| acct.skin_data)
+            };
 
-        // Update existing account
-        diesel::update(account.filter(uuid.eq(&normalized_uuid)))
-            .set((
-                username.eq(&profile.name),
-                display_name.eq(&profile.name),
-                access_token.eq(Some(minecraft_access_token.into_inner())),
-                refresh_token.eq(Some(refresh_token_val)),
-                token_expires_at.eq(Some(token_expires_at_val.to_rfc3339())),
-                skin_url.eq(skin_url_val),
-                skin_data.eq(next_skin_data),
-                skin_variant.eq(skin_variant_val.clone()),
-                cape_url.eq(cape_url_val),
-                is_active.eq(true),
-                is_expired.eq(false),
-                updated_at.eq(Some(now_str.clone())),
-                theme_id.eq(Some(current_config.theme_id)),
-                theme_data.eq(Some(resolved_theme_data.clone())),
-                theme_background_opacity.eq(current_config.theme_background_opacity),
-            ))
-            .execute(&mut conn)
-            .map_err(|error| AuthFailure::internal(format!("Failed to update account: {error}")))?;
+            // Update existing account
+            diesel::update(account.filter(uuid.eq(&normalized_uuid)))
+                .set((
+                    username.eq(&profile.name),
+                    display_name.eq(&profile.name),
+                    encrypted_credentials.eq(blob),
+                    token_expires_at.eq(Some(token_expires_at_val.to_rfc3339())),
+                    skin_url.eq(skin_url_val),
+                    skin_data.eq(next_skin_data),
+                    skin_variant.eq(skin_variant_val.clone()),
+                    cape_url.eq(cape_url_val),
+                    is_active.eq(true),
+                    is_expired.eq(false),
+                    updated_at.eq(Some(now_str.clone())),
+                ))
+                .execute(conn)?;
 
-        log::info!("[auth] Account updated successfully");
-    }
+            log::info!("[auth] Account updated successfully");
+        }
+        credential_upgrade::clear_legacy_account(conn, &normalized_uuid)?;
+        Ok(())
+    })
+    .map_err(|_: diesel::result::Error| {
+        AuthFailure::internal("Unable to save the Minecraft account.")
+    })?;
+    drop(conn);
+    account_session::update_session_only(&normalized_uuid, key.is_none().then_some(tokens));
 
     invalidate_account_profile_cache(&normalized_uuid).await;
 
@@ -840,141 +880,66 @@ fn mark_account_expired(app_handle: &AppHandle, target_uuid: &str) {
     }
 }
 
-/// Ensure account tokens are valid and refresh if they are near expiry
+/// Load the verified Minecraft account and a usable access token for native callers.
 pub async fn ensure_account_tokens_valid(
-    app_handle: tauri::AppHandle,
+    app_handle: AppHandle,
     target_uuid: String,
-) -> std::result::Result<Account, AuthFailure> {
-    // Normalize UUID
-    let target_uuid = target_uuid.replace("-", "");
-
-    // Load account
-    let mut conn = get_vesta_conn()
-        .map_err(|error| AuthFailure::internal(format!("Failed to get database: {error}")))?;
-    let acct = account
-        .filter(uuid.eq(&target_uuid))
-        .first::<crate::models::account::Account>(&mut conn)
-        .optional()
-        .map_err(|error| AuthFailure::internal(format!("Failed to load account: {error}")))?;
-
-    let acct = match acct {
-        Some(a) => a,
-        None => {
-            log::warn!("[auth] Account not found during token validation");
-            // If this was the active account, try to repair it
-            let config = get_app_config().map_err(|error| {
-                AuthFailure::internal(format!("Failed to get app config: {error}"))
-            })?;
-            if config.active_account_uuid == Some(target_uuid) {
-                repair_active_account(app_handle.clone()).map_err(AuthFailure::internal)?;
-            }
-            return Err(AuthFailure::internal("Account not found"));
-        }
-    };
-
-    if !is_previously_authenticated_account(&acct) {
-        return Err(AuthFailure {
-            code: "login_required".to_string(),
-            message: "Sign in with a Microsoft account before launching Minecraft.".to_string(),
-            service: None,
-            retryable: false,
-            status_code: None,
-        });
-    }
-
-    // Check expiry; if missing, assume token is expired and refresh
-    let now = Utc::now();
-    let needs_refresh = acct.access_token.as_deref().is_none_or(str::is_empty)
-        || match &acct.token_expires_at {
-            Some(ts) => match chrono::DateTime::parse_from_rfc3339(ts) {
-                Ok(datetime) => {
-                    let dt_utc = datetime.with_timezone(&Utc);
-                    // Refresh if expiring within 60 seconds
-                    let margin = Duration::seconds(60);
-                    dt_utc <= now + margin
-                }
-                Err(_) => true,
-            },
-            None => true,
-        };
-
+) -> Result<(Account, Zeroizing<String>), AuthFailure> {
+    let target_uuid = target_uuid.replace('-', "");
+    let _operation = lock_account(&target_uuid).await;
+    let mut session = load_session_for_app(&app_handle, &target_uuid).await?;
+    let expires_at = session
+        .account
+        .token_expires_at
+        .as_deref()
+        .and_then(|timestamp| chrono::DateTime::parse_from_rfc3339(timestamp).ok());
+    let needs_refresh = session.tokens.access.as_deref().is_none_or(str::is_empty)
+        || expires_at.is_none_or(|expiry| expiry <= Utc::now() + Duration::seconds(60));
     if needs_refresh {
-        log::info!("[auth] Session is expired or expiring soon, refreshing");
-        match refresh_account_tokens_internal(app_handle, target_uuid.clone()).await {
-            Ok(refreshed_account) => {
-                log::info!("[auth] Session refresh succeeded");
-                Ok(refreshed_account)
-            }
-            Err(e) => {
-                log::error!("[auth] Session refresh did not complete");
-                Err(e)
-            }
-        }
-    } else {
-        log::debug!("[auth] Session is still valid");
-        Ok(acct)
+        refresh_session(&app_handle, &target_uuid, &mut session).await?;
     }
+    Ok((session.account, require_access(&mut session.tokens)?))
 }
 
-/// Refresh the tokens for the given account
+async fn load_session_for_app(app: &AppHandle, account_uuid: &str) -> Result<Session, AuthFailure> {
+    let result = account_session::load_session(account_uuid).await;
+    if let Err(error) = &result {
+        if error.code == "account_missing"
+            && get_app_config()
+                .is_ok_and(|config| config.active_account_uuid.as_deref() == Some(account_uuid))
+        {
+            repair_active_account(app.clone()).map_err(AuthFailure::internal)?;
+        }
+    }
+    result
+}
+
 #[tauri::command]
 pub async fn refresh_account_tokens(
-    app_handle: tauri::AppHandle,
+    app_handle: AppHandle,
     target_uuid: String,
 ) -> Result<(), String> {
-    refresh_account_tokens_internal(app_handle, target_uuid)
+    let target_uuid = target_uuid.replace('-', "");
+    let _operation = lock_account(&target_uuid).await;
+    let mut session = load_session_for_app(&app_handle, &target_uuid)
         .await
-        .map(|_| ())
+        .map_err(|failure| failure.message)?;
+    refresh_session(&app_handle, &target_uuid, &mut session)
+        .await
         .map_err(|failure| failure.message)
 }
 
-async fn refresh_account_tokens_internal(
-    app_handle: tauri::AppHandle,
-    target_uuid: String,
-) -> std::result::Result<Account, AuthFailure> {
-    // Normalize UUID
-    let target_uuid = target_uuid.replace("-", "");
-
-    log::info!("[auth] Session refresh requested");
-
-    // Load account to get refresh token
-    let mut conn = get_vesta_conn()
-        .map_err(|error| AuthFailure::internal(format!("Failed to get database: {error}")))?;
-    let acct = account
-        .filter(uuid.eq(&target_uuid))
-        .first::<crate::models::account::Account>(&mut conn)
-        .optional()
-        .map_err(|error| AuthFailure::internal(format!("Failed to load account: {error}")))?;
-
-    let acct = match acct {
-        Some(a) => a,
-        None => {
-            log::error!("[auth] Account not found during session refresh");
-            // If this was the active account, try to repair it
-            let config = get_app_config().map_err(|error| {
-                AuthFailure::internal(format!("Failed to get app config: {error}"))
-            })?;
-            if config.active_account_uuid == Some(target_uuid) {
-                repair_active_account(app_handle.clone()).map_err(AuthFailure::internal)?;
-            }
-            return Err(AuthFailure::internal("Account not found"));
-        }
-    };
-
-    let refresh_token_val = match acct.refresh_token.clone() {
-        Some(rt) => rt,
-        None => {
-            log::error!("[auth] Session has no refresh token");
-            return Err(AuthFailure {
-                code: "credentials_missing".to_string(),
-                message: "This account has no refresh token. Sign in again.".to_string(),
-                service: Some(AuthService::Microsoft.as_str().to_string()),
-                retryable: false,
-                status_code: None,
-            });
-        }
-    };
-
+async fn refresh_session(
+    app_handle: &AppHandle,
+    target_uuid: &str,
+    session: &mut Session,
+) -> Result<(), AuthFailure> {
+    let refresh_token = session
+        .tokens
+        .refresh
+        .as_ref()
+        .filter(|token| !token.is_empty())
+        .ok_or(CredentialError::Missing)?;
     // Get auth client
     let client = match get_auth_client() {
         Ok(c) => c,
@@ -990,7 +955,7 @@ async fn refresh_account_tokens_internal(
 
     // Attempt refresh
     let token_response =
-        match piston_lib::auth::refresh_access_token(&client, refresh_token_val.clone()).await {
+        match piston_lib::auth::refresh_access_token(&client, refresh_token.clone()).await {
             Ok(t) => t,
             Err(e) => {
                 log::error!("[auth] Microsoft session refresh request failed");
@@ -1001,29 +966,36 @@ async fn refresh_account_tokens_internal(
                     log::warn!(
                         "[auth] Refresh token is revoked or expired. Marking account as expired."
                     );
-                    mark_account_expired(&app_handle, &target_uuid);
+                    mark_account_expired(app_handle, target_uuid);
                 }
 
-                publish_auth_service_unavailable(&app_handle, &failure);
+                publish_auth_service_unavailable(app_handle, &failure);
                 return Err(failure);
             }
         };
 
     // Exchange for Minecraft token
-    let ms_access_token = token_response.access_token().secret().clone();
-    let ms_refresh_token = token_response.refresh_token().map(|r| r.secret().clone());
+    let ms_access_token = token_response.access_token().secret();
+    if let Some(rotated) = token_response.refresh_token() {
+        if let Some(mut previous) = session.tokens.refresh.replace(rotated.secret().clone()) {
+            use zeroize::Zeroize;
+            previous.zeroize();
+        }
+        // Keep a newly issued refresh token even if a downstream service is down.
+        persist_refreshed_session(target_uuid, session, None)?;
+    }
 
     let minecraft_response =
-        match piston_lib::auth::exchange_for_minecraft_token(&ms_access_token).await {
+        match piston_lib::auth::exchange_for_minecraft_token(ms_access_token).await {
             Ok(resp) => resp,
             Err(e) => {
                 log::error!("[auth] Microsoft to Minecraft token exchange failed");
 
                 let failure = AuthFailure::from(e);
                 if failure.is_session_expired() {
-                    mark_account_expired(&app_handle, &target_uuid);
+                    mark_account_expired(app_handle, target_uuid);
                 }
-                publish_auth_service_unavailable(&app_handle, &failure);
+                publish_auth_service_unavailable(app_handle, &failure);
                 return Err(failure);
             }
         };
@@ -1039,9 +1011,9 @@ async fn refresh_account_tokens_internal(
         }
         Err(failure) => {
             if failure.is_session_expired() {
-                mark_account_expired(&app_handle, &target_uuid);
+                mark_account_expired(app_handle, target_uuid);
             }
-            publish_auth_service_unavailable(&app_handle, &failure);
+            publish_auth_service_unavailable(app_handle, &failure);
             return Err(failure);
         }
     }
@@ -1056,37 +1028,54 @@ async fn refresh_account_tokens_internal(
 
     let token_expires_at_val =
         (Utc::now() + Duration::seconds(expires_in_secs as i64)).to_rfc3339();
-    let now_str = Utc::now().to_rfc3339();
-
-    // Save to DB
-    let next_refresh_token = ms_refresh_token.unwrap_or(refresh_token_val);
-    let mut conn = get_vesta_conn()
-        .map_err(|error| AuthFailure::internal(format!("Failed to get database: {error}")))?;
-
-    diesel::update(account.filter(uuid.eq(&target_uuid)))
-        .set((
-            access_token.eq(Some(mc_access_token)),
-            refresh_token.eq(Some(next_refresh_token)),
-            token_expires_at.eq(Some(token_expires_at_val)),
-            updated_at.eq(Some(now_str)),
-            is_expired.eq(false),
-        ))
-        .execute(&mut conn)
-        .map_err(|error| {
-            AuthFailure::internal(format!("Failed to update account in DB: {error}"))
-        })?;
-
-    let refreshed_account = account
-        .filter(uuid.eq(&target_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|error| {
-            AuthFailure::internal(format!("Failed to reload refreshed account: {error}"))
-        })?;
+    if let Some(mut previous) = session.tokens.access.replace(mc_access_token) {
+        use zeroize::Zeroize;
+        previous.zeroize();
+    }
+    persist_refreshed_session(target_uuid, session, Some(token_expires_at_val))?;
 
     log::info!("[auth] Successfully refreshed session");
     let _ = app_handle.emit("core://accounts-changed", ());
-    clear_auth_service_unavailable(&app_handle);
-    Ok(refreshed_account)
+    clear_auth_service_unavailable(app_handle);
+    Ok(())
+}
+
+fn persist_refreshed_session(
+    target_uuid: &str,
+    session: &mut Session,
+    expires_at: Option<String>,
+) -> Result<(), AuthFailure> {
+    let blob = session
+        .key
+        .as_ref()
+        .map(|key| key.seal(target_uuid, &session.tokens))
+        .transpose()?;
+    let expired = expires_at.is_none() && session.account.is_expired;
+    let expiry = expires_at.or_else(|| session.account.token_expires_at.clone());
+    let mut conn = get_vesta_conn()
+        .map_err(|_| AuthFailure::internal("Unable to open the account database."))?;
+    let updated = diesel::update(
+        account
+            .filter(id.eq(session.account.id))
+            .filter(uuid.eq(target_uuid)),
+    )
+    .set((
+        encrypted_credentials.eq(blob),
+        token_expires_at.eq(&expiry),
+        updated_at.eq(Utc::now().to_rfc3339()),
+        is_expired.eq(expired),
+    ))
+    .execute(&mut conn)
+    .map_err(|_| AuthFailure::internal("Unable to save the refreshed Minecraft session."))?;
+    if updated != 1 {
+        return Err(AuthFailure::internal("Account no longer exists."));
+    }
+    session.account.token_expires_at = expiry;
+    session.account.is_expired = expired;
+    if session.key.is_none() {
+        account_session::update_session_only(target_uuid, Some(session.tokens.clone()));
+    }
+    Ok(())
 }
 
 fn apply_account_theme(
@@ -1218,16 +1207,22 @@ pub fn set_active_account(app_handle: AppHandle, target_uuid: String) -> Result<
 
 /// Remove account by UUID
 #[tauri::command]
-pub fn remove_account(target_uuid: String) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
-
-    // Normalize UUID
-    let target_uuid = target_uuid.replace("-", "");
-
-    diesel::delete(account.filter(uuid.eq(target_uuid)))
-        .execute(&mut conn)
+pub async fn remove_account(target_uuid: String) -> Result<(), String> {
+    use diesel::connection::SimpleConnection;
+    let target_uuid = target_uuid.replace('-', "");
+    let _operation = lock_account(&target_uuid).await;
+    {
+        let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
+        conn.batch_execute("PRAGMA secure_delete = ON;")
+            .map_err(|e| e.to_string())?;
+        conn.immediate_transaction(|conn| {
+            credential_upgrade::clear_legacy_account(conn, &target_uuid)?;
+            diesel::delete(account.filter(uuid.eq(&target_uuid))).execute(conn)
+        })
         .map_err(|e| e.to_string())?;
-
+    }
+    account_session::update_session_only(&target_uuid, None);
+    invalidate_account_profile_cache(&target_uuid).await;
     Ok(())
 }
 
@@ -1267,29 +1262,11 @@ pub async fn fetch_account_profile(
         }
     }
 
-    let account_model = {
-        use crate::schema::account::dsl::*;
-        let mut conn = get_vesta_conn()
-            .map_err(|error| AuthFailure::internal(format!("Failed to get database: {error}")))?;
-        account
-            .filter(uuid.eq(&normalized_uuid))
-            .first::<crate::models::account::Account>(&mut conn)
-            .map_err(|error| AuthFailure::internal(format!("Failed to load account: {error}")))?
+    let token = {
+        let _operation = lock_account(&normalized_uuid).await;
+        let mut session = account_session::load_session(&normalized_uuid).await?;
+        require_access(&mut session.tokens)?
     };
-
-    if account_model.account_type == ACCOUNT_TYPE_GUEST {
-        return Err(AuthFailure::internal(
-            "Guest accounts do not have a Minecraft profile",
-        ));
-    }
-
-    let token = account_model.access_token.ok_or_else(|| AuthFailure {
-        code: "credentials_missing".to_string(),
-        message: "This account has no Minecraft access token. Sign in again.".to_string(),
-        service: Some(AuthService::MinecraftServices.as_str().to_string()),
-        retryable: false,
-        status_code: None,
-    })?;
 
     let profile = match piston_lib::api::mojang::get_minecraft_profile(&token).await {
         Ok(p) => p,

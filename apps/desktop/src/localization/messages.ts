@@ -1380,6 +1380,8 @@ export const messageIds = [
   "account.add",
   "account.sign-in",
   "account.sign-in-description",
+  "account.sign-in-session-only",
+  "account.credential-store-unavailable",
   "account.open-sign-in",
   "account.enter-code",
   "account.copy-code",

@@ -52,7 +52,7 @@ const setState = (next: FlowState) => {
 const [online, setOnline] = createSignal(typeof navigator === 'undefined' || navigator.onLine, { name: 'onboardingOnline' });
 interface SignInState {
   phase: 'idle' | 'starting' | 'waiting' | 'error' | 'done';
-  code?: string; url?: string; expiresAt?: number; error?: string;
+  code?: string; url?: string; expiresAt?: number; error?: string; errorCode?: string; sessionOnly?: boolean;
 }
 const [authState, setAuthState] = createSignal<SignInState>({ phase: 'idle' }, { name: 'onboardingSignIn' });
 const flow = new OnboardingFlow({
@@ -65,7 +65,9 @@ const flow = new OnboardingFlow({
 const publishLogin = (value: LoginState) => {
   if (!value.open) { setAuthState({ phase: 'idle' }); return; }
   setAuthState({ phase: value.phase, code: value.code, url: value.url, expiresAt: value.expiresAt,
-    error: value.phase === 'error' ? t('onboarding.auth-error') : undefined });
+    errorCode: value.errorCode, sessionOnly: value.sessionOnly,
+    error: value.phase === 'error' ? t(value.errorCode === 'credential_store_unavailable'
+      ? 'account.credential-store-unavailable' : 'onboarding.auth-error') : undefined });
 };
 const authenticated = () => {
   setAuthState({ phase: 'done' });
@@ -80,11 +82,11 @@ const inlineSession = native ? createAccountLoginSession(publishLogin, authentic
 }, publishLogin);
 export const signIn = {
   state: authState,
-  start: async () => {
+  start: async (sessionOnly = false) => {
     if (flow.state.status !== 'active' || flow.state.step !== 'auth') return;
     if (!untrack(online)) { setAuthState({ phase: 'error', error: t('onboarding.offline-error') }); return; }
     await closeAccountLogin();
-    await inlineSession.start();
+    await inlineSession.start(sessionOnly);
   },
   cancel: async () => { await inlineSession.close(); setAuthState({ phase: 'idle' }); },
   copyCode: async (): Promise<boolean> => {

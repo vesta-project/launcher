@@ -219,7 +219,6 @@ pub async fn upload_account_skin(
     variant: String,
     base64_data: String,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
     // 1. Clean and decode base64
@@ -235,14 +234,9 @@ pub async fn upload_account_skin(
 
     let texture_key = compute_texture_key(&file_bytes);
 
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     piston_lib::api::mojang::upload_skin(&token, &variant, file_bytes)
         .await
@@ -269,6 +263,7 @@ pub async fn upload_account_skin(
         source: "mojang".to_string(),
     };
 
+    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     diesel::insert_into(account_skin_history::table)
         .values(&new_history)
         .on_conflict((
@@ -310,24 +305,21 @@ pub async fn apply_history_skin(
     account_uuid: String,
     history_id: i32,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
     // 1. Get history entry
-    let history = account_skin_history::table
-        .filter(account_skin_history::id.eq(history_id))
-        .first::<AccountSkinHistory>(&mut conn)
-        .map_err(|e| format!("History entry not found: {}", e))?;
+    let history = {
+        let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
+        account_skin_history::table
+            .filter(account_skin_history::id.eq(history_id))
+            .first::<AccountSkinHistory>(&mut conn)
+            .map_err(|e| format!("History entry not found: {}", e))?
+    };
 
     // 2. Get account token
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     // 3. Decode base64
     let clean_base64 = if let Some(pos) = history.image_data.find(',') {
@@ -389,17 +381,11 @@ pub fn delete_history_skin(history_id: i32) -> Result<(), String> {
 
 #[command]
 pub async fn reset_account_skin(app: tauri::AppHandle, account_uuid: String) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     piston_lib::api::mojang::reset_skin(&token)
         .await
@@ -427,17 +413,11 @@ pub async fn change_account_cape(
     account_uuid: String,
     cape_id: String,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     piston_lib::api::mojang::change_cape(&token, &cape_id)
         .await
@@ -468,18 +448,12 @@ pub async fn apply_preset_skin(
     name: Option<String>,
     pack_id: Option<String>,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
     // 1. Get account token
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     // 2. Resolve skin bytes
     let file_bytes = if texture_url.starts_with("data:") {
@@ -552,6 +526,7 @@ pub async fn apply_preset_skin(
         source: history_source,
     };
 
+    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     diesel::insert_into(account_skin_history::table)
         .values(&new_history)
         .on_conflict((
@@ -584,18 +559,12 @@ pub async fn change_skin_variant(
     account_uuid: String,
     variant: String,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
     // 1. Get account token
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     // 2. Get current skin bytes to re-upload with new variant (Mojang doesn't have a simple variant toggle API)
     let profile = piston_lib::api::mojang::get_minecraft_profile(&token)
@@ -678,17 +647,11 @@ pub async fn compute_texture_key_from_url(texture_url: String) -> Result<(String
 
 #[command]
 pub async fn hide_account_cape(app: tauri::AppHandle, account_uuid: String) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
-    let account_model = account::table
-        .filter(account::uuid.eq(&normalized_uuid))
-        .first::<Account>(&mut conn)
-        .map_err(|e| format!("Account not found: {}", e))?;
-
-    let token = account_model
-        .access_token
-        .ok_or_else(|| "Account has no access token".to_string())?;
+    let (_, token) = crate::auth::ensure_account_tokens_valid(app.clone(), normalized_uuid.clone())
+        .await
+        .map_err(|error| error.message)?;
 
     piston_lib::api::mojang::hide_cape(&token)
         .await
@@ -717,7 +680,6 @@ pub async fn sync_current_skin_history(
     app: tauri::AppHandle,
     account_uuid: String,
 ) -> Result<(), String> {
-    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     let normalized_uuid = account_uuid.replace("-", "");
 
     info!(
@@ -801,6 +763,7 @@ pub async fn sync_current_skin_history(
         source: "mojang".to_string(),
     };
 
+    let mut conn = get_vesta_conn().map_err(|e| e.to_string())?;
     diesel::insert_into(account_skin_history::table)
         .values(&new_history)
         .on_conflict((

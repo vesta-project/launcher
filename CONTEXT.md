@@ -170,12 +170,21 @@ Authentication-service warnings are reserved for service-only failures while
 general connectivity is online. A known device-offline state uses the single
 Instance offline-launch notification instead.
 
+Launcher authentication owns the encrypted Minecraft access token and Microsoft
+refresh token. SQLite stores an authenticated-encrypted bundle and Windows
+Credential Manager, macOS Keychain, or Linux Secret Service stores its profile
+key. Users can explicitly sign in for the current launcher session if the OS
+store is unavailable. Local credential failures preserve account metadata
+and let previously authenticated Microsoft accounts launch offline.
+
 Primary modules:
 
 - `apps/desktop/src/features/accounts/`
 - `crates/piston-lib/src/auth/mod.rs`
 - `crates/piston-lib/src/api/mojang.rs`
 - `crates/vesta-launcher/src/auth/mod.rs`
+- `crates/vesta-launcher/src/auth/credentials.rs`
+- `crates/vesta-launcher/src/auth/credential_upgrade.rs`
 - `crates/vesta-launcher/src/instance/launch_preparation.rs`
 
 ### Startup Orchestrator

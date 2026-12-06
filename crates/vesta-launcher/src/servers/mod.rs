@@ -830,9 +830,10 @@ impl ServerManager {
         let account_uuid = uuid::Uuid::parse_str(account_uuid)
             .map_err(|_| Error::new(ErrorCode::InvalidInput))?
             .to_string();
-        let account = crate::auth::ensure_account_tokens_valid(app.clone(), account_uuid.clone())
-            .await
-            .map_err(|_| Error::new(ErrorCode::CredentialsRejected))?;
+        let (account, token) =
+            crate::auth::ensure_account_tokens_valid(app.clone(), account_uuid.clone())
+                .await
+                .map_err(|_| Error::new(ErrorCode::CredentialsRejected))?;
         if !crate::auth::is_previously_authenticated_account(&account) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
@@ -863,11 +864,6 @@ impl ServerManager {
             .as_str()
             .filter(|s| s.len() <= 256)
             .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
-        let token = zeroize::Zeroizing::new(
-            account
-                .access_token
-                .ok_or_else(|| Error::new(ErrorCode::CredentialsRejected))?,
-        );
         // This fixed Mojang origin is the only recipient of the launcher token.
         let join = reqwest12::Client::builder().use_rustls_tls().redirect(reqwest12::redirect::Policy::none()).connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(15)).build().map_err(|_| internal())?
             .post("https://sessionserver.mojang.com/session/minecraft/join").json(&json!({"accessToken":token.as_str(),"selectedProfile":account.uuid,"serverId":server_hash})).send().await.map_err(|_| Error::new(ErrorCode::Unreachable))?;
