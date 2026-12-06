@@ -44,7 +44,50 @@ fn split_id(id: &str) -> (&str, &str) {
 struct Checker<'a> {
     pack: HashSet<&'a str>,
     vanilla: Option<&'a OpenPack>,
+    /// Sprites the game generates at load time from atlas sources (`ns:path`).
+    generated: HashSet<String>,
     report: RefReport,
+}
+
+/// Sprites created by atlas sources rather than shipped as files: `paletted_permutations`
+/// (armour trims: `<texture><separator><permutation>`) and `unstitch` regions. Reads every
+/// `assets/<ns>/atlases/*.json` in the pack (base and overlays) and in the client jar.
+fn atlas_generated(pack: &OpenPack, entries: &[PackEntry], vanilla: Option<&OpenPack>) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let is_atlas = |path: &str| {
+        let parts: Vec<&str> = path.split('/').collect();
+        parts.len() == 4 && parts[0] == "assets" && parts[2] == "atlases" && parts[3].ends_with(".json")
+    };
+    let mut sources: Vec<(String, &OpenPack)> = entries.iter().filter(|e| is_atlas(e.inner())).map(|e| (e.path.clone(), pack)).collect();
+    if let Some(jar) = vanilla {
+        sources.extend(jar.paths().filter(|p| is_atlas(p)).map(|p| (p.to_string(), jar)));
+    }
+    let full = |id: &str| if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
+    for (path, source) in sources {
+        let Ok(json) = source.read(&path, MAX_JSON_BYTES).and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?)) else { continue };
+        for entry in json.get("sources").and_then(Value::as_array).into_iter().flatten() {
+            match entry.get("type").and_then(Value::as_str).map(|t| t.trim_start_matches("minecraft:")) {
+                Some("paletted_permutations") => {
+                    let separator = entry.get("separator").and_then(Value::as_str).unwrap_or("_");
+                    let keys: Vec<&String> = entry.get("permutations").and_then(Value::as_object).map(|p| p.keys().collect()).unwrap_or_default();
+                    for texture in entry.get("textures").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                        for key in &keys {
+                            out.insert(full(&format!("{texture}{separator}{key}")));
+                        }
+                    }
+                }
+                Some("unstitch") => {
+                    for region in entry.get("regions").and_then(Value::as_array).into_iter().flatten() {
+                        if let Some(sprite) = region.get("sprite").and_then(Value::as_str) {
+                            out.insert(full(sprite));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 impl Checker<'_> {
@@ -73,7 +116,7 @@ impl Checker<'_> {
 
     fn texture(&mut self, file: &str, id: &str) {
         let (ns, path) = split_id(id);
-        if self.exists(ns, &format!("assets/{ns}/textures/{path}.png")) {
+        if self.generated.contains(&format!("{ns}:{path}")) || self.exists(ns, &format!("assets/{ns}/textures/{path}.png")) {
             return;
         }
         self.report.missing_texture_count += 1;
@@ -105,6 +148,7 @@ pub fn check(pack: &OpenPack, entries: &[PackEntry], vanilla: Option<&OpenPack>)
     let mut checker = Checker {
         pack: entries.iter().map(PackEntry::inner).collect(),
         vanilla,
+        generated: atlas_generated(pack, entries, vanilla),
         report: RefReport { vanilla_checked: vanilla.is_some(), ..Default::default() },
     };
     for entry in entries.iter().filter(|e| e.category == "models") {
@@ -150,4 +194,33 @@ pub fn check(pack: &OpenPack, entries: &[PackEntry], vanilla: Option<&OpenPack>)
     }
     checker.report.millis = started.elapsed().as_millis() as u64;
     checker.report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Repro: armour trim item models reference sprites that only exist after the atlas's
+    /// paletted_permutations source runs; they were reported as missing textures.
+    #[test]
+    fn atlas_generated_sprites_are_not_missing_textures() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("pack");
+        let put = |path: &str, body: &str| {
+            let full = root.join(path);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, body).unwrap();
+        };
+        put("pack.mcmeta", r#"{"pack":{"pack_format":34,"description":""}}"#);
+        put("assets/demo/textures/trims/boots.png", "png");
+        put(
+            "assets/demo/atlases/armor_trims.json",
+            r#"{"sources":[{"type":"paletted_permutations","textures":["demo:trims/boots"],"palette_key":"demo:trims/palette","permutations":{"gold":"demo:trims/gold"}}]}"#,
+        );
+        put("assets/demo/models/item/boots_gold.json", r#"{"parent":"builtin/generated","textures":{"layer0":"demo:trims/boots_gold","layer1":"demo:trims/boots_lapis"}}"#);
+        let (pack, summary) = OpenPack::open(&root).unwrap();
+        let report = check(&pack, &summary.entries, None);
+        let missing: Vec<&str> = report.missing_textures.iter().map(|r| r.reference.as_str()).collect();
+        assert_eq!(missing, ["demo:trims/boots_lapis"], "only the permutation the atlas does not define is missing");
+    }
 }

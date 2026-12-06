@@ -237,6 +237,11 @@ impl OpenPack {
         self.files.contains_key(path)
     }
 
+    /// Every indexed path (unordered).
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
     /// (size, zip CRC-32) of an indexed file.
     pub fn stat(&self, path: &str) -> Option<(u64, Option<u32>)> {
         self.files.get(path).copied()
