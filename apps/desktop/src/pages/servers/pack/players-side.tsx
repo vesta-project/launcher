@@ -1,5 +1,5 @@
 import { isContentEntry } from '../../../features/servers/content-kind';
-import { Badge, Button, Dialog, Switch, Tab, TabList, TabPanel, Tabs, toast } from '@vesta/ui';
+import { Badge, Button, Dialog, IconButton, Switch, Tab, TabList, TabPanel, Tabs, toast } from '@vesta/ui';
 import { For, Show, createMemo, createSignal, type Component } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
 import { route } from '../../../app/router';
@@ -82,9 +82,7 @@ function PlayersGet() {
   const [open, setOpen] = createSignal(false, { name: 'players-get:open' });
   return (
     <span data-vesta="players-get">
-      <Button size="sm" variant="outline" icon={<Icon name="icons/content/sliders" />} onClick={() => setOpen(true)}>
-        {t('server-pack.client-title')}
-      </Button>
+      <IconButton size="sm" variant="outline" label={t('server-pack.client-title')} icon={<Icon name="icons/content/sliders" />} onClick={() => setOpen(true)} />
       <Show when={open()}><PlayersGetDialog onClose={() => setOpen(false)} /></Show>
     </span>
   );
