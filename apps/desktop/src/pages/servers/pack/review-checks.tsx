@@ -31,6 +31,11 @@ export function ReviewChecks(props: { review: InstallReview; /** The switch's fr
             )}
           </Show>
           <Show when={!plan().valid}><p data-vesta="server-callout" data-tone="danger" role="alert">{t('server-pack.install-invalid')}</p></Show>
+          <Show when={review().worldTooNew()}>
+            <p data-vesta="server-callout" data-tone="warning" role="status">
+              {t('server-pack.world-newer', { version: review().worldVersion() ?? '', minecraft: plan().minecraftVersion ?? '' })}
+            </p>
+          </Show>
           <Show when={review().canResetWorld() || review().resetWorld()}>
             <Checkbox size="sm" checked={!!review().resetWorld()} disabled={review().busy()} onChange={review().chooseResetWorld} label={t('server-pack.reset-world')} />
             <Show when={review().resetWorld()}><p data-vesta="server-muted">{t('server-pack.reset-world-description')}</p></Show>

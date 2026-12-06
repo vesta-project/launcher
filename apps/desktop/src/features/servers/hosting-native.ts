@@ -16,6 +16,8 @@ export interface ServerWorld {
   sizeObservedAtMs: number | null;
   lastModifiedAtMs: number | null;
   lastPlayedAtMs: number | null;
+  /** The Minecraft version that last saved the world (`level.dat`); null when unknown or from an older Host. */
+  minecraftVersion?: string | null;
   dimensions: WorldDimension[];
   datapacks: WorldDatapack[];
   datapackStateSource: 'saved_level_dat' | null;

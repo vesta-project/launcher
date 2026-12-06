@@ -77,6 +77,26 @@ const softwareNames: Record<string, string> = {
 export const softwareName = (software: string) => softwareNames[software] ?? software;
 export const runtimeLabel = (runtime: PackRuntime) => `${softwareName(runtime.software)} ${runtime.minecraftVersion}${runtime.loaderVersion ? ` (${runtime.loaderVersion})` : ''}`;
 
+/** Release numbers of a Minecraft version ("1.21.1", "26.3"); null for snapshots, pre-releases and anything unknown. */
+function releaseParts(version: string | null | undefined): number[] | null {
+  return version && /^\d+(\.\d+)*$/.test(version) ? version.split('.').map(Number) : null;
+}
+
+/**
+ * The world was last saved by a newer Minecraft than the target, which can't open it.
+ * Only release versions compare, so a snapshot or unknown version never warns.
+ */
+export function worldNewerThan(world: string | null | undefined, target: string | null | undefined): boolean {
+  const saved = releaseParts(world);
+  const next = releaseParts(target);
+  if (!saved || !next) return false;
+  for (let index = 0; index < Math.max(saved.length, next.length); index++) {
+    const difference = (saved[index] ?? 0) - (next[index] ?? 0);
+    if (difference) return difference > 0;
+  }
+  return false;
+}
+
 /** Offer fresh-world selection only for an existing world and a pack/game change. */
 export function offerFreshWorld(exists: boolean, installed: import('./native-pack').PackInstallSource | null, target: import('./native-pack').PackInstallSource, currentMinecraft?: string | null, targetMinecraft?: string | null): boolean {
   if (!exists) return false;

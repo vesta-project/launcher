@@ -578,6 +578,7 @@ server-pack-reset-world = Start with a new world
 server-pack-reset-world-description = The existing world is kept on disk. A new world will generate after installation.
 server-pack-reset-world-action = Create new world
 server-pack-reset-world-pending = The pack is installed. Finishing the new world setup.
+server-pack-world-newer = This world was saved by Minecraft { $version }. Minecraft { $minecraft } is older and can't open it.
 
 ## Install job: one view of a modpack install, wherever it is opened from.
 server-pack-job-stage-archive = Finding the modpack

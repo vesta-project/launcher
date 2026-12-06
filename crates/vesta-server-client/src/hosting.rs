@@ -15,6 +15,9 @@ pub struct ServerWorld {
     pub size_observed_at_ms: Option<i64>,
     pub last_modified_at_ms: Option<i64>,
     pub last_played_at_ms: Option<i64>,
+    /// The Minecraft version that last saved the world; older Hosts don't send it.
+    #[serde(default)]
+    pub minecraft_version: Option<String>,
     #[serde(default)]
     pub dimensions: Vec<WorldDimension>,
     #[serde(default)]

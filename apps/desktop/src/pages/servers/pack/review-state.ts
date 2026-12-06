@@ -4,7 +4,7 @@ import { gate } from '../../../features/servers/capabilities';
 import { newIntentId } from '../../../features/servers/model';
 import { defaultInstallChoices, type ConflictChoice } from '../../../features/servers/modpack-area-model';
 import {
-  backupProfileFor, offerFreshWorld, planSoftwareSwitch, reviewApplyRequest, reviewBlocker, reviewEmpty, reviewNeedsWarningConsent,
+  backupProfileFor, offerFreshWorld, planSoftwareSwitch, reviewApplyRequest, reviewBlocker, reviewEmpty, reviewNeedsWarningConsent, worldNewerThan,
   type PackRuntime, type ReviewPlan,
 } from '../../../features/servers/pack-install-review';
 import type { ServerCommandError } from '../../../features/servers/native';
@@ -93,12 +93,16 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
   const blocker = () => { const value = plan(); return value ? reviewBlocker(value, acknowledged()) : null; };
   const request = createMemo<PackInstallApply | null>(() => { const value = plan(); return value ? reviewApplyRequest(value, picks(), acknowledged(), warningsAcknowledged()) : null; }, { name: 'pack-review:request' });
   const backupProfile = () => backupProfileFor(backups.value()?.profiles ?? [], running());
+  /** The world was saved by a newer Minecraft than the pack runs, so it won't load. */
+  const worldTooNew = () => !!world.value()?.exists && worldNewerThan(world.value()?.minecraftVersion, plan()?.minecraftVersion);
   const canResetWorld = () => area.snapshot().connection.role === 'owner' && !!plan()
-    && offerFreshWorld(!!world.value()?.exists, area.link().installed?.source ?? null, source(), current()?.minecraftVersion, plan()?.minecraftVersion);
+    && (worldTooNew() || offerFreshWorld(!!world.value()?.exists, area.link().installed?.source ?? null, source(), current()?.minecraftVersion, plan()?.minecraftVersion));
   const chooseResetWorld = (checked: boolean) => {
     const value = untrack(() => world.value());
     setResetWorld(checked && value ? { name: value.name, revision: value.revision } : null);
   };
+  // A world too new for the pack starts with a new world ticked; unticking keeps the old one.
+  createEffect(() => worldTooNew() && canResetWorld(), (offer) => { if (offer && !untrack(resetWorld)) chooseResetWorld(true); }, { name: 'pack-review:world-too-new' });
   /** The switch acknowledgement covers the warnings it causes. */
   const acknowledgeSwitch = (value: boolean) => { setAcknowledged(value); setWarningsAcknowledged(value); };
 
@@ -146,7 +150,8 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
   return {
     source, setSource, plan, error, planNow, current, switchTo, blocker, request,
     acknowledged, acknowledgeSwitch, warningsAcknowledged, setWarningsAcknowledged,
-    backupFirst, setBackupFirst, backupProfile, resetWorld, canResetWorld, chooseResetWorld,
+    backupFirst, setBackupFirst, backupProfile, resetWorld, canResetWorld, chooseResetWorld, worldTooNew,
+    worldVersion: () => world.value()?.minecraftVersion ?? null,
     planning, busy, outcome, stopped, running, canApply, apply, close, done,
   };
 }

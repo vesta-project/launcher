@@ -1433,6 +1433,7 @@ export const messageIds = [
   "server-pack.reset-world-action",
   "server-pack.reset-world-pending",
   "server-pack.reset-world-description",
+  "server-pack.world-newer",
   "server-pack.install-complete",
   "server-pack.update-complete",
   "server-pack.update-ready",
