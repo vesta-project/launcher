@@ -1,0 +1,169 @@
+// DEMO (VES-241): renders a ResolvedModel with three.js and orbit controls. No launcher
+// imports, so it can move to a shared component later. Approximations: no ambient occlusion,
+// one fixed tint colour, element `rescale` applied, `shade: false` ignored, animated textures
+// show their first frame, `builtin/generated` items are flat sprites (not extruded).
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { faceTexture, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
+
+export type TextureLoader = (resourceId: string) => Promise<HTMLImageElement | undefined>;
+type FaceName = keyof ModelElement['faces'];
+type V3 = [number, number, number];
+
+/** Face corners as seen from outside: top-left, top-right, bottom-right, bottom-left. */
+function corners(face: FaceName, [x1, y1, z1]: V3, [x2, y2, z2]: V3): V3[] {
+  switch (face) {
+    case 'north': return [[x2, y2, z1], [x1, y2, z1], [x1, y1, z1], [x2, y1, z1]];
+    case 'south': return [[x1, y2, z2], [x2, y2, z2], [x2, y1, z2], [x1, y1, z2]];
+    case 'west': return [[x1, y2, z1], [x1, y2, z2], [x1, y1, z2], [x1, y1, z1]];
+    case 'east': return [[x2, y2, z2], [x2, y2, z1], [x2, y1, z1], [x2, y1, z2]];
+    case 'up': return [[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]];
+    case 'down': return [[x1, y1, z2], [x2, y1, z2], [x2, y1, z1], [x1, y1, z1]];
+  }
+}
+
+/** Vanilla's default UVs when a face omits `uv`. */
+function defaultUv(face: FaceName, [x1, y1, z1]: V3, [x2, y2, z2]: V3): [number, number, number, number] {
+  switch (face) {
+    case 'north': return [16 - x2, 16 - y2, 16 - x1, 16 - y1];
+    case 'south': return [x1, 16 - y2, x2, 16 - y1];
+    case 'west': return [z1, 16 - y2, z2, 16 - y1];
+    case 'east': return [16 - z2, 16 - y2, 16 - z1, 16 - y1];
+    case 'up': return [x1, z1, x2, z2];
+    case 'down': return [x1, 16 - z2, x2, 16 - z1];
+  }
+}
+
+function rotatePoint(p: V3, rotation: NonNullable<ModelElement['rotation']>): V3 {
+  const rad = (rotation.angle * Math.PI) / 180;
+  const [ox, oy, oz] = rotation.origin;
+  let [x, y, z] = [p[0] - ox, p[1] - oy, p[2] - oz];
+  const scale = rotation.rescale ? 1 / Math.cos(rad) : 1;
+  const c = Math.cos(rad), s = Math.sin(rad);
+  if (rotation.axis === 'x') [y, z] = [(y * c - z * s) * scale, (y * s + z * c) * scale];
+  else if (rotation.axis === 'y') [x, z] = [(x * c + z * s) * scale, (-x * s + z * c) * scale];
+  else [x, y] = [(x * c - y * s) * scale, (x * s + y * c) * scale];
+  return [x + ox, y + oy, z + oz];
+}
+
+function missingTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d')!;
+  for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 3 ? '#000' : '#f800f8'; ctx.fillRect((i % 2) * 8, Math.floor(i / 2) * 8, 8, 8); }
+  return canvas;
+}
+
+/** First animation frame (square, from the top) so tall animated strips map correctly. */
+function firstFrame(image: HTMLImageElement): HTMLCanvasElement | HTMLImageElement {
+  if (image.height <= image.width) return image;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = image.width;
+  canvas.getContext('2d')!.drawImage(image, 0, 0, image.width, image.width, 0, 0, image.width, image.width);
+  return canvas;
+}
+
+export function createModelPreview(canvas: HTMLCanvasElement) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500);
+  camera.position.set(30, 26, 30);
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.set(0, 0, 0);
+  controls.enableDamping = false;
+  scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+  sun.position.set(0.4, 1, 0.7);
+  scene.add(sun);
+  const root = new THREE.Group();
+  root.position.set(-8, -8, -8);
+  scene.add(root);
+  const render = () => renderer.render(scene, camera);
+  controls.addEventListener('change', render);
+  let generation = 0;
+
+  async function show(model: ResolvedModel, loadTexture: TextureLoader) {
+    const mine = ++generation;
+    const cache = new Map<string, Promise<THREE.Texture>>();
+    const texture = (id: string | undefined) => {
+      const key = id ?? '';
+      let pending = cache.get(key);
+      if (!pending) {
+        pending = (id ? loadTexture(id).catch(() => undefined) : Promise.resolve(undefined)).then((image) => {
+          const tex = new THREE.CanvasTexture(image ? firstFrame(image) : missingTexture());
+          tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          return tex;
+        });
+        cache.set(key, pending);
+      }
+      return pending;
+    };
+    const meshes: THREE.Mesh[] = [];
+    const addQuad = async (points: V3[], uv: [number, number, number, number], face: ModelFace, textureId: string | undefined, doubleSided = false) => {
+      // Rotating face UVs rotates which corner gets which texture corner.
+      const uvCorners: [number, number][] = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
+      const turn = ((face.rotation ?? 0) / 90) % 4;
+      const order = [0, 1, 2, 3].map((i) => uvCorners[(i + 4 - turn) % 4]);
+      const geometry = new THREE.BufferGeometry();
+      const [tl, tr, br, bl] = points;
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute([...tl, ...bl, ...br, ...tl, ...br, ...tr], 3));
+      const t = (c: [number, number]) => [c[0] / 16, 1 - c[1] / 16];
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute([...t(order[0]), ...t(order[3]), ...t(order[2]), ...t(order[0]), ...t(order[2]), ...t(order[1])], 2));
+      geometry.computeVertexNormals();
+      const material = new THREE.MeshLambertMaterial({
+        map: await texture(textureId), transparent: true, alphaTest: 0.05,
+        side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+        // Grass/foliage tint stands in for biome colours.
+        color: face.tintindex !== undefined && face.tintindex >= 0 ? 0x91bd59 : 0xffffff,
+      });
+      meshes.push(new THREE.Mesh(geometry, material));
+    };
+    const jobs: Promise<void>[] = [];
+    if (model.generated) {
+      // Flat sprite for builtin/generated items: every layerN stacked on one plane.
+      for (let i = 0; model.textures[`layer${i}`]; i++) {
+        const z = 8 + i * 0.01;
+        jobs.push(addQuad([[0, 16, z], [16, 16, z], [16, 0, z], [0, 0, z]], [0, 0, 16, 16], { texture: `#layer${i}` }, model.textures[`layer${i}`], true));
+      }
+    }
+    for (const element of model.elements) {
+      for (const [name, face] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
+        if (!face) continue;
+        let points = corners(name, element.from, element.to);
+        if (element.rotation?.angle) points = points.map((p) => rotatePoint(p, element.rotation!));
+        jobs.push(addQuad(points, face.uv ?? defaultUv(name, element.from, element.to), face, faceTexture(model, face.texture)));
+      }
+    }
+    await Promise.all(jobs);
+    if (mine !== generation) { meshes.forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }); return; }
+    clear();
+    root.add(...meshes);
+    // Flat item sprites read best face-on; blocks from the usual three-quarter view.
+    if (model.generated) camera.position.set(4, 3, 40); else camera.position.set(30, 26, 30);
+    controls.update();
+    render();
+  }
+
+  function clear() {
+    for (const child of root.children.slice()) {
+      const mesh = child as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const material = mesh.material as THREE.MeshLambertMaterial | undefined;
+      material?.map?.dispose(); material?.dispose();
+      root.remove(child);
+    }
+  }
+
+  return {
+    show,
+    resize(width: number, height: number, ratio = window.devicePixelRatio) {
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / Math.max(1, height);
+      camera.updateProjectionMatrix();
+      render();
+    },
+    dispose() { generation++; clear(); controls.dispose(); renderer.dispose(); },
+  };
+}

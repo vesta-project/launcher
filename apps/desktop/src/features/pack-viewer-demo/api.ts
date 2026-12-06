@@ -15,6 +15,8 @@ export interface PackEntry {
 export interface PackOpened {
   session: number;
   name: string;
+  /** Client jar backing vanilla lookups (models, textures), if installed. */
+  vanillaVersion?: string | null;
   source: 'zip' | 'folder';
   description?: string | null;
   format: { packFormat?: string | null; minFormat?: string | null; maxFormat?: string | null; supportedFormats?: string | null };
@@ -43,10 +45,31 @@ export function packSession(pack: PackOpened) {
     }
     return pending;
   };
+  const vanillaBytes = new Map<string, Promise<ArrayBuffer | undefined>>();
+  /** Pack first, then the instance's client jar. Undefined when neither has it. */
+  const asset = (path: string): Promise<ArrayBuffer | undefined> => {
+    if (paths.has(path)) return read(path);
+    if (!pack.vanillaVersion) return Promise.resolve(undefined);
+    let pending = vanillaBytes.get(path);
+    if (!pending) {
+      pending = invoke<ArrayBuffer>('pack_demo_read', { session: pack.session, path, vanilla: true }).catch(() => undefined);
+      vanillaBytes.set(path, pending);
+    }
+    return pending;
+  };
   const mime = (path: string) => (path.endsWith('.png') ? 'image/png' : path.endsWith('.ogg') ? 'audio/ogg' : 'application/octet-stream');
   return {
     pack,
     has: (path: string) => paths.has(path),
+    asset,
+    assetJson: async (path: string) => { const b = await asset(path); return b ? JSON.parse(new TextDecoder().decode(b).replace(/^﻿/, '')) as unknown : undefined; },
+    assetImage: async (path: string) => {
+      const b = await asset(path);
+      if (!b) return undefined;
+      const url = URL.createObjectURL(new Blob([b], { type: 'image/png' }));
+      const image = new Image(); image.src = url;
+      try { await image.decode(); return image; } finally { URL.revokeObjectURL(url); }
+    },
     read,
     text: async (path: string) => new TextDecoder().decode(await read(path)).replace(/^﻿/, ''),
     json: async <T = unknown>(path: string): Promise<T> => JSON.parse(new TextDecoder().decode(await read(path)).replace(/^﻿/, '')) as T,

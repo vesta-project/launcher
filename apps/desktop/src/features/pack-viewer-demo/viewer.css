@@ -109,3 +109,4 @@
 .pv-model-notes { font-size: var(--vesta-text-xs); color: var(--vesta-color-text-muted); max-block-size: 30%; overflow: auto; }
 .pv-detail > .pv-code { max-block-size: 30%; flex: none; }
 .pv-stage { min-block-size: 240px; }
+.pv-model-notes { margin: 0; min-block-size: 4.5em; white-space: pre-wrap; }
