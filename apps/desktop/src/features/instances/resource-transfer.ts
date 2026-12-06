@@ -40,7 +40,14 @@ export interface TransferItem {
   origin: TransferOrigin;
   /** What is known about an untracked file without its project (a server's declared loader). */
   facts?: ProjectFacts;
+  /** For comparing with what a target already has: the version shown, size and server hash. */
+  version?: string;
+  sizeKb?: number;
+  sha256?: string | null;
 }
+
+/** One file's side of a conflict, as shown. */
+export interface ConflictSide { version?: string; filename: string; sizeKb?: number }
 
 /** Provider data for an item, loaded once per dialog; missing while loading or offline. */
 export interface ItemInfo { project?: ResourceProject; versions?: ResourceVersion[] }
@@ -50,8 +57,8 @@ export type InfoMap = ReadonlyMap<string, ItemInfo>;
 export type TransferTarget =
   | {
     kind: 'instance'; id: string; name: string; minecraftVersion: string; modloader: string;
-    /** Installed rows with a provider identity, for conflicts. */
-    installed?: { id: number; platform: string; remoteId: string }[];
+    /** What the instance has installed, for conflicts. */
+    installed?: InstanceInstalled[];
   }
   | {
     kind: 'server'; id: string; name: string; server: ServerTarget;
@@ -59,6 +66,12 @@ export type TransferTarget =
     /** The world folder datapacks go into; null when the server has none. */
     world?: string | null;
   };
+
+/** An instance's installed resource as conflicts see it; fields beyond the id may be unknown. */
+export interface InstanceInstalled {
+  id: number; platform: string; remoteId: string;
+  versionId?: string; version?: string; filename?: string; kind?: string; sizeKb?: number;
+}
 
 export type Route = 'provider' | 'file';
 /** Whether an item can go, how, and what to tell the user. */
@@ -78,6 +91,9 @@ export interface TransferResult {
 const serverContentKinds: Record<TransferKind, ServerContentKind> = {
   mod: 'mod', plugin: 'plugin', datapack: 'datapack', resourcepack: 'resource_pack', shader: 'shader',
 };
+const kb = (bytes: string | number) => (Number.isFinite(Number(bytes)) ? Math.ceil(Number(bytes) / 1024) : undefined);
+const withoutDisabled = (name: string) => name.replace(/\.disabled$/i, '');
+
 export const transferKindOf = (kind: ServerContentKind): TransferKind =>
   kind === 'resource_pack' ? 'resourcepack' : kind;
 
@@ -87,6 +103,7 @@ export function instanceItem(instanceId: string, resource: InstalledResource, ve
     key: `instance:${instanceId}:${resource.id}`, ref: resource.id, name: resource.name, filename: resource.filename, kind: resource.kind,
     project: resource.project, versionId, movable: !resource.bundled && !resource.readOnly,
     origin: { kind: 'instance', instanceId: Number(instanceId), resourceId: Number(resource.id) },
+    version: resource.version || undefined, sizeKb: resource.sizeKb,
   };
 }
 
@@ -99,6 +116,7 @@ export function serverItem(connectionId: string, entry: ServerContentEntry, name
     project: entry.provider ? { source: entry.provider.provider, id: entry.provider.projectId } : undefined,
     versionId: entry.provider?.versionId, movable: !entry.modpackOwned,
     origin: { kind: 'server', connectionId, path: entry.path, sha256: entry.sha256, contentKind: entry.kind },
+    version: entry.declared?.version ?? undefined, sizeKb: kb(entry.size), sha256: entry.sha256,
     // The jar's own loader declaration stands in for project categories.
     facts: loader ? { categories: [loader], environment: undefined } : undefined,
   };
@@ -149,15 +167,23 @@ export function serverPath(item: TransferItem, target: Extract<TransferTarget, {
 }
 
 /** What the target already has in this item's place, if anything. */
-export function transferConflict(item: TransferItem, target: TransferTarget):
-  | { kind: 'instance'; resourceId: number }
-  | { kind: 'server'; entry: ServerContentEntry }
-  | undefined {
+export type TransferConflict =
+  | { kind: 'instance'; resourceId: number; row: InstanceInstalled }
+  | { kind: 'server'; entry: ServerContentEntry };
+
+/**
+ * What the target already has in this item's place: the same project, or for an untracked
+ * file the same file name. Datapacks go into a world the import picks, so they never clash here.
+ */
+export function transferConflict(item: TransferItem, target: TransferTarget): TransferConflict | undefined {
   if (target.kind === 'instance') {
+    if (item.kind === 'datapack' || item.kind === 'plugin') return undefined;
     const project = item.project;
-    if (!project || item.kind === 'datapack' || item.kind === 'plugin') return undefined;
-    const row = target.installed?.find((entry) => entry.platform === project.source && entry.remoteId === project.id);
-    return row ? { kind: 'instance', resourceId: row.id } : undefined;
+    const name = withoutDisabled(item.filename).toLowerCase();
+    const row = (project ? target.installed?.find((entry) => entry.platform === project.source && entry.remoteId === project.id) : undefined)
+      ?? target.installed?.find((entry) => (!entry.kind || entry.kind === item.kind) && !!entry.filename
+        && withoutDisabled(entry.filename).toLowerCase() === name);
+    return row ? { kind: 'instance', resourceId: row.id, row } : undefined;
   }
   const items = target.items ?? [];
   const path = serverPath(item, target);
@@ -177,6 +203,39 @@ export function keepBothName(filename: string, taken: (name: string) => boolean)
     if (!taken(name)) return name;
   }
   return undefined;
+}
+
+/**
+ * Both sides of a conflict and whether they look the same: an exact hash match when both
+ * hashes are known, the same provider version for tracked items, else the same file name and size.
+ */
+export function compareConflict(item: TransferItem, conflict: TransferConflict): { here: ConflictSide; there: ConflictSide; same: boolean } {
+  const here: ConflictSide = { version: item.version, filename: item.filename, sizeKb: item.sizeKb };
+  if (conflict.kind === 'server') {
+    const entry = conflict.entry;
+    const there: ConflictSide = { version: entry.declared?.version ?? undefined, filename: entry.filename, sizeKb: kb(entry.size) };
+    if (item.sha256 && entry.sha256) return { here, there, same: item.sha256 === entry.sha256 };
+    if (item.versionId && entry.provider?.versionId) return { here, there, same: item.versionId === entry.provider.versionId };
+    return { here, there, same: sameFile(here, there) };
+  }
+  const row = conflict.row;
+  const there: ConflictSide = { version: row.version, filename: row.filename ?? item.filename, sizeKb: row.sizeKb };
+  if (item.versionId && row.versionId) return { here, there, same: item.versionId === row.versionId };
+  return { here, there, same: sameFile(here, there) };
+}
+const sameFile = (a: ConflictSide, b: ConflictSide) =>
+  withoutDisabled(a.filename).toLowerCase() === withoutDisabled(b.filename).toLowerCase()
+  && a.sizeKb !== undefined && a.sizeKb === b.sizeKb;
+
+/**
+ * What can be done about a conflict. Tracked items install a version, so there is no second
+ * copy to keep. An instance keeps both of a plain file by importing it as "name (2).jar" and
+ * can't swap one in place yet. A server file without a hash can't be safely replaced.
+ */
+export function conflictChoices(target: TransferTarget, route: Route, conflict: TransferConflict): ConflictPolicy[] {
+  if (route === 'provider') return ['skip', 'replace'];
+  if (target.kind === 'instance') return ['skip', 'keep'];
+  return conflict.kind === 'server' && conflict.entry.sha256 ? ['skip', 'replace', 'keep'] : ['skip', 'keep'];
 }
 
 /** The version to install at the target: the source's own when it fits, else the best that does. */
@@ -228,8 +287,9 @@ export interface TransferPorts {
 
 export async function runTransfer(
   items: readonly TransferItem[], target: TransferTarget, mode: TransferMode, ports: TransferPorts,
-  policy: ConflictPolicy = 'skip', info: InfoMap = new Map(),
+  policy: ConflictPolicy | ((item: TransferItem) => ConflictPolicy) = 'skip', info: InfoMap = new Map(),
 ): Promise<TransferResult> {
+  const choose = typeof policy === 'function' ? policy : () => policy;
   const result: TransferResult = { copied: [], moved: [], skipped: [] };
   const landed: TransferItem[] = [];
   const skip = (item: TransferItem, reason: MessageId) => result.skipped.push({ item, reason });
@@ -241,7 +301,11 @@ export async function runTransfer(
     if (!check.ok) { skip(item, check.reason); continue; }
     const route = check.route;
     const conflict = transferConflict(item, target);
-    if (conflict && (policy === 'skip' || (policy === 'keep' && route === 'provider'))) { skip(item, 'transfer.reason-exists'); continue; }
+    // A choice this conflict doesn't offer counts as skip.
+    const picked = conflict ? choose(item) : 'skip';
+    if (conflict && (picked === 'skip' || !conflictChoices(target, route, conflict).includes(picked))) {
+      skip(item, 'transfer.reason-exists'); continue;
+    }
     try {
       const pickVersion = async () => {
         const project = item.project!;
@@ -256,7 +320,6 @@ export async function runTransfer(
           conflict?.kind === 'instance' ? conflict.resourceId : undefined);
       } else {
         const existing = conflict?.kind === 'server' ? conflict.entry : undefined;
-        if (existing && policy === 'replace' && !existing.sha256) { skip(item, 'transfer.reason-exists'); continue; }
         if (route === 'provider') {
           const project = item.project!;
           const version = await pickVersion();
@@ -267,13 +330,13 @@ export async function runTransfer(
             ...(existing ? { path: existing.path, expectedSha256: existing.sha256! } : {}),
           });
         } else {
-          let path = existing && policy === 'replace' ? existing.path : serverPath(item, target);
-          if (existing && policy === 'keep') {
+          let path = existing && picked === 'replace' ? existing.path : serverPath(item, target);
+          if (existing && picked === 'keep') {
             const name = keepBothName(item.filename, (name) => taken.has(serverPath(item, target, name)));
             if (!name) { skip(item, 'transfer.reason-exists'); continue; }
             path = serverPath(item, target, name);
           }
-          await ports.uploadFile(target.id, item.origin, path, existing && policy === 'replace' ? existing.sha256 : null);
+          await ports.uploadFile(target.id, item.origin, path, existing && picked === 'replace' ? existing.sha256 : null);
           taken.add(path);
         }
       }

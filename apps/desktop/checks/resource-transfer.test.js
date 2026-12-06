@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
-  checkItem, instanceItem, keepBothName, runTransfer, serverItem, serverPath, targetSummary, transferConflict, transferVersion,
+  checkItem, compareConflict, conflictChoices, instanceItem, keepBothName, runTransfer, serverItem, serverPath, targetSummary, transferConflict, transferVersion,
 } from '../src/features/instances/resource-transfer';
 import { instanceFit } from '../src/features/browse/browse-model';
 
@@ -78,7 +78,7 @@ describe('resource transfer', () => {
     expect(transferConflict(item('a'), target)?.entry.path).toBe('mods/a.jar');
     expect(transferConflict(item('b'), target)?.entry.path).toBe('mods/other.jar');
     expect(transferConflict(item('c'), target)).toBeUndefined();
-    expect(transferConflict(item('a'), instance({ installed: [{ id: 5, platform: 'modrinth', remoteId: 'p-a' }] }))).toEqual({ kind: 'instance', resourceId: 5 });
+    expect(transferConflict(item('a'), instance({ installed: [{ id: 5, platform: 'modrinth', remoteId: 'p-a' }] }))).toMatchObject({ kind: 'instance', resourceId: 5 });
     expect(keepBothName('a.jar', (name) => name === 'a (2).jar')).toBe('a (3).jar');
   });
   test("keeps the source's version when it fits, otherwise the best fitting one", () => {
@@ -99,6 +99,45 @@ describe('resource transfer', () => {
     const result = await runTransfer(items, target, 'copy', ports(kept), 'keep');
     expect(kept).toEqual([['upload', 'mods/local (2).jar', null]]);
     expect(result.skipped.map((entry) => entry.reason)).toEqual(['transfer.reason-exists']);
+  });
+  test('an untracked file clashes by name on an instance too', () => {
+    const local = item('local', { project: undefined });
+    const row = { id: 7, platform: 'local', remoteId: '', filename: 'LOCAL.jar.disabled', kind: 'mod', sizeKb: 1 };
+    expect(transferConflict(local, instance({ installed: [row] }))).toMatchObject({ kind: 'instance', resourceId: 7 });
+    expect(transferConflict(local, instance({ installed: [{ ...row, kind: 'shader' }] }))).toBeUndefined();
+  });
+  test('conflicts compare by hash, then provider version, then name and size', () => {
+    const fromServer = serverItem('c', entry('mods/a.jar', { sha256: 'h', size: '2048' }));
+    expect(compareConflict(fromServer, { kind: 'server', entry: entry('mods/a.jar', { sha256: 'h' }) }).same).toBe(true);
+    expect(compareConflict(fromServer, { kind: 'server', entry: entry('mods/a.jar', { sha256: 'other', size: '2048' }) }).same).toBe(false);
+    const tracked = instanceItem('1', resource('a'), 'v1');
+    const provider = (versionId) => ({ kind: 'server', entry: entry('mods/a.jar', { sha256: 'x', provider: { provider: 'modrinth', projectId: 'p-a', versionId } }) });
+    expect(compareConflict(tracked, provider('v1')).same).toBe(true);
+    expect(compareConflict(tracked, provider('v2')).same).toBe(false);
+    const local = item('local', { project: undefined, sizeKb: 2 });
+    const there = compareConflict(local, { kind: 'server', entry: entry('mods/local.jar', { size: '2048' }) });
+    expect(there).toMatchObject({ same: true, here: { filename: 'local.jar', sizeKb: 2 }, there: { filename: 'local.jar', sizeKb: 2 } });
+    expect(compareConflict(local, { kind: 'server', entry: entry('mods/local.jar', { size: '9000' }) }).same).toBe(false);
+  });
+  test('each conflict offers only what it can do', () => {
+    const onServer = { kind: 'server', entry: entry('mods/a.jar') };
+    expect(conflictChoices(server(), 'provider', onServer)).toEqual(['skip', 'replace']);
+    expect(conflictChoices(server(), 'file', onServer)).toEqual(['skip', 'replace', 'keep']);
+    expect(conflictChoices(server(), 'file', { kind: 'server', entry: entry('mods/a.jar', { sha256: null }) })).toEqual(['skip', 'keep']);
+    expect(conflictChoices(instance(), 'file', { kind: 'instance', resourceId: 1, row: { id: 1, platform: '', remoteId: '' } })).toEqual(['skip', 'keep']);
+  });
+  test('each conflict follows its own choice; one it does not offer counts as skip', async () => {
+    const target = server({ items: [entry('mods/a.jar'), entry('mods/local.jar')] });
+    const items = [item('a'), item('local', { project: undefined })];
+    const log = [];
+    await runTransfer(items, target, 'copy', ports(log), (entry) => (entry.ref === 'a' ? 'replace' : 'keep'));
+    expect(log).toEqual([['server', 'p-a', 'mods/a.jar', 'sha-mods/a.jar'], ['upload', 'mods/local (2).jar', null]]);
+    const onInstance = instance({ installed: [{ id: 7, platform: 'local', remoteId: '', filename: 'local.jar', kind: 'mod' }] });
+    const kept = [];
+    await runTransfer([items[1]], onInstance, 'copy', ports(kept), 'keep');
+    expect(kept).toEqual([['import', 1]]);
+    const replaced = await runTransfer([items[1]], onInstance, 'copy', ports([]), 'replace');
+    expect(replaced.skipped.map((entry) => entry.reason)).toEqual(['transfer.reason-exists']);
   });
   test('move removes only resources you added; pack resources are copied', async () => {
     const log = [];

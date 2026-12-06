@@ -254,12 +254,16 @@ transfer-moved =
        *[other] Moved { $count } resources to { $target }
     }
 transfer-target-unreadable = Couldn't read what { $target } has right now.
-transfer-already-there =
+transfer-conflicts-found =
     { $count ->
-        [one] 1 is already there.
-       *[other] { $count } are already there.
+        [one] 1 conflict
+       *[other] { $count } conflicts
     }
-transfer-conflicts = When it's already there
+transfer-conflict-all = Set all
+transfer-conflict-choice = What to do with { $name }
+transfer-conflict-same = Same as the one there:
+transfer-conflict-here = This one:
+transfer-conflict-there = Already there:
 transfer-conflict-skip = Skip
 transfer-conflict-replace = Replace
 transfer-conflict-keep = Keep both

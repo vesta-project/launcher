@@ -415,14 +415,67 @@
     gap: var(--vesta-space-3);
   }
 
-  /* "2 are already there" with the skip / replace choice beside it. */
+  /* Conflicts: one row each, both sides on the left and its own choice on the right. */
   :where([data-vesta="transfer-conflicts"]) {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="transfer-conflicts-head"]) {
+    display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--vesta-space-2);
+  }
+
+  :where([data-vesta="transfer-conflicts-head"]) > h3 {
+    margin: 0;
     font-size: var(--vesta-text-sm);
+    font-weight: 600;
+  }
+
+  :where([data-vesta="transfer-conflict-list"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-0-5);
+    max-block-size: min(45vh, 320px);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+  }
+
+  :where([data-vesta="transfer-conflict"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-1-5) var(--vesta-space-2);
+    border-radius: var(--vesta-radius-md);
+    background: var(--vesta-color-fill);
+  }
+
+  :where([data-vesta="transfer-conflict-text"]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--vesta-space-0-5);
+    min-inline-size: 0;
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="transfer-conflict-text"]) > span {
+    overflow: clip visible;
+    min-inline-size: 0;
+    color: var(--vesta-color-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :where([data-vesta="transfer-conflict"]) > :last-child {
+    flex: none;
+    inline-size: 9rem;
   }
 
   :where([data-vesta="transfer-note"]) {

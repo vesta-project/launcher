@@ -1,4 +1,4 @@
-import { Button, Dialog, SegmentedControl, TextField, toast } from "@vesta/ui";
+import { Button, Dialog, Select, TextField, toast } from "@vesta/ui";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { EmptyLine } from "../../../components/empty-state";
 import { Icon } from "../../../components/icon";
@@ -6,8 +6,9 @@ import { Metadata } from "../../../components/metadata";
 import { buildTargetOptions } from "../../../features/browse/browse-targets";
 import { cachedServerSoftware, serverSoftware } from "../../../features/browse/server-install";
 import { instances } from "../../../features/instances/catalog";
+import { formatSize } from "../../../features/instances/details";
 import {
-  checkItem, runTransfer, targetSummary, transferConflict, type ConflictPolicy, type InfoMap, type TransferItem,
+  checkItem, compareConflict, conflictChoices, runTransfer, targetSummary, transferConflict, type ConflictPolicy, type ConflictSide, type InfoMap, type TransferItem,
   type TransferMode, type TransferResult, type TransferTarget,
 } from "../../../features/instances/resource-transfer";
 import { loadItemInfo, loadTargetState, transferPorts } from "../../../features/instances/transfer-native";
@@ -38,7 +39,8 @@ export function TransferDialog(props: {
   const [filter, setFilter] = createSignal("", { name: "transfer:filter" });
   const [picking, setPicking] = createSignal<string | undefined>(undefined, { name: "transfer:picking" });
   const [state, setState] = createSignal<TransferTarget | undefined>(undefined, { name: "transfer:target-state" });
-  const [policy, setPolicy] = createSignal<ConflictPolicy>("skip", { name: "transfer:policy" });
+  /** What to do about each conflict, by item key; skip unless the user picks otherwise. */
+  const [choices, setChoices] = createSignal<Record<string, ConflictPolicy>>({}, { name: "transfer:choices" });
   const [running, setRunning] = createSignal(false, { name: "transfer:running" });
   const [result, setResult] = createSignal<TransferResult | undefined>(undefined, { name: "transfer:result" });
   const [info, setInfo] = createSignal<InfoMap | undefined>(undefined, { name: "transfer:info" });
@@ -103,14 +105,32 @@ export function TransferDialog(props: {
   const conflictsFor = (target: TransferTarget) => props.items.filter((item) => transferConflict(item, target)).length;
   const notes = createMemo(() => { const target = state(); return target ? notesFor(target) : []; }, { name: "transfer:notes" });
   const blocked = () => notes().filter((note) => note.blocked).length;
-  const conflicts = () => { const target = state(); return target ? conflictsFor(target) : 0; };
   const packCount = () => (props.mode === "move" ? props.items.filter((item) => !item.movable).length : 0);
+  /** Each item that would land on something already there: both sides and what can be done. */
+  const conflictRows = createMemo(() => {
+    const target = state();
+    if (!target) return [];
+    return props.items.flatMap((item) => {
+      const check = checkItem(item, target, info()?.get(item.key));
+      const conflict = check.ok ? transferConflict(item, target) : undefined;
+      if (!check.ok || !conflict) return [];
+      return [{ item, ...compareConflict(item, conflict), options: conflictChoices(target, check.route, conflict) }];
+    });
+  }, { name: "transfer:conflict-rows" });
+  const choiceOf = (item: TransferItem) => choices()[item.key] ?? "skip";
+  /** "Set all" applies a choice to every conflict that offers it. */
+  const setAll = (value: ConflictPolicy) => setChoices((current) => ({
+    ...current,
+    ...Object.fromEntries(conflictRows().filter((row) => row.options.includes(value)).map((row) => [row.item.key, value])),
+  }));
+  const choiceLabels: Record<ConflictPolicy, MessageId> = { skip: "transfer.conflict-skip", replace: "transfer.conflict-replace", keep: "transfer.conflict-keep" };
+  const side = (file: ConflictSide) => [file.version, file.filename, file.sizeKb === undefined ? undefined : formatSize(file.sizeKb)];
 
   const run = async (chosen: TransferTarget) => {
     if (running()) return;
     setRunning(true);
     try {
-      const outcome = await runTransfer(props.items, chosen, props.mode, transferPorts(props.onRemove), policy(), info() ?? new Map());
+      const outcome = await runTransfer(props.items, chosen, props.mode, transferPorts(props.onRemove), choiceOf, info() ?? new Map());
       if (chosen.kind === "server") invalidateServerResources(chosen.id, CONTENT_RESOURCES);
       const done = outcome.copied.length + outcome.moved.length;
       const partial = outcome.imported && outcome.imported.added + outcome.imported.duplicates < outcome.imported.items.length;
@@ -144,7 +164,7 @@ export function TransferDialog(props: {
       setPicking(undefined);
     }
   };
-  const back = () => { setState(undefined); setPolicy("skip"); };
+  const back = () => { setState(undefined); setChoices({}); };
 
   const title = () => {
     const target = state()?.name;
@@ -279,21 +299,47 @@ export function TransferDialog(props: {
                 </For>
               </ul>
             </Show>
-            <Show when={conflicts()}>
-              <div data-vesta="transfer-conflicts">
-                <span>{t("transfer.already-there", { count: conflicts() })}</span>
-                <SegmentedControl
-                  size="sm"
-                  aria-label={t("transfer.conflicts")}
-                  value={policy()}
-                  onChange={(value) => setPolicy(value as ConflictPolicy)}
-                  options={[
-                    { value: "skip", label: t("transfer.conflict-skip") },
-                    { value: "replace", label: t("transfer.conflict-replace") },
-                    ...(state()?.kind === "server" ? [{ value: "keep", label: t("transfer.conflict-keep") }] : []),
-                  ]}
-                />
-              </div>
+            <Show when={conflictRows().length}>
+              <section data-vesta="transfer-conflicts">
+                <div data-vesta="transfer-conflicts-head">
+                  <h3>{t("transfer.conflicts-found", { count: conflictRows().length })}</h3>
+                  <Show when={conflictRows().length > 1}>
+                    <Select
+                      size="sm"
+                      aria-label={t("transfer.conflict-all")}
+                      placeholder={t("transfer.conflict-all")}
+                      onChange={(value) => setAll(value as ConflictPolicy)}
+                      options={(["skip", "replace", "keep"] as const)
+                        .filter((value) => conflictRows().some((row) => row.options.includes(value)))
+                        .map((value) => ({ value, label: t(choiceLabels[value]) }))}
+                    />
+                  </Show>
+                </div>
+                <ul data-vesta="transfer-conflict-list">
+                  <For each={conflictRows()} keyed={(row) => row.item.key}>
+                    {(row) => (
+                      <li data-vesta="transfer-conflict">
+                        <div data-vesta="transfer-conflict-text">
+                          <strong>{row().item.name}</strong>
+                          <Show when={!row().same} fallback={
+                            <span data-same="">{t("transfer.conflict-same")} <Metadata parts={side(row().here)} /></span>
+                          }>
+                            <span>{t("transfer.conflict-here")} <Metadata parts={side(row().here)} /></span>
+                            <span>{t("transfer.conflict-there")} <Metadata parts={side(row().there)} /></span>
+                          </Show>
+                        </div>
+                        <Select
+                          size="sm"
+                          aria-label={t("transfer.conflict-choice", { name: row().item.name })}
+                          value={choiceOf(row().item)}
+                          onChange={(value) => setChoices((current) => ({ ...current, [row().item.key]: value as ConflictPolicy }))}
+                          options={row().options.map((value) => ({ value, label: t(choiceLabels[value]) }))}
+                        />
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
             </Show>
             <Show when={packCount()}>
               <p data-vesta="transfer-note">{t("transfer.pack-copied", { count: packCount() })}</p>

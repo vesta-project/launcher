@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { fetchInstalled, installResourceAndWait } from '../browse/browse-api';
+import { fetchInstalled, installResourceAndWait, type InstalledRow } from '../browse/browse-api';
 import type { SourceId } from '../browse/browse-model';
 import { loadProject, loadVersions } from '../browse/browse-projects';
 import { newIntentId } from '../servers/model';
@@ -8,6 +8,7 @@ import type { UploadCandidate } from '../servers/native';
 import { readServerResource } from '../servers/resources';
 import { contentResource, worldResource } from '../servers/server-resources';
 import { serverCommand } from '../servers/store';
+import type { NativeResource } from './native-details-model';
 import { nativeInstances } from './native-service';
 import type { ImportOutcome, ItemInfo, TransferItem, TransferOrigin, TransferPorts, TransferTarget } from './resource-transfer';
 
@@ -89,8 +90,17 @@ export async function removeServerItems(connectionId: string, origins: TransferO
  */
 export async function loadTargetState(target: TransferTarget): Promise<TransferTarget> {
   if (target.kind === 'instance') {
-    const rows = await fetchInstalled(target.id).catch(() => []);
-    return { ...target, installed: rows.filter((row) => row.remote_id).map((row) => ({ id: row.id, platform: row.platform, remoteId: row.remote_id })) };
+    // Natively these are full resource rows; fixtures only carry the identity fields.
+    const rows = (await fetchInstalled(target.id).catch(() => [])) as (InstalledRow & Partial<NativeResource>)[];
+    return {
+      ...target,
+      installed: rows.map((row) => ({
+        id: row.id, platform: row.platform, remoteId: row.remote_id,
+        versionId: row.remote_version_id || undefined, version: row.current_version || undefined,
+        filename: row.local_path?.split(/[\\/]/).at(-1) || undefined, kind: row.resource_type || undefined,
+        sizeKb: row.file_size === undefined ? undefined : Math.ceil(row.file_size / 1024),
+      })),
+    };
   }
   const inventory = await readServerResource(target.id, contentResource);
   const fromPaths = inventory.items.find((entry) => entry.kind === 'datapack')?.path.split('/datapacks/')[0];
