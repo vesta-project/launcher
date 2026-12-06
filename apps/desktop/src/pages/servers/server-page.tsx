@@ -135,6 +135,11 @@ function ServerContent(props: { id: string }) {
     ? [{ key: `group:${entry.group}`, heading: 'server-pack.title' }, { key: entry.value, entry }]
     : [{ key: entry.value, entry }]));
   const activeEntry = () => activeNavEntry(activeTab(), route().item, editsPack());
+  // An entry can show another tab: Resources shows Players (the pack tab) for pack editors.
+  const paneTab = (entry: ServerNavEntry) => {
+    const current = activeTab();
+    return current !== entry.tab.id && activeEntry() === entry.value ? tabs().find((tab) => tab.id === current) ?? entry.tab : entry.tab;
+  };
   const settings = () => location().mode === 'settings';
   const section = (): SettingsSectionId => {
     const current = location();
@@ -222,12 +227,12 @@ function ServerContent(props: { id: string }) {
                   <For each={entries()} keyed={(entry) => entry.value}>
                     {(entry) => (
                       <Show when={activeEntry() === entry().value}>
-                        <TabPanel forceMount value={entry().value} class={views[entry().tab.id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
-                          <Show when={paneState(snapshot(), entry().tab) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
+                        <TabPanel forceMount value={entry().value} class={views[paneTab(entry()).id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
+                          <Show when={paneState(snapshot(), paneTab(entry())) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
                             {/* Tabs that write files wait for an install or software change to finish. */}
-                            <Show when={heldTabs.has(entry().tab.id)} fallback={<Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />}>
+                            <Show when={heldTabs.has(paneTab(entry()).id)} fallback={<Dynamic component={views[paneTab(entry()).id].view} snapshot={snapshot()} />}>
                               <ServerHoldLock snapshot={snapshot()} hold={hold()}>
-                                <Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />
+                                <Dynamic component={views[paneTab(entry()).id].view} snapshot={snapshot()} />
                               </ServerHoldLock>
                             </Show>
                           </Show>
