@@ -1,7 +1,7 @@
 import { sameReviewedPlan } from '../../../features/servers/review-plan';
 import { Button, Checkbox, Combobox, Dialog, Progress, Skeleton, toast } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { SoftwareMark as SharedMark } from '../../../components/software-mark';
 import { OptionCards } from '../../../components/option-cards';
@@ -9,14 +9,14 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import {
-  gameStopped, jobActive, jobPollDelay, jobStepMessage, launchSummary, reasonMessage, softwareChangeAllowed, softwareName, softwareRestoreKind, warningCopy,
+  gameStopped, jobActive, jobStepMessage, launchSummary, reasonMessage, softwareChangeAllowed, softwareName, softwareRestoreKind, warningCopy,
 } from '../../../features/servers/hosting-model';
 import type { SoftwareId, SoftwareJob, SoftwareLaunch, SoftwarePlan, SoftwareState } from '../../../features/servers/hosting-native';
 import { compareGameVersions } from '../../../features/browse/browse-model';
 import { IntentMemo } from '../../../features/servers/model';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
-import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { javaInventoryResource, softwareJobsResource, softwareResource, softwareVersionsResource, softwareReleasesResource, warmSoftwareMetadata } from '../../../features/servers/server-resources';
+import { useServerResource } from '../../../features/servers/resources';
+import { softwareVersionsResource, softwareReleasesResource, warmSoftwareMetadata } from '../../../features/servers/server-resources';
 import type { ServerJavaInventory } from '../../../features/servers/native-java';
 import { isJavaJob, javaCompatibility, runtimeFor } from '../../../features/servers/server-java-model';
 import {
@@ -26,7 +26,8 @@ import {
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { SettingsPage, SettingsPanel } from '../settings-parts';
 import { Hint, HostingError } from './parts';
-import { JavaPanel, useJavaActions, type JavaActions } from './java-panel';
+import type { JavaActions } from './java-panel';
+import { useSoftwareJobs } from './software-jobs';
 import { CustomJarPanel } from './custom-jar';
 import { roleKey } from '../../../features/servers/capabilities';
 import { launchKind } from '../../../features/servers/content-model';
@@ -47,54 +48,15 @@ function SoftwareMark(props: { software: SoftwareId | null | undefined; size?: '
   return <SharedMark software={props.software ?? 'original'} icon={props.software ? softwareIcon[props.software] : 'icons/rail/servers'} size={props.size} />;
 }
 
-/** Settings → Software: what runs the server, switching it inline, and quietly going back. */
+/** The Software tab: what runs the server, switching it inline, and quietly going back. */
 export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
-  const id = stableConnectionId(() => props.snapshot);
-  const software = useServerResource(id, softwareResource);
-  const jobs = useServerResource(id, softwareJobsResource);
-  const java = useServerResource(id, javaInventoryResource);
+  const { software, java, stopped, busy, accepted, outcome, javaActions } = useSoftwareJobs(() => props.snapshot);
   const [restoring, setRestoring] = createSignal(false, { name: 'server-software:restoring' });
-  /** The job this view accepted or found running; its outcome is shown once it ends. */
-  const [followed, setFollowed] = createSignal<string | null>(null, { name: 'server-software:followed' });
-  const stopped = () => softwareChangeAllowed(props.snapshot);
-  const latest = () => jobs.value()?.[0];
-  const busy = () => jobActive(latest());
   /** Why the pickers are hidden, said under what runs; unavailable and recovery have their own callouts. */
   const lockReason = (state: SoftwareState) => (!state.available || state.recoveryRequired ? null : softwareLockReason({
     jobRunning: busy(), custom: launchKind(state).kind === 'custom', changeAllowed: stopped(),
     lifecycle: props.snapshot.status?.lifecycle, running: props.snapshot.status?.state === 'running',
   }));
-
-  // Follow an accepted job until it ends: 2 s backing off to 10 s, only while this pane is open.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let disposed = false;
-  onCleanup(() => { disposed = true; clearTimeout(timer); });
-  const follow = (attempt = 0) => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      await jobs.refresh();
-      if (disposed) return;
-      if (jobActive(untrack(latest))) follow(attempt + 1);
-      else {
-        timer = undefined; void software.refresh(); void java.refresh();
-        // The software decides which content kinds the server loads.
-        invalidateServerResources(id(), ['content']);
-      }
-    }, jobPollDelay(attempt));
-  };
-  createEffect(busy, (active) => {
-    if (!active || timer) return;
-    setFollowed(untrack(latest)?.id ?? null);
-    follow();
-  }, { name: 'server-software:follow' });
-
-  const accepted = (job: SoftwareJob) => {
-    seedServerResource(id(), softwareJobsResource, [job, ...(jobs.value() ?? []).filter((entry) => entry.id !== job.id)]);
-    setFollowed(job.id);
-    follow();
-  };
-  const outcome = () => { const job = latest(); return job && job.id === followed() ? job : undefined; };
-  const javaActions = useJavaActions(() => props.snapshot, accepted);
   const shell = useServerShell();
   // Software only changes while Minecraft is stopped, so the stop sits right where it is needed.
   const lifecycle = useLifecycle(() => props.snapshot);
@@ -104,7 +66,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
     // A modpack install decides the software, so this page waits for it. A software change
     // is followed right here, so it is never held by its own job.
     <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software" own="pack">
-    <SettingsPage>
+    <SettingsPage class="server-software-tab">
       {/* Pack management also works on Hosts that cannot return the software details. */}
       <SoftwareModpack snapshot={props.snapshot}
         notice={<>
@@ -123,11 +85,6 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
             </Show>
           </>}</Show>
         </>}
-        aside={<Show when={stopped() && software.value()}>{(state) => (
-              <JavaPanel snapshot={props.snapshot} inventory={java.value()} error={java.error()} loading={java.loading()} requiredMajor={state().current?.javaMajor ?? null}
-                minecraft={state().current?.version ?? null} job={isJavaJob(outcome()) ? outcome() : undefined} jobRunning={busy()} actions={javaActions}
-                onRefresh={() => void java.refresh()} />
-        )}</Show>}
         unlinkedAside={<Show when={(!props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner') && software.value()}>{(state) => (
                 <CustomJarPanel snapshot={props.snapshot} state={state()} java={java.value()} jobRunning={busy()} onAccepted={accepted} />
         )}</Show>}>

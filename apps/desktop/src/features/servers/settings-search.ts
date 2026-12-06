@@ -38,10 +38,7 @@ const rows: Partial<Record<SettingsSectionId, Row[]>> = {
     ['server-hosting.seed'],
     ['server-world.datapacks'],
   ],
-  software: [
-    ['server-hosting.software-label'],
-    ['server-hosting.version-label'],
-    ['server-java.title'],
+  java: [
     ['server-java.runtime'],
     ['server-java.custom-label', 'server-java.custom-help'],
   ],

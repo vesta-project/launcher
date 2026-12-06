@@ -261,8 +261,8 @@ export function createModpackArea(snapshot: Accessor<ServerSnapshot>): ModpackAr
       : !gates().installOnServer ? 'server-pack.link-no-permission' : null,
     startInstall: (request) => {
       openInstallReview(untrack(id), request);
-      // The review and its job live with the server's software settings.
-      if (request && !(route().detail === 'settings' && route().item === 'software')) transitionTo(serverModpackPath(untrack(id)));
+      // The review and its job live on the server's Software tab.
+      if (request && route().detail !== 'software') transitionTo(serverModpackPath(untrack(id)));
     },
   };
 }

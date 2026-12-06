@@ -30,7 +30,7 @@ import { openExternal } from '../../features/links/external-links';
 import { canTargetInstance } from '../../features/browse/install-targets';
 import { clearModpackPick, offerModpack } from '../../features/servers/modpack-handoff';
 import { modpackPath, serverModpackPath } from '../../features/servers/modpack-area-model';
-import { visibleSections } from '../../features/servers/shell-model';
+import { canOpenSoftware } from '../../features/servers/shell-model';
 import { serverSnapshot, serversLoaded } from '../../features/servers/store';
 import { navigate } from '../../app/router';
 
@@ -120,8 +120,8 @@ export function installModpackOnServer(
     setNotice({ tone: 'danger', text: t('servers.not-found') });
     return;
   }
-  // Older hosts may lack Settings → Software; do not keep a pick the UI cannot open.
-  if (!forClient && snapshot && !visibleSections(snapshot).some((section) => section.id === 'software')) {
+  // Older hosts may lack Software; do not keep a pick the UI cannot open.
+  if (!forClient && snapshot && !canOpenSoftware(snapshot)) {
     clearModpackPick(server.id);
     setNotice({ tone: 'warning', text: t('servers.error.unsupported') });
     return;

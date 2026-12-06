@@ -18,21 +18,20 @@ import { isPackUpdate } from './server-pack-update';
 import './modpack.css';
 
 /**
- * Settings → Software, modpack-aware, laid out in two columns. Like an instance linked to a
+ * The Software tab, modpack-aware. Like an instance linked to a
  * modpack, a linked server shows its modpack (identity, version, updates, owned content) in
  * place of the version pickers: the pack decides the software. An install or review in progress
  * shows here too, so reopening the section after leaving finds the same live job. Unlinked, a
  * compact Modpack card sits above the pickers.
  *
- * `aside` (Java) is always beside the main column; `unlinkedAside` (custom JAR) only while no
- * modpack decides the software.
+ * `unlinkedAside` (custom JAR) sits beside the pickers only while no modpack decides the software.
  */
-export function SoftwareModpack(props: { snapshot: ServerSnapshot; aside: JSX.Element; unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
+export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
   const area = createModpackArea(() => props.snapshot);
   return (
     <ModpackAreaContext value={area}>
-      <Show when={area.gates().edit} fallback={<SettingsColumns aside={<>{props.aside}{props.unlinkedAside}</>}>{props.notice}{props.children}</SettingsColumns>}>
-        <SoftwareModpackBody aside={props.aside} unlinkedAside={props.unlinkedAside} notice={props.notice}>{props.children}</SoftwareModpackBody>
+      <Show when={area.gates().edit} fallback={<SettingsColumns aside={props.unlinkedAside}>{props.notice}{props.children}</SettingsColumns>}>
+        <SoftwareModpackBody unlinkedAside={props.unlinkedAside} notice={props.notice}>{props.children}</SoftwareModpackBody>
         <Show when={area.workspace() ? modpackPick(area.id()) : undefined} keyed>
           {(pick) => <ProviderPickDialog pick={pick} />}
         </Show>
@@ -41,7 +40,7 @@ export function SoftwareModpack(props: { snapshot: ServerSnapshot; aside: JSX.El
   );
 }
 
-function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
+function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
   const area = useModpackArea();
   const phase = () => packJobPhase(area.id());
   const linked = () => area.link().phase !== 'unlinked';
@@ -56,7 +55,7 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
     : showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
     : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
-    <SettingsColumns aside={<>{props.aside}<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show></>}>
+    <SettingsColumns aside={<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show>}>
       {props.notice}
       <ServerErrorNote error={area.error()} onRetry={() => void area.reload()} />
       <Show when={view() !== 'waiting'} fallback={<Skeleton height={88} />}>

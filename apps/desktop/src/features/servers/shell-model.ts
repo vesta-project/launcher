@@ -7,9 +7,9 @@ import { anyVisible, gate, roleKey } from './capabilities';
 import { age, connectionFact, lastSeenAt, lifecycleControls, readinessReasonMessage, supervisorWarnings } from './model';
 import type { ServerErrorCode, ServerSnapshot } from './native';
 
-export type MainTabId = 'overview' | 'console' | 'players' | 'resources' | 'pack' | 'backups' | 'files';
+export type MainTabId = 'overview' | 'console' | 'players' | 'resources' | 'software' | 'pack' | 'backups' | 'files';
 export type SettingsSectionId =
-  | 'general' | 'gameplay' | 'world' | 'software' | 'startup' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
+  | 'general' | 'gameplay' | 'world' | 'java' | 'startup' | 'schedules' | 'backups' | 'advanced' | 'access' | 'connection';
 export type SettingsGroupId = 'game' | 'upkeep' | 'people';
 
 export interface ShellTab<Id extends string = string> {
@@ -20,12 +20,12 @@ export interface ShellTab<Id extends string = string> {
   needs: readonly string[];
   /** Reads from the agent, so it shows the offline placeholder while the agent can't be reached. */
   live: boolean;
+  /** Owner-reserved on the agent: hidden once the caller's role is known to be another. */
+  owner?: boolean;
 }
 
 export interface ShellSection extends ShellTab<SettingsSectionId> {
   group: SettingsGroupId;
-  /** Owner-reserved on the agent: hidden once the caller's role is known to be another. */
-  owner?: boolean;
   /** Belongs to the Vesta Server machine, not one server: hidden on servers that live on one. */
   machine?: boolean;
 }
@@ -39,6 +39,8 @@ export const mainTabs: readonly ShellTab<MainTabId>[] = [
   { id: 'console', label: 'servers.tab.console', icon: 'icons/content/terminal', needs: ['console.read'], live: true },
   { id: 'players', label: 'servers.tab.players', icon: 'icons/content/people', needs: ['players.view'], live: true },
   { id: 'resources', label: 'server-content.tab', icon: 'icons/content/layers', needs: ['files.list'], live: true },
+  // The server's version, loader and modpack: an instance's Software tab, for a server.
+  { id: 'software', label: 'server-hosting.software', icon: 'icons/content/history', needs: ['content.install'], live: true, owner: true },
   { id: 'pack', label: 'server-pack.title', icon: 'icons/content/modpack', needs: ['pack.edit', 'pack.download', 'pack.access'], live: true },
   { id: 'backups', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.view', 'backups.configure'], live: true },
   { id: 'files', label: 'server-files.tab', icon: 'icons/content/folder', needs: ['files.list'], live: true },
@@ -51,8 +53,8 @@ export const settingsSections: readonly ShellSection[] = [
   { id: 'general', group: 'game', label: 'servers.settings.general', icon: 'icons/rail/settings', needs: ['config.view'], live: true },
   { id: 'gameplay', group: 'game', label: 'servers.settings.gameplay', icon: 'icons/content/sliders', needs: ['config.view'], live: true },
   { id: 'world', group: 'game', label: 'server-hosting.world', icon: 'icons/content/globe', needs: ['config.view'], live: true },
-  { id: 'software', group: 'game', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
-  { id: 'advanced', group: 'game', label: 'servers.settings.advanced', icon: 'icons/content/code', needs: ['config.view'], live: true },
+  { id: 'java', group: 'game', label: 'server-hosting.java', icon: 'icons/content/code', needs: ['content.install'], live: true, owner: true },
+  { id: 'advanced', group: 'game', label: 'servers.settings.advanced', icon: 'icons/content/config', needs: ['config.view'], live: true },
   { id: 'startup', group: 'upkeep', label: 'servers.settings.startup', icon: 'icons/status/moon', needs: ['config.view'], live: true },
   { id: 'schedules', group: 'upkeep', label: 'servers.settings.schedules', icon: 'icons/content/timer', needs: ['automation.view'], live: true },
   { id: 'backups', group: 'upkeep', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.configure'], live: true },
@@ -104,6 +106,8 @@ export const legacySections: Readonly<Record<string, string>> = {
   power: 'settings/startup',
   players: 'players',
   sftp: 'files',
+  // Software was a settings section; it is a main tab now, with Java left in Settings.
+  software: 'software',
 };
 
 export type ServerLocation =
@@ -136,7 +140,7 @@ export function resolveServerLocation(detail: string | undefined, item: string |
   if (detail && legacyTabs[detail] !== undefined) return redirectTo(legacyTabs[detail]!);
   // The server's own modpack lives with its software, like an instance's linked pack replaces
   // its versions; the old Server modpack location redirects there.
-  if (detail === 'pack' && item === 'server') return redirectTo('settings/software');
+  if (detail === 'pack' && item === 'server') return redirectTo('software');
   if (isMainTab(detail)) return { mode: 'main', tab: detail };
   return { mode: 'main', tab: 'overview' };
 }
@@ -151,7 +155,12 @@ export function serverPath(id: string, location: ServerLocation): string {
 export type BackupsConfigured = boolean | undefined;
 
 export interface VisibleTabsInput {
-  snapshot: Pick<ServerSnapshot, 'capabilities'>;
+  snapshot: Pick<ServerSnapshot, 'capabilities'> & { connection?: { role: string | null } };
+  /**
+   * Whether players get a modpack from this server; undefined while unknown. The Player
+   * modpack tab is only there once they do (owners turn it on from Software).
+   */
+  playersGetPack?: boolean;
   /** undefined while unknown (not loaded yet). */
   backupsConfigured: BackupsConfigured;
   /** The tab in the URL, kept visible while its availability is still being learned. */
@@ -159,17 +168,24 @@ export interface VisibleTabsInput {
 }
 
 export function visibleMainTabs(input: VisibleTabsInput): ShellTab<MainTabId>[] {
+  const role = input.snapshot.connection?.role;
   return mainTabs.filter((tab) => {
     if (tab.needs.length && !anyVisible(input.snapshot.capabilities, tab.needs)) return false;
+    if (tab.owner && role && roleKey(role) !== 'owner') return false;
+    if (tab.id === 'pack') return input.playersGetPack !== false || input.requested === 'pack';
     // Shown once set up, or while this user could set it up (owners and administrators).
     if (tab.id === 'backups') return backupsTabVisible(input.backupsConfigured, gate(input.snapshot.capabilities, 'backups.configure') === 'allowed', input.requested === 'backups');
     return true;
   });
 }
 
+/** Whether this person can open the Software tab (change the server's software or modpack). */
+export const canOpenSoftware = (snapshot: VisibleTabsInput['snapshot']) =>
+  visibleMainTabs({ snapshot, backupsConfigured: undefined }).some((tab) => tab.id === 'software');
+
 /**
  * One sidebar entry. The Modpack tab is what players get; pack editors see it named
- * "Player modpack" (the server's own modpack is under Settings → Software).
+ * "Player modpack" (the server's own modpack is on the Software tab).
  * `value` identifies the entry.
  */
 export interface ServerNavEntry { value: string; tab: ShellTab<MainTabId>; label: MessageId; icon: string; group?: 'modpack' }

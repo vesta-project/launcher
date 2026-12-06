@@ -3,6 +3,10 @@
  * Hooks: [data-vesta=server-hosting-form|hint|review|warnings|job|keys|actions|server-sftp-link|server-sftp-key-add]
  */
 @layer launcher {
+  /* The Software tab uses the pane's width, like an instance's Software tab. */
+  .server-software-tab { --content-max-width: 100%; --content-wide-max-width: none; --settings-max-width: none; }
+  .server-software-tab :where([data-vesta="modpack-server"]) { max-inline-size: none; }
+
   :where([data-vesta="server-hosting-form"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); min-inline-size: 0; }
   :where([data-vesta="server-hosting-hint"]) { margin: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.45; }
   :where([data-vesta="settings-panel-body"]) > :where([data-vesta="server-hosting-hint"]) { padding-inline: var(--vesta-space-4); padding-block-end: var(--vesta-space-3); }

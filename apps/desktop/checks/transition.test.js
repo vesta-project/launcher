@@ -173,7 +173,7 @@ test('settings fold and unfold with the pointer; sections, tabs and other pages 
   expect(kind('/servers/h:s/settings/general', '/servers/h:s/console')).toBe('settings-close');
   expect(kind('/servers', '/servers/h:s')).toBe('open');
   expect(kind('/servers/h:s/console', '/servers')).toBe('close');
-  expect(kind('/servers/h:s/settings/general', '/servers/h:s/settings/software')).toBeUndefined();
+  expect(kind('/servers/h:s/settings/general', '/servers/h:s/settings/java')).toBeUndefined();
   expect(kind('/library/one', '/library/one/worlds')).toBeUndefined();
   expect(kind('/library/one', '/library/two')).toBeUndefined();
   expect(kind('/library/one', '/servers')).toBeUndefined();

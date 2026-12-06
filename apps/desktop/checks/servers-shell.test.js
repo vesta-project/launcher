@@ -3,7 +3,7 @@ import { canInstallServerModpack, capabilitiesForRole, roleKey } from '../src/fe
 import { machineServer } from '../src/features/servers/fixtures';
 import {
   activeNavEntry, agentReachable, backupsConfigured, extraWarnings, headerExplains, headerNotice, isQuietError, joinAddress,
-  knownPlayerCount, legacySections, legacyTabs, mainTabs, settingsNavGroups, settingsSections, sftpHere, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
+  knownPlayerCount, legacySections, legacyTabs, mainTabs, canOpenSoftware, settingsNavGroups, settingsSections, sftpHere, navEntryPath, paneState, resolveServerLocation, restartPending, serverNavEntries, serverPath, visibleMainTabs,
   visibleSections,
 } from '../src/features/servers/shell-model';
 import {
@@ -74,12 +74,12 @@ describe('[shell] routing', () => {
 
   test('the main nav is what you use while playing; set once things are in Settings', () => {
     const ids = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true }).map((tab) => tab.id);
-    expect(ids).toEqual(['overview', 'console', 'players', 'resources', 'pack', 'backups', 'files']);
+    expect(ids).toEqual(['overview', 'console', 'players', 'resources', 'software', 'pack', 'backups', 'files']);
   });
 
   test('the Modpack entry is what players get; editors see it as Player modpack, in place', () => {
     const tabs = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true });
-    const order = ['overview', 'console', 'players', 'resources', 'pack', 'backups', 'files'];
+    const order = ['overview', 'console', 'players', 'resources', 'software', 'pack', 'backups', 'files'];
     const editor = serverNavEntries(tabs, true);
     expect(editor.map((entry) => entry.value)).toEqual(order);
     expect(editor.find((entry) => entry.value === 'pack')?.label).toBe('server-pack.section-client');
@@ -89,15 +89,30 @@ describe('[shell] routing', () => {
     expect(player.find((entry) => entry.value === 'pack')?.label).toBe('server-pack.title');
   });
 
-  test('client pack sections select the Modpack entry; the server modpack lives in Settings → Software', () => {
+  test('client pack sections select the Modpack entry; the server modpack lives on Software', () => {
     for (const item of [undefined, 'client', 'content', 'files', 'versions']) expect(activeNavEntry('pack', item, true)).toBe('pack');
     expect(activeNavEntry('files', 'world', true)).toBe('files');
     expect(navEntryPath('c1', 'pack')).toBe('/servers/c1/pack');
     expect(navEntryPath('c1', 'overview')).toBe('/servers/c1');
-    // The old Server modpack location redirects to the software settings.
-    expect(resolveServerLocation('pack', 'server')).toEqual({ mode: 'settings', section: 'software', redirect: 'settings/software' });
+    // The old Server modpack location and Settings → Software redirect to the Software tab.
+    expect(resolveServerLocation('pack', 'server')).toEqual({ mode: 'main', tab: 'software', redirect: 'software' });
+    expect(resolveServerLocation('settings', 'software')).toEqual({ mode: 'main', tab: 'software', redirect: 'software' });
+    expect(resolveServerLocation('software', undefined)).toEqual({ mode: 'main', tab: 'software' });
     expect(resolveServerLocation('pack', undefined)).toEqual({ mode: 'main', tab: 'pack' });
     expect(resolveServerLocation('pack', 'content')).toEqual({ mode: 'main', tab: 'pack' });
+  });
+
+  test('Software is for owners; Player modpack shows once players get a pack', () => {
+    const ids = (role, playersGetPack, requested) => visibleMainTabs({ snapshot: snapshot({}, role), backupsConfigured: true, playersGetPack, requested }).map((tab) => tab.id);
+    expect(ids('owner')).toContain('software');
+    expect(ids('maintainer')).not.toContain('software');
+    expect(canOpenSoftware(snapshot())).toBe(true);
+    expect(canOpenSoftware(snapshot({}, 'maintainer'))).toBe(false);
+    // Unknown keeps it; known "nothing" hides it unless the URL asks for it.
+    expect(ids('owner', undefined)).toContain('pack');
+    expect(ids('owner', true)).toContain('pack');
+    expect(ids('owner', false)).not.toContain('pack');
+    expect(ids('owner', false, 'pack')).toContain('pack');
   });
 
   test('backups show when set up, or while the user can set them up', () => {
@@ -117,7 +132,7 @@ describe('[shell] routing', () => {
   });
 
   test('settings sections follow capabilities; connection is always there', () => {
-    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
+    expect(visibleSections(snapshot()).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'java', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     expect(visibleSections(snapshot({}, 'viewer')).map((section) => section.id)).toEqual(['connection']);
     // Capability gates moved with their content.
     const needs = (id) => settingsSections.find((section) => section.id === id)?.needs;
@@ -130,7 +145,7 @@ describe('[shell] routing', () => {
   test('settings groups never leave one section alone under a heading', () => {
     const shape = (sections) => settingsNavGroups(sections).map((group) => [group.id, group.items.map((item) => item.id)]);
     expect(shape(visibleSections(snapshot()))).toEqual([
-      ['game', ['general', 'gameplay', 'world', 'software', 'advanced']],
+      ['game', ['general', 'gameplay', 'world', 'java', 'advanced']],
       ['upkeep', ['startup', 'schedules', 'backups']],
       ['people', ['access', 'connection']],
     ]);
@@ -138,7 +153,7 @@ describe('[shell] routing', () => {
     expect(shape(visibleSections(snapshot({}, 'viewer')))).toEqual([['people', ['connection']]]);
     const without = (ids) => settingsSections.filter((section) => !ids.includes(section.id));
     expect(shape(without(['access']))).toEqual([
-      ['game', ['general', 'gameplay', 'world', 'software', 'advanced']],
+      ['game', ['general', 'gameplay', 'world', 'java', 'advanced']],
       ['upkeep', ['startup', 'schedules', 'backups', 'connection']],
     ]);
   });
@@ -148,12 +163,12 @@ describe('[shell] routing', () => {
     // SFTP lives in the machine's own settings; who has access to this server stays here.
     const owned = machineServer().snapshot;
     expect(owned.connection.signInMethod).toBe('host');
-    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
+    expect(visibleSections(owned).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'java', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     // SFTP lives in the machine's own settings, so Files does not offer it here.
     expect(sftpHere(owned)).toBe(false);
     expect(sftpHere(snapshot())).toBe(true);
     const promoted = { ...owned, connection: { ...owned.connection, role: 'owner' } };
-    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'software', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
+    expect(visibleSections(promoted).map((section) => section.id)).toEqual(['general', 'gameplay', 'world', 'java', 'advanced', 'startup', 'schedules', 'backups', 'access', 'connection']);
     expect(roleKey('primary_owner')).toBe('owner');
     expect(canInstallServerModpack({ ...owned.capabilities, roles: undefined }, 'primary_owner')).toBe(true);
   });

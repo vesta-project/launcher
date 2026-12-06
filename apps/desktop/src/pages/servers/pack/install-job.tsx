@@ -2,7 +2,7 @@ import { Button, Progress } from '@vesta/ui';
 import { For, Show, createMemo } from 'solid-js';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
-import { linkProvider } from '../../../features/servers/modpack-area-model';
+import { linkProvider, serverModpackPath } from '../../../features/servers/modpack-area-model';
 import { peekProject } from '../../../features/browse/browse-projects';
 import {
   cancellablePhase, formatBytes, formatElapsed, isActivePhase, isQuiet, jobSteps, phaseLabel, progressView,
@@ -140,7 +140,7 @@ export function InstallJobPanel() {
                     onClick={() => retryInstall(area.id())}>{t('server-pack.job-try-again')}</Button>
                 </Show>
               }>
-                <Button tone="accent" onClick={() => { dismissInstallResult(area.id()); transitionTo(`/servers/${area.id()}/settings/software`); }}>{t('server-pack.job-open-software')}</Button>
+                <Button tone="accent" onClick={() => { dismissInstallResult(area.id()); transitionTo(serverModpackPath(area.id())); }}>{t('server-pack.job-open-software')}</Button>
               </Show>
             </>
           }>

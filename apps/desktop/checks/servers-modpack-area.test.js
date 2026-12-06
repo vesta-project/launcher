@@ -342,7 +342,7 @@ describe('client pack mode (optional, independent of the server link)', () => {
 
   test('routes: /pack is the client pack; the server modpack lives in Settings → Software', () => {
     expect(modpackSection(undefined)).toBe('client');
-    expect(serverModpackPath('c1')).toBe('/servers/c1/settings/software');
+    expect(serverModpackPath('c1')).toBe('/servers/c1/software');
     expect(modpackSection('client')).toBe('client');
     expect(modpackSection('files')).toBe('client');
     expect(modpackPath('s', 'overview')).toBe('/servers/s/pack/client');

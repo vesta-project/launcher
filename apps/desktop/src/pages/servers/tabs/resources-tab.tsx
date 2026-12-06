@@ -21,7 +21,7 @@ import {
   type ContentFilter, type ContentListRow, type ContentRowModel,
 } from '../../../features/servers/content-model';
 import { lifecycleControls, newIntentId } from '../../../features/servers/model';
-import { visibleSections } from '../../../features/servers/shell-model';
+import { canOpenSoftware } from '../../../features/servers/shell-model';
 import { linkProvider, serverModpackPath } from '../../../features/servers/modpack-area-model';
 import type { ContentChange, ServerContentEntry, ServerContentInventory } from '../../../features/servers/native-content';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
@@ -55,7 +55,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const content = useServerResource(id, contentResource, { enabled: () => !!summaryContent.value() || !!summaryContent.error() });
   // The server modpack link names the files it owns; reading it needs pack.edit.
   const pack = useServerResource(id, packWorkspaceResource, { enabled: () => gate(props.snapshot.capabilities, 'pack.edit') === 'allowed' });
-  const canChangeSoftware = () => visibleSections(props.snapshot).some((section) => section.id === 'software');
+  const canChangeSoftware = () => canOpenSoftware(props.snapshot);
   const owned = createMemo(() => new Set(Object.keys(pack.value()?.serverModpack?.files ?? {})), { name: 'server-content:owned' });
   const modpackSource = () => pack.value()?.serverModpack?.source ?? null;
   createEffect(() => { const value = linkProvider(modpackSource()); return value ? `${value.provider}:${value.projectId}` : null; }, (key) => {
@@ -540,7 +540,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             <p>{t(note() === 'vanilla' ? 'server-content.software-vanilla' : 'server-content.software-unknown')}</p>
             {/* Only people who can change the software are sent there. */}
             <Show when={canChangeSoftware()}>
-              <Button size="sm" variant="outline" icon={<Icon name="icons/content/cube" />} onClick={() => navigate(`/servers/${id()}/settings/software`)}>
+              <Button size="sm" variant="outline" icon={<Icon name="icons/content/cube" />} onClick={() => navigate(serverModpackPath(id()))}>
                 {t('server-content.change-software')}
               </Button>
             </Show>

@@ -1,7 +1,7 @@
 // While a modpack install or a software change owns a server, the pages that start it or
 // write its files are held behind one calm notice (components/install-lock). Reading stays
-// open: Overview, Console and Players. Settings → Software is the job's own page: it shows the
-// same notice with Cancel instead of a way to it.
+// open: Overview, Console and Players. Software is the job's own page: it shows the same
+// notice with Cancel instead of a way to it.
 import { Button } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { Show, createEffect, onCleanup } from 'solid-js';
@@ -16,7 +16,6 @@ import { serverModpackPath } from '../../features/servers/modpack-area-model';
 import { packInstallBusy, packInstallJob, packJobPhase } from '../../features/servers/pack-install-store';
 import { useServerResource } from '../../features/servers/resources';
 import { softwareJobsResource } from '../../features/servers/server-resources';
-import { serverPath } from '../../features/servers/shell-model';
 import { InstallJobProgress } from './pack/install-job';
 
 export type ServerHold = 'pack' | 'software' | null;
@@ -65,9 +64,7 @@ export function ServerHoldLock(props: { snapshot: ServerSnapshot; hold: ServerHo
       text={t(props.hold === 'software' ? 'servers.hold.software-text' : 'servers.hold.pack-text')}
       progress={<Show when={props.hold === 'pack'}><InstallJobProgress serverId={id()} cancel={props.own === 'pack'} /></Show>}
       action={props.hold === props.own ? undefined : (
-        <Button size="sm" variant="outline" onClick={() => transitionTo(props.hold === 'software'
-          ? serverPath(id(), { mode: 'settings', section: 'software' })
-          : serverModpackPath(id()))}>
+        <Button size="sm" variant="outline" onClick={() => transitionTo(serverModpackPath(id()))}>
           {t('server-pack.job-banner-open')}
         </Button>
       )}
