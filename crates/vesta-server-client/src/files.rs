@@ -33,6 +33,8 @@ pub struct WhitelistReceipt {
 
 pub const CHUNK_BYTES: usize = 1024 * 1024;
 pub const MAX_WRITE_BYTES: u64 = 16 * CHUNK_BYTES as u64;
+/// One resumable upload: chunked and staged on disk, so it can exceed a direct write.
+pub const MAX_UPLOAD_FILE_BYTES: u64 = 256 * CHUNK_BYTES as u64;
 const MAX_VALIDATOR_BYTES: u64 = 256 * 1024 * 1024;
 pub(super) fn invalid() -> Error {
     Error::new(ErrorCode::InvalidInput)

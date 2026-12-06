@@ -11,7 +11,8 @@ use tokio::{
     sync::{Mutex, OwnedSemaphorePermit, Semaphore},
 };
 const STAGING_SLOTS: usize = 64;
-const STAGING_BYTES: usize = 64 * 1024 * 1024;
+/// On-disk copies of picked files, shared by every window; one upload at the largest size fits.
+const STAGING_BYTES: usize = MAX_UPLOAD_FILE_BYTES as usize;
 const STAGING_TTL: Duration = Duration::from_secs(3600);
 /// Progress becomes two Tauri events; byte-only thresholds flood fast links and
 /// leave slow links silent. Bound display cadence, always including completion.
@@ -139,7 +140,7 @@ impl FileTransfers {
         let mut sources = Vec::with_capacity(files.len());
         for (file, name) in files {
             let meta = file.metadata().map_err(io_error)?;
-            if !meta.is_file() || meta.len() > MAX_WRITE_BYTES {
+            if !meta.is_file() || meta.len() > MAX_UPLOAD_FILE_BYTES {
                 return Err(invalid());
             }
             sources.push((tokio::fs::File::from_std(file), name, meta.len()));
@@ -175,14 +176,14 @@ impl FileTransfers {
                 let mut size = 0u64;
                 while let count @ 1.. = source.read(&mut buffer).await.map_err(io_error)? {
                     size += count as u64;
-                    if size > MAX_WRITE_BYTES {
+                    if size > MAX_UPLOAD_FILE_BYTES {
                         return Err(invalid());
                     }
                     if size > *expected {
                         // Release the entire reservation before queuing for a larger one.
                         let current = source.metadata().await.map_err(io_error)?.len();
                         *expected = size.max(current);
-                        if *expected > MAX_WRITE_BYTES {
+                        if *expected > MAX_UPLOAD_FILE_BYTES {
                             return Err(invalid());
                         }
                         continue 'batch;
@@ -699,7 +700,8 @@ mod staging_tests {
     async fn abandoned_staging_is_byte_bounded_and_idle_sweeps_release_files() {
         let transfers = FileTransfers::default();
         let source = NamedTempFile::new().unwrap();
-        source.as_file().set_len(MAX_WRITE_BYTES).unwrap();
+        let quarter = (STAGING_BYTES / 4) as u64;
+        source.as_file().set_len(quarter).unwrap();
         for index in 0..4 {
             transfers
                 .pick("window", source.reopen().unwrap(), format!("{index}.bin"))
@@ -728,7 +730,7 @@ mod staging_tests {
         assert!(waiting.await.is_ok());
         assert_eq!(
             transfers.staging.available_permits(),
-            STAGING_BYTES - MAX_WRITE_BYTES as usize
+            STAGING_BYTES - quarter as usize
         );
     }
 
@@ -736,7 +738,10 @@ mod staging_tests {
     async fn oversized_picker_batches_never_queue_behind_their_own_files() {
         let transfers = FileTransfers::default();
         let source = NamedTempFile::new().unwrap();
-        source.as_file().set_len(MAX_WRITE_BYTES).unwrap();
+        source
+            .as_file()
+            .set_len((STAGING_BYTES / 4) as u64)
+            .unwrap();
         let files = (0..5)
             .map(|index| (source.reopen().unwrap(), format!("{index}.bin")))
             .collect();
@@ -750,6 +755,19 @@ mod staging_tests {
         );
         assert_eq!(transfers.staging.available_permits(), STAGING_BYTES);
         assert!(transfers.candidates.lock().await.is_empty());
+
+        // One file over the upload ceiling is refused before anything is copied.
+        source.as_file().set_len(MAX_UPLOAD_FILE_BYTES + 1).unwrap();
+        let oversized = vec![(source.reopen().unwrap(), "big.bin".into())];
+        assert_eq!(
+            transfers
+                .pick_batch("window", oversized)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(transfers.staging.available_permits(), STAGING_BYTES);
     }
 
     #[tokio::test]

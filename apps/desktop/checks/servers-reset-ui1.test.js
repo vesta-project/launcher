@@ -147,9 +147,9 @@ describe('[files] dropped files become an upload plan', () => {
     expect(planUploads('', [], siblings, {}).problem).toBe('server-files.upload.nothing');
     expect(planUploads('', [file('a', 'ops.json')], siblings, {}).problem).toBe('server-files.protected-name');
     expect(planUploads('', [file('a', 'x.txt', 'bad:dir')], siblings, {}).problem).toBe('server-files.upload.bad-name');
-    expect(planUploads('', [file('a', 'big.bin', null, String(17 * 1_048_576))], siblings, {}).problem).toBe('server-files.upload.too-large');
+    expect(planUploads('', [file('a', 'big.bin', null, String(257 * 1_048_576))], siblings, {}).problem).toBe('server-files.upload.too-large');
     // Skipping a big file brings the rest back under the limit; skipping everything is simply nothing to do.
-    expect(planUploads('', [file('a', 'start.sh', null, String(17 * 1_048_576)), file('b', 'ok.txt')], siblings, { a: 'skip' }).problem).toBeNull();
+    expect(planUploads('', [file('a', 'start.sh', null, String(257 * 1_048_576)), file('b', 'ok.txt')], siblings, { a: 'skip' }).problem).toBeNull();
     expect(planUploads('', [file('a', 'start.sh')], siblings, { a: 'skip' })).toMatchObject({ problem: null, uploads: [] });
   });
 });

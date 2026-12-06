@@ -6,7 +6,7 @@ use std::{
     sync::Mutex,
 };
 use vesta_server_client::{
-    files::{FileTransfers, UploadCandidate, MAX_WRITE_BYTES},
+    files::{FileTransfers, UploadCandidate, MAX_UPLOAD_FILE_BYTES},
     Error, ErrorCode, Result,
 };
 
@@ -216,7 +216,7 @@ fn checked_metadata(file: &File) -> Result<fs::Metadata> {
 }
 
 fn collect(paths: Vec<PathBuf>) -> Result<Vec<Source>> {
-    collect_with_limit(paths, MAX_WRITE_BYTES)
+    collect_with_limit(paths, MAX_UPLOAD_FILE_BYTES)
 }
 
 fn collect_with_limit(paths: Vec<PathBuf>, limit: u64) -> Result<Vec<Source>> {
@@ -477,11 +477,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("large.dat");
         let file = File::create(&path).unwrap();
-        file.set_len(MAX_WRITE_BYTES).unwrap();
+        file.set_len(MAX_UPLOAD_FILE_BYTES).unwrap();
         drop(file);
         assert_eq!(collect(vec![path.clone()]).unwrap().len(), 1);
         let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-        file.set_len(MAX_WRITE_BYTES + 1).unwrap();
+        file.set_len(MAX_UPLOAD_FILE_BYTES + 1).unwrap();
         drop(file);
         rejects(collect(vec![path]));
     }
