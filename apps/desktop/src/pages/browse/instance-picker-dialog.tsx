@@ -32,8 +32,8 @@ import { prepareServerSelection, cachedServerSoftware, serverSoftware, serverCli
 import { contentErrorMessage } from '../../features/servers/content-model';
 import type { ServerCommandError } from '../../features/servers/native';
 import { instances } from '../../features/instances/catalog';
-import type { ConnectionId } from '../../features/servers/native';
-import { serverSnapshots } from '../../features/servers/store';
+import type { ConnectionId, ServerSnapshot } from '../../features/servers/native';
+import { serverSnapshots, useServerTopics } from '../../features/servers/store';
 import { serverDestinationHint, serverTargetId } from '../../features/browse/browse-store';
 import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
@@ -99,6 +99,31 @@ export function InstancePickerDialog() {
   const [software, setSoftware] = createSignal<Record<ConnectionId, string | null>>({}, { name: 'browsePickerSoftware' });
   const [clientPacks, setClientPacks] = createSignal<Record<ConnectionId, ClientPackState>>({}, { name: 'browsePickerClientPacks' });
   let depsRequest = 0;
+  /** Servers whose software (and client pack) this opening already asked for. */
+  let asked = new Set<ConnectionId>();
+  let opening = 0;
+  const loadServer = (project: ResourceProject, snapshot: ServerSnapshot) => {
+    const id = snapshot.connection.id;
+    const allowed = serverPermissions(snapshot);
+    if ((!allowed.server && !allowed.modpack) || snapshot.state.phase !== 'online' || asked.has(id)) return;
+    asked.add(id);
+    const current = opening;
+    void serverSoftware(id).then((value) => {
+      if (current === opening) setSoftware((known) => ({ ...known, [id]: value }));
+    });
+    if (allowed.modpack && canTargetClientPack(project))
+      void serverClientPack(id).catch(() => 'unavailable' as const).then(state => {
+        if (current === opening) setClientPacks(known => ({ ...known, [id]: state }));
+      });
+  };
+  const wantsServers = () => { const project = pickerProject(); return !!project && serverKinds.includes(project.resource_type); };
+  // Servers connect only while something wants their status: while the picker lists them.
+  useServerTopics(() => (wantsServers() ? serverSnapshots().map((snapshot) => snapshot.connection.id) : []), 'status');
+  // A server that comes online after the picker opened still gets its software read.
+  createEffect(() => (wantsServers() ? serverSnapshots().filter((snapshot) => snapshot.state.phase === 'online') : []), (online) => {
+    const project = untrack(pickerProject);
+    if (project) for (const snapshot of online) loadServer(project, snapshot);
+  });
   /** The server Browse was opened for; chosen for the user once its row can take the project. */
   let preselect: ConnectionId | undefined;
 
@@ -116,20 +141,10 @@ export function InstancePickerDialog() {
       let cancelled = false;
       const entries = canTargetInstance(project) ? untrack(instances) : [];
       // Software decides whether mods or plugins can go on a server; read once per opening.
+      opening++;
+      asked = new Set();
       if (serverKinds.includes(project.resource_type))
-        for (const snapshot of untrack(serverSnapshots)) {
-          const allowed = serverPermissions(snapshot);
-          if ((!allowed.server && !allowed.modpack) || snapshot.state.phase !== 'online') continue;
-          void serverSoftware(snapshot.connection.id).then((id) => {
-            if (!cancelled) setSoftware((current) => ({ ...current, [snapshot.connection.id]: id }));
-          });
-          if (allowed.modpack && canTargetClientPack(project)) {
-            const id = snapshot.connection.id;
-            void serverClientPack(id).catch(() => 'unavailable' as const).then(state => {
-              if (!cancelled) setClientPacks(current => ({ ...current, [id]: state }));
-            });
-          }
-        }
+        for (const snapshot of untrack(serverSnapshots)) loadServer(project, snapshot);
       void (async () => {
         const [versions, ...lists] = await Promise.all([
           loadVersions(project.source, project.id).catch(() => undefined),
