@@ -31,7 +31,7 @@ import { putOperations, serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
-import { serverItem, type TransferItem } from '../../../features/instances/resource-transfer';
+import { serverItem, type TransferItem, type TransferMode } from '../../../features/instances/resource-transfer';
 import { removeServerItems } from '../../../features/instances/transfer-native';
 import { TransferDialog } from '../../library/instance/transfer-dialog';
 import '../../library/instance/resources-tab.css';
@@ -73,7 +73,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const query = search.applied;
   const setQuery = search.set;
   const [menuKey, setMenuKey] = createSignal<string | null>(null, { name: 'server-content:menu' });
-  const [copying, setCopying] = createSignal<TransferItem[] | undefined>(undefined, { name: 'server-content:copying' });
+  const [copying, setCopying] = createSignal<{ items: TransferItem[]; mode: TransferMode } | undefined>(undefined, { name: 'server-content:copying' });
   const [selected, setSelected] = createSignal<string[]>([], { name: 'server-content:selection' });
   const [expanded, setExpanded] = createSignal(true, { name: 'server-content:expanded' });
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set(), { name: 'server-content:busy' });
@@ -419,9 +419,16 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
               </MenuItem>
               <Show when={entry().sha256 && !entry().pending}>
                 <MenuItem icon={<Icon name="icons/actions/copy" />}
-                  onSelect={() => setCopying([transferItem(row())])}>
+                  onSelect={() => setCopying({ items: [transferItem(row())], mode: 'copy' })}>
                   {t('resources.copy-to')}
                 </MenuItem>
+                {/* Modpack files and files this role can't remove: copy only. */}
+                <Show when={transferItem(row()).movable}>
+                  <MenuItem icon={<Icon name="icons/actions/move" />} disabled={working()}
+                    onSelect={() => setCopying({ items: [transferItem(row())], mode: 'move' })}>
+                    {t('resources.move-to')}
+                  </MenuItem>
+                </Show>
               </Show>
               <MenuSeparator />
               <Show when={actions().managed} fallback={
@@ -487,9 +494,14 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
         </div>
         }>
           <SelectionBar label={t('resources.selected', { count: selectedRows().length })} clearLabel={t('resources.clear-selection')} onClear={clearSelection}>
-            <Button size="sm" variant="outline" icon={<Icon name="icons/actions/copy" />} onClick={() => setCopying(selectedRows().map(transferItem))}>
+            <Button size="sm" variant="outline" icon={<Icon name="icons/actions/copy" />} onClick={() => setCopying({ items: selectedRows().map(transferItem), mode: 'copy' })}>
               {t('resources.copy-to')}
             </Button>
+            <Show when={selectedRows().some((row) => transferItem(row).movable)}>
+              <Button size="sm" variant="outline" icon={<Icon name="icons/actions/move" />} onClick={() => setCopying({ items: selectedRows().map(transferItem), mode: 'move' })}>
+                {t('resources.move-to')}
+              </Button>
+            </Show>
           </SelectionBar>
         </Show>
       </div>
@@ -575,8 +587,8 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
         </Show>
       </div>
       <Show when={copying()}>
-        {(item) => (
-          <TransferDialog from={{ connectionId: id() }} items={item()}
+        {(transfer) => (
+          <TransferDialog mode={transfer().mode} from={{ connectionId: id() }} items={transfer().items}
             onRemove={(moved) => removeServerItems(id(), moved.map((entry) => entry.origin))
               .then(() => invalidateServerResources(id(), CONTENT_RESOURCES))}
             onClose={(done) => { setCopying(undefined); if (done) clearSelection(); }} />

@@ -415,8 +415,14 @@
     gap: var(--vesta-space-3);
   }
 
-  :where([data-vesta="transfer-form"]) > :where([data-vesta="segmented-control"], .vesta-segmented) {
-    align-self: flex-start;
+  /* "2 are already there" with the skip / replace choice beside it. */
+  :where([data-vesta="transfer-conflicts"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--vesta-space-2);
+    font-size: var(--vesta-text-sm);
   }
 
   :where([data-vesta="transfer-note"]) {

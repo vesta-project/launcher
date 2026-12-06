@@ -1,5 +1,7 @@
-import { Button, Dialog, SegmentedControl, Select, toast } from "@vesta/ui";
+import { Button, Dialog, SegmentedControl, TextField, toast } from "@vesta/ui";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { EmptyLine } from "../../../components/empty-state";
+import { Icon } from "../../../components/icon";
 import { Metadata } from "../../../components/metadata";
 import { buildTargetOptions } from "../../../features/browse/browse-targets";
 import { cachedServerSoftware, serverSoftware } from "../../../features/browse/server-install";
@@ -11,26 +13,30 @@ import {
 import { loadItemInfo, loadTargetState, transferPorts } from "../../../features/instances/transfer-native";
 import { invalidateServerResources } from "../../../features/servers/resources";
 import { CONTENT_RESOURCES } from "../../../features/servers/server-resources";
-import { serverSnapshots } from "../../../features/servers/store";
+import { serverSnapshots, useServerTopics } from "../../../features/servers/store";
 import { t } from "../../../localization";
 import type { MessageId } from "../../../localization/messages";
+import { connectionLabels, serverImage, softwareText } from "../../browse/server-target-steps";
+
+type RowStatus = { kind: "checking" | "ready" | "warning" | "incompatible"; text: string };
+interface Row { value: string; target: TransferTarget; image?: string; meta: (string | undefined)[] }
 
 /**
- * Copy or move resources from an instance or a server to another instance or server. Each
- * destination says up front what can't go there and why, with the same checks as installing
- * from Browse. Tracked resources install there from their provider in a version that fits;
- * other files are copied. Anything already there is skipped unless the user picks replace or
- * keep both, and every skipped item is listed with its reason.
+ * Copy or move resources to another instance or server; the menu already chose which. Pick a
+ * place, like installing from Browse, and it goes. Each place says up front what can't go
+ * there and why, with Browse's checks. It only stops to ask when something is already there,
+ * some items can't go, or modpack resources would be copied instead of moved.
  */
 export function TransferDialog(props: {
   items: TransferItem[];
+  mode: TransferMode;
   /** The source, left out of the destinations. */
   from: { instanceId?: string; connectionId?: string };
   onRemove: (items: TransferItem[]) => Promise<unknown> | unknown;
   onClose: (done: boolean) => void;
 }) {
-  const [mode, setMode] = createSignal<TransferMode>("copy", { name: "transfer:mode" });
-  const [targetValue, setTargetValue] = createSignal<string>("", { name: "transfer:target" });
+  const [filter, setFilter] = createSignal("", { name: "transfer:filter" });
+  const [picking, setPicking] = createSignal<string | undefined>(undefined, { name: "transfer:picking" });
   const [state, setState] = createSignal<TransferTarget | undefined>(undefined, { name: "transfer:target-state" });
   const [policy, setPolicy] = createSignal<ConflictPolicy>("skip", { name: "transfer:policy" });
   const [running, setRunning] = createSignal(false, { name: "transfer:running" });
@@ -43,12 +49,6 @@ export function TransferDialog(props: {
   let open = true;
   onCleanup(() => { open = false; });
   void loadItemInfo(untrack(() => props.items)).then((loaded) => { if (open) setInfo(loaded); });
-  for (const snapshot of untrack(serverSnapshots)) {
-    const id = snapshot.connection.id;
-    if (id === untrack(() => props.from.connectionId) || snapshot.state.phase !== "online" || cachedServerSoftware(id) !== undefined) continue;
-    void serverSoftware(id).then((value) => { if (open) setSoftware((current) => ({ ...current, [id]: value })); });
-  }
-
   const options = createMemo(() => {
     const known = software();
     return buildTargetOptions({
@@ -58,180 +58,245 @@ export function TransferDialog(props: {
       kind: "mod",
     });
   }, { name: "transfer:options" });
-  const targets = createMemo(() => [
-    ...options().instances.map((option): [string, TransferTarget] => [option.value,
-      { kind: "instance", id: option.id, name: option.name, minecraftVersion: option.minecraftVersion, modloader: option.modloader }]),
-    ...options().servers.filter((option) => option.canInstall).map((option): [string, TransferTarget] => [option.value,
-      { kind: "server", id: option.id, name: option.name, server: option }]),
-  ], { name: "transfer:targets" });
+  // Servers connect only while something wants their status; listing them here is such a want.
+  useServerTopics(() => options().servers.filter((option) => option.canInstall).map((option) => option.id), "status");
+  const asked = new Set<string>();
+  createEffect(() => serverSnapshots().filter((snapshot) => snapshot.state.phase === "online").map((snapshot) => snapshot.connection.id), (online) => {
+    for (const id of online) {
+      if (asked.has(id) || id === props.from.connectionId || cachedServerSoftware(id) !== undefined) continue;
+      asked.add(id);
+      void serverSoftware(id).then((value) => { if (open) setSoftware((current) => ({ ...current, [id]: value })); });
+    }
+  }, { name: "transfer:software-load" });
 
+  const matches = (name: string) => name.toLowerCase().includes(filter().trim().toLowerCase());
+  const instanceRows = createMemo((): Row[] => options().instances.filter((option) => matches(option.name)).map((option) => ({
+    value: option.value, image: option.image, meta: [option.minecraftVersion, option.modloader],
+    target: { kind: "instance", id: option.id, name: option.name, minecraftVersion: option.minecraftVersion, modloader: option.modloader },
+  })), { name: "transfer:instance-rows" });
+  const serverRows = createMemo((): Row[] => options().servers.filter((option) => option.canInstall && matches(option.name)).map((option) => ({
+    value: option.value, image: serverImage(option),
+    meta: [option.minecraftVersion ?? undefined, option.connection === "online" || option.software !== undefined ? softwareText(option.software) : undefined],
+    target: { kind: "server", id: option.id, name: option.name, server: option },
+  })), { name: "transfer:server-rows" });
+
+  const one = () => props.items.length === 1;
   const tracked = () => props.items.some((item) => item.project);
-  /** What a destination row says: nothing when all fits, else how many can't go and why. */
-  const rowNote = (target: TransferTarget) => {
-    if (tracked() && !info()) return { text: t("browse.status-checking"), blocked: 0 };
-    const summary = targetSummary(props.items, target, info() ?? new Map());
-    if (!summary.blocked || !summary.reason) return { text: undefined, blocked: 0 };
-    return {
-      text: t("transfer.target-blocked", { count: summary.blocked, total: props.items.length, reason: t(summary.reason) }),
-      blocked: summary.blocked,
-    };
+  const status = (row: Row): RowStatus => {
+    if (picking() === row.value || (tracked() && !info())) return { kind: "checking", text: t("browse.status-checking") };
+    const summary = targetSummary(props.items, row.target, info() ?? new Map());
+    if (summary.blocked && summary.reason && (one() || summary.blocked === props.items.length))
+      return { kind: "incompatible", text: t(summary.reason) };
+    if (summary.blocked) return { kind: "warning", text: t("transfer.some-blocked", { count: summary.blocked, total: props.items.length }) };
+    return { kind: "ready", text: t("browse.status-ready") };
   };
-  const selectOptions = createMemo(() => targets().map(([value, target]) => {
-    const note = rowNote(target);
-    const server = target.kind === "server" ? target.server : undefined;
-    const parts = target.kind === "instance"
-      ? [target.minecraftVersion, target.modloader]
-      : [t("transfer.server"), server!.minecraftVersion ?? undefined, server!.software ?? undefined];
-    return {
-      value, label: target.name,
-      disabled: note.blocked === props.items.length || (server ? server.connection !== "online" : false),
-      description: <Metadata parts={[...parts, note.text]} />,
-    };
-  }), { name: "transfer:select-options" });
 
-  // Read what the destination already has once it is picked; conflicts come from this.
-  createEffect(targetValue, (value) => {
-    setState(undefined);
-    const base = targets().find(([key]) => key === value)?.[1];
-    if (!base) return;
-    void loadTargetState(base).then((loaded) => { if (targetValue() === value) setState(loaded); }, () => {
-      if (targetValue() === value) toast.show({ title: t("transfer.target-unreadable", { target: base.name }), tone: "danger" });
-    });
+  /** Items that can't go or come with a warning, for a place. */
+  const notesFor = (target: TransferTarget) => props.items.flatMap((item) => {
+    const check = checkItem(item, target, info()?.get(item.key));
+    const text: MessageId | undefined = check.ok ? check.warning : check.reason;
+    return text ? [{ item, text, blocked: !check.ok }] : [];
   });
-
-  const movable = () => props.items.some((item) => item.movable);
-  /** Items that can't go or come with a warning, for the chosen destination. */
-  const notes = createMemo(() => {
-    const target = state();
-    if (!target) return [];
-    return props.items.flatMap((item) => {
-      const check = checkItem(item, target, info()?.get(item.key));
-      const text: MessageId | undefined = check.ok ? check.warning : check.reason;
-      return text ? [{ item, text, blocked: !check.ok }] : [];
-    });
-  }, { name: "transfer:notes" });
+  const conflictsFor = (target: TransferTarget) => props.items.filter((item) => transferConflict(item, target)).length;
+  const notes = createMemo(() => { const target = state(); return target ? notesFor(target) : []; }, { name: "transfer:notes" });
   const blocked = () => notes().filter((note) => note.blocked).length;
-  const conflicts = () => { const target = state(); return target ? props.items.filter((item) => transferConflict(item, target)).length : 0; };
-  const packCount = () => props.items.filter((item) => !item.movable).length;
+  const conflicts = () => { const target = state(); return target ? conflictsFor(target) : 0; };
+  const packCount = () => (props.mode === "move" ? props.items.filter((item) => !item.movable).length : 0);
 
-  const run = async () => {
-    const chosen = state();
-    if (!chosen || running()) return;
+  const run = async (chosen: TransferTarget) => {
+    if (running()) return;
     setRunning(true);
     try {
-      const outcome = await runTransfer(props.items, chosen, mode(), transferPorts(props.onRemove), policy(), info() ?? new Map());
+      const outcome = await runTransfer(props.items, chosen, props.mode, transferPorts(props.onRemove), policy(), info() ?? new Map());
       if (chosen.kind === "server") invalidateServerResources(chosen.id, CONTENT_RESOURCES);
       const done = outcome.copied.length + outcome.moved.length;
       const partial = outcome.imported && outcome.imported.added + outcome.imported.duplicates < outcome.imported.items.length;
       if (!outcome.skipped.length && !partial) {
-        toast.show({ title: t(mode() === "move" ? "transfer.moved" : "transfer.copied", { count: done, target: chosen.name }), tone: "success" });
+        toast.show({ title: t(props.mode === "move" ? "transfer.moved" : "transfer.copied", { count: done, target: chosen.name }), tone: "success" });
         props.onClose(true);
         return;
       }
       // Something stayed behind: say what and why instead of closing.
+      setState(chosen);
       setResult(outcome);
     } finally {
       setRunning(false);
     }
   };
 
+  /** Read what the place already has; go straight away unless there is something to decide. */
+  const choose = async (row: Row) => {
+    if (picking() || running()) return;
+    setPicking(row.value);
+    try {
+      const loaded = await loadTargetState(row.target);
+      if (!open) return;
+      // Decide from what was just read, not from state that may not have settled yet.
+      const ask = notesFor(loaded).some((note) => note.blocked) || conflictsFor(loaded) > 0 || packCount() > 0;
+      if (ask) setState(loaded);
+      else await run(loaded);
+    } catch {
+      toast.show({ title: t("transfer.target-unreadable", { target: row.target.name }), tone: "danger" });
+    } finally {
+      setPicking(undefined);
+    }
+  };
+  const back = () => { setState(undefined); setPolicy("skip"); };
+
+  const title = () => {
+    const target = state()?.name;
+    const id = props.mode === "move" ? (target ? "transfer.title-move-to" : "transfer.title-move") : (target ? "transfer.title-to" : "transfer.title");
+    return t(id, { count: props.items.length, name: props.items[0]?.name ?? "", target: target ?? "" });
+  };
+
+  const list = (rows: Row[]) => (
+    <ul data-vesta="browse-picker-list">
+      <For each={rows} keyed={(row) => row.value}>
+        {(row) => {
+          const current = () => status(row());
+          const server = () => (row().target.kind === "server" ? (row().target as Extract<TransferTarget, { kind: "server" }>).server : undefined);
+          const offline = () => !!server() && server()!.connection !== "online";
+          return (
+            <li data-vesta="browse-picker-row" data-status={current().kind}>
+              <button
+                type="button"
+                data-vesta="browse-picker-choice"
+                disabled={offline() || current().kind === "incompatible" || (!!picking() && picking() !== row().value) || running()}
+                aria-busy={picking() === row().value ? "true" : undefined}
+                onClick={() => void choose(row())}
+              >
+                <img data-vesta="browse-picker-icon" src={row().image} alt="" loading="lazy" decoding="async" />
+                <span data-vesta="browse-picker-text">
+                  <strong>{row().target.name}</strong>
+                  <span><Metadata parts={row().meta} /></span>
+                </span>
+                <Show when={server()}>
+                  {(target) => (
+                    <span data-vesta="browse-picker-connection" data-state={target().connection}>
+                      {t(connectionLabels[target().connection])}
+                    </span>
+                  )}
+                </Show>
+                <Show when={!offline()}>
+                  <span data-vesta="browse-picker-status" data-status={current().kind}>{current().text}</span>
+                </Show>
+              </button>
+            </li>
+          );
+        }}
+      </For>
+    </ul>
+  );
+
+  const footer = () => (
+    <Show when={!result()} fallback={<Button tone="accent" onClick={() => props.onClose(true)}>{t("transfer.done")}</Button>}>
+      <Show when={state()} fallback={<Button variant="ghost" onClick={() => props.onClose(false)}>{t("common.cancel")}</Button>}>
+        {(target) => (
+          <>
+            <Button variant="ghost" disabled={running()} onClick={back}>{t("common.back")}</Button>
+            <Button tone="accent" disabled={running() || blocked() === props.items.length} onClick={() => void run(target())}>
+              {t(props.mode === "move" ? "transfer.move-action" : "transfer.copy-action")}
+            </Button>
+          </>
+        )}
+      </Show>
+    </Show>
+  );
+
   return (
     <Dialog
       open
-      size="sm"
+      size="md"
       closeLabel={t("nav.close")}
-      title={t(mode() === "move" ? "transfer.title-move" : "transfer.title", { count: props.items.length })}
+      title={title()}
       onOpenChange={(value) => { if (!value && !running()) props.onClose(!!result()); }}
-      footer={
-        <Show when={!result()} fallback={<Button tone="accent" onClick={() => props.onClose(true)}>{t("transfer.done")}</Button>}>
-          <Button variant="ghost" disabled={running()} onClick={() => props.onClose(false)}>{t("common.cancel")}</Button>
-          <Button tone="accent" disabled={!state() || running() || blocked() === props.items.length} onClick={() => void run()}>
-            {t(mode() === "move" ? "transfer.move-action" : "transfer.copy-action")}
-          </Button>
-        </Show>
-      }
+      footer={footer()}
     >
-      <Show when={result()} fallback={
+      <Show when={!result()} fallback={
         <div data-vesta="transfer-form">
-          <Show when={movable()}>
-            <SegmentedControl
-              size="sm"
-              aria-label={t("transfer.mode")}
-              value={mode()}
-              onChange={(value) => setMode(value as TransferMode)}
-              options={[
-                { value: "copy", label: t("transfer.copy") },
-                { value: "move", label: t("transfer.move") },
-              ]}
-            />
+          <p data-vesta="transfer-note">
+            {t(props.mode === "move" ? "transfer.moved" : "transfer.copied", { count: result()!.copied.length + result()!.moved.length, target: state()?.name ?? "" })}
+          </p>
+          <Show when={result()!.imported}>
+            {(imported) => (
+              <p data-vesta="transfer-note">
+                {t("transfer.imported", { added: imported().added, existing: imported().duplicates, skipped: imported().skipped })}
+                <Show when={props.mode === "move" && imported().added + imported().duplicates < imported().items.length}>
+                  {" "}{t("transfer.originals-kept")}
+                </Show>
+              </p>
+            )}
           </Show>
-          <Select
-            size="sm"
-            label={t("transfer.destination")}
-            placeholder={t("transfer.choose-destination")}
-            value={targetValue() || undefined}
-            onChange={setTargetValue}
-            options={selectOptions()}
-          />
-          <Show when={notes().length}>
-            <ul data-vesta="transfer-skipped">
-              <For each={notes()}>
-                {(note) => (
-                  <li data-blocked={note.blocked ? "" : undefined}>
-                    <strong>{note.item.name}</strong>
-                    <span>{t(note.text)}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-          <Show when={conflicts()}>
-            <p data-vesta="transfer-note">{t("transfer.already-there", { count: conflicts() })}</p>
-            <SegmentedControl
-              size="sm"
-              aria-label={t("transfer.conflicts")}
-              value={policy()}
-              onChange={(value) => setPolicy(value as ConflictPolicy)}
-              options={[
-                { value: "skip", label: t("transfer.conflict-skip") },
-                { value: "replace", label: t("transfer.conflict-replace") },
-                ...(state()?.kind === "server" ? [{ value: "keep", label: t("transfer.conflict-keep") }] : []),
-              ]}
-            />
-          </Show>
-          <Show when={mode() === "move" && packCount()}>
-            <p data-vesta="transfer-note">{t("transfer.pack-copied", { count: packCount() })}</p>
-          </Show>
-          <p data-vesta="transfer-note">{t("transfer.versions-note")}</p>
+          <ul data-vesta="transfer-skipped">
+            <For each={result()!.skipped}>
+              {(entry) => (
+                <li data-blocked="">
+                  <strong>{entry.item.name}</strong>
+                  <span>{t(entry.reason)}</span>
+                </li>
+              )}
+            </For>
+          </ul>
         </div>
       }>
-        {(outcome) => (
-          <div data-vesta="transfer-form">
-            <p data-vesta="transfer-note">
-              {t(mode() === "move" ? "transfer.moved" : "transfer.copied", { count: outcome().copied.length + outcome().moved.length, target: state()?.name ?? "" })}
-            </p>
-            <Show when={outcome().imported}>
-              {(imported) => (
-                <p data-vesta="transfer-note">
-                  {t("transfer.imported", { added: imported().added, existing: imported().duplicates, skipped: imported().skipped })}
-                  <Show when={mode() === "move" && imported().added + imported().duplicates < imported().items.length}>
-                    {" "}{t("transfer.originals-kept")}
-                  </Show>
-                </p>
-              )}
-            </Show>
-            <ul data-vesta="transfer-skipped">
-              <For each={outcome().skipped}>
-                {(entry) => (
-                  <li data-blocked="">
-                    <strong>{entry.item.name}</strong>
-                    <span>{t(entry.reason)}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
+        <Show when={state()} fallback={
+          <div data-vesta="browse-picker">
+            <TextField
+              size="sm"
+              aria-label={t("browse.picker-search-any")}
+              placeholder={t("browse.picker-search-any")}
+              icon={<Icon name="icons/content/search" size={14} />}
+              value={filter()}
+              onChange={setFilter}
+            />
+            <div data-vesta="browse-picker-sections">
+              <section data-vesta="browse-picker-section">
+                <h3 data-vesta="browse-picker-heading">{t("browse.picker-instances")}</h3>
+                {list(instanceRows())}
+                <Show when={!instanceRows().length}><EmptyLine>{t("browse.picker-empty")}</EmptyLine></Show>
+              </section>
+              <section data-vesta="browse-picker-section" data-kind="servers">
+                <h3 data-vesta="browse-picker-heading">{t("browse.picker-servers")}</h3>
+                {list(serverRows())}
+                <Show when={!serverRows().length}><EmptyLine>{t("browse.picker-servers-empty")}</EmptyLine></Show>
+              </section>
+            </div>
           </div>
-        )}
+        }>
+          <div data-vesta="transfer-form">
+            <Show when={notes().length}>
+              <ul data-vesta="transfer-skipped">
+                <For each={notes()}>
+                  {(note) => (
+                    <li data-blocked={note.blocked ? "" : undefined}>
+                      <strong>{note.item.name}</strong>
+                      <span>{t(note.text)}</span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+            <Show when={conflicts()}>
+              <div data-vesta="transfer-conflicts">
+                <span>{t("transfer.already-there", { count: conflicts() })}</span>
+                <SegmentedControl
+                  size="sm"
+                  aria-label={t("transfer.conflicts")}
+                  value={policy()}
+                  onChange={(value) => setPolicy(value as ConflictPolicy)}
+                  options={[
+                    { value: "skip", label: t("transfer.conflict-skip") },
+                    { value: "replace", label: t("transfer.conflict-replace") },
+                    ...(state()?.kind === "server" ? [{ value: "keep", label: t("transfer.conflict-keep") }] : []),
+                  ]}
+                />
+              </div>
+            </Show>
+            <Show when={packCount()}>
+              <p data-vesta="transfer-note">{t("transfer.pack-copied", { count: packCount() })}</p>
+            </Show>
+          </div>
+        </Show>
       </Show>
     </Dialog>
   );

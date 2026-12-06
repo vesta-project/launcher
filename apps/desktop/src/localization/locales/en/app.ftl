@@ -215,30 +215,34 @@ links-stay = Stay in app
 links-preview-project = { $name } on { $source }
 
 resources-copy-to = Copy to…
+resources-move-to = Move to…
 transfer-title =
     { $count ->
-        [one] Copy 1 resource
-       *[other] Copy { $count } resources
+        [one] Copy { $name } to…
+       *[other] Copy { $count } resources to…
     }
 transfer-title-move =
     { $count ->
-        [one] Move 1 resource
-       *[other] Move { $count } resources
+        [one] Move { $name } to…
+       *[other] Move { $count } resources to…
     }
-transfer-mode = Copy or move
-transfer-copy = Copy
-transfer-move = Move
+transfer-title-to =
+    { $count ->
+        [one] Copy { $name } to { $target }
+       *[other] Copy { $count } resources to { $target }
+    }
+transfer-title-move-to =
+    { $count ->
+        [one] Move { $name } to { $target }
+       *[other] Move { $count } resources to { $target }
+    }
 transfer-copy-action = Copy
 transfer-move-action = Move
-transfer-destination = To
-transfer-choose-destination = Choose an instance or server
-transfer-server = Server
 transfer-pack-copied =
     { $count ->
         [one] 1 modpack resource stays here and is copied.
        *[other] { $count } modpack resources stay here and are copied.
     }
-transfer-versions-note = Tracked resources install in the version that fits. Other files are copied as they are.
 transfer-copied =
     { $count ->
         [one] Copied 1 resource to { $target }
@@ -268,4 +272,4 @@ transfer-reason-no-world = The server has no world to put it in yet.
 transfer-reason-exists = Already there, so it was skipped.
 transfer-reason-failed = Couldn't copy it. Try again.
 transfer-warning-unchecked = Copied as is: this file has no info to check it against the destination.
-transfer-target-blocked = { $count } of { $total } can't go: { $reason }
+transfer-some-blocked = { $count } of { $total } can't go
