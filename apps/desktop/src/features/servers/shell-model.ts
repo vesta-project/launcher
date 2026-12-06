@@ -39,9 +39,10 @@ export const mainTabs: readonly ShellTab<MainTabId>[] = [
   { id: 'console', label: 'servers.tab.console', icon: 'icons/content/terminal', needs: ['console.read'], live: true },
   { id: 'players', label: 'servers.tab.players', icon: 'icons/content/people', needs: ['players.view'], live: true },
   { id: 'resources', label: 'server-content.tab', icon: 'icons/content/layers', needs: ['files.list'], live: true },
+  // Players get the modpack here. Pack editors find it as Resources → Players instead.
+  { id: 'pack', label: 'server-pack.title', icon: 'icons/content/modpack', needs: ['pack.edit', 'pack.download', 'pack.access'], live: true },
   // The server's version, loader and modpack: an instance's Software tab, for a server.
   { id: 'software', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
-  { id: 'pack', label: 'server-pack.title', icon: 'icons/content/modpack', needs: ['pack.edit', 'pack.download', 'pack.access'], live: true },
   { id: 'backups', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.view', 'backups.configure'], live: true },
   { id: 'files', label: 'server-files.tab', icon: 'icons/content/folder', needs: ['files.list'], live: true },
 ];
@@ -156,11 +157,6 @@ export type BackupsConfigured = boolean | undefined;
 
 export interface VisibleTabsInput {
   snapshot: Pick<ServerSnapshot, 'capabilities'> & { connection?: { role: string | null } };
-  /**
-   * Whether players get a modpack from this server; undefined while unknown. The Player
-   * modpack tab is only there once they do (owners turn it on from Software).
-   */
-  playersGetPack?: boolean;
   /** undefined while unknown (not loaded yet). */
   backupsConfigured: BackupsConfigured;
   /** The tab in the URL, kept visible while its availability is still being learned. */
@@ -172,7 +168,6 @@ export function visibleMainTabs(input: VisibleTabsInput): ShellTab<MainTabId>[] 
   return mainTabs.filter((tab) => {
     if (tab.needs.length && !anyVisible(input.snapshot.capabilities, tab.needs)) return false;
     if (tab.owner && role && roleKey(role) !== 'owner') return false;
-    if (tab.id === 'pack') return input.playersGetPack !== false || input.requested === 'pack';
     // Shown once set up, or while this user could set it up (owners and administrators).
     if (tab.id === 'backups') return backupsTabVisible(input.backupsConfigured, gate(input.snapshot.capabilities, 'backups.configure') === 'allowed', input.requested === 'backups');
     return true;
@@ -192,15 +187,16 @@ export interface ServerNavEntry { value: string; tab: ShellTab<MainTabId>; label
 
 
 export function serverNavEntries(tabs: readonly ShellTab<MainTabId>[], editsPack: boolean): ServerNavEntry[] {
-  return tabs.map((tab): ServerNavEntry => ({
+  // Pack editors reach what players get from Resources (its Players side), not the sidebar.
+  return tabs.filter((tab) => !(editsPack && tab.id === 'pack' && tabs.some((other) => other.id === 'resources'))).map((tab): ServerNavEntry => ({
     value: tab.id, tab, icon: tab.icon,
     label: tab.id === 'pack' && editsPack ? 'server-pack.section-client' : tab.label,
   }));
 }
 
 /** The selected entry for a main tab. */
-export function activeNavEntry(tab: MainTabId, _item?: string, _editsPack?: boolean): string {
-  return tab;
+export function activeNavEntry(tab: MainTabId, _item?: string, editsPack?: boolean): string {
+  return editsPack && tab === 'pack' ? 'resources' : tab;
 }
 
 /** Where a sidebar entry leads. */

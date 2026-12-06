@@ -1,4 +1,3 @@
-import { ModpackTab } from './pack/modpack-tab';
 import { Button, Tab, TabList, TabPanel, Tabs } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
@@ -15,8 +14,7 @@ import { stableConnectionId } from '../../features/servers/connection-id';
 import { hostIdOf } from '../../features/servers/host-model';
 import { warmContentMetadata } from '../../features/servers/content-metadata';
 import { invalidateServerResources, useServerResource } from '../../features/servers/resources';
-import { backupsResource, contentResource, operationsResource, packWorkspaceResource } from '../../features/servers/server-resources';
-import { clientPackMode } from '../../features/servers/modpack-area-model';
+import { backupsResource, contentResource, operationsResource } from '../../features/servers/server-resources';
 import {
   activeNavEntry, agentReachable, backupsConfigured, navEntryPath, paneState, resolveServerLocation, serverNavEntries, serverPath, visibleMainTabs,
   visibleSections, type MainTabId, type ServerNavEntry, type SettingsSectionId,
@@ -30,7 +28,7 @@ import { ConsoleTab } from './tabs/console-tab';
 import { FilesTab } from './tabs/files-tab';
 import { OverviewTab } from './tabs/overview-tab';
 import { PlayerManager } from './tabs/players-tab';
-import { ServerResourcesTab } from './tabs/resources-tab';
+import { PlayerPackTab, ServerResourcesTab } from './tabs/resources-tab';
 import { SoftwareSection } from './hosting/software-section';
 import { prefetchServerTarget, useServerNavPrefetch } from './nav-prefetch';
 import { FingerprintView, ServerErrorNote } from './parts';
@@ -50,7 +48,7 @@ const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; 
   players: { view: PlayerManager, flush: true },
   resources: { view: ServerResourcesTab, flush: true },
   software: { view: SoftwareSection, flush: true },
-  pack: { view: ModpackTab, flush: true },
+  pack: { view: PlayerPackTab, flush: true },
   backups: { view: BackupsTab, flush: true },
   files: { view: FilesTab, flush: true },
 };
@@ -125,11 +123,9 @@ function ServerContent(props: { id: string }) {
   const backups = useServerResource(id, backupsResource, {
     enabled: () => reachable() && gate(snapshot().capabilities, 'backups.view') === 'allowed' && !backupsFlag(),
   });
-  // Pack editors only see Player modpack once players get one; players see what they're offered.
+  // Pack editors reach what players get from Resources; players see what they're offered.
   const editsPack = () => gate(snapshot().capabilities, 'pack.edit') === 'allowed';
-  const packWorkspace = useServerResource(id, packWorkspaceResource, { enabled: () => reachable() && editsPack() });
-  const playersGetPack = () => { const workspace = packWorkspace.value(); return editsPack() && workspace ? clientPackMode(workspace) !== 'none' : undefined; };
-  const tabs = () => visibleMainTabs({ snapshot: snapshot(), backupsConfigured: backupsConfigured(snapshot(), backups.value()), playersGetPack: playersGetPack(), requested: route().detail });
+  const tabs = () => visibleMainTabs({ snapshot: snapshot(), backupsConfigured: backupsConfigured(snapshot(), backups.value()), requested: route().detail });
   const activeTab = (): MainTabId => {
     const current = location();
     return current.mode === 'main' && tabs().some((tab) => tab.id === current.tab) ? current.tab : 'overview';

@@ -1635,23 +1635,10 @@
   }
 }
 
-/* Client pack overview: the pack on the left, what players are offered on the right. */
 @layer launcher {
-  :where([data-vesta="modpack-overview"][data-wide]) {
-    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-    max-inline-size: var(--content-wide-max-width, 1160px);
-  }
-  :where([data-vesta="modpack-overview-side"] [data-vesta="modpack-modes"]) {
-    grid-template-columns: minmax(0, 1fr);
-  }
   /* The section row's end: unpublished changes, then "Use a modpack". */
   :where([data-vesta="modpack-tabbar"] > [data-vesta="button"]) {
     flex: none;
-  }
-}
-@layer launcher {
-  @container pane (max-width: 760px) {
-    :where([data-vesta="modpack-overview"][data-wide]) { grid-template-columns: minmax(0, 1fr); }
   }
 }
 
@@ -1971,5 +1958,36 @@
 
   :where([data-vesta="pack-update-checks"]:empty) {
     display: none;
+  }
+}
+
+/* Resources → Players: the toolbar row that says what players get, then the pack (if custom). */
+@layer launcher {
+  :where([data-vesta="players-side"]) {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  :where([data-vesta="players-get"]) {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+    min-inline-size: 0;
+  }
+
+  :where([data-vesta="players-get-label"]) {
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+
+  :where([data-vesta="players-get-flags"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-4);
+    margin-inline-start: auto;
   }
 }

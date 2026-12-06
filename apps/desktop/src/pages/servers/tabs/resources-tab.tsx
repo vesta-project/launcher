@@ -28,6 +28,11 @@ import { isActivePhase } from '../../../features/servers/pack-install-job';
 import { openInstallReview, packInstallJob, packJobPhase, type InstallRequestSource } from '../../../features/servers/pack-install-store';
 import { formatSize } from '../../../features/instances/details';
 import { ModpackAreaContext, createModpackArea } from '../pack/area';
+import { ModpackTab } from '../pack/modpack-tab';
+import { transitionTo } from '../../../app/transition';
+import { modpackPath } from '../../../features/servers/modpack-area-model';
+import { anyVisible } from '../../../features/servers/capabilities';
+import { serverPath } from '../../../features/servers/shell-model';
 import { ServerPackUpdateDialog, isPackUpdate } from '../pack/server-pack-update';
 import type { ContentChange, ServerContentEntry, ServerContentInventory } from '../../../features/servers/native-content';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
@@ -50,6 +55,25 @@ const kindIcon: Record<ServerContentEntry['kind'], string> = {
   resource_pack: 'icons/content/resource-pack',
   shader: 'icons/content/shader',
 };
+
+/**
+ * Server | Players at the start of the Resources toolbar: the server's own resources, or what
+ * players get (Player modpack). Only pack editors have two sides.
+ */
+function ResourceSides(props: { snapshot: ServerSnapshot; side: 'server' | 'players' }) {
+  const id = () => props.snapshot.connection.id;
+  return (
+    <SegmentedControl size="sm" aria-label={t('server-content.sides')} value={props.side}
+      options={[{ value: 'server', label: t('server-content.side-server') }, { value: 'players', label: t('server-content.side-players') }]}
+      onChange={(side) => transitionTo(side === 'players' ? modpackPath(id(), 'overview') : serverPath(id(), { mode: 'main', tab: 'resources' }))} />
+  );
+}
+const hasSides = (snapshot: ServerSnapshot) => gate(snapshot.capabilities, 'pack.edit') === 'allowed' && anyVisible(snapshot.capabilities, ['files.list']);
+
+/** Resources → Players, or the Modpack tab for players and editors without Resources. */
+export function PlayerPackTab(props: { snapshot: ServerSnapshot }) {
+  return <ModpackTab snapshot={props.snapshot} switcher={hasSides(props.snapshot) ? <ResourceSides snapshot={props.snapshot} side="players" /> : undefined} />;
+}
 
 /**
  * Server → Resources: what is actually on the server (mods, plugins, datapacks), with the
@@ -528,6 +552,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       <div data-vesta="resources-toolbar">
         <Show when={selectedRows().length} fallback={
         <div data-vesta="resources-tools" class="resources-bar">
+          <Show when={hasSides(props.snapshot)}><ResourceSides snapshot={props.snapshot} side="server" /></Show>
           <Show when={kinds().length > 1}>
             <SegmentedControl size="sm" aria-label={t('server-content.filter-label')} options={filterOptions()}
               value={activeFilter()} onChange={(value) => setFilter(value as ContentFilter)} />
@@ -642,6 +667,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       <Show when={reviewingPack()} keyed>
         {(request) => <PackUpdateHere snapshot={props.snapshot} request={request} />}
       </Show>
+
       <Show when={copying()}>
         {(transfer) => (
           <TransferDialog mode={transfer().mode} from={{ connectionId: id() }} items={transfer().items}

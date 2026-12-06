@@ -16,7 +16,6 @@ import { t } from '../../../localization';
 import { ServerErrorNote } from '../parts';
 import { useModpackArea } from './area';
 import { ClientModpackPanel } from './client-link';
-import { ClientModePanel } from './client-mode';
 
 const ICON_LIMIT = 256 * 1024;
 
@@ -25,8 +24,8 @@ export function ModpackOverview() {
   const area = useModpackArea();
   return (
     <div data-vesta="modpack-scroll">
-      {/* The pack itself on the left; what players are offered beside it. */}
-      <div data-vesta="modpack-overview" data-wide="">
+      {/* What players get is chosen in the Players row above, not here. */}
+      <div data-vesta="modpack-overview">
         <div data-vesta="modpack-overview-main">
           <Show when={area.clientMode() === 'custom'}><ClientModpackPanel /></Show>
           <Show when={area.kind() === 'provider'} fallback={<IdentityPanel />}>
@@ -36,9 +35,6 @@ export function ModpackOverview() {
             <p data-vesta="server-callout" data-tone="warning">{t('server-pack.customizing-help')}</p>
           </Show>
         </div>
-        <aside data-vesta="modpack-overview-side">
-          <ClientModePanel />
-        </aside>
       </div>
     </div>
   );

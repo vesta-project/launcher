@@ -74,23 +74,28 @@ describe('[shell] routing', () => {
 
   test('the main nav is what you use while playing; set once things are in Settings', () => {
     const ids = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true }).map((tab) => tab.id);
-    expect(ids).toEqual(['overview', 'console', 'players', 'resources', 'software', 'pack', 'backups', 'files']);
+    expect(ids).toEqual(['overview', 'console', 'players', 'resources', 'pack', 'software', 'backups', 'files']);
   });
 
-  test('the Modpack entry is what players get; editors see it as Player modpack, in place', () => {
+  test('players find the Modpack in the sidebar; pack editors find it as Resources → Players', () => {
     const tabs = visibleMainTabs({ snapshot: snapshot(), backupsConfigured: true });
-    const order = ['overview', 'console', 'players', 'resources', 'software', 'pack', 'backups', 'files'];
+    const order = ['overview', 'console', 'players', 'resources', 'pack', 'software', 'backups', 'files'];
     const editor = serverNavEntries(tabs, true);
-    expect(editor.map((entry) => entry.value)).toEqual(order);
-    expect(editor.find((entry) => entry.value === 'pack')?.label).toBe('server-pack.section-client');
+    expect(editor.map((entry) => entry.value)).toEqual(order.filter((id) => id !== 'pack'));
     expect(editor.some((entry) => entry.group)).toBe(false);
+    // The Player modpack route stays, and selects Resources.
+    expect(activeNavEntry('pack', 'content', true)).toBe('resources');
     const player = serverNavEntries(tabs, false);
     expect(player.map((entry) => entry.value)).toEqual(order);
     expect(player.find((entry) => entry.value === 'pack')?.label).toBe('server-pack.title');
+    expect(activeNavEntry('pack', undefined, false)).toBe('pack');
+    // An editor who can't open Resources keeps Player modpack in the sidebar.
+    const noResources = tabs.filter((tab) => tab.id !== 'resources');
+    expect(serverNavEntries(noResources, true).find((entry) => entry.value === 'pack')?.label).toBe('server-pack.section-client');
   });
 
-  test('client pack sections select the Modpack entry; the server modpack lives on Software', () => {
-    for (const item of [undefined, 'client', 'content', 'files', 'versions']) expect(activeNavEntry('pack', item, true)).toBe('pack');
+  test('client pack sections select Resources for editors; the server modpack lives on Software', () => {
+    for (const item of [undefined, 'client', 'content', 'files', 'versions']) expect(activeNavEntry('pack', item, true)).toBe('resources');
     expect(activeNavEntry('files', 'world', true)).toBe('files');
     expect(navEntryPath('c1', 'pack')).toBe('/servers/c1/pack');
     expect(navEntryPath('c1', 'overview')).toBe('/servers/c1');
@@ -102,17 +107,12 @@ describe('[shell] routing', () => {
     expect(resolveServerLocation('pack', 'content')).toEqual({ mode: 'main', tab: 'pack' });
   });
 
-  test('Software is for owners; Player modpack shows once players get a pack', () => {
-    const ids = (role, playersGetPack, requested) => visibleMainTabs({ snapshot: snapshot({}, role), backupsConfigured: true, playersGetPack, requested }).map((tab) => tab.id);
+  test('Software is for owners', () => {
+    const ids = (role) => visibleMainTabs({ snapshot: snapshot({}, role), backupsConfigured: true }).map((tab) => tab.id);
     expect(ids('owner')).toContain('software');
     expect(ids('maintainer')).not.toContain('software');
     expect(canOpenSoftware(snapshot())).toBe(true);
     expect(canOpenSoftware(snapshot({}, 'maintainer'))).toBe(false);
-    // Unknown keeps it; known "nothing" hides it unless the URL asks for it.
-    expect(ids('owner', undefined)).toContain('pack');
-    expect(ids('owner', true)).toContain('pack');
-    expect(ids('owner', false)).not.toContain('pack');
-    expect(ids('owner', false, 'pack')).toContain('pack');
   });
 
   test('backups show when set up, or while the user can set them up', () => {

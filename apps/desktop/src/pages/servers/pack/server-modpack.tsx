@@ -189,12 +189,11 @@ function LinkCard() {
               {t('server-pack.link-check')}
             </MenuItem>
             <MenuItem icon={<Icon name="icons/content/storage" />} onSelect={() => transitionTo(`/servers/${area.id()}/resources`)}>{t('server-pack.link-open-resources')}</MenuItem>
-            <Show when={area.clientMode() === 'none'} fallback={
+            <Show when={area.clientMode() === 'none' && offer()?.enabled}>
+              <MenuItem icon={<Icon name="icons/content/people" />} disabled={offering()} onSelect={() => void offerPack()}>{t('server-pack.offer-action')}</MenuItem>
+            </Show>
+            <Show when={area.clientMode() === 'custom'}>
               <MenuItem icon={<Icon name="icons/content/modpack" />} onSelect={() => transitionTo(modpackPath(area.id(), 'overview'))}>{t('server-pack.open-player-pack')}</MenuItem>
-            }>
-              <Show when={offer()?.enabled}>
-                <MenuItem icon={<Icon name="icons/content/people" />} disabled={offering()} onSelect={() => void offerPack()}>{t('server-pack.offer-action')}</MenuItem>
-              </Show>
             </Show>
             <MenuSeparator />
             <MenuItem tone="danger" icon={<Icon name="icons/actions/close" />} disabled={!area.link().canChange} onSelect={() => setUnlinking(true)}>
