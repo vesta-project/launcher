@@ -80,13 +80,16 @@ export function TransferDialog(props: {
     target: { kind: "server", id: option.id, name: option.name, server: option },
   })), { name: "transfer:server-rows" });
 
+  /** A reason for a place; server reasons name its software ("Paper can't run mods"). */
+  const reasonText = (reason: MessageId, target: TransferTarget | undefined) =>
+    t(reason, target?.kind === "server" ? { title: softwareText(target.server.software) } : {});
   const one = () => props.items.length === 1;
   const tracked = () => props.items.some((item) => item.project);
   const status = (row: Row): RowStatus => {
     if (picking() === row.value || (tracked() && !info())) return { kind: "checking", text: t("browse.status-checking") };
     const summary = targetSummary(props.items, row.target, info() ?? new Map());
     if (summary.blocked && summary.reason && (one() || summary.blocked === props.items.length))
-      return { kind: "incompatible", text: t(summary.reason) };
+      return { kind: "incompatible", text: reasonText(summary.reason, row.target) };
     if (summary.blocked) return { kind: "warning", text: t("transfer.some-blocked", { count: summary.blocked, total: props.items.length }) };
     return { kind: "ready", text: t("browse.status-ready") };
   };
@@ -232,7 +235,7 @@ export function TransferDialog(props: {
               {(entry) => (
                 <li data-blocked="">
                   <strong>{entry.item.name}</strong>
-                  <span>{t(entry.reason)}</span>
+                  <span>{reasonText(entry.reason, state())}</span>
                 </li>
               )}
             </For>
@@ -270,7 +273,7 @@ export function TransferDialog(props: {
                   {(note) => (
                     <li data-blocked={note.blocked ? "" : undefined}>
                       <strong>{note.item.name}</strong>
-                      <span>{t(note.text)}</span>
+                      <span>{reasonText(note.text, state())}</span>
                     </li>
                   )}
                 </For>
