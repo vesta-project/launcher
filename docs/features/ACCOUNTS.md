@@ -24,46 +24,28 @@ Vesta Launcher supports multiple account types to provide different user experie
 
 ## Token Expiration and Management
 
-### Microsoft Account Tokens
+### Microsoft account tokens
 
-Microsoft accounts use OAuth 2.0 tokens:
+Launcher authentication persists the Minecraft access token and Microsoft
+refresh token as an authenticated-encrypted bundle in `vesta.db`. The profile
+key lives in Windows Credential Manager, macOS Keychain, or Linux Secret Service.
+Account metadata stays readable independently so existing accounts can launch
+offline when the credential store is inaccessible. A profile copied to a
+different installation may need a fresh Microsoft sign-in.
 
-- **Access Token**: Short-lived token (typically 1 hour) for API authentication
-- **Refresh Token**: Long-lived token for obtaining new access tokens
-- **Expiration**: `token_expires_at` field stores expiration timestamp
-- **Refresh Logic**: Automatic token refresh when access token expires
-- **Expired Flag**: `is_expired` boolean marks accounts needing re-authentication
+Vesta refreshes the Minecraft access token near expiry. A rotated Microsoft
+refresh token is saved immediately so a later Minecraft service failure can be
+retried. Both tokens and the Minecraft expiry are saved together after a
+successful exchange. Signing in for this session keeps tokens in memory until
+Vesta exits. Unlock the system credential store and sign in to restore persistent
+access.
 
-### Token Refresh Process
-
-1. Check if `token_expires_at` is past current time
-2. Use `refresh_token` to obtain new access token
-3. Update `token_expires_at` and `access_token` in database
-4. Continue with authenticated requests
-
-## Database Schema
-
-Accounts are stored in the `account` table:
-
-```sql
-CREATE TABLE account (
-    id INTEGER PRIMARY KEY,
-    uuid TEXT NOT NULL,
-    username TEXT NOT NULL,
-    display_name TEXT,
-    access_token TEXT,
-    refresh_token TEXT,
-    token_expires_at TEXT,
-    is_active BOOLEAN NOT NULL,
-    skin_url TEXT,
-    cape_url TEXT,
-    created_at TEXT,
-    updated_at TEXT,
-    -- Theming fields...
-    account_type TEXT NOT NULL,  -- "Microsoft" or "Guest"
-    is_expired BOOLEAN NOT NULL
-);
-```
+On upgrade, Vesta moves legacy credentials into the encrypted bundle and clears
+the previous columns in the same transaction. A locked credential store defers
+that part of the upgrade until it can be opened. Migration backups exclude
+legacy token values, and Vesta scrubs existing managed backups and compacts the
+database and WAL. Copies saved outside the launcher may still contain legacy
+credentials.
 
 ## Guest Mode Implementation
 

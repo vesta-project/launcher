@@ -146,10 +146,24 @@ fn backup_before_migrations(
     let result = std::fs::create_dir_all(&dir)
         .map_err(anyhow::Error::from)
         .and_then(|_| {
-            // VACUUM INTO writes a consistent copy that includes the WAL.
-            let quoted = target.to_string_lossy().replace('\'', "''");
-            conn.batch_execute(&format!("VACUUM INTO '{quoted}'"))
-                .map_err(anyhow::Error::from)
+            if file == "vesta.db" && crate::auth::credential_upgrade::has_legacy_tokens(conn)? {
+                // Keep the unsanitized snapshot in SQLite memory, including committed WAL frames.
+                let uri = format!(
+                    "file:vesta-backup-{}?mode=memory&cache=shared",
+                    uuid::Uuid::new_v4()
+                );
+                let mut staged = SqliteConnection::establish(&uri)?;
+                conn.batch_execute("PRAGMA temp_store = MEMORY;")?;
+                let copy = vacuum_into(conn, &uri);
+                let reset = conn.batch_execute("PRAGMA temp_store = DEFAULT;");
+                copy?;
+                reset?;
+                crate::auth::credential_upgrade::scrub_backup(&mut staged)?;
+                vacuum_into(&mut staged, &target.to_string_lossy())?;
+            } else {
+                vacuum_into(conn, &target.to_string_lossy())?;
+            }
+            Ok(())
         });
     match result {
         Ok(()) => log::info!(
@@ -166,6 +180,47 @@ fn backup_before_migrations(
         }
     }
     prune_migration_backups(&dir, file);
+}
+
+fn vacuum_into(conn: &mut SqliteConnection, target: &str) -> QueryResult<()> {
+    diesel::sql_query("VACUUM INTO ?")
+        .bind::<diesel::sql_types::Text, _>(target)
+        .execute(conn)?;
+    Ok(())
+}
+
+pub(crate) fn scrub_legacy_backups(profile: &std::path::Path) -> anyhow::Result<()> {
+    let entries = match std::fs::read_dir(profile.join("database-backups")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut first_error = None;
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(version) = name.strip_prefix("vesta.db.before-") else {
+            continue;
+        };
+        if version.is_empty()
+            || !version
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b'_'))
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let result = (|| -> anyhow::Result<()> {
+            let mut backup = SqliteConnection::establish(&entry.path().to_string_lossy())?;
+            crate::auth::credential_upgrade::scrub_backup(&mut backup)?;
+            crate::auth::credential_upgrade::compact(&mut backup)
+        })();
+        if let Err(error) = result {
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
 }
 
 fn prune_migration_backups(dir: &std::path::Path, file: &str) {
@@ -400,6 +455,40 @@ mod tests {
             std::fs::metadata(&backup).unwrap().modified().unwrap(),
             modified
         );
+    }
+
+    #[test]
+    fn rollback_backup_preserves_metadata_without_copying_plaintext_from_wal() {
+        use diesel::connection::SimpleConnection;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vesta.db");
+        let mut conn = SqliteConnection::establish(&path.to_string_lossy()).unwrap();
+        conn.run_next_migration(VESTA_MIGRATIONS).unwrap();
+        conn.batch_execute("PRAGMA journal_mode = WAL; INSERT INTO account (uuid, username, is_active, access_token, refresh_token) VALUES ('id', 'Player', 1, 'fixture-access', 'fixture-refresh');").unwrap();
+        backup_before_migrations(&mut conn, &path, "20261207000000");
+        assert!(crate::auth::credential_upgrade::has_legacy_tokens(&mut conn).unwrap());
+
+        let backup_dir = dir.path().join("database-backups");
+        let path = backup_dir.join("vesta.db.before-20261207000000");
+        let mut copy = SqliteConnection::establish(&path.to_string_lossy()).unwrap();
+        assert!(!crate::auth::credential_upgrade::has_legacy_tokens(&mut copy).unwrap());
+        verify_backup_bytes(&path);
+
+        // An older Vesta backup can contain plaintext from before the cutover.
+        let older = backup_dir.join("vesta.db.before-2026-11-02-000000");
+        vacuum_into(&mut conn, &older.to_string_lossy()).unwrap();
+        scrub_legacy_backups(dir.path()).unwrap();
+        verify_backup_bytes(&older);
+    }
+
+    fn verify_backup_bytes(path: &std::path::Path) {
+        let bytes = std::fs::read(path).unwrap();
+        for value in [b"fixture-access".as_slice(), b"fixture-refresh"] {
+            assert!(!bytes.windows(value.len()).any(|window| window == value));
+        }
+        assert!(bytes
+            .windows(b"Player".len())
+            .any(|window| window == b"Player"));
     }
 
     #[test]

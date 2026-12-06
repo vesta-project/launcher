@@ -1693,6 +1693,7 @@ pub async fn launch_instance(
         prepared.launch_spec.version_id
     );
     let offline_launch = prepared.offline;
+    let credential_notice = prepared.credential_notice;
     let prepared_instance_name = prepared.instance_name.clone();
     let launcher_action = prepared.launcher_action;
     let tray_visible = prepared.tray_visible;
@@ -1746,6 +1747,7 @@ pub async fn launch_instance(
             &app_handle,
             notification_instance_id,
             &prepared_instance_name,
+            credential_notice,
         );
     }
 

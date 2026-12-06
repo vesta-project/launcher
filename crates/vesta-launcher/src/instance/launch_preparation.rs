@@ -53,6 +53,7 @@ pub(crate) struct PreparedInstanceLaunch {
     pub launcher_action: LauncherActionOnLaunch,
     pub tray_visible: bool,
     pub offline: bool,
+    pub credential_notice: Option<String>,
 }
 
 #[cfg(target_os = "windows")]
@@ -268,6 +269,8 @@ pub(crate) async fn prepare_instance_launch(
     let mut is_offline =
         network_manager.get_status() == crate::utils::network::NetworkStatus::Offline;
 
+    let mut online_token = None;
+    let mut credential_notice = None;
     if is_offline {
         log::info!("[launch_instance] Offline mode: skipping token refresh");
         clear_auth_service_unavailable(app_handle);
@@ -278,7 +281,15 @@ pub(crate) async fn prepare_instance_launch(
         )
         .await
         {
-            Ok(refreshed_account) => active_account = refreshed_account,
+            Ok((account, token)) => {
+                active_account = account;
+                online_token = Some(token);
+            }
+            Err(failure) if failure.is_local_credential_failure() => {
+                log::warn!("[launch_instance] Launching offline: {}", failure.message);
+                credential_notice = Some(failure.message);
+                is_offline = true;
+            }
             Err(failure) if failure.allows_offline_fallback() => {
                 log::warn!(
                     "[launch_instance] Authentication unavailable; falling back offline: {}",
@@ -355,15 +366,11 @@ pub(crate) async fn prepare_instance_launch(
         active_account.uuid.clone()
     };
     let access_token = if is_offline {
-        "offline".to_string()
+        "offline".to_owned()
     } else {
-        active_account
-            .access_token
-            .clone()
-            .filter(|token| !token.is_empty())
-            .ok_or_else(|| {
-                "Online launch requires a valid Minecraft access token. Sign in again.".to_string()
-            })?
+        online_token
+            .ok_or_else(|| "Online launch requires a valid Minecraft access token.".to_owned())?
+            .to_string()
     };
 
     let sandbox_policy = crate::utils::sandbox_policy::build_sandbox_policy_for_roots(
@@ -506,6 +513,7 @@ pub(crate) async fn prepare_instance_launch(
         launcher_action,
         tray_visible,
         offline: is_offline,
+        credential_notice,
     })
 }
 
@@ -769,12 +777,15 @@ pub(crate) fn notify_offline_launch(
     app_handle: &tauri::AppHandle,
     instance_id: i32,
     instance_name: &str,
+    credential_notice: Option<String>,
 ) {
     if let Some(nm) = app_handle.try_state::<crate::notifications::manager::NotificationManager>() {
         let _ = nm.create(crate::notifications::models::CreateNotificationInput {
             client_key: None,
             title: Some(format!("Launching {} (Offline)", instance_name)),
-            description: Some("Started in offline mode. Multiplayer on authenticated servers will not be available.".to_string()),
+            description: Some(credential_notice.unwrap_or_else(|| {
+                "Started in offline mode. Multiplayer on authenticated servers will not be available.".to_string()
+            })),
             severity: Some("info".to_string()),
             notification_type: Some(crate::notifications::models::NotificationType::Immediate),
             dismissible: Some(true),

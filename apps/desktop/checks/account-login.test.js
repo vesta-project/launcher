@@ -43,6 +43,18 @@ describe('native account login', () => {
     expect(states.at(-1).code).toBeUndefined();
   });
 
+  test('a failed vault check only uses a session-only sign-in after explicit selection', async () => {
+    const modes = [];
+    const { session, emit, states } = setup({ start: async (sessionOnly) => { modes.push(sessionOnly); } });
+    await session.start();
+    emit({ stage: 'Error', code: 'credential_store_unavailable', message: 'Unlock the credential store', retryable: true });
+    expect(states.at(-1)).toMatchObject({ phase: 'error', errorCode: 'credential_store_unavailable' });
+    expect(modes).toEqual([false]);
+    await session.start(true);
+    expect(modes).toEqual([false, true]);
+    expect(states.at(-1)).toMatchObject({ phase: 'starting', sessionOnly: true });
+  });
+
   test('close during listener registration prevents native login and disposes late registration', async () => {
     let resolveListen;
     let stopped = 0;

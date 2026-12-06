@@ -11,7 +11,7 @@ export function createAccountLoginSession(publish: (state: LoginState) => void, 
       if (!isTauri()) throw new Error('Microsoft sign-in is available in the desktop app.');
       return listen<AuthEvent>('vesta://auth', (event) => receive(event.payload));
     },
-    start: () => invoke('start_login'),
+    start: (sessionOnly) => invoke('start_login', { sessionOnly }),
     cancel: () => invoke('cancel_login'),
     complete: () => {
       window.dispatchEvent(new Event('vesta:account-login-complete'));
@@ -23,11 +23,11 @@ const session = createAccountLoginSession(setLoginState, () => {});
 
 export { loginState };
 let focusOrigin: HTMLElement | undefined;
-export function startAccountLogin() {
+export function startAccountLogin(sessionOnly = false) {
   if (!loginState().open && typeof document !== 'undefined') {
     focusOrigin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
   }
-  return session.start();
+  return session.start(sessionOnly);
 }
 export function restoreLoginFocus() {
   const target = focusOrigin?.isConnected && focusOrigin !== document.body ? focusOrigin

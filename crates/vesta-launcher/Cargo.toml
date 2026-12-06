@@ -25,6 +25,7 @@ vesta-sandbox = { path = "../vesta-sandbox" }
 vesta-server-client = { path = "../vesta-server-client" }
 keyring = { version = "3.6", default-features = false }
 zeroize = "1"
+ring = "0.17.14"
 
 # Database - Diesel ORM
 diesel = { version = "2.3.9", features = ["sqlite", "r2d2", "64-column-tables", "chrono"] }

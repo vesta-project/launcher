@@ -13,6 +13,10 @@ import { t } from '../../localization';
 export function AuthStep() {
   const state = () => signIn.state();
   const device = createDeviceCode(() => state().expiresAt, signIn.copyCode, signIn.openPage);
+  const retry = () => {
+    const sessionOnly = state().sessionOnly;
+    return signIn.cancel().then(() => signIn.start(sessionOnly));
+  };
   return (
     <div data-vesta="welcome-auth">
       <header data-vesta="welcome-head" data-align="center">
@@ -32,7 +36,7 @@ export function AuthStep() {
         <Match when={state().phase === 'waiting' && state().code}>
           <DeviceCode code={state().code!} state={device} />
           <div data-vesta="welcome-actions" data-align="center">
-            <DeviceCodeActions state={device} retry={() => void signIn.cancel().then(signIn.start)} cancel={() => void signIn.cancel()} />
+            <DeviceCodeActions state={device} retry={() => void retry()} cancel={() => void signIn.cancel()} />
           </div>
         </Match>
 
@@ -48,6 +52,9 @@ export function AuthStep() {
             >
               {state().phase === 'starting' ? t('welcome.auth-connecting') : t('welcome.auth-microsoft')}
             </Button>
+            <Show when={state().errorCode === 'credential_store_unavailable'}>
+              <Button variant="outline" onClick={() => void signIn.start(true)}>{t('account.sign-in-session-only')}</Button>
+            </Show>
             <Show when={state().phase === 'error' && state().error}>
               {(message) => (
                 <p data-vesta="welcome-error" role="alert">

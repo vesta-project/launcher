@@ -10,13 +10,15 @@ export interface LoginState {
   code?: string;
   url?: string;
   error?: string;
+  errorCode?: string;
   retryable?: boolean;
+  sessionOnly?: boolean;
   expiresAt?: number;
 }
 
 interface LoginTransport {
   listen: (receive: (event: AuthEvent) => void) => Promise<() => void>;
-  start: () => Promise<void>;
+  start: (sessionOnly: boolean) => Promise<void>;
   cancel: () => Promise<void>;
   complete: () => void;
 }
@@ -45,13 +47,13 @@ export class LoginSession {
     this.publish(this.state);
   }
 
-  async start(): Promise<void> {
+  async start(sessionOnly = false): Promise<void> {
     if (this.pending || this.cancelling || (this.state.open && this.state.phase !== 'error')) return;
     const generation = ++this.generation;
     this.pending = true;
     this.nativeStarted = false;
     this.release();
-    this.state = { open: true, phase: 'starting' };
+    this.state = { open: true, phase: 'starting', sessionOnly };
     this.publish(this.state);
     try {
       const stop = await this.transport.listen((event) => {
@@ -69,7 +71,7 @@ export class LoginSession {
             break;
           case 'Cancelled': this.update({ open: false }); this.release(); break;
           case 'Error':
-            this.update({ phase: 'error', error: event.message, retryable: event.retryable });
+            this.update({ phase: 'error', error: event.message, errorCode: event.code, retryable: event.retryable });
             this.release();
             break;
         }
@@ -77,7 +79,7 @@ export class LoginSession {
       if (generation !== this.generation) { stop(); return; }
       this.stop = stop;
       this.nativeStarted = true;
-      await this.transport.start();
+      await this.transport.start(sessionOnly);
       // cancel_login can race the request for a device code. Cancel again once start
       // has installed its polling task; a newer session is excluded by pending.
       if (generation !== this.generation && this.nativeStarted) await this.transport.cancel();

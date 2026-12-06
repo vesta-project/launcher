@@ -23,6 +23,8 @@ pub fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         asset_scope.forbid_file(app_data_dir.join(file))?;
     }
 
+    asset_scope.forbid_directory(app_data_dir.join("database-backups"), true)?;
+
     // CRITICAL: Initialize Diesel connection pools FIRST before any other code runs
     // This ensures migrations are applied before any queries are executed
     log::info!("Initializing databases with Diesel and running migrations...");
@@ -37,6 +39,8 @@ pub fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         log::error!("Failed to initialize vesta database pool: {}", e);
         return Err(e.into());
     }
+
+    crate::auth::upgrade_on_startup(app_data_dir.clone());
 
     // Initialize default config row if needed
     if let Err(e) = init_config_db() {

@@ -325,9 +325,10 @@ impl ServerManager {
         account_uuid: &str,
     ) -> Result<MinecraftAccount> {
         let signin = || reasoned(ErrorCode::CredentialsUnavailable, "account_signin_required");
-        let account = crate::auth::ensure_account_tokens_valid(app.clone(), account_uuid.into())
-            .await
-            .map_err(|_| signin())?;
+        let (account, token) =
+            crate::auth::ensure_account_tokens_valid(app.clone(), account_uuid.into())
+                .await
+                .map_err(|_| signin())?;
         if !crate::auth::is_previously_authenticated_account(&account) {
             return Err(signin());
         }
@@ -337,7 +338,7 @@ impl ServerManager {
                 .to_string(),
             name: account.username.clone(),
             profile: account.uuid.replace('-', ""),
-            token: zeroize::Zeroizing::new(account.access_token.ok_or_else(signin)?),
+            token,
         })
     }
     async fn host_account_proof(
