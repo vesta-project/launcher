@@ -1977,6 +1977,20 @@
     display: grid;
     gap: var(--vesta-space-4);
   }
+  /* Software → What players get: the current choice, then Open Player modpack for a custom pack. */
+  :where([data-vesta="players-get-body"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-1) var(--vesta-space-4) var(--vesta-space-4);
+  }
+  :where([data-vesta="players-get-card"]) {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vesta-space-3);
+  }
+
   /* Three choices read as a list, one per row. */
   :where([data-vesta="players-get-dialog"] [data-vesta="modpack-modes"]) { grid-template-columns: minmax(0, 1fr); }
 }

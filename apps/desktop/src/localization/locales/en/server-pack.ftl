@@ -451,6 +451,7 @@ server-pack-mode-change-custom-new = Players get the custom pack once you publis
 server-pack-mode-change-server = Players get { $name } when they join.
 server-pack-mode-save = Save
 server-pack-mode-saved = Saved what players get
+server-pack-players-change = Change
 server-pack-players-change-failed = Couldn't change what players get
 server-pack-players-none-hint = Offer the server's modpack, or build a custom pack.
 server-pack-players-server-hint = It follows the server: when the server's modpack updates, so does theirs.

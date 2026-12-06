@@ -13,6 +13,7 @@ import { FirstRun } from './first-run';
 import { InstallJobPanel, showsJobPanel } from './install-job';
 import { InstallOnServerDialog } from './install-on-server';
 import { ProviderPickDialog } from './provider-pick';
+import { PlayersGetCard } from './players-side';
 import { ServerModpack } from './server-modpack';
 import { isPackUpdate } from './server-pack-update';
 import './modpack.css';
@@ -55,7 +56,11 @@ function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.E
     : showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
     : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
-    <SettingsColumns aside={<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show>}>
+    <SettingsColumns aside={<>
+      {/* What players get sits beside what the server runs, linked or not. */}
+      <Show when={area.workspace()}><PlayersGetCard /></Show>
+      <Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show>
+    </>}>
       {props.notice}
       <ServerErrorNote error={area.error()} onRetry={() => void area.reload()} />
       <Show when={view() !== 'waiting'} fallback={<Skeleton height={88} />}>

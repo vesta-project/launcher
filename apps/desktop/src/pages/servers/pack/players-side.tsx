@@ -18,6 +18,7 @@ import { serverPath } from '../../../features/servers/shell-model';
 import { formatNumber, t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { ServerErrorNote } from '../parts';
+import { SettingsPanel } from '../settings-parts';
 import { ModpackAreaContext, createModpackArea, useModpackArea } from './area';
 import { ClientLinkButton } from './client-link';
 import { ModpackContent } from './content';
@@ -122,6 +123,38 @@ export function PlayersGetFromServer(props: { snapshot: ServerSnapshot }) {
         })()}
       </Show>
     </>
+  );
+}
+
+/**
+ * Software → What players get: the choice beside the server's own software, said plainly, with
+ * Change (the same dialog) and, for a custom pack, the way to it.
+ */
+export function PlayersGetCard() {
+  const area = useModpackArea();
+  const [open, setOpen] = createSignal(false, { name: 'players-get-card:open' });
+  const mode = () => area.clientMode();
+  const linkName = () => area.linkProject()?.name ?? '';
+  const openPack = () => transitionTo(modpackPath(untrack(area.id), 'overview'));
+  return (
+    <SettingsPanel title={t('server-pack.client-title')} name="players-get"
+      action={<Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{t('server-pack.players-change')}</Button>}>
+      <div data-vesta="players-get-body">
+      <div data-vesta="players-get-card">
+        <span data-vesta="modpack-mode-icon" aria-hidden="true"><Icon name={modeCopy[mode()].icon} size={16} /></span>
+        <span data-vesta="modpack-mode-copy">
+          <span data-vesta="modpack-mode-title">{mode() === 'server-modpack' && linkName() ? linkName() : t(modeCopy[mode()].title)}</span>
+          <span data-vesta="modpack-mode-description">{t(modeCopy[mode()].description)}</span>
+        </span>
+      </div>
+      <Show when={mode() === 'custom'}>
+        <Button size="sm" variant="outline" icon={<Icon name="icons/content/modpack" />} onClick={openPack}>{t('server-pack.open-player-pack')}</Button>
+      </Show>
+      </div>
+      <Show when={open()}>
+        <PlayersGetDialog onClose={() => setOpen(false)} onSaved={(next) => { if (next === 'custom') openPack(); }} />
+      </Show>
+    </SettingsPanel>
   );
 }
 

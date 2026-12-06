@@ -691,6 +691,7 @@ export const messageIds = [
   "server-pack.mode-change-server",
   "server-pack.mode-save",
   "server-pack.mode-saved",
+  "server-pack.players-change",
   "server-pack.players-change-failed",
   "server-pack.players-none-hint",
   "server-pack.players-server-hint",
