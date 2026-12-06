@@ -44,6 +44,7 @@ import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } f
 import { PackUpdateDialog } from "./pack-update-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
+import { PackViewerDemoHost, PackViewerDemoMenuItem } from "../../../features/pack-viewer-demo/entry"; // DEMO (VES-241)
 import "./resources-tab.css";
 
 type Filter = "all" | ResourceKind;
@@ -415,6 +416,7 @@ function ResourceList(props: {
               onSelect={() => void revealNativeResource(props.scope, item().id)}>
               {t("resources.show-in-folder")}
             </MenuItem>
+            <PackViewerDemoMenuItem instanceId={props.entry.instance.id} resourceId={item().id} kind={item().kind} native={!!nativeInstances} />
             <MenuSeparator />
             <MenuItem
               disabled={busy() || !canRemove([item().id])}
@@ -741,6 +743,7 @@ function ResourceList(props: {
           <PackUpdateDialog instanceId={props.entry.instance.id} release={release()} busy={busy()} onClose={() => setReviewing(undefined)} />
         )}
       </Show>
+      <PackViewerDemoHost />
       <Dialog
         closeLabel={t('nav.close')}
         title={t(
