@@ -40,7 +40,7 @@ export const mainTabs: readonly ShellTab<MainTabId>[] = [
   { id: 'players', label: 'servers.tab.players', icon: 'icons/content/people', needs: ['players.view'], live: true },
   { id: 'resources', label: 'server-content.tab', icon: 'icons/content/layers', needs: ['files.list'], live: true },
   // The server's version, loader and modpack: an instance's Software tab, for a server.
-  { id: 'software', label: 'server-hosting.software', icon: 'icons/content/history', needs: ['content.install'], live: true, owner: true },
+  { id: 'software', label: 'server-hosting.software', icon: 'icons/content/cube', needs: ['content.install'], live: true, owner: true },
   { id: 'pack', label: 'server-pack.title', icon: 'icons/content/modpack', needs: ['pack.edit', 'pack.download', 'pack.access'], live: true },
   { id: 'backups', label: 'servers.tab.backups', icon: 'icons/content/storage', needs: ['backups.view', 'backups.configure'], live: true },
   { id: 'files', label: 'server-files.tab', icon: 'icons/content/folder', needs: ['files.list'], live: true },

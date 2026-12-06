@@ -69,7 +69,7 @@ const baseTabs: TabDef[] = [
   {
     id: "versions",
     label: "instance.versions",
-    icon: "icons/content/history",
+    icon: "icons/content/cube",
     view: VersionsTab,
   },
   {
