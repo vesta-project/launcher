@@ -31,7 +31,7 @@ export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside
   const area = createModpackArea(() => props.snapshot);
   return (
     <ModpackAreaContext value={area}>
-      <Show when={area.gates().edit} fallback={<SettingsColumns aside={props.unlinkedAside}>{props.notice}{props.children}{props.footer}</SettingsColumns>}>
+      <Show when={area.gates().edit} fallback={<SettingsColumns narrow aside={props.unlinkedAside}>{props.notice}{props.children}{props.footer}</SettingsColumns>}>
         <SoftwareModpackBody unlinkedAside={props.unlinkedAside} notice={props.notice} footer={props.footer}>{props.children}</SoftwareModpackBody>
         <Show when={area.workspace() ? modpackPick(area.id()) : undefined} keyed>
           {(pick) => <ProviderPickDialog pick={pick} />}
@@ -56,7 +56,7 @@ function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.E
     : showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
     : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
-    <SettingsColumns aside={<>
+    <SettingsColumns narrow asideFirst aside={<>
       {/* What players get sits beside what the server runs, linked or not. */}
       <Show when={area.workspace()}><PlayersGetCard /></Show>
       <Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show>

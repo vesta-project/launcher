@@ -1985,6 +1985,8 @@
     gap: var(--vesta-space-3);
     padding: var(--vesta-space-1) var(--vesta-space-4) var(--vesta-space-4);
   }
+  /* A narrow column: Change stays beside the title. */
+  [data-server-panel="players-get"] [data-vesta="prefs-card-header"] { flex-wrap: nowrap; }
   :where([data-vesta="players-get-card"]) {
     display: flex;
     align-items: flex-start;
