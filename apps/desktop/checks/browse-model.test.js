@@ -6,6 +6,7 @@ import {
   parseOperators,
   parseProjectUrl,
   queryKey,
+  releaseLabel,
   selectInstallVersion,
   taskMatchesInstall,
   updateAvailable,
@@ -140,5 +141,29 @@ describe('install error task ids', () => {
     expect(taskMatchesInstall(`download|v2|instance-7|curseforge|${b64('sodium')}|${b64('v1')}`, install)).toBe(false);
     expect(taskMatchesInstall('download_instance-7_sodium_v1', install)).toBe(true);
     expect(taskMatchesInstall('something-else', install)).toBe(false);
+  });
+});
+
+describe('releaseLabel', () => {
+  // Modrinth's Aged pack has two "3.1.0" uploads: the release and a hotfix.
+  const releases = [
+    { version_number: '3.1.1', name: 'Aged 3.1.1' },
+    { version_number: '3.1.0', name: 'Aged 3.1.0 hotfix' },
+    { version_number: '3.1.0', name: 'Aged 3.1.0' },
+  ];
+
+  test('a unique version number stays as it is', () => {
+    expect(releaseLabel(releases[0], releases)).toBe('3.1.1');
+  });
+
+  test('a reused number shows its title from the number on', () => {
+    expect(releaseLabel(releases[1], releases)).toBe('3.1.0 hotfix');
+    expect(releaseLabel(releases[2], releases)).toBe('3.1.0');
+  });
+
+  test('a title without the number is added after it', () => {
+    const pair = [{ version_number: '2', name: 'Winter fix' }, { version_number: '2', name: null }];
+    expect(releaseLabel(pair[0], pair)).toBe('2 Winter fix');
+    expect(releaseLabel(pair[1], pair)).toBe('2');
   });
 });

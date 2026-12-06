@@ -1947,6 +1947,7 @@ mod tests {
             project_id: "shared-project".to_string(),
             project_name: "Shared Project".to_string(),
             version: ResourceVersion {
+                name: None,
                 id: hash.to_string(),
                 project_id: "shared-project".to_string(),
                 version_number: hash.to_string(),

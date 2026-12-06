@@ -640,6 +640,7 @@ impl SmithedSource {
             .cloned()?;
 
         Some(ResourceVersion {
+            name: None,
             id: version.name.clone(),
             project_id: project_id.to_string(),
             version_number: version.name.clone(),

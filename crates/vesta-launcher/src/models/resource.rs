@@ -219,6 +219,10 @@ pub struct ResourceVersion {
     pub id: String,
     pub project_id: String,
     pub version_number: String,
+    /// The release's own title where the source has one (Modrinth). It tells apart releases
+    /// that reuse a version number, like a "3.1.0 hotfix" re-upload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub game_versions: Vec<String>,
     pub loaders: Vec<String>,
     pub download_url: String,

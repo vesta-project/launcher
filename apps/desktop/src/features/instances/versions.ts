@@ -8,6 +8,7 @@ import { minecraftVersionIds, minecraftVersionStable, loaderVersions } from "./m
 import { unlinkBundledResources } from "./details";
 import { editInstance, findInstance, retryInstance } from "./catalog";
 import { changelogPlainText } from './changelog-text';
+import { releaseLabel } from '../browse/browse-model';
 
 export interface EngineVersion {
   minecraft: string;
@@ -267,12 +268,12 @@ function nativePack(id: string, versions: NativeVersion[] = [], name?: string, b
     return { instanceId: record.id, name: name || record.name, icon: displayImage(record), projectId: binding && record.modpackPlatform !== 'server' ? record.modpackId : undefined, source: record.modpackPlatform === 'modrinth' ? 'Modrinth' : record.modpackPlatform === 'curseforge' ? 'CurseForge' : 'Server', serverId: binding?.connectionId, installed,
       releases: [{ ...engine, id: installed, label: installed, experimental: false, channel: 'release', changes: '' }] };
   }
-  const releases: PackRelease[] = releaseOrder(versions).map((version) => ({ ...engine,
+  const releases: PackRelease[] = releaseOrder(versions).map((version, _, all) => ({ ...engine,
     // CurseForge files often list several game versions; prefer the one this instance runs.
     minecraft: version.game_versions.includes(engine.minecraft) ? engine.minecraft : version.game_versions[0] ?? engine.minecraft,
     minecraftVersions: version.game_versions,
     loader: version.loaders.find((loader) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader)) ?? engine.loader,
-    id: version.id, label: version.version_number, experimental: version.release_type !== 'release',
+    id: version.id, label: releaseLabel(version, all), experimental: version.release_type !== 'release',
     channel: channelOf(version.release_type), publishedAt: typeof version.published_at === 'string' ? version.published_at.slice(0, 10) : undefined, changes: '' }));
   const installed = record.modpackVersionId ?? '';
   if (!releases.some((release) => release.id === installed)) releases.push({ ...engine, id: installed, label: installed, experimental: false, channel: 'release', changes: '' });
@@ -451,8 +452,8 @@ export async function packReleases(pack: PackCandidate): Promise<PackRelease[]> 
     ];
   }
   const versions = await invoke<NativeVersion[]>('get_resource_versions', { platform: pack.source.toLowerCase(), projectId: pack.id, ignoreCache: false });
-  return releaseOrder(versions).map((version) => ({ minecraft: version.game_versions[0] ?? "", loader: version.loaders.find((loader) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader)) ?? 'vanilla',
-    loaderVersion: "", id: version.id, label: version.version_number, channel: channelOf(version.release_type), experimental: version.release_type !== 'release',
+  return releaseOrder(versions).map((version, _, all) => ({ minecraft: version.game_versions[0] ?? "", loader: version.loaders.find((loader) => ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader)) ?? 'vanilla',
+    loaderVersion: "", id: version.id, label: releaseLabel(version, all), channel: channelOf(version.release_type), experimental: version.release_type !== 'release',
     publishedAt: typeof version.published_at === 'string' ? version.published_at.slice(0, 10) : undefined, changes: "" }));
 }
 /**

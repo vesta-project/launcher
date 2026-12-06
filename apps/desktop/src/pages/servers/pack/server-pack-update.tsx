@@ -1,6 +1,7 @@
 import { Button, Dialog } from '@vesta/ui';
 import { For, Show, createEffect, createSignal, untrack } from 'solid-js';
 import { Icon } from '../../../components/icon';
+import { releaseLabel } from '../../../features/browse/browse-model';
 import { loadVersions, peekVersions } from '../../../features/browse/browse-projects';
 import { releaseChangelog } from '../../../features/instances/versions';
 import { linkProvider } from '../../../features/servers/modpack-area-model';
@@ -40,7 +41,10 @@ export function ServerPackUpdateDialog(props: { request: InstallRequestSource })
     const linked = linkProvider(area.link().installed?.source ?? null);
     return linked && linked.provider === target().provider && linked.projectId === target().projectId ? linked.versionId : null;
   };
-  const label = (id: string | null) => (id ? versions().find((version) => version.id === id)?.version_number ?? id : '');
+  const label = (id: string | null) => {
+    const version = id ? versions().find((entry) => entry.id === id) : undefined;
+    return version ? releaseLabel(version, versions()) : id ?? '';
+  };
   /** Versions are newest first: a lower index than the installed one is an update. */
   const kind = (): 'update' | 'downgrade' | 'switch' => {
     const list = versions().map((version) => version.id);

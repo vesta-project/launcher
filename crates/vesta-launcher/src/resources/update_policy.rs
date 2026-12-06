@@ -145,6 +145,7 @@ mod tests {
 
     fn version(id: &str, game: &str, loader: &str, release: ReleaseType) -> ResourceVersion {
         ResourceVersion {
+            name: None,
             id: id.into(),
             project_id: "project".into(),
             version_number: id.into(),
