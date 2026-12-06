@@ -313,7 +313,7 @@ export function ModpackContent() {
             title={t(query() ? 'server-pack.no-matches' : 'server-pack.content-empty')}
             description={query() ? undefined : t('server-pack.content-empty-hint')}>
             <Show when={query()} fallback={
-              <Show when={!readOnly()}><Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-pack.add-content')}</Button></Show>
+              <Show when={!readOnly()}><Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-content.add')}</Button></Show>
             }>
               <Button size="sm" variant="outline" onClick={() => setQuery('')}>{t('common.clear-search')}</Button>
             </Show>
