@@ -115,12 +115,6 @@ function LinkCard() {
   const sourceName = () => (kind() === 'modrinth' || kind() === 'curseforge' ? sourceById(kind() as 'modrinth' | 'curseforge').label : t(linkSourceLabel[kind() as 'upload' | 'vesta']));
   const path = () => { const value = provider(); return value ? projectPath(value.provider, value.projectId) : undefined; };
   const canManage = () => area.gates().installOnServer;
-  const packMinecraft = () => area.workspace()!.serverMinecraftVersion;
-  /** The Minecraft the server says it runs, when that isn't the one this pack is for. */
-  const runningOther = () => {
-    const running = area.snapshot().info?.minecraftVersion;
-    return running && running !== packMinecraft() ? running : null;
-  };
 
   const runCheck = async () => {
     const revision = ++checkRevision;
@@ -165,14 +159,7 @@ function LinkCard() {
             <Show when={area.link().installed} fallback={<span>{t('server-pack.link-not-confirmed')}</span>}>
               {(installed) => <span>{t('server-pack.link-installed', { version: label(installed()) })}</span>}
             </Show>
-            <span>{t('server-pack.minecraft', { version: packMinecraft() })}</span>
-            <Show when={runningOther()}>
-              {(running) => (
-                <span data-vesta="pack-mismatch" data-tip={t('server-pack.minecraft-mismatch-help', { pack: packMinecraft(), running: running() })}>
-                  <Icon name="icons/controls/warning" size={12} />{t('server-pack.minecraft-mismatch', { version: running() })}
-                </span>
-              )}
-            </Show>
+            <span>{t('server-pack.minecraft', { version: area.workspace()!.serverMinecraftVersion })}</span>
       </>}
       actions={<>
         <Show when={area.link().phase === 'installed'} fallback={

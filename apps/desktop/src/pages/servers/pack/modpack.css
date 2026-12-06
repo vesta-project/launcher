@@ -1010,13 +1010,6 @@
     font-size: var(--vesta-text-sm);
   }
 
-  :where([data-vesta="pack-mismatch"]) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--vesta-space-1);
-    color: var(--vesta-color-warning-text);
-  }
-
   :where([data-vesta="modpack-pending-copy"]) {
     display: grid;
     flex: 1;

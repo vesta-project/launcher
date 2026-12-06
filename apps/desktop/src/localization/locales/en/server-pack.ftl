@@ -21,8 +21,6 @@ server-pack-unavailable-short = Can't check the server
 
 # Header
 server-pack-minecraft = Minecraft { $version }
-server-pack-minecraft-mismatch = Server runs { $version }
-server-pack-minecraft-mismatch-help = This pack is for Minecraft { $pack }, but the server reports { $running }. Its mods may not load.
 server-pack-unpublished = Unpublished changes
 server-pack-unpublished-count = { $count ->
     [one] 1 unpublished change
