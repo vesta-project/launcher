@@ -25,6 +25,7 @@
     "@solidjs/vite-plugin": "^3.0.1",
     "@tauri-apps/cli": "2.13.0",
     "@types/node": "^26.6.6",
+    "@types/three": "^0.156.0",
     "eslint-plugin-solid": "~0.20.0",
     "oxlint": "~1.90.0",
     "typescript": "^5.9.3",
@@ -44,7 +45,8 @@
     "dompurify": "^3.4.17",
     "marked": "^18.1.2",
     "skinview3d": "^3.4.2",
-    "solid-js": "^2.0.3"
+    "solid-js": "^2.0.3",
+    "three": "^0.156.1"
   },
   "patchedDependencies": {
     "@kobalte/core@2.0.0-alpha.2": "patches/@kobalte%2Fcore@2.0.0-alpha.2.patch"
