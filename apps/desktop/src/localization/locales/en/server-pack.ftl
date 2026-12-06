@@ -562,6 +562,7 @@ server-pack-stop-to-install = Stop the server to install
 server-pack-show-changes = Show changes
 server-pack-install-complete = Modpack installed
 server-pack-update-complete = Updated to { $version }
+server-pack-update-ready = { $version } is ready
 
 server-pack-install-extracting = Extracting and hashing server files
 
@@ -618,16 +619,13 @@ server-pack-job-error-busy = Another install is already running on this server. 
 server-pack-job-error-interrupted = The server restarted before the install finished. Nothing was switched over; install again.
 
 # Install result: what changed
-server-pack-changes-show = Show what changed
-server-pack-changes-hide = Hide changes
 server-pack-changes-updated = Updated
 server-pack-changes-kept = Kept your version
 server-pack-changes-skipped = Left out
 server-pack-changes-added = Added
 server-pack-changes-removed = Removed
 server-pack-changes-other = Other
-server-pack-changes-skipped-help = These came with the pack but were left out, usually because they only run in players' games.
-server-pack-changes-kept-help = You had changed these, so your version stayed.
-server-pack-changes-add = Add anyway
-server-pack-changes-add-all = Add all
-server-pack-changes-add-unavailable = Adding a left out file needs a newer Vesta Server.
+server-pack-changes-skipped-help = Only needed in players' games
+server-pack-changes-kept-help = You'd changed these, so yours stayed
+server-pack-changes-all = Show all { $count }
+server-pack-changes-fewer = Show fewer

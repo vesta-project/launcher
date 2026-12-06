@@ -1431,6 +1431,7 @@ export const messageIds = [
   "server-pack.reset-world-description",
   "server-pack.install-complete",
   "server-pack.update-complete",
+  "server-pack.update-ready",
   "install.modpack-url",
   "install.invalid-url",
   "install.launcher-path",
@@ -4807,8 +4808,6 @@ export const messageIds = [
   "servers.hold.pack-text",
   "servers.hold.software-title",
   "servers.hold.software-text",
-  "server-pack.changes-show",
-  "server-pack.changes-hide",
   "server-pack.changes-updated",
   "server-pack.changes-kept",
   "server-pack.changes-skipped",
@@ -4817,9 +4816,8 @@ export const messageIds = [
   "server-pack.changes-other",
   "server-pack.changes-skipped-help",
   "server-pack.changes-kept-help",
-  "server-pack.changes-add",
-  "server-pack.changes-add-all",
-  "server-pack.changes-add-unavailable",
+  "server-pack.changes-all",
+  "server-pack.changes-fewer",
 ] as const;
 
 export type MessageId = (typeof messageIds)[number];

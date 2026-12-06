@@ -10,9 +10,9 @@ import {
 } from '../../../features/servers/modpack-area-model';
 import type { ServerCommandError } from '../../../features/servers/native';
 import { errorMessage } from '../../../features/servers/errors';
-import type { PackInstallSource, ServerModpackVersion } from '../../../features/servers/native-pack';
+import type { PackInstallOutcome, PackInstallSource, ServerModpackVersion } from '../../../features/servers/native-pack';
 import { isActivePhase } from '../../../features/servers/pack-install-job';
-import { packJobPhase } from '../../../features/servers/pack-install-store';
+import { dismissInstallResult, packInstallJob, packJobPhase } from '../../../features/servers/pack-install-store';
 import { invalidateServerResources } from '../../../features/servers/resources';
 import { CONTENT_RESOURCES } from '../../../features/servers/server-resources';
 import { serverCommand } from '../../../features/servers/store';
@@ -21,6 +21,7 @@ import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
 import { useModpackArea } from './area';
 import { FirstRun } from './first-run';
+import { InstallChanges } from './install-changes';
 import { ModpackLinkCard } from './link-card';
 import { PackReleaseList } from '../../library/instance/pack-release-list';
 import type { LinkedPack, PackRelease } from '../../../features/instances/versions';
@@ -39,10 +40,13 @@ export function ServerModpack() {
     const request = area.install();
     return isPackUpdate(request) && (!isActivePhase(phase()) || phase() === 'preparing') ? request : undefined;
   };
+  // A finished update is reported on the page, above the pack, until Done.
+  const result = () => (isPackUpdate(area.install()) && phase() === 'succeeded' ? packInstallJob(area.id()).outcome ?? null : null);
   return (
     <div data-vesta="modpack-scroll">
       <Show when={area.link().phase !== 'unlinked'} fallback={<FirstRun section="server" />}>
         <div data-vesta="modpack-server">
+          <Show when={result()}>{(outcome) => <UpdateResult outcome={outcome()} />}</Show>
           <LinkCard />
           <PendingPanel />
           <Show when={linkProvider(area.link().source)}><ServerPackReleases /></Show>
@@ -52,6 +56,30 @@ export function ServerModpack() {
         </Show>
       </Show>
     </div>
+  );
+}
+
+/** What a finished update did: the version it reached, restart if Minecraft runs, and the files. */
+function UpdateResult(props: { outcome: PackInstallOutcome }) {
+  const area = useModpackArea();
+  const label = useVersionLabel();
+  const lifecycle = useLifecycle(area.snapshot);
+  const running = () => area.snapshot().status?.state === 'running';
+  const version = () => { const request = area.install(); return request ? label(request.source) : ''; };
+  return (
+    <section data-vesta="pack-result" role="status">
+      <header data-vesta="pack-result-head">
+        <Icon name="icons/controls/check" size={16} />
+        {/* A staged update lands on restart; the pending panel below says when. */}
+        <h3>{t(props.outcome.state === 'installed' ? 'server-pack.update-complete' : 'server-pack.update-ready', { version: version() })}</h3>
+        <Show when={running() && lifecycleControls(area.snapshot()).restart}>
+          <Button size="sm" variant="outline" icon={<Icon name="icons/actions/reload" />} disabled={!!lifecycle.busy() || lifecycle.pending('restart')}
+            onClick={() => void lifecycle.submit('restart')}>{t('server-pack.install-restart')}</Button>
+        </Show>
+        <Button size="sm" variant="outline" onClick={() => dismissInstallResult(area.id())}>{t('server-pack.done')}</Button>
+      </header>
+      <Show when={props.outcome.decisions?.length}><InstallChanges serverId={area.id()} decisions={props.outcome.decisions!} /></Show>
+    </section>
   );
 }
 

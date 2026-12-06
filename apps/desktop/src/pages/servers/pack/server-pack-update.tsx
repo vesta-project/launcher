@@ -1,17 +1,13 @@
 import { Button, Dialog } from '@vesta/ui';
 import { For, Show, createEffect, createSignal, untrack } from 'solid-js';
-import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
 import { loadVersions, peekVersions } from '../../../features/browse/browse-projects';
 import { releaseChangelog } from '../../../features/instances/versions';
-import { lifecycleControls } from '../../../features/servers/model';
 import { linkProvider } from '../../../features/servers/modpack-area-model';
 import { reviewCounts, softwareName, type PackRuntime, type ReviewPlan } from '../../../features/servers/pack-install-review';
 import { t } from '../../../localization';
-import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
 import { useModpackArea, type InstallRequestSource } from './area';
-import { InstallChanges } from './install-changes';
 import { InstallJobProgress } from './install-job';
 import { ReviewChecks } from './review-checks';
 import { useInstallReview } from './review-state';
@@ -29,11 +25,10 @@ const runtime = (value: { software: string; loaderVersion: string | null }) =>
  * Update (or move back) the server's linked provider pack, reviewed like an instance's pack
  * update: what changes, the release notes, then the server's own checks (software switch,
  * warnings, backup). The version was chosen before this opened, so it is not asked again.
- * Applying hands over to the install job panel; the result comes back here until Done.
+ * Applying hands over to the page lock; the result is shown on the page (UpdateResult).
  */
 export function ServerPackUpdateDialog(props: { request: InstallRequestSource }) {
   const area = useModpackArea();
-  const lifecycle = useLifecycle(area.snapshot);
   const review = useInstallReview(() => props.request);
   const target = () => linkProvider(review.source())!;
   createEffect(() => `${target().provider}:${target().projectId}`, () => {
@@ -63,27 +58,10 @@ export function ServerPackUpdateDialog(props: { request: InstallRequestSource })
     return () => { stale = true; };
   }, { name: 'pack-update:changelog-load' });
 
-  const onOpenChange = (open: boolean) => {
-    if (open) return;
-    if (review.outcome()) review.done();
-    else review.close();
-  };
+  const onOpenChange = (open: boolean) => { if (!open) review.close(); };
 
   return (
-    <Show when={!review.outcome()} fallback={
-      <Dialog open closeLabel={t('nav.close')} title={t('server-pack.update-complete', { version: label(target().versionId) })} onOpenChange={onOpenChange}
-        footer={<>
-          <Button variant="ghost" onClick={() => { review.done(); transitionTo(`/servers/${area.id()}/resources`); }}>{t('server-pack.link-open-resources')}</Button>
-          <span data-vesta="server-toolbar-spacer" />
-          <Show when={review.running() && lifecycleControls(area.snapshot()).restart}>
-            <Button variant="outline" icon={<Icon name="icons/actions/reload" />} disabled={!!lifecycle.busy() || lifecycle.pending('restart')}
-              onClick={() => void lifecycle.submit('restart')}>{t('server-pack.install-restart')}</Button>
-          </Show>
-          <Button tone="accent" onClick={review.done}>{t('server-pack.done')}</Button>
-        </>}>
-        <Show when={review.outcome()?.decisions?.length}><InstallChanges decisions={review.outcome()!.decisions!} /></Show>
-      </Dialog>
-    }>
+    <Show when={!review.outcome()}>
       <Dialog open closeLabel={t('nav.close')} title={t(`linking.preview-title-${kind()}`, { version: label(target().versionId) })} onOpenChange={onOpenChange}
         footer={<>
           <Show when={!review.stopped()}><span data-vesta="pack-review-note">{t('server-pack.stop-to-install')}</span></Show>

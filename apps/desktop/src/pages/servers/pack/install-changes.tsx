@@ -1,9 +1,14 @@
 import { Button } from '@vesta/ui';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { Icon } from '../../../components/icon';
+import { ResourceImage } from '../../../components/resource-image';
 import { formatNumber, t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
-import { groupInstallDecisions, type InstallChangeKind } from '../../../features/servers/modpack-area-model';
+import { contentProject } from '../../../features/servers/content-metadata';
+import type { ServerContentEntry } from '../../../features/servers/native-content';
+import { groupInstallDecisions, type InstallChange, type InstallChangeKind } from '../../../features/servers/modpack-area-model';
+import { useServerResource } from '../../../features/servers/resources';
+import { contentResource } from '../../../features/servers/server-resources';
 
 const GROUP_LABEL: Record<InstallChangeKind, MessageId> = {
   added: 'server-pack.changes-added',
@@ -18,71 +23,71 @@ const GROUP_HELP: Partial<Record<InstallChangeKind, MessageId>> = {
   skipped: 'server-pack.changes-skipped-help',
 };
 
+/** A file's kind from the folder it sits in, for the placeholder icon. */
+const folderIcon = (path: string) => {
+  const folder = path.split('/')[0]?.toLowerCase();
+  if (folder === 'mods' || folder === 'plugins') return 'icons/content/cube';
+  if (folder === 'resourcepacks') return 'icons/content/resource-pack';
+  if (folder === 'shaderpacks') return 'icons/content/shader';
+  if (path.includes('datapacks/')) return 'icons/content/datapack';
+  if (folder === 'config' || folder === 'defaultconfigs' || folder === 'kubejs') return 'icons/content/config';
+  return 'icons/content/file';
+};
+const withoutExtension = (name: string) => name.replace(/\.(jar|zip|disabled)$/i, '');
+
+/** How many rows a group shows before "Show all". */
+const FOLDED = 8;
+
 /**
- * What a finished install did, grouped (added, updated, removed, kept, left out) with counts.
- * Each group folds; the long "left out" list starts folded. A left out file can be added
- * anyway, one by one or all at once.
- *
- * TODO(server): Vesta Server has no way to apply a left out file after the install (the plan
- * and its payloads are dropped once it is applied). `onAdd` stays unset until it does, and the
- * buttons explain that instead of acting. See the report for the API this needs.
+ * What a finished install did, grouped (added, updated, removed, kept, left out): each file
+ * by its project's icon and name when the server knows it, else by its file name. Long
+ * groups show a few rows until opened.
  */
-export function InstallChanges(props: { decisions: readonly string[]; onAdd?: (paths: string[]) => void; adding?: ReadonlySet<string> }) {
-  const [open, setOpen] = createSignal(false, { name: 'install-changes:open' });
+export function InstallChanges(props: { serverId: string; decisions: readonly string[] }) {
   const groups = createMemo(() => groupInstallDecisions(props.decisions), { name: 'install-changes:groups' });
-  const adding = (path: string) => props.adding?.has(path) ?? false;
+  const content = useServerResource(() => props.serverId, contentResource);
+  const byPath = createMemo(() => new Map((content.value()?.items ?? []).map((entry) => [entry.path, entry])), { name: 'install-changes:by-path' });
   return (
-    <div data-vesta="pack-changes" data-open={open() ? '' : undefined}>
-      <Button size="sm" variant="ghost" aria-expanded={open() ? 'true' : 'false'} iconEnd={<Icon name={open() ? 'icons/controls/chevron-up' : 'icons/controls/chevron-down'} />}
-        onClick={() => { setOpen(!open()); }}>
-        {t(open() ? 'server-pack.changes-hide' : 'server-pack.changes-show')}
-      </Button>
-      <Show when={open()}>
-        <div data-vesta="pack-changes-groups">
-          <For each={groups()}>
-            {(group) => (
-              <details data-vesta="pack-changes-group" data-kind={group.kind} open={group.kind !== 'skipped' && group.items.length <= 12}>
-                <summary>
-                  <Icon name="icons/controls/chevron-right" size={14} />
-                  <span data-vesta="pack-changes-title">{t(GROUP_LABEL[group.kind])}</span>
-                  <span data-vesta="pack-changes-count">{formatNumber(group.items.length)}</span>
-                  <Show when={group.kind === 'skipped' && group.items.length > 1}>
-                    <span data-vesta="pack-changes-spacer" />
-                    <Button size="sm" variant="outline" disabled={!props.onAdd}
-                      data-tip={props.onAdd ? undefined : t('server-pack.changes-add-unavailable')}
-                      onClick={(event) => { event.preventDefault(); props.onAdd?.(group.items.map((item) => item.path)); }}>
-                      {t('server-pack.changes-add-all')}
-                    </Button>
-                  </Show>
-                </summary>
-                <Show when={GROUP_HELP[group.kind]}>{(help) => <p data-vesta="pack-changes-help">{t(help())}</p>}</Show>
-                <Show when={group.kind === 'skipped' && !props.onAdd}>
-                  <p data-vesta="pack-changes-help" data-tone="muted">{t('server-pack.changes-add-unavailable')}</p>
-                </Show>
-                <ul>
-                  <For each={group.items}>
-                    {(item) => (
-                      <li>
-                        <span data-vesta="pack-changes-file">
-                          <span data-vesta="pack-changes-name" data-tip={item.path}>{item.name}</span>
-                          <Show when={item.folder}><span data-vesta="pack-changes-folder">{item.folder}</span></Show>
-                        </span>
-                        <Show when={group.kind === 'skipped'}>
-                          <Button size="sm" variant="ghost" disabled={!props.onAdd || adding(item.path)}
-                            data-tip={props.onAdd ? undefined : t('server-pack.changes-add-unavailable')}
-                            onClick={() => props.onAdd?.([item.path])}>
-                            {t('server-pack.changes-add')}
-                          </Button>
-                        </Show>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </details>
-            )}
-          </For>
-        </div>
-      </Show>
+    <div data-vesta="pack-changes">
+      <For each={groups()}>
+        {(group) => {
+          const [all, setAll] = createSignal(false, { name: 'install-changes:all' });
+          const shown = () => (all() ? group.items : group.items.slice(0, FOLDED));
+          return (
+            <section data-vesta="pack-changes-group" data-kind={group.kind}>
+              <div data-vesta="pack-changes-head">
+                <span data-vesta="pack-changes-title">{t(GROUP_LABEL[group.kind])}</span>
+                <span data-vesta="pack-changes-count">{formatNumber(group.items.length)}</span>
+                <Show when={GROUP_HELP[group.kind]}>{(help) => <span data-vesta="pack-changes-help">{t(help())}</span>}</Show>
+              </div>
+              <ul data-vesta="pack-changes-list">
+                <For each={shown()}>{(item) => <ChangeRow item={item} entry={byPath().get(item.path)} />}</For>
+              </ul>
+              <Show when={group.items.length > FOLDED}>
+                <div data-vesta="pack-changes-more">
+                  <Button size="sm" variant="ghost" onClick={() => setAll(!all())}>
+                    {all() ? t('server-pack.changes-fewer') : t('server-pack.changes-all', { count: formatNumber(group.items.length) })}
+                  </Button>
+                </div>
+              </Show>
+            </section>
+          );
+        }}
+      </For>
     </div>
+  );
+}
+
+function ChangeRow(props: { item: InstallChange; entry: ServerContentEntry | undefined }) {
+  const project = () => (props.entry ? contentProject(props.entry) : undefined);
+  return (
+    <li data-vesta="pack-changes-item" data-tip={props.item.path}>
+      <Show when={project()?.icon_url} fallback={
+        <span data-vesta="pack-changes-placeholder" aria-hidden="true"><Icon name={folderIcon(props.item.path)} size={12} /></span>
+      }>
+        {(src) => <ResourceImage src={src()} alt="" loading="lazy" decoding="async" width={20} height={20} draggable="false" />}
+      </Show>
+      <span data-vesta="pack-changes-name">{project()?.name ?? props.entry?.declared?.name ?? withoutExtension(props.item.name)}</span>
+    </li>
   );
 }

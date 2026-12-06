@@ -75,7 +75,7 @@ export function InstallOnServerDialog(props: { request: InstallRequestSource }) 
           <div data-vesta="modpack-install-done" role="status">
             <span data-vesta="modpack-done-mark"><Icon name="icons/controls/check" size={20} /></span>
             <h4>{t('server-pack.install-complete')}</h4>
-            <Show when={result().decisions?.length}><InstallChanges decisions={result().decisions!} /></Show>
+            <Show when={result().decisions?.length}><InstallChanges serverId={area.id()} decisions={result().decisions!} /></Show>
             <Show when={!update()}><OfferToPlayers /></Show>
           </div>
         )}
