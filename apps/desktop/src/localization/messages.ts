@@ -3911,6 +3911,7 @@ export const messageIds = [
   "server-java.required",
   "server-java.needed-by",
   "server-java.group-title",
+  "server-java.test-ok",
   "server-java.group-in-use",
   "server-java.group-missing",
   "server-java.group-required",

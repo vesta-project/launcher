@@ -4,6 +4,7 @@ server-java-rescan = Check for runtimes again
 server-java-required = Needed
 server-java-needed-by = Minecraft { $version } needs this version
 server-java-group-title = Java { $major }
+server-java-test-ok = Runs Java { $version }
 server-java-group-in-use = This server uses it
 server-java-group-missing = Not on the server computer yet
 server-java-group-required = The current software needs this version

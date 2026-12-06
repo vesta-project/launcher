@@ -15,11 +15,31 @@
   :where([data-vesta="server-java-stop"]) > [data-vesta="icon"] { flex: none; margin-inline-end: calc(var(--vesta-space-1) * -1); }
   :where([data-vesta="server-java-stop"]) > [data-vesta="button"] { flex: none; }
 
+  /* The page uses the wide content width; cards sit two across once each keeps ~360px. */
+  .server-java-page { --content-max-width: var(--content-wide-max-width); }
   :where([data-vesta="server-java-sections"]) {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+    align-items: start;
     gap: var(--vesta-space-3);
   }
+
+  /* Custom path and Rescan sit at the end of the bar, with or without the stop note. */
+  :where([data-vesta="server-java-actions"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--vesta-space-2);
+    margin-inline-start: auto;
+  }
+
+  :where([data-vesta="server-java-custom-off"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-3) var(--vesta-space-4);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-java-custom-off"]) > p { flex: 1; margin: 0; }
 
   :where([data-vesta="server-java-runtime-meta"]) { color: var(--vesta-color-text-subtle); }
 

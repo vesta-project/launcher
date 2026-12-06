@@ -11,12 +11,12 @@ export function JavaSection(props: { snapshot: ServerSnapshot }) {
   const jobs = useSoftwareJobs(() => props.snapshot);
   const current = () => jobs.software.value()?.current;
   return (
-    <SettingsPage>
+    <SettingsPage class="server-java-page">
       <HostingError error={jobs.software.error()} onRetry={() => void jobs.software.refresh()} />
       <JavaPanel snapshot={props.snapshot} inventory={jobs.java.value()} error={jobs.java.error()} loading={jobs.java.loading()} stopped={jobs.stopped()}
         requiredMajor={current()?.javaMajor ?? null} minecraft={current()?.version ?? null}
         job={isJavaJob(jobs.outcome()) ? jobs.outcome() : undefined} jobRunning={jobs.busy()} actions={jobs.javaActions}
-        onRefresh={() => void jobs.java.refresh()} />
+        onRefresh={() => jobs.java.refresh()} />
     </SettingsPage>
   );
 }

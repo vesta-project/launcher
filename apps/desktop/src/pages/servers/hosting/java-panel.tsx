@@ -66,17 +66,21 @@ export function JavaPanel(props: {
   job: SoftwareJob | undefined;
   jobRunning: boolean;
   actions: JavaActions;
-  onRefresh: () => void;
+  onRefresh: () => Promise<unknown>;
 }) {
   const sections = createMemo(() => (props.inventory ? javaSections(props.inventory, props.requiredMajor) : []), { name: 'server-java:sections' });
   const [customOpen, setCustomOpen] = createSignal(false, { name: 'server-java:custom-open' });
+  // The Host runs every runtime when it scans (that is where version and vendor come from), so a
+  // test rescans. A runtime that no longer starts drops out of the list; one still listed ran.
+  const [tests, setTests] = createSignal<Readonly<Record<string, TestState>>>({}, { name: 'server-java:tests' });
+  const test = async (runtimeId: string) => {
+    setTests((all) => ({ ...all, [runtimeId]: 'busy' }));
+    try { await props.onRefresh(); } catch { /* the error shows above the cards */ }
+    setTests((all) => ({ ...all, [runtimeId]: 'done' }));
+  };
   const lifecycle = useLifecycle(() => props.snapshot);
   const canStop = () => !props.jobRunning && (lifecycleControls(props.snapshot).stop || lifecycleControls(props.snapshot).primary === 'stop');
   const locked = () => props.jobRunning || !!props.actions.busy() || !props.stopped;
-  const help = () => {
-    if (props.requiredMajor === null || !props.minecraft) return t('server-java.runtime-help');
-    return t('server-java.runtime-needs', { version: props.minecraft, major: String(props.requiredMajor) });
-  };
   const mismatch = () => {
     const current = props.inventory?.selected;
     return !!current && props.requiredMajor !== null && !!props.minecraft && current.major !== props.requiredMajor;
@@ -88,7 +92,7 @@ export function JavaPanel(props: {
   return (
     <>
       <div data-vesta="prefs-java-toolbar">
-        <Show when={props.stopped} fallback={
+        <Show when={!props.stopped}>
           <p data-vesta="server-java-stop" role="note">
             <Icon name="icons/status/info" size={14} />
             <span>{t('server-java.stop-to-change')}</span>
@@ -99,15 +103,13 @@ export function JavaPanel(props: {
               </Button>
             </Show>
           </p>
-        }>
-          <p>{help()}</p>
         </Show>
-        <Show when={props.inventory?.customPathsAllowed}>
-          <Button variant="ghost" disabled={locked()} onClick={() => setCustomOpen(true)}>{t('server-java.custom')}</Button>
-        </Show>
-        <Button variant="outline" icon={<Icon name="icons/actions/refresh" />} disabled={props.loading} onClick={() => props.onRefresh()}>
-          {props.loading ? t('prefs.java.scanning') : t('prefs.java.rescan')}
-        </Button>
+        <div data-vesta="server-java-actions">
+          <Button variant="ghost" disabled={!props.inventory || customOpen()} onClick={() => setCustomOpen(true)}>{t('server-java.custom')}</Button>
+          <Button variant="outline" icon={<Icon name="icons/actions/refresh" />} disabled={props.loading} onClick={() => void props.onRefresh()}>
+            {props.loading ? t('prefs.java.scanning') : t('prefs.java.rescan')}
+          </Button>
+        </div>
       </div>
       <HostingError error={props.error} onRetry={props.onRefresh} />
       <Show when={props.job}>
@@ -125,7 +127,7 @@ export function JavaPanel(props: {
         </p>
       </Show>
       <Show when={customOpen()}>
-        <CustomPath disabled={locked()} actions={props.actions} onDone={() => setCustomOpen(false)} />
+        <CustomPath allowed={!!props.inventory?.customPathsAllowed} disabled={locked()} actions={props.actions} onDone={() => setCustomOpen(false)} />
       </Show>
       <Show when={props.inventory} fallback={<Show when={!props.error}><Skeleton height={132} radius={12} /><Skeleton height={132} radius={12} /></Show>}>
         <div data-vesta="server-java-sections" role="radiogroup" aria-label={t('server-java.runtime')}>
@@ -150,6 +152,7 @@ export function JavaPanel(props: {
                   }>
                     <For each={group.rows}>
                       {(row) => <RuntimeRow row={row} locked={locked()} switching={props.actions.busy() === `select:${row.runtime.id}`}
+                        test={tests()[row.runtime.id]} onTest={() => void test(row.runtime.id)}
                         onPick={() => void props.actions.select(row.runtime.id)} />}
                     </For>
                   </Show>
@@ -158,26 +161,28 @@ export function JavaPanel(props: {
             )}
           </For>
         </div>
-        <Show when={!props.inventory?.customPathsAllowed}>
-          <p data-vesta="settings-feedback" data-server-java-custom-off>{t('server-java.custom-off')}</p>
-        </Show>
       </Show>
     </>
   );
 }
 
-/** One runtime: the whole row picks it (click, or Enter/Space on focus) while Java can change. */
-function RuntimeRow(props: { row: JavaRow; locked: boolean; switching: boolean; onPick: () => void }) {
+type TestState = 'busy' | 'done';
+
+/** One runtime: the whole row picks it (click, or Enter/Space on focus) while Java can change. Test keeps its own click. */
+function RuntimeRow(props: { row: JavaRow; locked: boolean; switching: boolean; test: TestState | undefined; onTest: () => void; onPick: () => void }) {
   const pickable = () => !props.row.selected && !props.locked;
-  const pick = () => { if (pickable()) props.onPick(); };
+  const pick = (event: Event) => {
+    if ((event.target as Element).closest('button')) return;
+    if (pickable()) props.onPick();
+  };
   return (
     <li data-active={props.row.selected ? '' : undefined} data-pickable={pickable() ? '' : undefined}
       role="radio" aria-checked={props.row.selected ? 'true' : 'false'} aria-disabled={pickable() || props.row.selected ? undefined : 'true'}
       tabindex={props.row.selected || pickable() ? 0 : -1} onClick={pick}
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
         event.preventDefault();
-        pick();
+        pick(event);
       }}>
       <span data-vesta="prefs-java-radio" aria-hidden="true" />
       <div>
@@ -188,13 +193,24 @@ function RuntimeRow(props: { row: JavaRow; locked: boolean; switching: boolean; 
         </span>
         <code title={props.row.runtime.path}>{props.row.runtime.path}</code>
         <small data-vesta="server-java-runtime-meta">{[props.row.runtime.vendor, props.row.runtime.version].filter(Boolean).join(' · ')}</small>
+        <Show when={props.test}>
+          {(state) => (
+            <small data-state={state() === 'busy' ? 'busy' : 'ok'} role="status">
+              {state() === 'busy' ? t('prefs.testing') : t('server-java.test-ok', { version: props.row.runtime.version })}
+            </small>
+          )}
+        </Show>
       </div>
+      <Button size="sm" variant="ghost" disabled={props.test === 'busy'} onClick={() => props.onTest()}>{t('prefs.test')}</Button>
     </li>
   );
 }
 
-/** A custom path is an arbitrary program, so the host must allowlist its folder first. */
-function CustomPath(props: { disabled: boolean; actions: JavaActions; onDone: () => void }) {
+/**
+ * A custom path is an arbitrary program, so the host must allowlist its folder first. Where it
+ * hasn't, the form says how instead of offering a field that can only be refused.
+ */
+function CustomPath(props: { allowed: boolean; disabled: boolean; actions: JavaActions; onDone: () => void }) {
   const [path, setPath] = createSignal('', { name: 'server-java:custom-path' });
   const problem = () => (path().trim() ? customPathProblem(path()) : null);
   const submit = async () => {
@@ -203,6 +219,12 @@ function CustomPath(props: { disabled: boolean; actions: JavaActions; onDone: ()
   };
   return (
     <div data-vesta="server-java-custom">
+      <Show when={props.allowed} fallback={
+        <div data-vesta="server-java-custom-off">
+          <p>{t('server-java.custom-off')}</p>
+          <Button size="sm" variant="ghost" onClick={() => props.onDone()}>{t('servers.got-it')}</Button>
+        </div>
+      }>
       <SettingRow label={t('server-java.custom-label')} description={t('server-java.custom-help')}>
         <TextField size="sm" aria-label={t('server-java.custom-label')} placeholder={t('server-java.custom-placeholder')} value={path()} onChange={setPath}
           error={problem() ? t(problem()!) : undefined} spellcheck={false} />
@@ -211,6 +233,7 @@ function CustomPath(props: { disabled: boolean; actions: JavaActions; onDone: ()
           {props.actions.busy() === 'custom' ? t('server-java.starting') : t('server-java.use')}
         </Button>
       </SettingRow>
+      </Show>
     </div>
   );
 }
