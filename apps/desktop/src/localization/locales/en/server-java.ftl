@@ -41,6 +41,7 @@ server-java-download-done = Java downloaded. Choose it to use it.
 server-java-download-failed = The Java download didn't finish.
 server-java-select-done = Java changed. It's used the next time the server starts.
 server-java-select-failed = Java couldn't be changed.
+server-java-compat-switch = Switches this server to Java { $major } ({ $vendor }), which this version needs.
 server-java-compat-ok = Works with this server's Java (needs Java { $version }).
 server-java-compat-none = Needs Java { $version }. This server has no Java chosen yet.
 server-java-compat-bad = Needs Java { $version }, but this server uses Java { $found }. Switch Java first, then review again.

@@ -99,6 +99,8 @@ export interface SoftwarePlan {
   javaCompatible?: boolean | null;
   selectedJavaMajor?: number | null;
   managedDownloadMajor?: number | null;
+  /** The Host switches to this installed Java with the software (the selected one can't run it). */
+  javaSwitch?: { fromMajor: number; major: number; version: string; vendor: string; managed: boolean } | null;
   warnings: (SoftwareWarning | string)[];
   risks: string[];
 }

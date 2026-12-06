@@ -618,6 +618,7 @@ server-pack-job-busy = A modpack install is already running on this server.
 server-pack-job-cancel-backup-continues = The backup will still finish on the server.
 server-pack-job-activity-title = Installing { $name } on { $server }
 server-pack-job-activity-done = Installed { $name } on { $server }
+server-pack-job-error-java = No Java on the server computer can run this version, and Vesta couldn't download one. Add one in Settings, then Java.
 server-pack-job-error-busy = Another install is already running on this server. Wait for it to finish.
 server-pack-job-error-interrupted = The server restarted before the install finished. Nothing was switched over; install again.
 

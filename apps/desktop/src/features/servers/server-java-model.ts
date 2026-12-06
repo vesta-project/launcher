@@ -87,12 +87,15 @@ export interface JavaCompatibility {
   selected: number | null;
   /** The managed major the agent offers to download, when one would fix it. */
   download: number | null;
+  /** The installed Java the plan switches to, when the selected one can't run it. */
+  switchTo: { major: number; vendor: string } | null;
 }
 
 /** Reads the plan's own Java verdict; an older agent without it is "unknown", never "ok". */
-export function javaCompatibility(plan: Pick<SoftwarePlan, 'java' | 'javaCompatible' | 'selectedJavaMajor' | 'managedDownloadMajor'>): JavaCompatibility {
+export function javaCompatibility(plan: Pick<SoftwarePlan, 'java' | 'javaCompatible' | 'selectedJavaMajor' | 'managedDownloadMajor' | 'javaSwitch'>): JavaCompatibility {
   const state = plan.javaCompatible === true ? 'ok' : plan.javaCompatible === false ? 'incompatible' : 'unknown';
-  return { state, required: plan.java.major, selected: plan.selectedJavaMajor ?? null, download: plan.managedDownloadMajor ?? null };
+  const switchTo = plan.javaSwitch ? { major: plan.javaSwitch.major, vendor: plan.javaSwitch.vendor } : null;
+  return { state, required: plan.java.major, selected: plan.selectedJavaMajor ?? null, download: plan.managedDownloadMajor ?? null, switchTo };
 }
 
 /** An installed runtime of the major the plan needs, which could be selected instead of downloading. */

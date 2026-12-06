@@ -426,7 +426,9 @@ function JavaCompat(props: {
       <Icon name={props.compat.state === 'ok' ? 'icons/security/shield-check' : 'icons/status/info'} size={15} />
       <span data-vesta="server-java-compat-text">
         {props.compat.state === 'ok'
-          ? t('server-java.compat-ok', { version: String(props.compat.required) })
+          ? props.compat.switchTo
+            ? t('server-java.compat-switch', { major: String(props.compat.switchTo.major), vendor: props.compat.switchTo.vendor })
+            : t('server-java.compat-ok', { version: String(props.compat.required) })
           : props.compat.state === 'incompatible'
             ? props.compat.selected === null
               ? t('server-java.compat-none', { version: String(props.compat.required) })
