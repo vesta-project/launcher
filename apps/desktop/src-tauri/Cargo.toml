@@ -1,6 +1,6 @@
 [package]
 name = "vesta-launcher-rewrite"
-version = "0.2.0-alpha.3"
+version = "0.2.0-alpha.4"
 description = "Vesta Launcher"
 authors = ["Vesta Project"]
 license = "GPL-3.0-or-later"
