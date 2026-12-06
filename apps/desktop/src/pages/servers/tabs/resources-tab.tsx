@@ -79,6 +79,12 @@ export function PlayerPackTab(props: { snapshot: ServerSnapshot }) {
  * Server → Resources: what is actually on the server (mods, plugins, datapacks), with the
  * changes it has staged for the next restart. Independent of the client modpack draft.
  */
+/**
+ * Jars already tried this session, per server. Kept outside the tab so switching away and back
+ * (Server | Players, other tabs) does not ask the server to identify them again.
+ */
+const attemptedIdentification = new Map<string, Set<string>>();
+
 export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const summaryContent = useServerResource(id, contentResource, { args: () => true });
@@ -266,7 +272,6 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
 
   // Recover catalogue identities for unidentified jars (pack-bundled, uploaded or imported).
   // Identification hashes the current bytes on the server; it never trusts a filename.
-  const attemptedIdentification = new Map<string, Set<string>>();
   createEffect(() => ({ server: id(), value: content.value(), allowed: gates()?.identify }), ({ server, value, allowed }) => {
     let active = true;
     if (!value || !allowed) return () => { active = false; };

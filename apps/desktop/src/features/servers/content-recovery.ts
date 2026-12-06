@@ -9,6 +9,9 @@ export const displayIdentity = (entry: Pick<ServerContentEntry, 'provider' | 'di
  * names, icons and updates without a click per file. Identity is always resolved from the
  * server's file bytes, never a filename.
  */
+/** One try per file version: a jar replaced at the same path is tried again. */
+const attemptKey = (item: Pick<ServerContentEntry, 'path' | 'size' | 'sha256'>) => JSON.stringify([item.path, item.sha256 ?? item.size]);
+
 export async function recoverBundledIdentities(items: readonly ServerContentEntry[], attempted: Set<string>, current: () => boolean,
   identify: (entry: ServerContentEntry) => Promise<unknown>): Promise<boolean> {
   const pending = items.filter(item => {
@@ -16,13 +19,13 @@ export async function recoverBundledIdentities(items: readonly ServerContentEntr
     return !item.provider && !item.displayProvider
       && !item.pending && /\.jar(?:\.disabled)?$/.test(item.path) && (item.kind === 'mod' || item.kind === 'plugin')
       && /^\d+$/.test(item.size) && Number.isSafeInteger(size) && size <= 16 * 1024 * 1024
-      && !attempted.has(item.path);
+      && !attempted.has(attemptKey(item));
   });
   let cursor = 0, found = false;
   const worker = async () => {
     while (current() && cursor < pending.length) {
       const item = pending[cursor++];
-      attempted.add(item.path);
+      attempted.add(attemptKey(item));
       try { if (await identify(item)) found = true; } catch { /* Metadata is optional. */ }
     }
   };
