@@ -1,6 +1,7 @@
 // While a modpack install or a software change owns a server, the pages that start it or
 // write its files are held behind one calm notice (components/install-lock). Reading stays
-// open: Overview, Console, Players and the job's own page.
+// open: Overview, Console and Players. Settings → Software is the job's own page: it shows the
+// same notice with Cancel instead of a way to it.
 import { Button } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { Show, createEffect, onCleanup } from 'solid-js';
@@ -11,7 +12,8 @@ import { gate } from '../../features/servers/capabilities';
 import { stableConnectionId } from '../../features/servers/connection-id';
 import { jobActive } from '../../features/servers/hosting-model';
 import type { ServerSnapshot } from '../../features/servers/native';
-import { packInstallBusy, packInstallJob } from '../../features/servers/pack-install-store';
+import { serverModpackPath } from '../../features/servers/modpack-area-model';
+import { packInstallBusy, packInstallJob, packJobPhase } from '../../features/servers/pack-install-store';
 import { useServerResource } from '../../features/servers/resources';
 import { softwareJobsResource } from '../../features/servers/server-resources';
 import { serverPath } from '../../features/servers/shell-model';
@@ -39,12 +41,17 @@ export function useServerHold(snapshot: () => ServerSnapshot) {
     timer = running ? setInterval(() => void software.refresh(), 3000) : undefined;
   }, { name: 'server-hold:software-poll' });
   onCleanup(() => clearInterval(timer));
-  const hold = (): ServerHold => (packInstallBusy(id()) ? 'pack' : softwareRunning() ? 'software' : null);
+  // Preparing only reads the pack and the server to show what would change; nothing is held yet.
+  const packHold = () => packJobPhase(id()) !== 'preparing' && packInstallBusy(id());
+  const hold = (): ServerHold => (packHold() ? 'pack' : softwareRunning() ? 'software' : null);
   return hold;
 }
 
-/** One held page. `except` leaves the job's own page open so people can follow it there. */
-export function ServerHoldLock(props: { snapshot: ServerSnapshot; hold: ServerHold; except?: ServerHold; children: JSX.Element }) {
+/**
+ * One held page. `except` leaves the job's own page open so people can follow it there; `own`
+ * marks the page that follows a modpack install, where the notice offers Cancel, not a link.
+ */
+export function ServerHoldLock(props: { snapshot: ServerSnapshot; hold: ServerHold; except?: ServerHold; own?: ServerHold; children: JSX.Element }) {
   const id = () => props.snapshot.connection.id;
   const locked = () => !!props.hold && props.hold !== props.except;
   const name = () => packInstallJob(id()).request?.name;
@@ -56,14 +63,14 @@ export function ServerHoldLock(props: { snapshot: ServerSnapshot; hold: ServerHo
         ? t('servers.hold.software-title')
         : name() ? t('server-pack.job-title', { name: name()! }) : t('server-pack.job-title-adopted')}
       text={t(props.hold === 'software' ? 'servers.hold.software-text' : 'servers.hold.pack-text')}
-      progress={<Show when={props.hold === 'pack'}><InstallJobProgress serverId={id()} /></Show>}
-      action={
+      progress={<Show when={props.hold === 'pack'}><InstallJobProgress serverId={id()} cancel={props.own === 'pack'} /></Show>}
+      action={props.hold === props.own ? undefined : (
         <Button size="sm" variant="outline" onClick={() => transitionTo(props.hold === 'software'
           ? serverPath(id(), { mode: 'settings', section: 'software' })
-          : serverPath(id(), { mode: 'main', tab: 'pack' }))}>
+          : serverModpackPath(id()))}>
           {t('server-pack.job-banner-open')}
         </Button>
-      }
+      )}
     >
       {props.children}
     </InstallLock>

@@ -103,7 +103,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   return (
     // A modpack install decides the software, so this page waits for it. A software change
     // is followed right here, so it is never held by its own job.
-    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software">
+    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software" own="pack">
     <SettingsPage>
       {/* Pack management also works on Hosts that cannot return the software details. */}
       <SoftwareModpack snapshot={props.snapshot}

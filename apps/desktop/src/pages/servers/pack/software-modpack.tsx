@@ -3,8 +3,10 @@ import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { modpackPick } from '../../../features/servers/modpack-handoff';
 import type { ServerSnapshot } from '../../../features/servers/native';
+import { isActivePhase } from '../../../features/servers/pack-install-job';
 import { packJobPhase } from '../../../features/servers/pack-install-store';
 import { SettingsColumns } from '../settings-parts';
+import { useServerShell } from '../shell-context';
 import { ServerErrorNote } from '../parts';
 import { ModpackAreaContext, createModpackArea, useModpackArea } from './area';
 import { FirstRun } from './first-run';
@@ -43,10 +45,15 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
   const area = useModpackArea();
   const phase = () => packJobPhase(area.id());
   const linked = () => area.link().phase !== 'unlinked';
+  const shell = useServerShell();
+  // A running install is shown by the page lock (progress and cancel) over this page; the job
+  // panel is only for what needs an answer afterwards (failed, interrupted, recovery).
+  const locked = () => shell?.hold?.() === 'pack' && isActivePhase(phase());
   // Until the workspace is read, linked or not is unknown: hold the space rather than flash the
   // unlinked pickers. A failed read falls back to them so the software stays editable.
   // A linked pack's update is a dialog over the linked view; a link review replaces it.
-  const view = () => showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
+  const view = () => locked() ? (area.workspace() && linked() ? 'linked' : 'waiting')
+    : showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
     : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
     <SettingsColumns aside={<>{props.aside}<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show></>}>
