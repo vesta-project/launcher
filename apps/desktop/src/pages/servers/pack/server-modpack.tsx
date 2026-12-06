@@ -1,25 +1,21 @@
-import { ResourceImage } from '../../../components/resource-image';
-import { contentPathKind, isContentEntry } from '../../../features/servers/content-kind';
 import { Badge, Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, Progress, toast } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
 import { projectPath, sourceById } from '../../../features/browse/browse-model';
-import { loadProjects, loadVersions, peekProject, peekVersions, prefetchProject } from '../../../features/browse/browse-projects';
-import { navigate } from '../../../app/router';
-import { gate } from '../../../features/servers/capabilities';
-import { baseName, contentName, isModpackOwned, providerLookups } from '../../../features/servers/content-model';
+import { loadVersions, peekVersions } from '../../../features/browse/browse-projects';
 import { IntentMemo, lifecycleControls } from '../../../features/servers/model';
 import {
   linkProvider, linkSourceKind, linkSourceLabel, updateCheckOutcome, type UnlinkChoice, type UpdateCheck,
 } from '../../../features/servers/modpack-area-model';
 import type { ServerCommandError } from '../../../features/servers/native';
-import type { ServerContentEntry } from '../../../features/servers/native-content';
 import type { PackInstallSource, ServerModpackVersion } from '../../../features/servers/native-pack';
-import { invalidateServerResources, useServerResource } from '../../../features/servers/resources';
-import { CONTENT_RESOURCES, contentResource } from '../../../features/servers/server-resources';
+import { isActivePhase } from '../../../features/servers/pack-install-job';
+import { packJobPhase } from '../../../features/servers/pack-install-store';
+import { invalidateServerResources } from '../../../features/servers/resources';
+import { CONTENT_RESOURCES } from '../../../features/servers/server-resources';
 import { serverCommand } from '../../../features/servers/store';
-import { formatNumber, t } from '../../../localization';
+import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
 import { ServerErrorNote } from '../parts';
 import { useModpackArea } from './area';
@@ -30,32 +26,27 @@ import type { LinkedPack, PackRelease } from '../../../features/instances/versio
 import { ServerPackUpdateDialog, isPackUpdate } from './server-pack-update';
 
 /**
- * Server → Modpack → Server modpack: the server installation's own, optional link. Unlinked it
- * says so calmly and offers to link one; linked it reads like an instance linked to a modpack.
+ * Settings → Software for a linked server, laid out like an instance's Versions tab: the pack's
+ * card, then its releases. Unlinked it offers to link one. Picking a release or "Update to"
+ * opens the update dialog over this view.
  */
 export function ServerModpack() {
   const area = useModpackArea();
-  // "Change version" shows the pack's releases under the card, like an instance's Versions.
-  const [choosing, setChoosing] = createSignal(false, { name: 'modpack-server:choosing' });
+  const phase = () => packJobPhase(area.id());
+  // While the update it started installs, the dialog steps aside: the page lock shows progress.
+  const reviewing = () => {
+    const request = area.install();
+    return isPackUpdate(request) && (!isActivePhase(phase()) || phase() === 'preparing') ? request : undefined;
+  };
   return (
     <div data-vesta="modpack-scroll">
       <Show when={area.link().phase !== 'unlinked'} fallback={<FirstRun section="server" />}>
         <div data-vesta="modpack-server">
-          <LinkCard onChangeVersion={() => setChoosing(true)} />
+          <LinkCard />
           <PendingPanel />
-          <Show when={!choosing()} fallback={<ServerPackReleases onClose={() => setChoosing(false)} />}>
-            <div data-vesta="modpack-overview">
-              <div data-vesta="modpack-overview-main">
-                <OwnedPanel />
-              </div>
-              <aside data-vesta="modpack-overview-side">
-                <OfferingPanel />
-              </aside>
-            </div>
-          </Show>
+          <Show when={linkProvider(area.link().source)}><ServerPackReleases /></Show>
         </div>
-        {/* An update (from the card, a release or Browse) is reviewed over this view. */}
-        <Show when={isPackUpdate(area.install()) ? area.install() : undefined} keyed>
+        <Show when={reviewing()} keyed>
           {(request) => <ServerPackUpdateDialog request={request} />}
         </Show>
       </Show>
@@ -81,7 +72,7 @@ function useVersionLabel() {
 }
 
 /** The link as one card: identity, source, installed version, update state and actions. */
-function LinkCard(props: { onChangeVersion: () => void }) {
+function LinkCard() {
   const area = useModpackArea();
   const label = useVersionLabel();
   const [check, setCheck] = createSignal<UpdateCheck>({ step: 'idle' }, { name: 'modpack-server:update' });
@@ -120,7 +111,6 @@ function LinkCard(props: { onChangeVersion: () => void }) {
   }, { name: 'modpack-server:recheck' });
 
   const reviewUpdate = (next: PackInstallSource) => area.startInstall({ source: next, name: name(), mode: 'update' });
-  const changeVersion = () => { if (provider()) props.onChangeVersion(); };
 
   return (
     <ModpackLinkCard phase={area.link().phase} path={path()} icon={area.linkIcon()} name={name()} source={kind()} sourceName={sourceName()}
@@ -157,9 +147,6 @@ function LinkCard(props: { onChangeVersion: () => void }) {
             <MenuItem icon={<Icon name="icons/actions/refresh" />} disabled={!provider() || !area.link().canChange || check().step === 'checking'} onSelect={() => void runCheck()}>
               {t('server-pack.link-check')}
             </MenuItem>
-            <Show when={provider()}>
-              <MenuItem icon={<Icon name="icons/actions/swap" />} disabled={!area.link().canChange} onSelect={changeVersion}>{t('server-pack.change-version')}</MenuItem>
-            </Show>
             <MenuItem icon={<Icon name="icons/content/storage" />} onSelect={() => transitionTo(`/servers/${area.id()}/resources`)}>{t('server-pack.link-open-resources')}</MenuItem>
             <MenuSeparator />
             <MenuItem tone="danger" icon={<Icon name="icons/actions/close" />} disabled={!area.link().canChange} onSelect={() => setUnlinking(true)}>
@@ -183,7 +170,7 @@ const releaseChannel = (value: string): PackRelease['channel'] => (value === 'be
  * The linked provider pack's releases in a panel under the card, drawn like an instance's
  * Versions list. Picking one opens the update dialog for that version; the list stays behind it.
  */
-function ServerPackReleases(props: { onClose: () => void }) {
+function ServerPackReleases() {
   const area = useModpackArea();
   const provider = () => linkProvider(area.link().source);
   const [loadState, setLoadState] = createSignal<'loading' | 'failed' | 'ready'>('loading', { name: 'modpack-server:release-load' });
@@ -227,9 +214,6 @@ function ServerPackReleases(props: { onClose: () => void }) {
     if (!value || untrack(blocked)) return;
     area.startInstall({ source: { source: 'provider', provider: value.provider, projectId: value.projectId, versionId: release.id }, name: untrack(name), mode: 'update' });
   };
-  const close = () => (
-    <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" size={14} />} onClick={() => props.onClose()} />
-  );
   const shown = () => (loadState() === 'ready' || (loadState() === 'loading' && pack()?.releases.length) ? pack() : undefined);
   return (
     <section data-vesta="modpack-panel" data-releases="">
@@ -239,7 +223,7 @@ function ServerPackReleases(props: { onClose: () => void }) {
       </Show>
       <Show when={shown()} fallback={
         <>
-          <header data-vesta="modpack-panel-head"><h3>{t('linking.versions-title')}</h3>{close()}</header>
+          <header data-vesta="modpack-panel-head"><h3>{t('linking.versions-title')}</h3></header>
           <div data-vesta="modpack-releases-notes">
             <Show when={loadState() === 'failed'} fallback={<p data-vesta="server-muted">{t('server-pack.releases-loading')}</p>}>
               <div data-vesta="server-callout" data-tone="danger">
@@ -250,7 +234,7 @@ function ServerPackReleases(props: { onClose: () => void }) {
           </div>
         </>
       }>
-        {(value) => <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} actions={close()} />}
+        {(value) => <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} />}
       </Show>
     </section>
   );
@@ -280,122 +264,6 @@ function PendingPanel() {
         </div>
       )}
     </Show>
-  );
-}
-
-/** Tiles shown before "+N more"; two columns of four rows. */
-const OWNED_TILES = 8;
-
-/**
- * The resources the link installed, as a two-column grid of icon and name; the rest is one
- * "+N more" tile. Resources lists them all under the modpack's group. Each tile opens what
- * its Resources row opens: the project page when the provider is known, else Resources.
- */
-function OwnedPanel() {
-  const area = useModpackArea();
-  const content = useServerResource(() => area.id(), contentResource, { enabled: () => gate(area.snapshot().capabilities, 'files.list') === 'allowed' });
-  const items = createMemo(() => ownedResources(area.link().owned, content.value()?.items), { name: 'modpack-server:owned' });
-  createEffect(items, (value) => {
-    for (const [provider, ids] of providerLookups(value.flatMap((item) => (item.entry ? [item.entry] : [])))) void loadProjects(provider, ids).catch(() => {});
-  }, { name: 'modpack-server:owned-projects' });
-  const overflow = () => items().length > OWNED_TILES;
-  const shown = () => (overflow() ? items().slice(0, OWNED_TILES - 1) : items());
-  const openResources = () => transitionTo(`/servers/${area.id()}/resources`);
-  return (
-    <Show when={items().length}>
-      <section data-vesta="modpack-panel">
-        <header data-vesta="modpack-panel-head">
-          <h3>{t('server-pack.owned-title')}<span data-vesta="modpack-panel-count">{formatNumber(items().length)}</span></h3>
-          <Button size="sm" variant="ghost" iconEnd={<Icon name="icons/navigation/arrow-forward" />} onClick={openResources}>
-            {t('server-pack.link-open-resources')}
-          </Button>
-        </header>
-        <ul data-vesta="modpack-owned">
-          <For each={shown()} keyed={(item) => item.path}>
-            {(item) => {
-              const project = () => (item().entry?.provider ? peekProject(item().entry!.provider!.provider, item().entry!.provider!.projectId) : undefined);
-              const name = () => (item().entry ? contentName(item().entry!, project()) : baseName(item().path.split('/').at(-1)!));
-              const link = () => { const provider = item().entry?.provider; return provider ? projectPath(provider.provider, provider.projectId) : undefined; };
-              const prefetch = () => { const provider = item().entry?.provider; if (provider) prefetchProject(provider.provider, provider.projectId); };
-              const art = () => (
-                <Show when={project()?.icon_url} fallback={
-                  <span data-vesta="modpack-owned-placeholder" aria-hidden="true"><Icon name={ownedKindIcon[item().kind]} size={14} /></span>
-                }>
-                  {(src) => <ResourceImage src={src()} alt="" loading="lazy" decoding="async" width={24} height={24} draggable="false" />}
-                </Show>
-              );
-              return (
-                <li data-tip={item().path}>
-                  <Show when={link()} fallback={
-                    <button type="button" data-vesta="modpack-owned-item" onClick={openResources}>{art()}<span data-vesta="modpack-owned-name">{name()}</span></button>
-                  }>
-                    {(path) => (
-                      <a data-vesta="modpack-owned-item" href={`#${path()}`} onPointerEnter={prefetch} onFocusIn={prefetch}
-                        onClick={(event) => {
-                          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                          event.preventDefault();
-                          navigate(path());
-                        }}>
-                        {art()}
-                        <span data-vesta="modpack-owned-name">{name()}</span>
-                      </a>
-                    )}
-                  </Show>
-                </li>
-              );
-            }}
-          </For>
-          <Show when={overflow()}>
-            <li>
-              <button type="button" data-vesta="modpack-owned-item" data-more="" onClick={openResources}>
-                <span data-vesta="modpack-owned-placeholder" aria-hidden="true"><Icon name="icons/content/layers" size={14} /></span>
-                <span data-vesta="modpack-owned-name">{t('server-pack.owned-more', { count: items().length - shown().length })}</span>
-              </button>
-            </li>
-          </Show>
-        </ul>
-      </section>
-    </Show>
-  );
-}
-
-const ownedKindIcon: Record<ServerContentEntry['kind'], string> = {
-  mod: 'icons/content/cube',
-  plugin: 'icons/content/plugin',
-  datapack: 'icons/content/datapack',
-  resource_pack: 'icons/content/resource-pack',
-  shader: 'icons/content/shader',
-};
-
-interface OwnedResource { path: string; kind: ServerContentEntry['kind']; entry?: ServerContentEntry }
-
-/**
- * The link's files that are resources: the inventory's own rows when it is readable, else the
- * archives by path (config and other override files are not resources).
- */
-function ownedResources(owned: readonly string[], inventory: readonly ServerContentEntry[] | undefined): OwnedResource[] {
-  if (inventory) {
-    const paths = new Set(owned);
-    return inventory.filter((entry) => isContentEntry(entry) && isModpackOwned(entry, paths)).map((entry) => ({ path: entry.path, kind: entry.kind, entry }));
-  }
-  return owned.flatMap((path): OwnedResource[] => {
-    const kind = contentPathKind(path);
-    return kind ? [{ path, kind }] : [];
-  });
-}
-
-/** The client pack is separate: say what players get and where to change it. */
-function OfferingPanel() {
-  const area = useModpackArea();
-  const copy = () => (area.clientMode() === 'server-modpack' ? 'server-pack.offering-server' : area.clientMode() === 'custom' ? 'server-pack.offering-custom' : 'server-pack.offering-none');
-  return (
-    <section data-vesta="modpack-panel">
-      <header data-vesta="modpack-panel-head"><h3>{t('server-pack.client-title')}</h3></header>
-      <div data-vesta="modpack-panel-body">
-        <p data-vesta="server-muted">{t(copy())}</p>
-        <Button size="sm" variant="outline" icon={<Icon name="icons/content/modpack" />} onClick={() => area.open('overview')}>{t('server-pack.offering-open')}</Button>
-      </div>
-    </section>
   );
 }
 

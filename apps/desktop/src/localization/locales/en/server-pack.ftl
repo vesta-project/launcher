@@ -365,12 +365,6 @@ server-pack-link-pending-help = { $count ->
     [one] 1 change waits in Resources. Until then you can't start another update or unlink.
    *[other] { $count } changes wait in Resources. Until then you can't start another update or unlink.
 }
-server-pack-owned-title = Content from this modpack
-server-pack-owned-more = +{ $count } more
-server-pack-offering-none = Players aren't offered a pack. Linking the server doesn't change that.
-server-pack-offering-server = Players are offered this modpack.
-server-pack-offering-custom = Players get your custom client pack, separate from this modpack.
-server-pack-offering-open = Open client pack
 server-pack-unlink = Unlink
 server-pack-unlink-title = Unlink { $name }
 server-pack-unlink-description = The server stops tracking this modpack. Choose what happens to the files it installed.
