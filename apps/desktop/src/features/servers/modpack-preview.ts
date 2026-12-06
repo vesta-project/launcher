@@ -71,7 +71,10 @@ export function withModpackScenario(api: ServersApi, setting: string | null | un
     async serverModpackUpdate(id) {
       if (!parts.has('linked') || id !== OWNER) return api.serverModpackUpdate(id);
       const link = (await this.packDraft(id)).serverModpack!;
-      return { installed: link.installed ?? null, pending: null, available: null };
+      // 1.5.2 (fo-2) is installed; 1.9.0 (fo-3) is the newest stable release.
+      const installed = link.installed?.source;
+      const available = !link.pending && installed?.source === 'provider' && installed.versionId === 'fo-2' ? { ...installed, versionId: 'fo-3' } : null;
+      return { installed: link.installed ?? null, pending: link.pending ?? null, available };
     },
     async content(id) {
       const inventory = await api.content(id);
