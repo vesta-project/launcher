@@ -1,7 +1,9 @@
 //! Stage-4 fixtures use the same pinned TLS/session machinery as other commands.
 use super::*;
 use std::collections::{BTreeMap, HashMap};
-use vesta_server_client::files::{FileTransfers, PropertiesUpdateResult, CHUNK_BYTES};
+use vesta_server_client::files::{
+    FileTransfers, PropertiesUpdateResult, CHUNK_BYTES, MAX_UPLOAD_FILE_BYTES,
+};
 #[derive(Default)]
 pub(super) struct Files {
     pub(super) busy_properties: AtomicBool,
@@ -634,7 +636,7 @@ async fn uploads_snapshot_chunk_resume_abort_and_window_binding() {
     let oversized = tempfile::NamedTempFile::new().unwrap();
     oversized
         .as_file()
-        .set_len(16 * CHUNK_BYTES as u64 + 1)
+        .set_len(MAX_UPLOAD_FILE_BYTES + 1)
         .unwrap();
     assert_eq!(
         transfers
