@@ -7,9 +7,10 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Instant, SystemTime};
 
 /// Largest single file the viewer will hand to the UI.
 pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -28,6 +29,22 @@ pub struct PackEntry {
     pub namespace: Option<String>,
     /// Overlay directory this file lives in, when it is inside one.
     pub overlay: Option<String>,
+    /// Compared with the instance's client jar: "same", "changed" (overrides vanilla) or "new".
+    /// None when there is no jar or the file is outside `assets/`.
+    pub vanilla: Option<&'static str>,
+    /// CRC-32 from the zip directory (zip packs only), for the vanilla comparison.
+    #[serde(skip)]
+    pub crc: Option<u32>,
+}
+
+impl PackEntry {
+    /// Path with the overlay folder stripped: where the game would look for it.
+    pub fn inner(&self) -> &str {
+        match &self.overlay {
+            Some(dir) => &self.path[dir.len() + 1..],
+            None => &self.path,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -64,18 +81,72 @@ pub struct PackSummary {
     pub mcmeta_error: Option<String>,
     pub warnings: Vec<String>,
     pub has_icon: bool,
+    /// The index came from the in-memory cache (same path, mtime and size).
+    pub cached: bool,
     pub entries: Vec<PackEntry>,
 }
 
+/// A file handle that opens on first use, and a fresh (closed) one per clone. A cached
+/// `ZipArchive<LazyFile>` keeps the parsed central directory (shared by `Clone` through an Arc)
+/// without holding the pack file open between viewer sessions.
+struct LazyFile {
+    path: Arc<PathBuf>,
+    file: Option<File>,
+}
+
+impl Clone for LazyFile {
+    fn clone(&self) -> Self {
+        LazyFile { path: self.path.clone(), file: None }
+    }
+}
+
+impl LazyFile {
+    fn file(&mut self) -> std::io::Result<&mut File> {
+        if self.file.is_none() {
+            self.file = Some(File::open(self.path.as_ref())?);
+        }
+        Ok(self.file.as_mut().expect("opened above"))
+    }
+}
+
+impl Read for LazyFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.file()?.read(buf)
+    }
+}
+
+impl Seek for LazyFile {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.file()?.seek(pos)
+    }
+}
+
 enum Source {
-    Zip(Mutex<zip::ZipArchive<File>>, HashMap<String, usize>),
+    Zip(Mutex<zip::ZipArchive<LazyFile>>, Arc<HashMap<String, usize>>),
     Folder(PathBuf),
 }
 
+/// Path -> (size, zip CRC-32).
+type FileIndex = HashMap<String, (u64, Option<u32>)>;
+
 pub struct OpenPack {
     source: Source,
-    sizes: HashMap<String, u64>,
+    files: Arc<FileIndex>,
 }
+
+/// Parsed zip packs (and client jars) keyed by path and checked against mtime and size, so
+/// opening the same pack or jar again skips the central directory parse and classification.
+/// In memory only; holds no file handles.
+struct CachedZip {
+    stamp: (SystemTime, u64),
+    archive: zip::ZipArchive<LazyFile>,
+    names: Arc<HashMap<String, usize>>,
+    files: Arc<FileIndex>,
+    summary: PackSummary,
+    used: Instant,
+}
+const ZIP_CACHE_SIZE: usize = 8;
+static ZIP_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedZip>>> = LazyLock::new(Default::default);
 
 /// Rejects anything that is not a plain relative path inside the pack.
 pub fn safe_relative(raw: &str) -> Option<String> {
@@ -97,40 +168,84 @@ pub fn safe_relative(raw: &str) -> Option<String> {
 impl OpenPack {
     pub fn open(path: &Path) -> Result<(Self, PackSummary)> {
         let meta = std::fs::metadata(path).with_context(|| format!("Pack not found: {}", path.display()))?;
-        let (source, listing, kind) = if meta.is_dir() {
+        if meta.is_dir() {
+            // Folder packs are walked every time: a folder's mtime does not cover nested changes.
             let listing = list_folder(path)?;
-            (Source::Folder(path.to_path_buf()), listing, "folder")
-        } else {
-            let file = File::open(path).context("Could not open pack file")?;
-            let mut archive = zip::ZipArchive::new(file).map_err(|error| anyhow!("Not a readable zip: {error}"))?;
-            let mut names = HashMap::new();
-            let mut listing = Vec::new();
-            for index in 0..archive.len() {
-                if listing.len() >= MAX_ENTRIES {
-                    break;
-                }
-                let Ok(entry) = archive.by_index_raw(index) else { continue };
-                if entry.is_dir() {
-                    continue;
-                }
-                // Entries that would escape the pack are dropped from the index, so they can never be read.
-                let Ok(raw_name) = entry.name() else { continue };
-                let Some(name) = safe_relative(&raw_name) else { continue };
-                listing.push((name.clone(), entry.size()));
-                names.insert(name, index);
+            let truncated = listing.len() >= MAX_ENTRIES;
+            let files: FileIndex = listing.iter().map(|(name, size)| (name.clone(), (*size, None))).collect();
+            let pack = OpenPack { source: Source::Folder(path.to_path_buf()), files: Arc::new(files) };
+            let summary = pack.summarise("folder", listing.into_iter().map(|(n, s)| (n, s, None)).collect(), truncated);
+            return Ok((pack, summary));
+        }
+        let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
+        let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if let Ok(mut cache) = ZIP_CACHE.lock() {
+            if let Some(hit) = cache.get_mut(&key).filter(|hit| hit.stamp == stamp) {
+                hit.used = Instant::now();
+                let pack = OpenPack { source: Source::Zip(Mutex::new(hit.archive.clone()), hit.names.clone()), files: hit.files.clone() };
+                let mut summary = hit.summary.clone();
+                summary.cached = true;
+                return Ok((pack, summary));
             }
-            (Source::Zip(Mutex::new(archive), names), listing, "zip")
-        };
+        }
+        let started = Instant::now();
+        let reader = LazyFile { path: Arc::new(path.to_path_buf()), file: None };
+        let mut archive = zip::ZipArchive::new(reader).map_err(|error| anyhow!("Not a readable zip: {error}"))?;
+        let mut names = HashMap::new();
+        let mut listing = Vec::new();
+        for index in 0..archive.len() {
+            if listing.len() >= MAX_ENTRIES {
+                break;
+            }
+            let Ok(entry) = archive.by_index_raw(index) else { continue };
+            if entry.is_dir() {
+                continue;
+            }
+            // Entries that would escape the pack are dropped from the index, so they can never be read.
+            let Ok(raw_name) = entry.name() else { continue };
+            let Some(name) = safe_relative(&raw_name) else { continue };
+            listing.push((name.clone(), entry.size(), Some(entry.crc32())));
+            names.insert(name, index);
+        }
+        let parsed = started.elapsed();
         let truncated = listing.len() >= MAX_ENTRIES;
-        let pack = OpenPack { source, sizes: listing.iter().cloned().collect() };
-        let summary = pack.summarise(kind, listing, truncated);
+        let files: FileIndex = listing.iter().map(|(name, size, crc)| (name.clone(), (*size, *crc))).collect();
+        let names = Arc::new(names);
+        let pack = OpenPack { source: Source::Zip(Mutex::new(archive), names.clone()), files: Arc::new(files) };
+        let summary = pack.summarise("zip", listing, truncated);
+        log::info!(
+            "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?})",
+            path.display(),
+            summary.entries.len(),
+            started.elapsed(),
+            parsed
+        );
+        if let (Ok(mut cache), Source::Zip(archive, _)) = (ZIP_CACHE.lock(), &pack.source) {
+            if cache.len() >= ZIP_CACHE_SIZE {
+                if let Some(oldest) = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone()) {
+                    cache.remove(&oldest);
+                }
+            }
+            // The clone gets a closed LazyFile, so the cache never pins the pack file open.
+            let template = archive.lock().map_err(|_| anyhow!("Pack reader poisoned"))?.clone();
+            cache.insert(key, CachedZip { stamp, archive: template, names, files: pack.files.clone(), summary: summary.clone(), used: Instant::now() });
+        }
         Ok((pack, summary))
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
+    /// (size, zip CRC-32) of an indexed file.
+    pub fn stat(&self, path: &str) -> Option<(u64, Option<u32>)> {
+        self.files.get(path).copied()
     }
 
     /// Reads one indexed file. Paths outside the index (including traversal) are refused.
     pub fn read(&self, raw: &str, cap: u64) -> Result<Vec<u8>> {
         let path = safe_relative(raw).ok_or_else(|| anyhow!("Refused path: {raw}"))?;
-        let size = *self.sizes.get(&path).ok_or_else(|| anyhow!("No such file in pack: {path}"))?;
+        let (size, _) = *self.files.get(&path).ok_or_else(|| anyhow!("No such file in pack: {path}"))?;
         if size > cap {
             bail!("{path} is {size} bytes, over the {cap} byte limit");
         }
@@ -158,12 +273,12 @@ impl OpenPack {
         Ok(bytes)
     }
 
-    fn summarise(&self, source: &'static str, listing: Vec<(String, u64)>, truncated: bool) -> PackSummary {
+    fn summarise(&self, source: &'static str, listing: Vec<(String, u64, Option<u32>)>, truncated: bool) -> PackSummary {
         let mut warnings = Vec::new();
         if truncated {
             warnings.push(format!("Only the first {MAX_ENTRIES} files are shown."));
         }
-        let has = |name: &str| self.sizes.contains_key(name);
+        let has = |name: &str| self.files.contains_key(name);
         let mut summary = PackSummary {
             source,
             description: None,
@@ -173,6 +288,7 @@ impl OpenPack {
             mcmeta_error: None,
             warnings,
             has_icon: has("pack.png"),
+            cached: false,
             entries: Vec::new(),
         };
         if has("pack.mcmeta") {
@@ -193,12 +309,12 @@ impl OpenPack {
         }
         // A pack nested one folder deep is a common packaging mistake.
         if !has("pack.mcmeta") {
-            if let Some((name, _)) = listing.iter().find(|(name, _)| name.ends_with("/pack.mcmeta") && name.matches('/').count() == 1) {
+            if let Some((name, _, _)) = listing.iter().find(|(name, _, _)| name.ends_with("/pack.mcmeta") && name.matches('/').count() == 1) {
                 summary.warnings.push(format!("pack.mcmeta was found at {name}: the pack is nested one folder too deep."));
             }
         }
         let overlays: Vec<String> = summary.overlays.iter().map(|o| o.directory.clone()).collect();
-        let mut entries: Vec<PackEntry> = listing.into_iter().map(|(path, size)| classify(path, size, &overlays)).collect();
+        let mut entries: Vec<PackEntry> = listing.into_iter().map(|(path, size, crc)| classify(path, size, crc, &overlays)).collect();
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         summary.entries = entries;
         summary
@@ -325,7 +441,7 @@ fn flatten_text(value: &Value) -> String {
 
 /// Puts a file in a viewer category. Handles 1.6+ `assets/<ns>/...` layouts, overlays,
 /// and pre-1.6 texture packs (pngs at the root or in old folders).
-fn classify(path: String, size: u64, overlays: &[String]) -> PackEntry {
+fn classify(path: String, size: u64, crc: Option<u32>, overlays: &[String]) -> PackEntry {
     let overlay = overlays.iter().find(|dir| path.starts_with(&format!("{dir}/"))).cloned();
     let inner = overlay.as_ref().map(|dir| &path[dir.len() + 1..]).unwrap_or(&path).to_string();
     let lower = inner.to_ascii_lowercase();
@@ -340,6 +456,8 @@ fn classify(path: String, size: u64, overlays: &[String]) -> PackEntry {
             ("lang", "json" | "lang") => "lang",
             ("sounds", "ogg") => "sounds",
             ("sounds.json", _) => "sounds",
+            ("font", _) => "fonts",
+            ("shaders", _) => "shaders",
             _ => "other",
         };
         (ns, category)
@@ -352,7 +470,7 @@ fn classify(path: String, size: u64, overlays: &[String]) -> PackEntry {
     } else {
         (None, "other")
     };
-    PackEntry { path, size, category, namespace, overlay }
+    PackEntry { path, size, category, namespace, overlay, vanilla: None, crc }
 }
 
 #[cfg(test)]
