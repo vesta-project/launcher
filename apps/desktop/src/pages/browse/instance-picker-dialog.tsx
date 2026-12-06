@@ -4,11 +4,9 @@ import { EmptyLine } from '../../components/empty-state';
 import { Icon } from '../../components/icon';
 import { fetchInstalled, type InstalledRow } from '../../features/browse/browse-api';
 import {
-  projectCompatibility,
+  instanceFit,
   projectKey,
-  selectInstallVersion,
   updateAvailable,
-  versionFit,
   type ResourceProject,
   type ResourceType,
   type ResourceVersion,
@@ -35,8 +33,8 @@ import { prepareServerSelection, cachedServerSoftware, serverSoftware, serverCli
 import { contentErrorMessage } from '../../features/servers/content-model';
 import type { ServerCommandError } from '../../features/servers/native';
 import { instances } from '../../features/instances/catalog';
-import type { ConnectionId } from '../../features/servers/native';
-import { serverSnapshots } from '../../features/servers/store';
+import type { ConnectionId, ServerSnapshot } from '../../features/servers/native';
+import { serverSnapshots, useServerTopics } from '../../features/servers/store';
 import { serverDestinationHint, serverTargetId } from '../../features/browse/browse-store';
 import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
@@ -87,12 +85,6 @@ const statusLabels: Record<'checking' | 'ready' | 'installed' | 'update' | 'repl
 const choosable = ['ready', 'warning', 'update', 'replace', 'link'];
 const isServerListing = (project: ResourceProject | undefined) => project?.resource_type === 'server';
 
-const fitReasons = {
-  vanilla: 'browse.reason-vanilla',
-  loader: 'browse.reason-loader',
-  game: 'browse.reason-game-version',
-} satisfies Record<string, MessageId>;
-
 interface Loaded {
   project: ResourceProject;
   /** Undefined when the version list could not be fetched; the install retries it. */
@@ -108,6 +100,31 @@ export function InstancePickerDialog() {
   const [software, setSoftware] = createSignal<Record<ConnectionId, string | null>>({}, { name: 'browsePickerSoftware' });
   const [clientPacks, setClientPacks] = createSignal<Record<ConnectionId, ClientPackState>>({}, { name: 'browsePickerClientPacks' });
   let depsRequest = 0;
+  /** Servers whose software (and client pack) this opening already asked for. */
+  let asked = new Set<ConnectionId>();
+  let opening = 0;
+  const loadServer = (project: ResourceProject, snapshot: ServerSnapshot) => {
+    const id = snapshot.connection.id;
+    const allowed = serverPermissions(snapshot);
+    if ((!allowed.server && !allowed.modpack) || snapshot.state.phase !== 'online' || asked.has(id)) return;
+    asked.add(id);
+    const current = opening;
+    void serverSoftware(id).then((value) => {
+      if (current === opening) setSoftware((known) => ({ ...known, [id]: value }));
+    });
+    if (allowed.modpack && canTargetClientPack(project))
+      void serverClientPack(id).catch(() => 'unavailable' as const).then(state => {
+        if (current === opening) setClientPacks(known => ({ ...known, [id]: state }));
+      });
+  };
+  const wantsServers = () => { const project = pickerProject(); return !!project && serverKinds.includes(project.resource_type); };
+  // Servers connect only while something wants their status: while the picker lists them.
+  useServerTopics(() => (wantsServers() ? serverSnapshots().map((snapshot) => snapshot.connection.id) : []), 'status');
+  // A server that comes online after the picker opened still gets its software read.
+  createEffect(() => (wantsServers() ? serverSnapshots().filter((snapshot) => snapshot.state.phase === 'online') : []), (online) => {
+    const project = untrack(pickerProject);
+    if (project) for (const snapshot of online) loadServer(project, snapshot);
+  });
   /** The server Browse was opened for; chosen for the user once its row can take the project. */
   let preselect: ConnectionId | undefined;
 
@@ -125,20 +142,10 @@ export function InstancePickerDialog() {
       let cancelled = false;
       const entries = canTargetInstance(project) ? untrack(instances) : [];
       // Software decides whether mods or plugins can go on a server; read once per opening.
+      opening++;
+      asked = new Set();
       if (serverKinds.includes(project.resource_type))
-        for (const snapshot of untrack(serverSnapshots)) {
-          const allowed = serverPermissions(snapshot);
-          if ((!allowed.server && !allowed.modpack) || snapshot.state.phase !== 'online') continue;
-          void serverSoftware(snapshot.connection.id).then((id) => {
-            if (!cancelled) setSoftware((current) => ({ ...current, [snapshot.connection.id]: id }));
-          });
-          if (allowed.modpack && canTargetClientPack(project)) {
-            const id = snapshot.connection.id;
-            void serverClientPack(id).catch(() => 'unavailable' as const).then(state => {
-              if (!cancelled) setClientPacks(current => ({ ...current, [id]: state }));
-            });
-          }
-        }
+        for (const snapshot of untrack(serverSnapshots)) loadServer(project, snapshot);
       void (async () => {
         const [versions, ...lists] = await Promise.all([
           loadVersions(project.source, project.id).catch(() => undefined),
@@ -179,34 +186,23 @@ export function InstancePickerDialog() {
           const instance = entry.instance;
           const status = ((): Status => {
             // One exact version: it fits or it does not; an installed copy is replaced.
+            const input = { project, kind: project.resource_type, source: project.source };
             if (pinned) {
-              const fit = versionFit(pinned, instance, project.resource_type, project.source);
-              if (fit.kind !== 'fits') return { kind: 'incompatible', reason: fitReasons[fit.kind] };
+              const fit = instanceFit(instance, { ...input, pinned });
+              if (fit.kind === 'incompatible') return { kind: 'incompatible', reason: `browse.reason-${fit.reason}` };
               if (!data) return { kind: 'checking' };
               const row = rowFor(data?.rows, instance.id);
               if (row) return row.remote_version_id === pinned.id ? { kind: 'installed' } : { kind: 'replace' };
-              return fit.borrowedLoader
-                ? {
-                    kind: 'warning',
-                    reason:
-                      instance.modloader.toLowerCase() === 'quilt'
-                        ? 'browse.reason-fabric-on-quilt'
-                        : 'browse.reason-forge-on-neoforge',
-                  }
-                : { kind: 'ready' };
+              return fit.warning ? { kind: 'warning', reason: `browse.reason-${fit.warning}` } : { kind: 'ready' };
             }
-            const compatibility = projectCompatibility(project, project.resource_type, instance);
-            if (compatibility.kind === 'incompatible')
-              return { kind: 'incompatible', reason: `browse.reason-${compatibility.reason}` };
+            const early = instanceFit(instance, input);
+            if (early.kind === 'incompatible') return { kind: 'incompatible', reason: `browse.reason-${early.reason}` };
             if (!data) return { kind: 'checking' };
             const row = rowFor(data?.rows, instance.id);
-            const choice = data.versions
-              ? selectInstallVersion(data.versions, instance, project.resource_type, project.source)
-              : undefined;
-            if (data.versions && !choice && !row) return { kind: 'incompatible', reason: 'browse.reason-no-version' };
-            if (row) return updateAvailable(row, choice) ? { kind: 'update' } : { kind: 'installed' };
-            if (compatibility.kind === 'warning')
-              return { kind: 'warning', reason: `browse.reason-${compatibility.reason}` };
+            const fit = instanceFit(instance, { ...input, versions: data.versions });
+            if (fit.kind === 'incompatible' && !row) return { kind: 'incompatible', reason: `browse.reason-${fit.reason}` };
+            if (row) return updateAvailable(row, fit.kind === 'fits' ? fit.choice : undefined) ? { kind: 'update' } : { kind: 'installed' };
+            if (fit.kind === 'fits' && fit.warning) return { kind: 'warning', reason: `browse.reason-${fit.warning}` };
             return { kind: 'ready' };
           })();
           // A server-side mod still works in singleplayer; say so instead of hiding the instance.

@@ -213,3 +213,67 @@ links-trust-site = Always open links to { $value }
 links-open = Open link
 links-stay = Stay in app
 links-preview-project = { $name } on { $source }
+
+resources-copy-to = Copy to…
+resources-move-to = Move to…
+transfer-title =
+    { $count ->
+        [one] Copy { $name } to…
+       *[other] Copy { $count } resources to…
+    }
+transfer-title-move =
+    { $count ->
+        [one] Move { $name } to…
+       *[other] Move { $count } resources to…
+    }
+transfer-title-to =
+    { $count ->
+        [one] Copy { $name } to { $target }
+       *[other] Copy { $count } resources to { $target }
+    }
+transfer-title-move-to =
+    { $count ->
+        [one] Move { $name } to { $target }
+       *[other] Move { $count } resources to { $target }
+    }
+transfer-copy-action = Copy
+transfer-move-action = Move
+transfer-pack-copied =
+    { $count ->
+        [one] 1 modpack resource stays here and is copied.
+       *[other] { $count } modpack resources stay here and are copied.
+    }
+transfer-copied =
+    { $count ->
+        [one] Copied 1 resource to { $target }
+       *[other] Copied { $count } resources to { $target }
+    }
+transfer-moved =
+    { $count ->
+        [one] Moved 1 resource to { $target }
+       *[other] Moved { $count } resources to { $target }
+    }
+transfer-target-unreadable = Couldn't read what { $target } has right now.
+transfer-conflicts-found =
+    { $count ->
+        [one] 1 conflict
+       *[other] { $count } conflicts
+    }
+transfer-conflict-all = Set all
+transfer-conflict-choice = What to do with { $name }
+transfer-conflict-same-version = Same version ({ $version })
+transfer-conflict-same-file = Same file
+transfer-conflict-versions = { $here } here, { $there } there
+transfer-conflict-skip = Skip
+transfer-conflict-replace = Replace
+transfer-conflict-keep = Keep both
+transfer-done = Done
+transfer-imported = Files: { $added } added, { $existing } already there, { $skipped } skipped.
+transfer-originals-kept = The originals stay where they were.
+transfer-reason-unsupported = The destination doesn't take this type yet.
+transfer-reason-plugin = Plugins only run on a server.
+transfer-reason-no-world = The server has no world to put it in yet.
+transfer-reason-exists = Already there, so it was skipped.
+transfer-reason-failed = Couldn't copy it. Try again.
+transfer-warning-unchecked = Copied as is: this file has no info to check it against the destination.
+transfer-some-blocked = { $count } of { $total } can't go

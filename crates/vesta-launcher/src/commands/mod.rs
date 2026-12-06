@@ -10,6 +10,7 @@ pub mod modpacks;
 pub mod notifications;
 pub mod onboarding;
 pub mod pinning;
+pub mod resource_transfer;
 pub mod resources;
 pub mod screenshots;
 pub mod server_files;

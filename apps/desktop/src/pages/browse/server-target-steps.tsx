@@ -25,7 +25,7 @@ export const reasonMessage = (reason: TargetReason) => `browse.target-reason-${r
 export const reasonText = (reason: TargetReason, target: Pick<ServerTarget, 'software'>) =>
   t(reasonMessage(reason), { title: softwareText(target.software) });
 
-const connectionLabels: Record<ServerTarget['connection'], MessageId> = {
+export const connectionLabels: Record<ServerTarget['connection'], MessageId> = {
   online: 'browse.server-online',
   connecting: 'browse.server-connecting',
   offline: 'browse.server-offline',

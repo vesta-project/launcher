@@ -8,8 +8,10 @@ import { rawProtectedFile } from './native-files';
 
 /** Whole-file text reads (and so the editor) are bounded by the agent's legacy read. */
 export const TEXT_READ_LIMIT = 1_048_576;
-/** Writes and upload totals. */
+/** Direct writes (the editor). */
 export const WRITE_LIMIT = 16 * 1_048_576;
+/** One upload batch: chunked and staged on disk, so larger than a direct write. */
+export const UPLOAD_LIMIT = 256 * 1_048_576;
 export const UPLOAD_CHUNK = 1_048_576;
 
 /** Admission documents have their own structured editors and are refused by generic file routes. */
@@ -229,7 +231,7 @@ export function uploadProblem(candidates: readonly Pick<UploadCandidate, 'name' 
   if (candidates.some((file) => !isSafeSegment(file.name))) return 'server-files.upload.bad-name';
   if (candidates.some((file) => isProtectedPath(file.name))) return 'server-files.protected-name';
   const total = candidates.reduce((sum, file) => sum + Number(file.size), 0);
-  return total > WRITE_LIMIT ? 'server-files.upload.too-large' : null;
+  return total > UPLOAD_LIMIT ? 'server-files.upload.too-large' : null;
 }
 
 export const chunkCount = (size: string | number) => Math.max(1, Math.ceil(Number(size) / UPLOAD_CHUNK));

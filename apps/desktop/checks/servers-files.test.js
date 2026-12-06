@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 import {
   childPath, decodeRouteSegments, encodeRouteSegments, fileActions, folderActions, isExecutableContent, isSafeSegment,
-  nameProblem, openMode, protectedHome, saveTextFile, sortEntries, nextFileSort, parseFileSort, splitPath, uploadProblem, WRITE_LIMIT,
+  nameProblem, openMode, protectedHome, saveTextFile, sortEntries, nextFileSort, parseFileSort, splitPath, uploadProblem, UPLOAD_LIMIT,
 } from '../src/features/servers/files-model';
 import {
   diffChanges, effectiveValue, parseProperties, propertyDef, valueProblem, weakeningKeys,
@@ -209,9 +209,11 @@ describe('[files] fixture semantics', () => {
 
     await servers.uploadPick();
     const [big] = await servers.uploadPick();
-    expect(Number(big.size)).toBeGreaterThan(WRITE_LIMIT);
+    expect(Number(big.size)).toBeGreaterThan(UPLOAD_LIMIT);
     expect(uploadProblem([big])).toBe('server-files.upload.too-large');
-    expect(uploadProblem([{ name: 'a.jar', size: String(WRITE_LIMIT / 2) }, { name: 'b.jar', size: String(WRITE_LIMIT / 2 + 1) }])).toBe('server-files.upload.too-large');
+    expect(uploadProblem([{ name: 'a.jar', size: String(UPLOAD_LIMIT / 2) }, { name: 'b.jar', size: String(UPLOAD_LIMIT / 2 + 1) }])).toBe('server-files.upload.too-large');
+    // Bigger than a direct write is fine for an upload: Create is 18 MB.
+    expect(uploadProblem([{ name: 'create.jar', size: String(18 * 1_048_576) }])).toBeNull();
     expect(uploadProblem([])).toBe('server-files.upload.nothing');
     await expect(servers.uploadBegin(ID, big.localId, big.name, null, next())).rejects.toMatchObject({ code: 'invalid_input' });
   });

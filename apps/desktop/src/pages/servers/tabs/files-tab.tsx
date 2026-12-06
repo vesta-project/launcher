@@ -725,7 +725,7 @@ export function NameDialog(props: {
 type UploadState = { offset: number; total: number; state: 'waiting' | 'sending' | 'done' | 'failed'; error?: ServerCommandError };
 
 /**
- * Uploads within the server's 16 MiB total, in 1 MiB chunks with per-file progress. Picked
+ * Uploads within the server's 256 MiB total, in 1 MiB chunks with per-file progress. Picked
  * and dropped files share it: names already in the folder ask Replace / Keep both / Skip,
  * dropped folders are created first, and a clean drop starts on its own.
  */

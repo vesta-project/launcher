@@ -15,7 +15,8 @@ import {
   TextField,
 } from "@vesta/ui";
 import { Show, createMemo, createSignal, untrack } from "solid-js";
-import { loadNativeResources, revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
+import { loadNativeResources, nativeDetails, revealNativeResource, useNativeDetails } from "../../../features/instances/native-details";
+import { instanceItem, type TransferMode } from "../../../features/instances/resource-transfer";
 import {
   nativeInstances,
   instancePending,
@@ -42,6 +43,7 @@ import type { InstanceEntry } from "../../../features/instances/catalog";
 import { selectVisible } from "../../../features/instances/interaction-utils";
 import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } from "../../../features/instances/versions";
 import { PackUpdateDialog } from "./pack-update-dialog";
+import { TransferDialog } from "./transfer-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
 import "./resources-tab.css";
@@ -191,6 +193,7 @@ function ResourceList(props: {
     { name: "resources:selected" },
   );
   const count = () => selectedSet().size;
+  const [transferring, setTransferring] = createSignal<{ items: InstalledResource[]; mode: TransferMode } | undefined>(undefined, { name: "resources:transferring" });
   const allSelected = () =>
     ids().length > 0 && ids().every((id) => selectedSet().has(id));
   const someSelected = () =>
@@ -417,6 +420,15 @@ function ResourceList(props: {
               onSelect={() => void revealNativeResource(props.scope, item().id)}>
               {t("resources.show-in-folder")}
             </MenuItem>
+            <MenuItem icon={<Icon name="icons/actions/copy" />} onSelect={() => setTransferring({ items: [item()], mode: "copy" })}>
+              {t("resources.copy-to")}
+            </MenuItem>
+            {/* Modpack resources stay with their pack: copy only. */}
+            <Show when={canRemove([item().id])}>
+              <MenuItem icon={<Icon name="icons/actions/move" />} disabled={busy()} onSelect={() => setTransferring({ items: [item()], mode: "move" })}>
+                {t("resources.move-to")}
+              </MenuItem>
+            </Show>
             <MenuSeparator />
             <MenuItem
               disabled={busy() || !canRemove([item().id])}
@@ -521,6 +533,25 @@ function ResourceList(props: {
               >
                 {t(anyEnabled() ? "common.disable" : "common.enable")}
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<Icon name="icons/actions/copy" />}
+                onClick={() => setTransferring({ items: all().filter((item) => selectedSet().has(item.id)), mode: "copy" })}
+              >
+                {t("resources.copy-to")}
+              </Button>
+              <Show when={[...selectedSet()].some((id) => removableIds().has(id))}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy()}
+                  icon={<Icon name="icons/actions/move" />}
+                  onClick={() => setTransferring({ items: all().filter((item) => selectedSet().has(item.id)), mode: "move" })}
+                >
+                  {t("resources.move-to")}
+                </Button>
+              </Show>
               <Button
                 size="sm"
                 disabled={busy() || !canRemove([...selectedSet()])}
@@ -738,6 +769,17 @@ function ResourceList(props: {
         </Show>
       </div>
 
+      <Show when={transferring()}>
+        {(transfer) => (
+          <TransferDialog
+            mode={transfer().mode}
+            from={{ instanceId: props.entry.instance.id }}
+            items={transfer().items.map((resource) => instanceItem(props.entry.instance.id, resource,
+              nativeDetails(props.scope).rows.find((row) => String(row.id) === resource.id)?.remote_version_id || undefined))}
+            onRemove={(moved) => removeResources(props.scope, moved.map((item) => item.ref))}
+            onClose={(done) => { setTransferring(undefined); if (done) clear(); }} />
+        )}
+      </Show>
       <Show when={reviewing()}>
         {(release) => (
           <PackUpdateDialog instanceId={props.entry.instance.id} release={release()} busy={busy()} onClose={() => setReviewing(undefined)} />

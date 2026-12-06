@@ -370,6 +370,37 @@ export function useServerSync() {
   onCleanup(() => { closed = true; stop?.(); if (pending) clearTimeout(pending); });
 }
 
+/** Opens one topic stream; the returned function closes it, before or after it is open. */
+function openTopic(connectionId: ConnectionId, topic: ServerTopic, account: string | undefined): () => void {
+  let unsubscribe: (() => void) | undefined;
+  let closed = false;
+  void serverCommand((client) => client.subscribe(connectionId, topic, (event) => {
+    if (closed || untrack(activeAccount)?.uuid !== account) return;
+    switch (event.kind) {
+      case 'snapshot': putSnapshot(event.snapshot); break;
+      case 'players': putPlayers(connectionId, event.players); break;
+      case 'resourcesChanged': applyResourceChanges(connectionId, event.resources); break;
+      case 'playersDelta': players.update(connectionId, current => applyRosterDelta(current, event.delta) ?? { known: false }); break;
+      case 'console': consoleBuffer(connectionId).append(event.lines); bumpConsole(connectionId); break;
+      case 'consoleHistory': consoleBuffer(connectionId).merge(event.lines); bumpConsole(connectionId); break;
+      case 'consoleGap': consoleBuffer(connectionId).gap(event.cursor); bumpConsole(connectionId); void recoverConsoleTail(connectionId); break;
+      case 'metrics': metrics.update(connectionId, (current) => [...current, event.sample].slice(-METRIC_HISTORY)); break;
+      case 'operation': putOperations(connectionId, [event.operation]); break;
+      case 'playerListsChanged': invalidateServerResources(connectionId, ['whitelist']); break;
+      case 'resync':
+        if (event.topic === 'status') { invalidateServerResources(connectionId); }
+        if (event.topic === 'status') void serverCommand((client) => client.snapshot(connectionId, true)).then(putSnapshot).catch(() => {});
+        if (event.topic === 'operations') { invalidateServerResources(connectionId, ['whitelist']); void loadOperations(connectionId).catch(() => {}); }
+        if (event.topic === 'console') { consoleBuffer(connectionId).gap(`resync:${Date.now()}`); bumpConsole(connectionId); void recoverConsoleTail(connectionId); }
+        break;
+    }
+  })).then((close) => {
+    if (closed) close();
+    else unsubscribe = close;
+  }).catch(() => {});
+  return () => { closed = true; unsubscribe?.(); };
+}
+
 /**
  * Keeps a topic subscription open while the calling component is mounted and the id is set.
  * Native code shares the underlying stream across windows and subscribers.
@@ -379,36 +410,23 @@ export function useServerTopic(id: () => ConnectionId | undefined, topic: Server
     name: `server-topic:${topic}:connection-id`,
     equals: (previous, next) => previous.id === next.id && previous.account === next.account,
   });
-  createEffect(connection, ({ id: connectionId, account }) => {
-    if (!connectionId) return;
-    let unsubscribe: (() => void) | undefined;
-    let closed = false;
-    void serverCommand((client) => client.subscribe(connectionId, topic, (event) => {
-      if (closed || untrack(activeAccount)?.uuid !== account) return;
-      switch (event.kind) {
-        case 'snapshot': putSnapshot(event.snapshot); break;
-        case 'players': putPlayers(connectionId, event.players); break;
-        case 'resourcesChanged': applyResourceChanges(connectionId, event.resources); break;
-        case 'playersDelta': players.update(connectionId, current => applyRosterDelta(current, event.delta) ?? { known: false }); break;
-        case 'console': consoleBuffer(connectionId).append(event.lines); bumpConsole(connectionId); break;
-        case 'consoleHistory': consoleBuffer(connectionId).merge(event.lines); bumpConsole(connectionId); break;
-        case 'consoleGap': consoleBuffer(connectionId).gap(event.cursor); bumpConsole(connectionId); void recoverConsoleTail(connectionId); break;
-        case 'metrics': metrics.update(connectionId, (current) => [...current, event.sample].slice(-METRIC_HISTORY)); break;
-        case 'operation': putOperations(connectionId, [event.operation]); break;
-        case 'playerListsChanged': invalidateServerResources(connectionId, ['whitelist']); break;
-        case 'resync':
-          if (event.topic === 'status') { invalidateServerResources(connectionId); }
-          if (event.topic === 'status') void serverCommand((client) => client.snapshot(connectionId, true)).then(putSnapshot).catch(() => {});
-          if (event.topic === 'operations') { invalidateServerResources(connectionId, ['whitelist']); void loadOperations(connectionId).catch(() => {}); }
-          if (event.topic === 'console') { consoleBuffer(connectionId).gap(`resync:${Date.now()}`); bumpConsole(connectionId); void recoverConsoleTail(connectionId); }
-          break;
-      }
-    })).then((close) => {
-      if (closed) close();
-      else unsubscribe = close;
-    }).catch(() => {});
-    return () => { closed = true; unsubscribe?.(); };
-  }, { name: `server-topic:${topic}` });
+  createEffect(connection, ({ id: connectionId, account }) => (connectionId ? openTopic(connectionId, topic, account) : undefined),
+    { name: `server-topic:${topic}` });
+}
+
+/**
+ * The same for several servers at once, e.g. a picker listing them: servers only connect
+ * while something wants their status, so without this a reachable server reads as offline.
+ */
+export function useServerTopics(ids: () => readonly ConnectionId[], topic: ServerTopic) {
+  const connections = createMemo(() => ({ ids: [...ids()].sort(), account: activeAccount()?.uuid }), {
+    name: `server-topics:${topic}:ids`,
+    equals: (previous, next) => previous.account === next.account && JSON.stringify(previous.ids) === JSON.stringify(next.ids),
+  });
+  createEffect(connections, ({ ids: list, account }) => {
+    const closers = list.map((connectionId) => openTopic(connectionId, topic, account));
+    return () => { for (const close of closers) close(); };
+  }, { name: `server-topics:${topic}` });
 }
 
 export async function loadOperations(id: ConnectionId) {

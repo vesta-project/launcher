@@ -623,7 +623,7 @@ function serversFilesNative() {
      * keeps the paths, like `uploadPick`. Not yet implemented natively: it rejects until then.
      */
     uploadDropped: (paths: string[]) => call<UploadCandidate[]>('server_file_upload_dropped', { paths }),
-    /** POST /files/uploads `{path,total_size,sha256}` with the create/overwrite conditional; native hashes the local file. ≤16 MiB. */
+    /** POST /files/uploads `{path,total_size,sha256}` with the create/overwrite conditional; native hashes the local file. ≤256 MiB. */
     uploadBegin: (connectionId: ConnectionId, localId: string, path: string, expectedSha256: string | null, intentId: string) =>
       call<UploadProgress>('server_file_upload_begin', { connectionId, localId, path, expectedSha256, intentId }),
     /** PUT /files/uploads/{id}?offset — the next ≤1 MiB chunk from the staged offset (resumable). */

@@ -303,16 +303,16 @@ pub async fn start_resource_drop(
     instance_id: i32,
     paths: Vec<String>,
 ) -> Result<String, String> {
-    crate::resources::manual_drop::start(app, instance_id, paths)
+    crate::resources::resource_import::start(app, instance_id, paths)
 }
 
 #[tauri::command]
 pub async fn submit_resource_drop_choice(
     app: tauri::AppHandle,
     decision_id: String,
-    response: crate::resources::manual_drop::ManualDropResponse,
+    response: crate::resources::resource_import::ResourceImportResponse,
 ) -> Result<(), String> {
-    crate::resources::manual_drop::submit(&app, &decision_id, response)
+    crate::resources::resource_import::submit(&app, &decision_id, response)
 }
 
 #[tauri::command]
@@ -320,5 +320,5 @@ pub async fn cancel_resource_drop(
     app: tauri::AppHandle,
     operation_id: String,
 ) -> Result<(), String> {
-    crate::resources::manual_drop::cancel(&app, &operation_id)
+    crate::resources::resource_import::cancel(&app, &operation_id)
 }

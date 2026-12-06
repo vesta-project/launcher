@@ -131,6 +131,40 @@ export function onInstallEvents(rows: RowsListener, error: ErrorListener) {
   return Promise.all([rowsSubscription, errorSubscription]).then(() => undefined);
 }
 
+/**
+ * Install and wait until the resource is really in the instance: the install task runs in the
+ * background, so callers that remove something afterwards (a move) must not trust the task id.
+ */
+export async function installResourceAndWait(request: InstallRequest, timeoutMs = 10 * 60_000): Promise<void> {
+  const { project, version } = request;
+  const landed = async () => (await fetchInstalled(request.instanceId)).some((row) =>
+    row.platform === project.source && row.remote_id === project.id && row.remote_version_id === version.id);
+  let taskId: string | undefined;
+  const failedTasks = new Set<string>();
+  let settle: ((error?: Error) => void) | undefined;
+  const check = () => void landed().then((done) => { if (done) settle?.(); }, () => undefined);
+  const onRows = (instanceId: string) => { if (instanceId === request.instanceId) check(); };
+  const onError = (id: string) => {
+    failedTasks.add(id);
+    if (id === taskId) settle?.(new Error('install failed'));
+  };
+  await onInstallEvents(onRows, onError);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => settle?.(new Error('install timed out')), timeoutMs);
+      settle = (error) => { clearTimeout(timer); settle = undefined; if (error) reject(error); else resolve(); };
+      installResource(request).then((id) => {
+        taskId = id;
+        if (failedTasks.has(id)) settle?.(new Error('install failed'));
+        else check();
+      }, (error: unknown) => settle?.(error instanceof Error ? error : new Error(String(error))));
+    });
+  } finally {
+    rowsListeners.delete(onRows);
+    errorListeners.delete(onError);
+  }
+}
+
 export interface InstallRequest {
   instanceId: string;
   world?: { instanceId: number; directoryName: string };
@@ -138,6 +172,8 @@ export interface InstallRequest {
   version: ResourceVersion;
   type: ResourceType;
   compatibilityAcknowledged?: boolean;
+  /** Installed row this one replaces (another version of the same project). */
+  replacementResourceId?: number;
 }
 
 /** Returns the host task id. */
@@ -154,7 +190,7 @@ export async function installResource(request: InstallRequest): Promise<string> 
       version,
       installType: type,
       compatibilityAcknowledged: request.compatibilityAcknowledged ?? false,
-      replacementResourceId: null,
+      replacementResourceId: request.replacementResourceId ?? null,
     });
   }
   const scope = request.world ? `${request.instanceId}/world/${request.world.directoryName}` : request.instanceId;

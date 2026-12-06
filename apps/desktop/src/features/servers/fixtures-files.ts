@@ -8,7 +8,7 @@ import type {
 } from './native';
 import { rawProtectedFile } from './native-files';
 import type { ServersApi } from './service';
-import { TEXT_READ_LIMIT, UPLOAD_CHUNK, WRITE_LIMIT, baseName, isArchivedLog, isProtectedPath, parentPath, splitPath } from './files-model';
+import { TEXT_READ_LIMIT, UPLOAD_CHUNK, UPLOAD_LIMIT, WRITE_LIMIT, baseName, isArchivedLog, isProtectedPath, parentPath, splitPath } from './files-model';
 import { MAX_CHANGES, REDACTED, parseSourceValue, propertyDef, serializeValue, valueProblem, weakeningKeys } from './properties-model';
 import { fixtureGameIcon, fixtureLandscape, fixturePng } from './fixture-png';
 
@@ -203,7 +203,7 @@ function seedRoot(): Root {
 const PICKS: Omit<UploadCandidate, 'localId'>[] = [
   { name: 'carpet-1.4.161+v241203.jar', size: '3287040' },
   { name: 'welcome-book.txt', size: '2418' },
-  { name: 'world-backup-2026-10-01.zip', size: String(40 * 1_048_576) },
+  { name: 'world-backup-2026-10-01.zip', size: String(300 * 1_048_576) },
 ];
 
 export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: FileFixtureContext<T>): FileCommands {
@@ -508,7 +508,7 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       const payload = { op: 'upload', localId, path, expectedSha256 };
       const replayed = replay<UploadProgress>(root, intentId, payload);
       if (replayed) return replayed;
-      if (Number(candidate.size) > WRITE_LIMIT) fail('invalid_input');
+      if (Number(candidate.size) > UPLOAD_LIMIT) fail('invalid_input');
       parentExists(root, path);
       await precondition(root, path, expectedSha256);
       const uploadId = id('upload');
