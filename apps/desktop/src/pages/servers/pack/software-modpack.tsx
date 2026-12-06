@@ -1,3 +1,4 @@
+import { Skeleton } from '@vesta/ui';
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { modpackPick } from '../../../features/servers/modpack-handoff';
@@ -41,11 +42,15 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
   const area = useModpackArea();
   const phase = () => packJobPhase(area.id());
   const linked = () => area.link().phase !== 'unlinked';
-  const view = () => showsJobPanel(phase()) ? 'job' : area.install() ? 'review' : area.workspace() && linked() ? 'linked' : 'unlinked';
+  // Until the workspace is read, linked or not is unknown: hold the space rather than flash the
+  // unlinked pickers. A failed read falls back to them so the software stays editable.
+  const view = () => showsJobPanel(phase()) ? 'job' : area.install() ? 'review'
+    : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
     <SettingsColumns aside={<>{props.aside}<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show></>}>
       {props.notice}
       <ServerErrorNote error={area.error()} onRetry={() => void area.reload()} />
+      <Show when={view() !== 'waiting'} fallback={<Skeleton height={88} />}>
       <Show when={view() !== 'unlinked'} fallback={<>
         <Show when={!!area.workspace()}><FirstRun section="server" /></Show>
         {props.children}
@@ -59,6 +64,7 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
             <InstallJobPanel />
           </Show>
         </div>
+      </Show>
       </Show>
     </SettingsColumns>
   );
