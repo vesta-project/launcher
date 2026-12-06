@@ -421,7 +421,6 @@ server-pack-offer-action = Offer to players
 server-pack-offered = Players now get this modpack
 server-pack-offer-failed = Couldn't offer it to players
 server-pack-open-player-pack = Open Player modpack
-server-pack-make-player-pack = Make a player modpack
 server-pack-pick-review-link = Review link
 server-pack-pick-review-update = Review update
 server-pack-pick-point-server = Its server-side content is installed on the server; client-only mods are skipped.

@@ -76,6 +76,7 @@ const args = {
   machine: "people-server",
   world: "Test world",
   major: "21",
+  vendor: "Temurin",
   light: 1,
   number: 1,
   x: 20,

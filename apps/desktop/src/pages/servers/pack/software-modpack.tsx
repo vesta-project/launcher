@@ -1,8 +1,4 @@
-import { Button, Skeleton } from '@vesta/ui';
-import { transitionTo } from '../../../app/transition';
-import { Icon } from '../../../components/icon';
-import { modpackPath } from '../../../features/servers/modpack-area-model';
-import { t } from '../../../localization';
+import { Skeleton } from '@vesta/ui';
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { modpackPick } from '../../../features/servers/modpack-handoff';
@@ -30,12 +26,12 @@ import './modpack.css';
  *
  * `unlinkedAside` (custom JAR) sits beside the pickers only while no modpack decides the software.
  */
-export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
+export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
   const area = createModpackArea(() => props.snapshot);
   return (
     <ModpackAreaContext value={area}>
-      <Show when={area.gates().edit} fallback={<SettingsColumns aside={props.unlinkedAside}>{props.notice}{props.children}</SettingsColumns>}>
-        <SoftwareModpackBody unlinkedAside={props.unlinkedAside} notice={props.notice}>{props.children}</SoftwareModpackBody>
+      <Show when={area.gates().edit} fallback={<SettingsColumns aside={props.unlinkedAside}>{props.notice}{props.children}{props.footer}</SettingsColumns>}>
+        <SoftwareModpackBody unlinkedAside={props.unlinkedAside} notice={props.notice} footer={props.footer}>{props.children}</SoftwareModpackBody>
         <Show when={area.workspace() ? modpackPick(area.id()) : undefined} keyed>
           {(pick) => <ProviderPickDialog pick={pick} />}
         </Show>
@@ -44,7 +40,7 @@ export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside
   );
 }
 
-function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.Element; children: JSX.Element }) {
+function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
   const area = useModpackArea();
   const phase = () => packJobPhase(area.id());
   const linked = () => area.link().phase !== 'unlinked';
@@ -65,14 +61,6 @@ function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.E
       <Show when={view() !== 'waiting'} fallback={<Skeleton height={88} />}>
       <Show when={view() !== 'unlinked'} fallback={<>
         <Show when={!!area.workspace()}><FirstRun section="server" /></Show>
-        {/* Player modpack is hidden until players get one; this is the way in while nothing is linked. */}
-        <Show when={area.workspace() && area.clientMode() === 'none' && area.gates().edit}>
-          <div data-vesta="software-player-pack">
-            <Button size="sm" variant="ghost" icon={<Icon name="icons/content/modpack" />} onClick={() => transitionTo(modpackPath(area.id(), 'overview'))}>
-              {t('server-pack.make-player-pack')}
-            </Button>
-          </div>
-        </Show>
         {props.children}
       </>}>
         <div data-vesta="software-modpack" data-linked={linked() ? '' : undefined}>
@@ -85,6 +73,7 @@ function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.E
           </Show>
         </div>
       </Show>
+      <Show when={view() !== 'waiting'}>{props.footer}</Show>
       </Show>
     </SettingsColumns>
   );

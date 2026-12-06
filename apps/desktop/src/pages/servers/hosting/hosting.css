@@ -177,8 +177,8 @@
 }
 
 @layer launcher {
-  :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: 0 var(--vesta-space-4) var(--vesta-space-4); }
-  /* Why the pickers are hidden right now, under what runs. */
+  :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4); }
+  /* Why the pickers are locked right now, above them. */
   /* Icon, sentence and Stop share one centre line; the button drops below only when it can't fit. */
   :where([data-vesta="server-software-locked"]) {
     display: flex;
@@ -186,7 +186,7 @@
     align-items: center;
     gap: var(--vesta-space-2) var(--vesta-space-3);
     margin: 0;
-    padding: 0 var(--vesta-space-4) var(--vesta-space-4);
+    padding: 0 var(--vesta-space-4);
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     line-height: var(--vesta-leading-normal);
@@ -194,6 +194,18 @@
   :where([data-vesta="server-software-locked"]) > [data-vesta="icon"] { flex: none; margin-inline-end: calc(var(--vesta-space-1) * -1); }
   :where([data-vesta="server-software-locked"]) > span { flex: 0 1 auto; min-inline-size: 0; }
   :where([data-vesta="server-software-locked"]) > [data-vesta="button"] { flex: none; }
+
+  /* Which Java runs it, under the software; changing it is Settings → Java. */
+  :where([data-vesta="server-software-java"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding-inline: var(--vesta-space-1);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-software-java"]) > [data-vesta="button"] { margin-inline-start: auto; }
 }
 
 /* Custom JAR: what the agent reported, and a folder browser limited to .jar files. */
