@@ -252,6 +252,8 @@ export const messageIds = [
   "server-pack.unavailable",
   "server-pack.unavailable-short",
   "server-pack.minecraft",
+  "server-pack.minecraft-mismatch",
+  "server-pack.minecraft-mismatch-help",
   "server-pack.unpublished",
   "server-pack.unpublished-count",
   "server-pack.review-publish",

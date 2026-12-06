@@ -2,7 +2,7 @@ import { Badge, Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, Progr
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { transitionTo } from '../../../app/transition';
 import { Icon } from '../../../components/icon';
-import { projectPath, sourceById } from '../../../features/browse/browse-model';
+import { projectPath, releaseLabel, sourceById } from '../../../features/browse/browse-model';
 import { loadVersions, peekVersions } from '../../../features/browse/browse-projects';
 import { IntentMemo, lifecycleControls } from '../../../features/servers/model';
 import {
@@ -115,6 +115,12 @@ function LinkCard() {
   const sourceName = () => (kind() === 'modrinth' || kind() === 'curseforge' ? sourceById(kind() as 'modrinth' | 'curseforge').label : t(linkSourceLabel[kind() as 'upload' | 'vesta']));
   const path = () => { const value = provider(); return value ? projectPath(value.provider, value.projectId) : undefined; };
   const canManage = () => area.gates().installOnServer;
+  const packMinecraft = () => area.workspace()!.serverMinecraftVersion;
+  /** The Minecraft the server says it runs, when that isn't the one this pack is for. */
+  const runningOther = () => {
+    const running = area.snapshot().info?.minecraftVersion;
+    return running && running !== packMinecraft() ? running : null;
+  };
 
   const runCheck = async () => {
     const revision = ++checkRevision;
@@ -159,7 +165,14 @@ function LinkCard() {
             <Show when={area.link().installed} fallback={<span>{t('server-pack.link-not-confirmed')}</span>}>
               {(installed) => <span>{t('server-pack.link-installed', { version: label(installed()) })}</span>}
             </Show>
-            <span>{t('server-pack.minecraft', { version: area.workspace()!.serverMinecraftVersion })}</span>
+            <span>{t('server-pack.minecraft', { version: packMinecraft() })}</span>
+            <Show when={runningOther()}>
+              {(running) => (
+                <span data-vesta="pack-mismatch" data-tip={t('server-pack.minecraft-mismatch-help', { pack: packMinecraft(), running: running() })}>
+                  <Icon name="icons/controls/warning" size={12} />{t('server-pack.minecraft-mismatch', { version: running() })}
+                </span>
+              )}
+            </Show>
       </>}
       actions={<>
         <Show when={area.link().phase === 'installed'} fallback={
@@ -245,7 +258,7 @@ function ServerPackReleases() {
     const versions = [...(peekVersions(value.provider, value.projectId) ?? [])]
       .sort((a, b) => String(b.published_at ?? '').localeCompare(String(a.published_at ?? '')));
     const releases: PackRelease[] = versions.map((version) => ({
-      id: version.id, label: version.version_number, channel: releaseChannel(version.release_type), changes: '',
+      id: version.id, label: releaseLabel(version, versions), channel: releaseChannel(version.release_type), changes: '',
       minecraft: version.game_versions.includes(minecraft()) ? minecraft() : version.game_versions[0] ?? '',
       minecraftVersions: version.game_versions,
       loader: version.loaders.find((loader) => packLoaders.includes(loader)) ?? '', loaderVersion: '',
