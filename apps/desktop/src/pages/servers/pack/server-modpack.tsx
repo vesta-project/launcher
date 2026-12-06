@@ -13,8 +13,9 @@ import { errorMessage } from '../../../features/servers/errors';
 import type { PackInstallOutcome, PackInstallSource, ServerModpackVersion } from '../../../features/servers/native-pack';
 import { isActivePhase } from '../../../features/servers/pack-install-job';
 import { dismissInstallResult, packInstallJob, packJobPhase } from '../../../features/servers/pack-install-store';
-import { invalidateServerResources } from '../../../features/servers/resources';
-import { CONTENT_RESOURCES } from '../../../features/servers/server-resources';
+import { invalidateServerResources, useServerResource } from '../../../features/servers/resources';
+import { CONTENT_RESOURCES, softwareResource } from '../../../features/servers/server-resources';
+import { softwareName } from '../../../features/servers/hosting-model';
 import { serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
@@ -104,6 +105,13 @@ function useVersionLabel() {
 function LinkCard() {
   const area = useModpackArea();
   const label = useVersionLabel();
+  // What the server actually runs: the pack decides it, so say which loader it came with.
+  const running = useServerResource(area.id, softwareResource);
+  const loader = () => {
+    const current = running.value()?.current;
+    if (!current?.software || current.customJar) return null;
+    return [softwareName(current.software), current.loaderVersion].filter(Boolean).join(' ');
+  };
   const [check, setCheck] = createSignal<UpdateCheck>({ step: 'idle' }, { name: 'modpack-server:update' });
   const [unlinking, setUnlinking] = createSignal(false, { name: 'modpack-server:unlinking' });
   let checkRevision = 0;
@@ -159,7 +167,8 @@ function LinkCard() {
             <Show when={area.link().installed} fallback={<span>{t('server-pack.link-not-confirmed')}</span>}>
               {(installed) => <span>{t('server-pack.link-installed', { version: label(installed()) })}</span>}
             </Show>
-            <span>{t('server-pack.minecraft', { version: area.workspace()!.serverMinecraftVersion })}</span>
+            <Show when={loader()}>{(text) => <span>{text()}</span>}</Show>
+            <span>{t('server-pack.minecraft', { version: running.value()?.current?.version ?? area.workspace()!.serverMinecraftVersion })}</span>
       </>}
       actions={<>
         <Show when={area.link().phase === 'installed'} fallback={
