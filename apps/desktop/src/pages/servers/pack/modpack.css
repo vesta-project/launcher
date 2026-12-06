@@ -1010,7 +1010,7 @@
     font-size: var(--vesta-text-sm);
   }
 
-  :where([data-vesta="modpack"]) :where([data-vesta="pack-mismatch"]) {
+  :where([data-vesta="pack-mismatch"]) {
     display: inline-flex;
     align-items: center;
     gap: var(--vesta-space-1);
