@@ -124,7 +124,23 @@ export function TransferDialog(props: {
     ...Object.fromEntries(conflictRows().filter((row) => row.options.includes(value)).map((row) => [row.item.key, value])),
   }));
   const choiceLabels: Record<ConflictPolicy, MessageId> = { skip: "transfer.conflict-skip", replace: "transfer.conflict-replace", keep: "transfer.conflict-keep" };
-  const side = (file: ConflictSide) => [file.version, file.filename, file.sizeKb === undefined ? undefined : formatSize(file.sizeKb)];
+  /** A side's version, from the file or the project's version list. */
+  const versionOf = (item: TransferItem, file: ConflictSide) =>
+    file.version ?? (file.versionId ? info()?.get(item.key)?.versions?.find((version) => version.id === file.versionId)?.version_number : undefined);
+  /**
+   * One line per conflict. Versions when both are known; the file only when they aren't,
+   * and then just what differs (the size when the names match).
+   */
+  const conflictText = (row: ReturnType<typeof conflictRows>[number]) => {
+    const here = versionOf(row.item, row.here);
+    const there = versionOf(row.item, row.there);
+    const size = (file: ConflictSide) => (file.sizeKb === undefined ? "?" : formatSize(file.sizeKb));
+    if (row.same) return here ? t("transfer.conflict-same-version", { version: here }) : t("transfer.conflict-same-file");
+    if (here && there && here !== there) return t("transfer.conflict-versions", { here, there });
+    if (row.here.filename.toLowerCase() === row.there.filename.toLowerCase())
+      return t("transfer.conflict-versions", { here: size(row.here), there: size(row.there) });
+    return t("transfer.conflict-versions", { here: row.here.filename, there: row.there.filename });
+  };
 
   const run = async (chosen: TransferTarget) => {
     if (running()) return;
@@ -321,20 +337,17 @@ export function TransferDialog(props: {
                       <li data-vesta="transfer-conflict">
                         <div data-vesta="transfer-conflict-text">
                           <strong>{row().item.name}</strong>
-                          <Show when={!row().same} fallback={
-                            <span data-same="">{t("transfer.conflict-same")} <Metadata parts={side(row().here)} /></span>
-                          }>
-                            <span>{t("transfer.conflict-here")} <Metadata parts={side(row().here)} /></span>
-                            <span>{t("transfer.conflict-there")} <Metadata parts={side(row().there)} /></span>
-                          </Show>
+                          <span>{conflictText(row())}</span>
                         </div>
-                        <Select
+                        <div data-vesta="transfer-conflict-choice">
+                          <Select
                           size="sm"
                           aria-label={t("transfer.conflict-choice", { name: row().item.name })}
                           value={choiceOf(row().item)}
                           onChange={(value) => setChoices((current) => ({ ...current, [row().item.key]: value as ConflictPolicy }))}
                           options={row().options.map((value) => ({ value, label: t(choiceLabels[value]) }))}
-                        />
+                          />
+                        </div>
                       </li>
                     )}
                   </For>

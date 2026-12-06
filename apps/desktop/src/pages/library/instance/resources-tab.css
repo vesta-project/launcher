@@ -473,9 +473,9 @@
     white-space: nowrap;
   }
 
-  :where([data-vesta="transfer-conflict"]) > :last-child {
+  :where([data-vesta="transfer-conflict-choice"]) {
     flex: none;
-    inline-size: 9rem;
+    inline-size: 8.5rem;
   }
 
   :where([data-vesta="transfer-note"]) {

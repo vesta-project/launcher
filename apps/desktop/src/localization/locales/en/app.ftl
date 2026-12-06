@@ -261,9 +261,9 @@ transfer-conflicts-found =
     }
 transfer-conflict-all = Set all
 transfer-conflict-choice = What to do with { $name }
-transfer-conflict-same = Same as the one there:
-transfer-conflict-here = This one:
-transfer-conflict-there = Already there:
+transfer-conflict-same-version = Same version ({ $version })
+transfer-conflict-same-file = Same file
+transfer-conflict-versions = { $here } here, { $there } there
 transfer-conflict-skip = Skip
 transfer-conflict-replace = Replace
 transfer-conflict-keep = Keep both

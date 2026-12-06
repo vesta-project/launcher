@@ -47,7 +47,7 @@ export interface TransferItem {
 }
 
 /** One file's side of a conflict, as shown. */
-export interface ConflictSide { version?: string; filename: string; sizeKb?: number }
+export interface ConflictSide { version?: string; versionId?: string; filename: string; sizeKb?: number }
 
 /** Provider data for an item, loaded once per dialog; missing while loading or offline. */
 export interface ItemInfo { project?: ResourceProject; versions?: ResourceVersion[] }
@@ -206,21 +206,19 @@ export function keepBothName(filename: string, taken: (name: string) => boolean)
 }
 
 /**
- * Both sides of a conflict and whether they look the same: an exact hash match when both
- * hashes are known, the same provider version for tracked items, else the same file name and size.
+ * Both sides of a conflict and whether they are the same: an exact hash match when both hashes
+ * are known, else the same provider version, else the same version text, and only when no
+ * version is known the same file name and size.
  */
 export function compareConflict(item: TransferItem, conflict: TransferConflict): { here: ConflictSide; there: ConflictSide; same: boolean } {
-  const here: ConflictSide = { version: item.version, filename: item.filename, sizeKb: item.sizeKb };
-  if (conflict.kind === 'server') {
-    const entry = conflict.entry;
-    const there: ConflictSide = { version: entry.declared?.version ?? undefined, filename: entry.filename, sizeKb: kb(entry.size) };
-    if (item.sha256 && entry.sha256) return { here, there, same: item.sha256 === entry.sha256 };
-    if (item.versionId && entry.provider?.versionId) return { here, there, same: item.versionId === entry.provider.versionId };
-    return { here, there, same: sameFile(here, there) };
-  }
-  const row = conflict.row;
-  const there: ConflictSide = { version: row.version, filename: row.filename ?? item.filename, sizeKb: row.sizeKb };
-  if (item.versionId && row.versionId) return { here, there, same: item.versionId === row.versionId };
+  const here: ConflictSide = { version: item.version, versionId: item.versionId, filename: item.filename, sizeKb: item.sizeKb };
+  const there: ConflictSide = conflict.kind === 'server'
+    ? { version: conflict.entry.declared?.version ?? undefined, versionId: conflict.entry.provider?.versionId, filename: conflict.entry.filename, sizeKb: kb(conflict.entry.size) }
+    : { version: conflict.row.version, versionId: conflict.row.versionId, filename: conflict.row.filename ?? item.filename, sizeKb: conflict.row.sizeKb };
+  const theirs = conflict.kind === 'server' ? conflict.entry.sha256 : undefined;
+  if (item.sha256 && theirs) return { here, there, same: item.sha256 === theirs };
+  if (here.versionId && there.versionId) return { here, there, same: here.versionId === there.versionId };
+  if (here.version && there.version) return { here, there, same: here.version === there.version };
   return { here, there, same: sameFile(here, there) };
 }
 const sameFile = (a: ConflictSide, b: ConflictSide) =>
