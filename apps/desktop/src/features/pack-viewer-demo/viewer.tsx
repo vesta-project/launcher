@@ -1,29 +1,38 @@
 // DEMO (VES-241): dev-only resource pack viewer. Opened from an instance's
 // resource pack row menu (see entry.tsx). Read-only; delete this folder to remove it.
 import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
-import { Badge, Button, Dialog, IconButton, Tab, TabList, Tabs, TextField } from '@vesta/ui';
+import { Badge, Button, Dialog, IconButton, Select, Tab, TabList, Tabs, TextField } from '@vesta/ui';
 import { Icon } from '../../components/icon';
 import { Notice } from '../../components/notice';
 import { VirtualList } from '../../components/virtual-list';
 import { createSearchQuery } from '../../components/search-query';
 import { fileTree } from '../../components/file-tree-picker';
-import { openPack, packSession, type PackCategory, type PackEntry, type PackSession } from './api';
+import { openPack, packSession, type PackCategory, type PackEntry, type PackSession, type VanillaState } from './api';
 import { declaredRange } from './format-versions';
 import { TextureDetail, TextureGrid } from './textures';
 import { LangTable, PlayButton, SoundsView, stopSound } from './lang-sounds';
 import { ModelView } from './model-view';
+import { FontView } from './fonts';
+import { TextView } from './code-view';
+import { PackOverview } from './overview';
 import { useLoaded } from './use-loaded';
 import './viewer.css';
 
-type TabId = 'textures' | 'models' | 'lang' | 'sounds' | 'other' | 'all';
+type TabId = 'overview' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'other' | 'all';
 const tabs: { id: TabId; label: string; categories: PackCategory[] }[] = [
+  { id: 'overview', label: 'Overview', categories: [] },
   { id: 'textures', label: 'Textures', categories: ['textures'] },
   { id: 'models', label: 'Models', categories: ['models'] },
+  { id: 'fonts', label: 'Fonts', categories: ['fonts'] },
   { id: 'lang', label: 'Languages', categories: ['lang'] },
   { id: 'sounds', label: 'Sounds', categories: ['sounds'] },
-  { id: 'other', label: 'Other', categories: ['other', 'meta'] },
+  { id: 'shaders', label: 'Shaders', categories: ['shaders'] },
+  { id: 'other', label: 'Other', categories: ['other', 'meta', 'texture-meta'] },
   { id: 'all', label: 'All files', categories: [] },
 ];
+const tabFor = (category: PackCategory): TabId => tabs.find((t) => t.categories.includes(category))?.id ?? 'all';
+
+type VanillaFilter = 'all' | VanillaState;
 
 export function PackViewerDemo(props: { instanceId: number; resourceId: number; onClose: () => void }) {
   const opened = useLoaded(() => `${props.instanceId}:${props.resourceId}`, async () => packSession(await openPack(props.instanceId, props.resourceId)), 'pack-viewer:open');
@@ -44,46 +53,73 @@ export function PackViewerDemo(props: { instanceId: number; resourceId: number; 
 
 function PackBody(props: { session: PackSession }) {
   const pack = () => props.session.pack;
-  const [tab, setTab] = createSignal<TabId>('textures', { name: 'pack-viewer:tab' });
+  const [tab, setTab] = createSignal<TabId>('overview', { name: 'pack-viewer:tab' });
   const [selected, setSelected] = createSignal<string>();
   const [folder, setFolder] = createSignal<string>('');
-  const counts = createMemo(() => {
-    const out = {} as Record<TabId, number>;
-    for (const t of tabs) out[t.id] = t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)).length : pack().entries.length;
+  const [vanilla, setVanilla] = createSignal<VanillaFilter>('all', { name: 'pack-viewer:vanilla-filter' });
+  const byTab = createMemo(() => {
+    const out = new Map<TabId, PackEntry[]>();
+    for (const t of tabs) out.set(t.id, t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)) : pack().entries);
     return out;
   });
-  const inTab = createMemo(() => {
-    const t = tabs.find((x) => x.id === tab())!;
-    return t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)) : pack().entries;
+  const visibleTabs = () => tabs.filter((t) => t.id === 'overview' || t.id === 'all' || byTab().get(t.id)!.length);
+  const vanillaCounts = createMemo(() => {
+    const counts = { changed: 0, same: 0, new: 0 };
+    for (const e of byTab().get(tab())!) if (e.vanilla) counts[e.vanilla]++;
+    return counts;
   });
-  const selectedEntry = () => pack().entries.find((e) => e.path === selected());
+  const inTab = createMemo(() => {
+    const entries = byTab().get(tab())!;
+    const v = vanilla();
+    return v === 'all' ? entries : entries.filter((e) => e.vanilla === v);
+  });
+  const byPath = createMemo(() => new Map(pack().entries.map((e) => [e.path, e])));
+  const selectedEntry = () => (selected() ? byPath().get(selected()!) : undefined);
   const changeTab = (next: string) => { setTab(next as TabId); setSelected(undefined); setFolder(''); };
+  /** Opens a file from anywhere (overview links): its tab, then the file. */
+  const openFile = (path: string) => {
+    const entry = byPath().get(path);
+    if (!entry) return;
+    setTab(tabFor(entry.category)); setVanilla('all'); setFolder(''); setSelected(path);
+  };
   return (
     <div class="pv-body">
       <PackHeader session={props.session} />
       <Tabs value={tab()} onChange={changeTab} size="sm">
         <TabList>
-          <For each={tabs}>{(t) => <Tab value={t.id} badge={<Badge size="sm">{counts()[t.id]}</Badge>}>{t.label}</Tab>}</For>
+          <For each={visibleTabs()}>{(t) => <Tab value={t.id} badge={t.id === 'overview' ? undefined : <Badge size="sm">{byTab().get(t.id)!.length}</Badge>}>{t.label}</Tab>}</For>
         </TabList>
       </Tabs>
-      <div class="pv-split">
-        <FileTree entries={inTab()} selected={selected()} folder={folder()}
-          onFile={(path) => setSelected(path)} onFolder={(path) => { setFolder(path); setSelected(undefined); }} />
-        <div class="pv-main">
-          <Show when={selectedEntry()} fallback={<TabOverview session={props.session} tab={tab()} entries={inTab()} folder={folder()} onOpen={setSelected} />}>
-            {(entry) => (
-              <>
-                <div class="pv-crumb">
-                  <IconButton size="sm" variant="ghost" label="Back" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => setSelected(undefined)} />
-                  <code>{entry().path}</code>
-                  <Show when={entry().overlay}><Badge size="sm" tone="accent">overlay {entry().overlay}</Badge></Show>
-                </div>
-                <FileDetail session={props.session} entry={entry()} />
-              </>
-            )}
-          </Show>
+      <Show when={tab() !== 'overview' || selectedEntry()} fallback={<PackOverview session={props.session} onOpen={openFile} onTab={(c) => changeTab(tabFor(c))} />}>
+        <div class="pv-split">
+          <aside class="pv-tree">
+            <Select size="sm" aria-label="Compare with vanilla" value={vanilla()} onChange={(v) => { setVanilla(v as VanillaFilter); setSelected(undefined); }}
+              disabled={!pack().vanillaVersion}
+              options={[
+                { value: 'all', label: pack().vanillaVersion ? 'All files' : 'All files (no vanilla to compare)' },
+                { value: 'changed', label: `Overrides vanilla (${vanillaCounts().changed})` },
+                { value: 'new', label: `Not in vanilla (${vanillaCounts().new})` },
+                { value: 'same', label: `Identical to vanilla (${vanillaCounts().same})` },
+              ]} />
+            <FileTree entries={inTab()} selected={selected()} folder={folder()}
+              onFile={(path) => setSelected(path)} onFolder={(path) => { setFolder(path); setSelected(undefined); }} />
+          </aside>
+          <div class="pv-main">
+            <Show when={selectedEntry()} fallback={<TabOverview session={props.session} tab={tab()} entries={inTab()} folder={folder()} onOpen={setSelected} />}>
+              {(entry) => (
+                <>
+                  <div class="pv-crumb">
+                    <IconButton size="sm" variant="ghost" label="Back" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => setSelected(undefined)} />
+                    <code>{entry().path}</code>
+                    <Show when={entry().overlay}><Badge size="sm" tone="accent">overlay {entry().overlay}</Badge></Show>
+                  </div>
+                  <FileDetail session={props.session} entry={entry()} />
+                </>
+              )}
+            </Show>
+          </div>
         </div>
-      </div>
+      </Show>
     </div>
   );
 }
@@ -137,11 +173,15 @@ function PackHeader(props: { session: PackSession }) {
           <Show when={pack().overlays.length}>
             <Badge size="sm" title={pack().overlays.map((o) => `${o.directory}: ${o.formats ?? '?'}`).join('\n')}>{pack().overlays.length} overlay{pack().overlays.length === 1 ? '' : 's'}</Badge>
           </Show>
+          <Show when={pack().vanillaVersion}><Badge size="sm" title={`Client jar: ${pack().vanillaVersion}`}>vs vanilla {pack().minecraftVersion}</Badge></Show>
         </div>
       </div>
       <div class="pv-header-notes">
         <Show when={pack().mcmetaError}>
           <Notice tone="danger" variant="inline" details={pack().mcmetaError}>pack.mcmeta is broken, so Minecraft will refuse this pack. Files are still shown.</Notice>
+        </Show>
+        <Show when={!pack().vanillaVersion}>
+          <Notice tone="warning" variant="inline">Vanilla unavailable: no client jar for {pack().minecraftVersion ?? 'this instance'} is installed, so files can't be compared and vanilla parents won't render. Launch the instance once to get it.</Notice>
         </Show>
         <For each={pack().warnings}>{(warning) => <Notice tone="warning" variant="inline">{warning}</Notice>}</For>
       </div>
@@ -149,7 +189,7 @@ function PackHeader(props: { session: PackSession }) {
   );
 }
 
-interface Row { path: string; name: string; depth: number; directory: boolean; open: boolean; count: number }
+interface Row { path: string; name: string; depth: number; directory: boolean; open: boolean; count: number; vanilla?: VanillaState | null }
 type TreeNode = ReturnType<typeof fileTree>[number];
 
 function FileTree(props: { entries: PackEntry[]; selected?: string; folder: string; onFile: (path: string) => void; onFolder: (path: string) => void }) {
@@ -160,24 +200,32 @@ function FileTree(props: { entries: PackEntry[]; selected?: string; folder: stri
     const q = search.applied().toLowerCase();
     return q ? props.entries.filter((e) => e.path.toLowerCase().includes(q)) : props.entries;
   });
+  // Built once per filter change; toggling folders only re-walks it.
+  const tree = createMemo(() => {
+    const nodes = fileTree(filtered().map((e) => ({ path: e.path })));
+    const leaves = new Map<string, number>();
+    const count = (node: TreeNode): number => { const n = node.children.length ? node.children.reduce((sum, c) => sum + count(c), 0) : 1; leaves.set(node.path, n); return n; };
+    nodes.forEach(count);
+    return { nodes, leaves, states: new Map(filtered().map((e) => [e.path, e.vanilla])) };
+  });
   const rows = createMemo(() => {
     const searching = !!search.applied();
+    const { nodes, leaves, states } = tree();
     const out: Row[] = [];
-    const leaves = (node: TreeNode): number => node.children.length ? node.children.reduce((n, c) => n + leaves(c), 0) : 1;
-    const walk = (nodes: TreeNode[], depth: number) => {
-      for (const node of nodes) {
+    const walk = (list: TreeNode[], depth: number) => {
+      for (const node of list) {
         // Single-child folder chains open by default, as do the first three levels.
-        const open = searching || ((depth < 3 || nodes.length === 1) !== toggled().has(node.path));
-        out.push({ path: node.path, name: node.name, depth, directory: node.directory, open, count: node.directory ? leaves(node) : 0 });
+        const open = searching || ((depth < 3 || list.length === 1) !== toggled().has(node.path));
+        out.push({ path: node.path, name: node.name, depth, directory: node.directory, open, count: node.directory ? leaves.get(node.path) ?? 0 : 0, vanilla: states.get(node.path) });
         if (node.directory && open) walk(node.children, depth + 1);
       }
     };
-    walk(fileTree(filtered().map((e) => ({ path: e.path }))), 0);
+    walk(nodes, 0);
     return out;
   });
   const toggle = (path: string) => setToggled((prev) => { const next = new Set(prev); if (next.has(path)) next.delete(path); else next.add(path); return next; });
   return (
-    <aside class="pv-tree">
+    <>
       <TextField size="sm" placeholder="Search files" value={search.text()} onChange={search.set} icon={<Icon name="icons/content/search" />} aria-label="Search files" />
       <Show when={props.folder}>
         <Button size="sm" variant="ghost" onClick={() => props.onFolder('')}>Show all ({props.folder.split('/').at(-1)} selected)</Button>
@@ -191,12 +239,12 @@ function FileTree(props: { entries: PackEntry[]; selected?: string; folder: stri
               onClick={() => { if (row().directory) { toggle(row().path); props.onFolder(row().path); } else props.onFile(row().path); }}>
               <span class="pv-tree-caret">{row().directory ? (row().open ? '▾' : '▸') : ''}</span>
               <span class="pv-tree-name">{row().name}</span>
-              <Show when={row().directory}><span class="pv-muted pv-tree-count">{row().count}</span></Show>
+              <span class="pv-muted pv-tree-count">{row().directory ? row().count : ""}</span><span class="pv-vdot" data-state={row().vanilla ?? undefined} />
             </button>
           )}
         </VirtualList>
       </div>
-    </aside>
+    </>
   );
 }
 
@@ -207,52 +255,42 @@ function TabOverview(props: { session: PackSession; tab: TabId; entries: PackEnt
     const langs = inFolder();
     return (langs.find((e) => /\/en_us\.(json|lang)$/i.test(e.path)) ?? langs[0])?.path;
   };
+  const defaultFont = () => {
+    const fonts = inFolder().filter((e) => e.path.endsWith('.json'));
+    return (fonts.find((e) => e.path.endsWith('/font/default.json')) ?? fonts[0])?.path;
+  };
   return (
-    <Show when={props.entries.length} fallback={<p class="pv-muted pv-pad">This pack has no files of this kind.</p>}>
+    <Show when={props.entries.length} fallback={<p class="pv-muted pv-pad">No files of this kind match.</p>}>
       <Show when={props.tab === 'textures'}><TextureGrid session={props.session} entries={inFolder()} onOpen={props.onOpen} /></Show>
       <Show when={props.tab === 'lang' && defaultLang()}>{(path) => <LangTable session={props.session} path={path()} />}</Show>
       <Show when={props.tab === 'sounds'}><SoundsView session={props.session} entries={inFolder()} /></Show>
-      <Show when={props.tab === 'models' || props.tab === 'other' || props.tab === 'all'}>
+      <Show when={props.tab === 'fonts' && defaultFont()}>{(path) => <FontView session={props.session} path={path()} />}</Show>
+      <Show when={['models', 'shaders', 'other', 'all'].includes(props.tab)}>
         <p class="pv-muted pv-pad">Pick a file on the left to preview it.</p>
       </Show>
     </Show>
   );
 }
 
-const textLike = /\.(json|mcmeta|txt|lang|properties|vsh|fsh|glsl|json5|md|cfg|toml)$/i;
-
 function FileDetail(props: { session: PackSession; entry: PackEntry }) {
   const path = () => props.entry.path;
+  const category = () => props.entry.category;
+  const view = () => {
+    if (category() === 'textures' || path().endsWith('.png')) return 'texture';
+    if (category() === 'lang') return 'lang';
+    if (path().endsWith('.ogg')) return 'sound';
+    if (category() === 'models') return 'model';
+    if (category() === 'fonts' && path().endsWith('.json')) return 'font';
+    return 'text';
+  };
   return (
-    <Show when={props.entry.category !== 'textures'} fallback={<TextureDetail session={props.session} path={path()} />}>
-      <Show when={props.entry.category !== 'lang'} fallback={<LangTable session={props.session} path={path()} />}>
-        <Show when={!path().endsWith('.ogg')} fallback={<div class="pv-pad pv-sound-row"><PlayButton session={props.session} path={path()} /> {path().split('/').at(-1)}</div>}>
-          <Show when={props.entry.category !== 'models'} fallback={<ModelView session={props.session} path={path()} />}>
-            <Show when={path().endsWith('.png')} fallback={<TextView session={props.session} path={path()} size={props.entry.size} />}>
-              <TextureDetail session={props.session} path={path()} />
-            </Show>
-          </Show>
-        </Show>
-      </Show>
-    </Show>
-  );
-}
-
-export function TextView(props: { session: PackSession; path: string; size: number }) {
-  const text = useLoaded(
-    () => (textLike.test(props.path) ? props.path : undefined),
-    async (p) => {
-      const raw = await props.session.text(p);
-      // Pretty-print JSON when it parses; keep the original otherwise.
-      try { return /\.(json|mcmeta)$/i.test(p) ? JSON.stringify(JSON.parse(raw), null, 2) : raw; } catch { return raw; }
-    },
-    'pack-viewer:text',
-  );
-  return (
-    <Show when={textLike.test(props.path)} fallback={<p class="pv-muted pv-pad">{(props.size / 1024).toFixed(1)} KB binary file. No preview in this demo.</p>}>
-      <Show when={!text.error()} fallback={<p class="pv-error pv-pad">{text.error()}</p>}>
-        <pre class="pv-code pv-scroll-y">{(text.value() ?? '').slice(0, 300_000)}</pre>
-      </Show>
-    </Show>
+    <>
+      <Show when={view() === 'texture'}><TextureDetail session={props.session} path={path()} entry={props.entry} /></Show>
+      <Show when={view() === 'lang'}><LangTable session={props.session} path={path()} /></Show>
+      <Show when={view() === 'sound'}><div class="pv-pad pv-sound-row"><PlayButton session={props.session} path={path()} /> {path().split('/').at(-1)}</div></Show>
+      <Show when={view() === 'model'}><ModelView session={props.session} path={path()} /></Show>
+      <Show when={view() === 'font'}><FontView session={props.session} path={path()} /></Show>
+      <Show when={view() === 'text'}><TextView session={props.session} path={path()} size={props.entry.size} /></Show>
+    </>
   );
 }

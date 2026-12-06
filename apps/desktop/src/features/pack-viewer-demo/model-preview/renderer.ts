@@ -1,12 +1,15 @@
-// DEMO (VES-241): renders a ResolvedModel with three.js and orbit controls. No launcher
-// imports, so it can move to a shared component later. Approximations: no ambient occlusion,
-// one fixed tint colour, element `rescale` applied, `shade: false` ignored, animated textures
-// show their first frame, `builtin/generated` items are flat sprites (not extruded).
+// DEMO (VES-241): renders resolved models with three.js and orbit controls. No launcher
+// imports, so it can move to a shared component later. Blockstate parts are rotated (x, y)
+// about the block centre; uvlock is ignored. Approximations: no ambient occlusion, one fixed
+// tint colour, `shade: false` ignored, animated textures show their first frame, and
+// `builtin/generated` items are flat sprites (not extruded).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { faceTexture, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
 
 export type TextureLoader = (resourceId: string) => Promise<HTMLImageElement | undefined>;
+/** One model placed by a blockstate: rotated about the block centre, x then y, in 90° steps. */
+export interface ModelPart { model: ResolvedModel; x?: number; y?: number }
 type FaceName = keyof ModelElement['faces'];
 type V3 = [number, number, number];
 
@@ -82,7 +85,9 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
   controls.addEventListener('change', render);
   let generation = 0;
 
-  async function show(model: ResolvedModel, loadTexture: TextureLoader) {
+  /** Renders one model, or several blockstate parts (a variant or every matching multipart case). */
+  async function show(input: ResolvedModel | ModelPart[], loadTexture: TextureLoader) {
+    const parts = Array.isArray(input) ? input : [{ model: input }];
     const mine = ++generation;
     const cache = new Map<string, Promise<THREE.Texture>>();
     const texture = (id: string | undefined) => {
@@ -99,8 +104,9 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
       }
       return pending;
     };
-    const meshes: THREE.Mesh[] = [];
-    const addQuad = async (points: V3[], uv: [number, number, number, number], face: ModelFace, textureId: string | undefined, doubleSided = false) => {
+    const groups: THREE.Group[] = [];
+    /** Builds one face; resolves once its texture has loaded and it is attached to `target`. */
+    const addQuad = async (target: THREE.Group, points: V3[], uv: [number, number, number, number], face: ModelFace, textureId: string | undefined, doubleSided = false) => {
       // Rotating face UVs rotates which corner gets which texture corner.
       const uvCorners: [number, number][] = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
       const turn = ((face.rotation ?? 0) / 90) % 4;
@@ -117,40 +123,54 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
         // Grass/foliage tint stands in for biome colours.
         color: face.tintindex !== undefined && face.tintindex >= 0 ? 0x91bd59 : 0xffffff,
       });
-      meshes.push(new THREE.Mesh(geometry, material));
+      target.add(new THREE.Mesh(geometry, material));
     };
     const jobs: Promise<void>[] = [];
-    if (model.generated) {
-      // Flat sprite for builtin/generated items: every layerN stacked on one plane.
-      for (let i = 0; model.textures[`layer${i}`]; i++) {
-        const z = 8 + i * 0.01;
-        jobs.push(addQuad([[0, 16, z], [16, 16, z], [16, 0, z], [0, 0, z]], [0, 0, 16, 16], { texture: `#layer${i}` }, model.textures[`layer${i}`], true));
+    for (const { model, x = 0, y = 0 } of parts) {
+      // Blockstate rotation as the game applies it: rotateYXZ(-y, -x, 0) about the block centre.
+      const pivot = new THREE.Group();
+      pivot.position.set(8, 8, 8);
+      pivot.rotation.set((-x * Math.PI) / 180, (-y * Math.PI) / 180, 0, 'YXZ');
+      const inner = new THREE.Group();
+      inner.position.set(-8, -8, -8);
+      pivot.add(inner);
+      groups.push(pivot);
+      if (model.generated) {
+        // Flat sprite for builtin/generated items: every layerN stacked on one plane.
+        for (let i = 0; model.textures[`layer${i}`]; i++) {
+          const z = 8 + i * 0.01;
+          jobs.push(addQuad(inner, [[0, 16, z], [16, 16, z], [16, 0, z], [0, 0, z]], [0, 0, 16, 16], { texture: `#layer${i}` }, model.textures[`layer${i}`], true));
+        }
       }
-    }
-    for (const element of model.elements) {
-      for (const [name, face] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
-        if (!face) continue;
-        let points = corners(name, element.from, element.to);
-        if (element.rotation?.angle) points = points.map((p) => rotatePoint(p, element.rotation!));
-        jobs.push(addQuad(points, face.uv ?? defaultUv(name, element.from, element.to), face, faceTexture(model, face.texture)));
+      for (const element of model.elements) {
+        for (const [name, face] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
+          if (!face) continue;
+          let points = corners(name, element.from, element.to);
+          if (element.rotation?.angle) points = points.map((p) => rotatePoint(p, element.rotation!));
+          jobs.push(addQuad(inner, points, face.uv ?? defaultUv(name, element.from, element.to), face, faceTexture(model, face.texture)));
+        }
       }
     }
     await Promise.all(jobs);
-    if (mine !== generation) { meshes.forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }); return; }
+    const dispose = (g: THREE.Object3D) => g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    if (mine !== generation) { groups.forEach(dispose); return; }
     clear();
-    root.add(...meshes);
+    if (groups.length) root.add(...groups);
     // Flat item sprites read best face-on; blocks from the usual three-quarter view.
-    if (model.generated) camera.position.set(4, 3, 40); else camera.position.set(30, 26, 30);
+    if (parts.every((p) => p.model.generated)) camera.position.set(4, 3, 40); else camera.position.set(30, 26, 30);
     controls.update();
     render();
   }
 
   function clear() {
     for (const child of root.children.slice()) {
-      const mesh = child as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const material = mesh.material as THREE.MeshLambertMaterial | undefined;
-      material?.map?.dispose(); material?.dispose();
+      child.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        const material = mesh.material as THREE.MeshLambertMaterial;
+        material.map?.dispose(); material.dispose();
+      });
       root.remove(child);
     }
   }

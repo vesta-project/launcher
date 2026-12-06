@@ -1,9 +1,12 @@
 // DEMO (VES-241): texture grid and single-texture view. Pixel-perfect scaling,
-// transparency checkerboard, and `.png.mcmeta` animation playback (frametime,
-// frames with per-frame time, interpolate, width/height).
-import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
-import { Slider } from '@vesta/ui';
-import type { PackEntry, PackSession } from './api';
+// transparency checkerboard, `.png.mcmeta` animation playback (frametime,
+// frames with per-frame time, interpolate, width/height), and a vanilla comparison (side by
+// side or slider) against the instance's client jar. The grid is virtualised by rows; static
+// textures use batched backend thumbnails, animated ones load in full so they can play.
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { Badge, SegmentedControl, Slider } from '@vesta/ui';
+import { VirtualList } from '../../components/virtual-list';
+import { innerPath, type PackEntry, type PackSession, type Thumb } from './api';
 import { useLoaded } from './use-loaded';
 
 export interface Animation {
@@ -14,11 +17,15 @@ export interface Animation {
   frames?: (number | { index: number; time?: number })[];
 }
 
+type Source = 'pack' | 'vanilla';
+
 /** Reads a texture's animation block, if its .mcmeta has one. */
-export async function readAnimation(session: PackSession, path: string): Promise<Animation | undefined> {
-  if (!session.has(`${path}.mcmeta`)) return undefined;
+export async function readAnimation(session: PackSession, path: string, source: Source = 'pack'): Promise<Animation | undefined> {
+  if (source === 'pack' && !session.has(`${path}.mcmeta`)) return undefined;
   try {
-    const meta = await session.json<{ animation?: Partial<Animation> }>(`${path}.mcmeta`);
+    const text = source === 'pack' ? await session.text(`${path}.mcmeta`) : await session.vanillaText(`${path}.mcmeta`);
+    if (!text) return undefined;
+    const meta = JSON.parse(text) as { animation?: Partial<Animation> };
     if (!meta?.animation) return undefined;
     return { frametime: Math.max(1, Number(meta.animation.frametime) || 1), interpolate: !!meta.animation.interpolate, ...meta.animation } as Animation;
   } catch { return undefined; }
@@ -31,8 +38,11 @@ async function loadImage(url: string) {
   return image;
 }
 
-/** Draws one texture into a canvas at an integer scale; animates if it has .mcmeta animation. */
-export function Texture(props: { session: PackSession; path: string; scale: number; maxBox?: number; onInfo?: (info: string) => void }) {
+/**
+ * Draws one texture into a canvas at an integer scale; animates if it has .mcmeta animation.
+ * `cssBox` instead sizes the frame to a fixed CSS box (for comparing different resolutions).
+ */
+export function Texture(props: { session: PackSession; path: string; scale: number; maxBox?: number; cssBox?: number; source?: Source; onInfo?: (info: string) => void }) {
   let canvas!: HTMLCanvasElement;
   const [visible, setVisible] = createSignal(false, { name: 'pack-texture:visible' });
   onSettled(() => {
@@ -43,19 +53,24 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
   const loaded = useLoaded(
     () => (visible() ? props.path : undefined),
     async (path) => {
+      if (props.source === 'vanilla') {
+        const [image, animation] = await Promise.all([props.session.vanillaImage(path), readAnimation(props.session, path, 'vanilla')]);
+        if (!image) throw new Error(`${path} is not in the client jar`);
+        return { image, animation };
+      }
       const [image, animation] = await Promise.all([props.session.url(path).then(loadImage), readAnimation(props.session, path)]);
       return { image, animation };
     },
     'pack-texture:image',
   );
   createEffect(
-    () => ({ data: loaded.value(), scale: props.scale, box: props.maxBox }),
-    ({ data, scale, box }) => {
+    () => ({ data: loaded.value(), scale: props.scale, box: props.maxBox, css: props.cssBox }),
+    ({ data, scale, box, css }) => {
       if (!data) return;
-      try { return paint(data, scale, box); } catch (error) { canvas.parentElement?.setAttribute('title', String(error)); }
+      try { return paint(data, scale, box, css); } catch (error) { canvas.parentElement?.setAttribute('title', String(error)); }
     },
   );
-  function paint({ image, animation }: { image: HTMLImageElement; animation?: Animation }, scale: number, box?: number) {
+  function paint({ image, animation }: { image: HTMLImageElement; animation?: Animation }, scale: number, box?: number, css?: number) {
       // Frames are square by default (smaller side); explicit width/height override.
       const side = Math.min(image.width, image.height);
       const fw = animation ? (animation.width ?? side) : image.width;
@@ -66,8 +81,11 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
       const frames = (animation?.frames?.length ? animation.frames : [...Array(count).keys()]).map((frame) =>
         typeof frame === 'number' ? { index: frame, time: defaultTicks } : { index: frame.index, time: Math.max(1, frame.time ?? defaultTicks) });
       // Integer scale only, so every texel stays a crisp square; fit into maxBox for grid tiles.
-      const fit = box ? Math.max(1, Math.floor(box / Math.max(fw, fh))) : scale;
+      const fit = css ? 1 : box ? Math.max(1, Math.floor(box / Math.max(fw, fh))) : scale;
       canvas.width = fw * fit; canvas.height = fh * fit;
+      // Fixed CSS box: the browser scales the canvas (pixelated), so two resolutions line up.
+      canvas.style.width = css ? `${(css * fw) / Math.max(fw, fh)}px` : '';
+      canvas.style.height = css ? `${(css * fh) / Math.max(fw, fh)}px` : '';
       const ctx = canvas.getContext('2d')!;
       ctx.imageSmoothingEnabled = false;
       const draw = (index: number, alpha = 1) => {
@@ -103,42 +121,142 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
   );
 }
 
+/**
+ * Static grid tile: a backend thumbnail, batched with its neighbours, scaled by an integer when
+ * it fits. One signal and one effect per tile, and the request waits until the tile has stayed
+ * mounted for a moment, so a fast scroll neither floods the IPC nor builds state for rows that
+ * are gone a frame later.
+ */
+function ThumbTile(props: { session: PackSession; path: string; box: number }) {
+  let canvas!: HTMLCanvasElement;
+  const [thumb, setThumb] = createSignal<Thumb>();
+  onSettled(() => {
+    let alive = true;
+    const timer = setTimeout(() => { void props.session.thumb(props.path).then((t) => { if (alive) setThumb(t); }); }, 90);
+    return () => { alive = false; clearTimeout(timer); };
+  });
+  createEffect(
+    () => ({ t: thumb(), box: props.box }),
+    ({ t, box }) => {
+      if (!t?.data) return;
+      if (canvas.width !== t.width || canvas.height !== t.height) {
+        canvas.width = t.width; canvas.height = t.height;
+        canvas.getContext('2d')!.putImageData(t.data, 0, 0);
+      }
+      const largest = Math.max(t.width, t.height);
+      const fit = largest <= box ? Math.floor(box / largest) : box / largest;
+      canvas.style.width = `${t.width * fit}px`; canvas.style.height = `${t.height * fit}px`;
+    },
+  );
+  return (
+    <span class="pv-checker pv-texture" data-error={thumb() && !thumb()!.data ? '' : undefined}>
+      <canvas ref={canvas} width={1} height={1} />
+    </span>
+  );
+}
+
+const vanillaLabels = { changed: 'Overrides vanilla', same: 'Identical to vanilla', new: 'Not in vanilla' } as const;
+
+/** Virtualised by rows: only the visible rows (plus overscan) exist in the DOM. */
 export function TextureGrid(props: { session: PackSession; entries: PackEntry[]; onOpen: (path: string) => void }) {
   const [box, setBox] = createSignal(64, { name: 'pack-grid:box' });
-  const limit = 1500;
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  const [width, setWidth] = createSignal(800, { name: 'pack-grid:width' });
+  onSettled(() => {
+    const el = scroller();
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  // Tile = box + padding (16) + border (2); gap 8. Row = tile + name line.
+  const columns = () => Math.max(1, Math.floor((width() + 8) / (box() + 26)));
+  const rows = createMemo(() => {
+    const cols = columns();
+    const out: PackEntry[][] = [];
+    for (let i = 0; i < props.entries.length; i += cols) out.push(props.entries.slice(i, i + cols));
+    return out;
+  });
   return (
     <div class="pv-grid-wrap">
       <div class="pv-toolbar">
-        <span class="pv-muted">{props.entries.length} textures{props.entries.length > limit ? ` (first ${limit} shown, narrow with search)` : ''}</span>
+        <span class="pv-muted">{props.entries.length} textures</span>
         <Slider class="pv-zoom" label="Tile size" value={[box()]} min={32} max={256} step={16} onChange={([v]) => setBox(v)} getValueLabel={([v]) => `${v}px`} size="sm" />
       </div>
-      <div class="pv-grid" style={{ '--pv-box': `${box()}px` }}>
-        <For each={props.entries.slice(0, limit)} keyed={false}>
-          {(entry) => (
-            <button type="button" class="pv-tile" title={entry().path} onClick={() => props.onOpen(entry().path)}>
-              <Texture session={props.session} path={entry().path} scale={1} maxBox={box()} />
-              <span class="pv-tile-name">{entry().path.split('/').at(-1)}</span>
-            </button>
+      <div class="pv-grid" ref={setScroller} style={{ '--pv-box': `${box()}px`, '--pv-cols': columns() }}>
+        <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={box() + 48} scrollElement={scroller()} overscan={2}>
+          {(row) => (
+            <div class="pv-grid-row">
+              <For each={row()}>
+                {(entry) => (
+                  // Entries never change in place, so the tile body is built once, without reactive wrappers.
+                  <button type="button" class="pv-tile" title={entry.vanilla ? `${entry.path}\n${vanillaLabels[entry.vanilla]}` : entry.path} onClick={() => props.onOpen(entry.path)}>
+                    {props.session.has(`${entry.path}.mcmeta`)
+                      ? <Texture session={props.session} path={entry.path} scale={1} maxBox={box()} />
+                      : <ThumbTile session={props.session} path={entry.path} box={box()} />}
+                    <span class="pv-tile-name">{entry.vanilla ? <span class="pv-vdot" data-state={entry.vanilla} /> : null}{entry.path.split('/').at(-1)}</span>
+                  </button>
+                )}
+              </For>
+            </div>
           )}
-        </For>
+        </VirtualList>
       </div>
     </div>
   );
 }
 
-export function TextureDetail(props: { session: PackSession; path: string }) {
+type CompareMode = 'pack' | 'side' | 'slider';
+
+export function TextureDetail(props: { session: PackSession; path: string; entry?: PackEntry }) {
   const [scale, setScale] = createSignal(8, { name: 'pack-texture:scale' });
   const [info, setInfo] = createSignal('', { name: 'pack-texture:info' });
+  const [mode, setMode] = createSignal<CompareMode>('pack', { name: 'pack-texture:compare' });
+  const [split, setSplit] = createSignal(50, { name: 'pack-texture:split' });
   const meta = useLoaded(() => (props.session.has(`${props.path}.mcmeta`) ? `${props.path}.mcmeta` : undefined), (p) => props.session.text(p), 'pack-texture:mcmeta');
   onCleanup(() => setInfo(''));
+  const vanilla = () => props.entry?.vanilla;
+  const vanillaPath = () => (props.entry ? innerPath(props.entry) : props.path);
+  const comparable = () => vanilla() === 'changed' || vanilla() === 'same';
+  // Both sides share one CSS box so a 32x pack texture lines up with its 16x vanilla original.
+  const cssBox = () => scale() * 16 * 2;
+  let stage!: HTMLDivElement;
+  const drag = (event: PointerEvent) => {
+    if (event.type === 'pointerdown') stage.setPointerCapture(event.pointerId);
+    else if (!stage.hasPointerCapture(event.pointerId)) return;
+    const r = stage.querySelector('.pv-compare-slider')!.getBoundingClientRect();
+    setSplit(Math.min(100, Math.max(0, ((event.clientX - r.left) / r.width) * 100)));
+  };
   return (
     <div class="pv-detail">
       <div class="pv-toolbar">
-        <span class="pv-muted">{info()}</span>
+        <span class="pv-muted">
+          {info()}
+          <Show when={vanilla()}>{(state) => <> · <Badge size="sm" tone={state() === 'changed' ? 'accent' : 'neutral'}>{vanillaLabels[state()]}</Badge></>}</Show>
+        </span>
+        <Show when={comparable()}>
+          <SegmentedControl size="sm" value={mode()} onChange={(v) => setMode(v as CompareMode)}
+            options={[{ value: 'pack', label: 'Pack' }, { value: 'side', label: 'Side by side' }, { value: 'slider', label: 'Slider' }]} />
+        </Show>
         <Slider class="pv-zoom" label="Zoom" value={[scale()]} min={1} max={32} step={1} onChange={([v]) => setScale(v)} getValueLabel={([v]) => `${v}×`} size="sm" />
       </div>
-      <div class="pv-stage">
-        <Texture session={props.session} path={props.path} scale={scale()} onInfo={setInfo} />
+      <div class="pv-stage" ref={stage} onPointerDown={(e) => { if (mode() === 'slider') drag(e); }} onPointerMove={(e) => { if (mode() === 'slider') drag(e); }}>
+        <Show when={comparable() && mode() !== 'pack'} fallback={<Texture session={props.session} path={props.path} scale={scale()} onInfo={setInfo} />}>
+          <Show when={mode() === 'side'} fallback={
+            <div class="pv-compare-slider" style={{ '--pv-split': `${split()}%` }}>
+              <Texture session={props.session} path={vanillaPath()} source="vanilla" scale={1} cssBox={cssBox()} />
+              <div class="pv-compare-top"><Texture session={props.session} path={props.path} scale={1} cssBox={cssBox()} onInfo={setInfo} /></div>
+              <span class="pv-compare-handle" />
+              <span class="pv-compare-label" data-side="left">Vanilla {props.session.pack.minecraftVersion}</span>
+              <span class="pv-compare-label" data-side="right">Pack</span>
+            </div>
+          }>
+            <div class="pv-compare-side">
+              <figure><Texture session={props.session} path={vanillaPath()} source="vanilla" scale={1} cssBox={cssBox()} /><figcaption>Vanilla {props.session.pack.minecraftVersion}</figcaption></figure>
+              <figure><Texture session={props.session} path={props.path} scale={1} cssBox={cssBox()} onInfo={setInfo} /><figcaption>Pack</figcaption></figure>
+            </div>
+          </Show>
+        </Show>
       </div>
       <Show when={meta.value()}>
         <pre class="pv-code">{meta.value()}</pre>

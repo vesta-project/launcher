@@ -1,7 +1,7 @@
 // DEMO (VES-241): block/item model resolution, independent of the viewer so it can be reused.
 // Follows `parent` chains, merges `textures`, resolves `#ref` chains and picks the nearest
-// `elements`. Works for 1.8+ model JSON; 1.21.4 `items/*.json` and blockstates are reduced
-// to one model id by `firstModelId`.
+// `elements`. Works for 1.8+ model JSON. Blockstates (variants and multipart) and 1.21.4+
+// `items/*.json` definitions are parsed into the models they place.
 
 export interface ModelFace { texture: string; uv?: [number, number, number, number]; rotation?: number; tintindex?: number; cullface?: string }
 export interface ModelElement {
@@ -94,4 +94,133 @@ export async function resolveModel(id: string, load: JsonLoader): Promise<Resolv
 /** Texture resource id for a face's `#var` (or a literal id). */
 export function faceTexture(model: ResolvedModel, ref: string): string | undefined {
   return ref.startsWith('#') ? model.textures[ref.slice(1)] : ref;
+}
+
+/** One model a blockstate places, with its rotation. */
+export interface PlacedModel { model: string; x?: number; y?: number; uvlock?: boolean; weight?: number }
+
+export interface Blockstate {
+  kind: 'variants' | 'multipart';
+  /** `variants`: state key ("facing=north,half=top", or "") -> weighted model choices. */
+  variants: { key: string; models: PlacedModel[] }[];
+  /** `multipart`: every case whose `when` matches is drawn together. */
+  parts: { when?: unknown; apply: PlacedModel[] }[];
+  /** Property -> values seen in variant keys or `when` clauses, for the state picker. */
+  properties: Record<string, string[]>;
+}
+
+const placed = (value: unknown): PlacedModel[] =>
+  (Array.isArray(value) ? value : [value]).filter((v): v is PlacedModel => !!v && typeof (v as PlacedModel).model === 'string');
+
+export function parseBlockstate(json: unknown): Blockstate | undefined {
+  if (!json || typeof json !== 'object') return undefined;
+  const root = json as { variants?: Record<string, unknown>; multipart?: { when?: unknown; apply?: unknown }[] };
+  const properties: Record<string, Set<string>> = {};
+  const note = (key: string, value: unknown) => {
+    for (const v of String(value).split('|')) (properties[key] ??= new Set()).add(v);
+  };
+  if (root.variants && typeof root.variants === 'object') {
+    const variants = Object.entries(root.variants).map(([key, value]) => {
+      for (const pair of key.split(',').filter(Boolean)) { const [k, v] = pair.split('='); if (k && v !== undefined) note(k, v); }
+      return { key, models: placed(value) };
+    });
+    return { kind: 'variants', variants, parts: [], properties: sortProps(properties) };
+  }
+  if (Array.isArray(root.multipart)) {
+    const walk = (when: unknown) => {
+      if (!when || typeof when !== 'object') return;
+      for (const [key, value] of Object.entries(when)) {
+        if ((key === 'OR' || key === 'AND') && Array.isArray(value)) value.forEach(walk);
+        else note(key, value);
+      }
+    };
+    const parts = root.multipart.map((part) => { walk(part.when); return { when: part.when, apply: placed(part.apply) }; });
+    // `when` only names the values that add a part; offer the "off" value too (false, or none of them).
+    for (const values of Object.values(properties)) {
+      if (values.has('true') && !values.has('false')) values.add('false');
+      else if (!values.has('true')) values.add('(other)');
+    }
+    return { kind: 'multipart', variants: [], parts, properties: sortProps(properties) };
+  }
+  return undefined;
+}
+
+function sortProps(properties: Record<string, Set<string>>) {
+  return Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, [...v]]));
+}
+
+/** Multipart `when`: { prop: "a|b" }, { OR: [...] }, { AND: [...] }. No `when` always applies. */
+export function whenMatches(when: unknown, state: Record<string, string>): boolean {
+  if (!when || typeof when !== 'object') return true;
+  return Object.entries(when).every(([key, value]) => {
+    if (key === 'OR' && Array.isArray(value)) return value.some((w) => whenMatches(w, state));
+    if (key === 'AND' && Array.isArray(value)) return value.every((w) => whenMatches(w, state));
+    const wanted = String(value);
+    return wanted.split('|').includes(state[key]);
+  });
+}
+
+/** One model an item definition can show, with the condition path that leads to it. */
+export interface ItemCase { label: string; models: string[]; note?: string }
+
+/**
+ * 1.21.4+ `assets/<ns>/items/*.json`: walks model / composite / condition / select /
+ * range_dispatch / special / bundle nodes down to the models they can show.
+ */
+export function itemCases(json: unknown): ItemCase[] {
+  const out: ItemCase[] = [];
+  const walk = (node: unknown, label: string) => {
+    if (!node || typeof node !== 'object') return;
+    const n = node as Record<string, unknown>;
+    const type = String(n.type ?? '').replace(/^minecraft:/, '');
+    const join = (part: string) => (label ? `${label} › ${part}` : part);
+    switch (type) {
+      case 'model':
+        if (typeof n.model === 'string') out.push({ label: label || 'model', models: [n.model], note: Array.isArray(n.tints) && n.tints.length ? `${n.tints.length} tint source${n.tints.length === 1 ? '' : 's'}` : undefined });
+        break;
+      case 'composite': {
+        // All parts draw together: one case with every leaf model.
+        const start = out.length;
+        (Array.isArray(n.models) ? n.models : []).forEach((m, i) => walk(m, join(`part ${i + 1}`)));
+        const leaves = out.splice(start);
+        if (leaves.length) out.push({ label: label || 'composite', models: leaves.flatMap((l) => l.models), note: `composite of ${leaves.length}` }, ...leaves);
+        break;
+      }
+      case 'condition':
+        walk(n.on_true, join(`${String(n.property ?? '?')} = true`));
+        walk(n.on_false, join(`${String(n.property ?? '?')} = false`));
+        break;
+      case 'select':
+        for (const c of Array.isArray(n.cases) ? (n.cases as { when?: unknown; model?: unknown }[]) : []) walk(c.model, join(`${String(n.property ?? '?')} = ${Array.isArray(c.when) ? c.when.join(' | ') : JSON.stringify(c.when)}`));
+        if (n.fallback) walk(n.fallback, join(`${String(n.property ?? '?')}: fallback`));
+        break;
+      case 'range_dispatch':
+        for (const e of Array.isArray(n.entries) ? (n.entries as { threshold?: number; model?: unknown }[]) : []) walk(e.model, join(`${String(n.property ?? '?')} ≥ ${e.threshold}`));
+        if (n.fallback) walk(n.fallback, join(`${String(n.property ?? '?')}: fallback`));
+        break;
+      case 'special':
+        if (typeof n.base === 'string') out.push({ label: join(`special ${String((n.model as { type?: string } | undefined)?.type ?? '?')}`), models: [n.base], note: 'drawn by game code; base model shown' });
+        break;
+      case 'bundle/selected_item':
+        out.push({ label: join('selected bundle item'), models: [], note: 'drawn by game code' });
+        break;
+      case 'empty':
+        out.push({ label: join('empty'), models: [], note: 'draws nothing' });
+        break;
+      default:
+        out.push({ label: join(type || 'unknown'), models: [], note: `unknown model type ${type || '(none)'}` });
+    }
+  };
+  const root = json as { model?: unknown } | undefined;
+  walk(root?.model, '');
+  return out;
+}
+
+/** Pre-1.21.4 item model `overrides` (predicate -> model). */
+export function modelOverrides(json: unknown): ItemCase[] {
+  const overrides = (json as { overrides?: { predicate?: Record<string, unknown>; model?: string }[] } | undefined)?.overrides;
+  return (Array.isArray(overrides) ? overrides : []).filter((o) => typeof o.model === 'string').map((o) => ({
+    label: Object.entries(o.predicate ?? {}).map(([k, v]) => `${k} ≥ ${String(v)}`).join(', ') || 'override',
+    models: [o.model!],
+  }));
 }

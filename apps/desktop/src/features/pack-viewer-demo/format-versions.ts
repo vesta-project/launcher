@@ -31,3 +31,20 @@ export function declaredRange(format: { packFormat?: string | null; minFormat?: 
   const to = max ? versionsFor(max) : undefined;
   return { min, max: max ?? min, label: from && to && from !== to ? `${from.split('–')[0]} to ${to.split('–').at(-1)}` : from };
 }
+
+/** Compares dotted versions over `b`'s length, so "26.1" covers "26.1.2". */
+function compareTo(version: string, bound: string) {
+  const a = version.split('.').map(Number), b = bound.split('.').map(Number);
+  for (let i = 0; i < b.length; i++) { const d = (a[i] ?? 0) - b[i]; if (d) return d; }
+  return 0;
+}
+
+/** Resource pack format a release uses (1.21.1 -> 34), or undefined for snapshots and unknowns. */
+export function formatForVersion(version: string): number | undefined {
+  if (!/^\d+(\.\d+)+$/.test(version)) return undefined;
+  for (const [format, label] of releases) {
+    const [low, high = low] = label.split('–');
+    if (compareTo(version, low) >= 0 && compareTo(version, high) <= 0) return Math.floor(format);
+  }
+  return undefined;
+}
