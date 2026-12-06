@@ -1,5 +1,5 @@
 import { isContentEntry } from '../../../features/servers/content-kind';
-import { Badge, Button, SegmentedControl, Switch, Tab, TabList, TabPanel, Tabs, toast } from '@vesta/ui';
+import { Badge, Button, Dialog, Switch, Tab, TabList, TabPanel, Tabs, toast } from '@vesta/ui';
 import { For, Show, createMemo, createSignal, type Component } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
 import { route } from '../../../app/router';
@@ -34,10 +34,10 @@ const views: Record<ModpackSubTab, Component> = {
   versions: ModpackVersions,
 };
 
-const modeLabel: Record<ClientPackMode, MessageId> = {
-  none: 'server-pack.mode-none',
-  'server-modpack': 'server-pack.players-server-short',
-  custom: 'server-pack.mode-custom',
+const modeCopy: Record<ClientPackMode, { icon: string; title: MessageId; description: MessageId }> = {
+  none: { icon: 'icons/actions/close', title: 'server-pack.mode-none', description: 'server-pack.mode-none-description' },
+  'server-modpack': { icon: 'icons/rail/servers', title: 'server-pack.mode-server', description: 'server-pack.mode-server-description' },
+  custom: { icon: 'icons/content/modpack', title: 'server-pack.mode-custom', description: 'server-pack.mode-custom-description' },
 };
 const noteCopy: Record<ClientModeNote, MessageId> = {
   'coming-soon': 'server-pack.mode-coming-soon',
@@ -77,11 +77,29 @@ export function PlayersSide(props: { switcher?: JSX.Element }) {
   );
 }
 
-/** The one row that says and changes what players get. */
+/** The toolbar's end: one button that opens the choice. */
 function PlayersGet() {
+  const [open, setOpen] = createSignal(false, { name: 'players-get:open' });
+  return (
+    <span data-vesta="players-get">
+      <Button size="sm" variant="outline" icon={<Icon name="icons/content/sliders" />} onClick={() => setOpen(true)}>
+        {t('server-pack.client-title')}
+      </Button>
+      <Show when={open()}><PlayersGetDialog onClose={() => setOpen(false)} /></Show>
+    </span>
+  );
+}
+
+/** Nothing, the server's modpack or a custom pack, and what players may do with it. Saved with undo. */
+function PlayersGetDialog(props: { onClose: () => void }) {
   const area = useModpackArea();
-  const [busy, setBusy] = createSignal(false, { name: 'players-get:busy' });
   const config = () => area.workspace()?.clientPack;
+  const saved = () => ({ mode: area.clientMode(), requireUpdate: config()?.requireUpdate ?? false, allowCustom: config()?.allowCustomContent ?? false });
+  const start = saved();
+  const [mode, setMode] = createSignal<ClientPackMode>(start.mode, { name: 'players-get:mode' });
+  const [requireUpdate, setRequireUpdate] = createSignal(start.requireUpdate, { name: 'players-get:require' });
+  const [allowCustom, setAllowCustom] = createSignal(start.allowCustom, { name: 'players-get:own-mods' });
+  const [busy, setBusy] = createSignal(false, { name: 'players-get:busy' });
   const options = () => clientModeOptions(area.workspace(), area.gates());
   const linkName = () => {
     const source = area.link().source;
@@ -90,48 +108,67 @@ function PlayersGet() {
     return area.linkProject()?.name ?? (kind === 'upload' || kind === 'vesta' ? t(linkSourceLabel[kind]) : sourceById(kind).label);
   };
   const hasCustom = () => (area.workspace()?.publishedRevision ?? '0') !== '0';
-  const said = (mode: ClientPackMode): MessageId => mode === 'none'
-    ? (hasCustom() ? 'server-pack.mode-change-none-kept' : 'server-pack.mode-change-none')
-    : mode === 'custom' ? (hasCustom() ? 'server-pack.mode-change-custom' : 'server-pack.mode-change-custom-new')
-      : 'server-pack.mode-change-server';
+  const dirty = () => mode() !== saved().mode || allowCustom() !== saved().allowCustom
+    || (mode() === 'server-modpack' && requireUpdate() !== saved().requireUpdate);
+  const said = (next: ClientPackMode): MessageId => next !== saved().mode
+    ? next === 'none' ? (hasCustom() ? 'server-pack.mode-change-none-kept' : 'server-pack.mode-change-none')
+      : next === 'custom' ? (hasCustom() ? 'server-pack.mode-change-custom' : 'server-pack.mode-change-custom-new')
+        : 'server-pack.mode-change-server'
+    : 'server-pack.mode-saved';
 
-  /** Applies at once; the toast takes it back. */
-  const apply = async (next: { mode: ClientPackMode; requireUpdate: boolean; allowCustom: boolean }, title?: MessageId) => {
-    const before = { mode: area.clientMode(), requireUpdate: config()?.requireUpdate ?? false, allowCustom: config()?.allowCustomContent ?? false };
+  const save = async () => {
+    const before = saved();
+    const next = mode();
     setBusy(true);
     try {
-      await area.setClientMode(next.mode, next.requireUpdate, next.allowCustom);
+      await area.setClientMode(next, requireUpdate(), allowCustom());
+      props.onClose();
       toast.show({
-        title: t(title ?? said(next.mode), { name: linkName() }), tone: 'neutral',
+        title: t(said(next), { name: linkName() }), tone: 'neutral',
         actions: [{ label: t('common.undo'), onClick: () => void area.setClientMode(before.mode, before.requireUpdate, before.allowCustom).catch(() => {}) }],
       });
     } catch (reason) {
       toast.show({ title: t('server-pack.players-change-failed'), description: t(errorMessage(reason)), tone: 'danger' });
     } finally { setBusy(false); }
   };
-  const current = () => ({ mode: area.clientMode(), requireUpdate: config()?.requireUpdate ?? false, allowCustom: config()?.allowCustomContent ?? false });
 
   return (
-    <div data-vesta="players-get">
-      <span data-vesta="players-get-label">{t('server-pack.players-get')}</span>
-      <SegmentedControl size="sm" aria-label={t('server-pack.client-title')} value={area.clientMode()} disabled={busy()}
-        options={options().map((option) => ({
-          value: option.id,
-          label: option.id === 'server-modpack' && linkName() ? linkName() : t(modeLabel[option.id]),
-          disabled: !option.enabled && area.clientMode() !== option.id,
-          tip: option.note ? t(noteCopy[option.note]) : undefined,
-        }))}
-        onChange={(mode) => void apply({ ...current(), mode: mode as ClientPackMode })} />
-      <span data-vesta="players-get-flags">
-        <Show when={area.clientMode() === 'server-modpack'}>
-          <Switch size="sm" checked={current().requireUpdate} disabled={busy() || !area.gates().forceUpdate}
-            data-tip={t('server-pack.mode-require-update-help')} label={t('server-pack.players-require-short')}
-            onChange={(on) => void apply({ ...current(), requireUpdate: on }, on ? 'server-pack.players-require-on' : 'server-pack.players-require-off')} />
+    <Dialog closeLabel={t('nav.close')} open size="md" dismissible={!busy()} onOpenChange={(next) => { if (!next && !busy()) props.onClose(); }}
+      title={t('server-pack.client-title')}
+      footer={<>
+        <Button variant="ghost" disabled={busy()} onClick={props.onClose}>{t('common.cancel')}</Button>
+        <Button tone="accent" disabled={busy() || !dirty()} onClick={() => void save()}>{t('server-pack.mode-save')}</Button>
+      </>}>
+      <div data-vesta="players-get-dialog">
+        <div data-vesta="modpack-modes" role="radiogroup" aria-label={t('server-pack.client-title')}>
+          <For each={options()}>
+            {(option) => {
+              const copy = modeCopy[option.id];
+              const locked = () => !option.enabled && saved().mode !== option.id;
+              return (
+                <label data-vesta="modpack-mode" data-mode={option.id} data-selected={mode() === option.id ? '' : undefined} data-disabled={locked() ? '' : undefined}>
+                  <input type="radio" name={`players-get-${area.id()}`} value={option.id} checked={mode() === option.id}
+                    disabled={busy() || locked()} onChange={() => setMode(option.id)} />
+                  <span data-vesta="modpack-mode-icon" aria-hidden="true"><Icon name={copy.icon} size={16} /></span>
+                  <span data-vesta="modpack-mode-copy">
+                    <span data-vesta="modpack-mode-title">{option.id === 'server-modpack' && linkName() ? linkName() : t(copy.title)}</span>
+                    <span data-vesta="modpack-mode-description">
+                      {option.note ? t(noteCopy[option.note]) : t(copy.description)}
+                    </span>
+                  </span>
+                </label>
+              );
+            }}
+          </For>
+        </div>
+        <Show when={mode() === 'server-modpack'}>
+          <Switch size="sm" checked={requireUpdate()} onChange={setRequireUpdate} disabled={busy() || !area.gates().forceUpdate}
+            label={t('server-pack.mode-require-update')} description={t('server-pack.mode-require-update-help')} />
         </Show>
-        <Switch size="sm" checked={current().allowCustom} disabled={busy() || !area.gates().publish} label={t('server-pack.players-own-mods')}
-          onChange={(on) => void apply({ ...current(), allowCustom: on }, on ? 'server-pack.players-own-mods-on' : 'server-pack.players-own-mods-off')} />
-      </span>
-    </div>
+        <Switch size="sm" checked={allowCustom()} onChange={setAllowCustom} disabled={busy() || !area.gates().publish}
+          label={t('server-pack.mode-allow-custom')} />
+      </div>
+    </Dialog>
   );
 }
 

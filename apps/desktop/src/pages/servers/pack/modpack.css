@@ -1961,7 +1961,7 @@
   }
 }
 
-/* Resources → Players: the toolbar row that says what players get, then the pack (if custom). */
+/* Resources → Players: the toolbar (switch, What players get), then the pack (if custom). */
 @layer launcher {
   :where([data-vesta="players-side"]) {
     display: flex;
@@ -1970,24 +1970,13 @@
     min-block-size: 0;
   }
 
-  :where([data-vesta="players-get"]) {
-    display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--vesta-space-2) var(--vesta-space-3);
-    min-inline-size: 0;
-  }
+  /* The toolbar's end, like Check for updates and Add on the Server side. */
+  :where([data-vesta="players-get"]) { margin-inline-start: auto; }
 
-  :where([data-vesta="players-get-label"]) {
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-sm);
-  }
-
-  :where([data-vesta="players-get-flags"]) {
-    display: flex;
-    align-items: center;
+  :where([data-vesta="players-get-dialog"]) {
+    display: grid;
     gap: var(--vesta-space-4);
-    margin-inline-start: auto;
   }
+  /* Three choices read as a list, one per row. */
+  :where([data-vesta="players-get-dialog"] [data-vesta="modpack-modes"]) { grid-template-columns: minmax(0, 1fr); }
 }
