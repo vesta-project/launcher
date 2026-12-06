@@ -5,7 +5,7 @@ import {
   SEED_MASK, retainDatapackIntent, settleDatapackIntent, datapackBlocker, datapackViews, dimensionViews, seedRevealed, seedText, splitLayout, toggleFeedback, toggleRejection, worldSize,
 } from '../src/features/servers/world-model';
 import {
-  CUSTOM_CHOICE, javaChoices, runtimeChoice,
+  javaSections,
   customPathProblem, downloadOffers, isJavaJob, javaCompatibility, javaGroups, javaJobMessage, javaRejection, runtimeFor,
 } from '../src/features/servers/server-java-model';
 import { fileActions } from '../src/features/servers/files-model';
@@ -124,14 +124,12 @@ describe('[java] runtime list', () => {
   });
 });
 
-describe('[java] picker options', () => {
-  test('runtimes newest first, then downloads with the needed one first, then a custom path when allowed', () => {
+describe('[java] sections', () => {
+  test('installed majors, the needed one and managed lines to download, newest first', () => {
     const inventory = { runtimes: [rt('a17', 17), rt('m25', 25, { managed: true })], selected: rt('a17', 17), customPathsAllowed: true, managedMajors: [21, 25] };
-    const choices = javaChoices(inventory, 21);
-    expect(choices.map((choice) => choice.value)).toEqual([runtimeChoice('m25'), runtimeChoice('a17'), 'download:21', CUSTOM_CHOICE]);
-    expect(choices[2]).toMatchObject({ kind: 'download', major: 21, required: true });
-    expect(choices[1]).toMatchObject({ kind: 'runtime', required: false, row: { selected: true, source: 'detected' } });
-    expect(javaChoices({ ...inventory, customPathsAllowed: false }, null).some((choice) => choice.kind === 'custom')).toBe(false);
+    const sections = javaSections(inventory, 21);
+    expect(sections.map((group) => [group.major, group.missing, group.required])).toEqual([[25, false, false], [21, true, true], [17, false, false]]);
+    expect(javaSections({ ...inventory, runtimes: [rt('a17', 17)] }, null).map((group) => [group.major, group.missing])).toEqual([[25, true], [21, true], [17, false]]);
   });
 });
 

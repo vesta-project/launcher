@@ -1,11 +1,36 @@
 /*
- * Server Java picker. The row, picker and custom path reuse the instance settings Java row
- * (setting-row, settings-reveal, settings-feedback); only the job progress needs room here.
- * Hooks: [data-vesta=server-java-progress|-compat|-compat-text]; compat: data-state
+ * Server Java page. The cards and rows are the launcher's Settings → Java (prefs-java, java.css);
+ * this adds the stop note in the toolbar, the stack of cards and the custom path form.
+ * Hooks: [data-vesta=server-java-stop|-sections|-custom|-runtime-meta|-progress|-compat|-compat-text];
+ * compat: data-state
  */
 @layer launcher {
+  /* Minecraft must stop before Java changes: said once, in the bar, with the stop beside it. */
+  :where([data-vesta="server-java-stop"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vesta-space-2) var(--vesta-space-3);
+  }
+  :where([data-vesta="server-java-stop"]) > [data-vesta="icon"] { flex: none; margin-inline-end: calc(var(--vesta-space-1) * -1); }
+  :where([data-vesta="server-java-stop"]) > [data-vesta="button"] { flex: none; }
+
+  :where([data-vesta="server-java-sections"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="server-java-runtime-meta"]) { color: var(--vesta-color-text-subtle); }
+
+  :where([data-vesta="server-java-custom"]) {
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+
   :where([data-vesta="server-java-progress"]) {
-    padding: 0 var(--vesta-space-3) var(--vesta-space-3);
+    padding: 0 var(--vesta-space-1);
   }
 
   /* Java compatibility in the software review. */
