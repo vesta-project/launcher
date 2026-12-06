@@ -191,7 +191,7 @@ function RuntimeRow(props: { row: JavaRow; locked: boolean; switching: boolean; 
           <Show when={props.row.selected}><small>{t('server-java.in-use')}</small></Show>
           <Show when={props.switching}><small data-state="busy">{t('server-java.starting')}</small></Show>
         </span>
-        <code title={props.row.runtime.path}>{props.row.runtime.path}</code>
+        <code data-tip={props.row.runtime.path}>{props.row.runtime.path}</code>
         <small data-vesta="server-java-runtime-meta">{[props.row.runtime.vendor, props.row.runtime.version].filter(Boolean).join(' · ')}</small>
         <Show when={props.test}>
           {(state) => (

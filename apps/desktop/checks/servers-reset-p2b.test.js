@@ -137,8 +137,11 @@ describe('[java] compatibility, custom paths and jobs', () => {
   test('the plan decides; a missing verdict is unknown, never ok', () => {
     expect(javaCompatibility({ java: { major: 21 }, javaCompatible: true, selectedJavaMajor: 21, managedDownloadMajor: null }).state).toBe('ok');
     expect(javaCompatibility({ java: { major: 21 }, javaCompatible: false, selectedJavaMajor: 17, managedDownloadMajor: 21 }))
-      .toEqual({ state: 'incompatible', required: 21, selected: 17, download: 21 });
-    expect(javaCompatibility({ java: { major: 21 } })).toEqual({ state: 'unknown', required: 21, selected: null, download: null });
+      .toEqual({ state: 'incompatible', required: 21, selected: 17, download: 21, switchTo: null });
+    expect(javaCompatibility({ java: { major: 21 } })).toEqual({ state: 'unknown', required: 21, selected: null, download: null, switchTo: null });
+    // The Host found an installed Java that fits and plans to switch to it.
+    expect(javaCompatibility({ java: { major: 25 }, javaCompatible: true, selectedJavaMajor: 25, javaSwitch: { fromMajor: 21, major: 25, version: '25.0.1', vendor: 'Eclipse Adoptium', managed: true } }).switchTo)
+      .toEqual({ major: 25, vendor: 'Eclipse Adoptium' });
   });
   test('custom paths must be absolute and name the java program', () => {
     expect(customPathProblem('')).toBe('server-java.custom-empty');
