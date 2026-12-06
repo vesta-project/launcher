@@ -6,9 +6,10 @@ import { projectPath, sourceById } from '../../../features/browse/browse-model';
 import { loadVersions, peekVersions } from '../../../features/browse/browse-projects';
 import { IntentMemo, lifecycleControls } from '../../../features/servers/model';
 import {
-  linkProvider, linkSourceKind, linkSourceLabel, updateCheckOutcome, type UnlinkChoice, type UpdateCheck,
+  linkProvider, linkSourceKind, linkSourceLabel, modpackPath, offerToPlayers, updateCheckOutcome, type UnlinkChoice, type UpdateCheck,
 } from '../../../features/servers/modpack-area-model';
 import type { ServerCommandError } from '../../../features/servers/native';
+import { errorMessage } from '../../../features/servers/errors';
 import type { PackInstallSource, ServerModpackVersion } from '../../../features/servers/native-pack';
 import { isActivePhase } from '../../../features/servers/pack-install-job';
 import { packJobPhase } from '../../../features/servers/pack-install-store';
@@ -111,6 +112,18 @@ function LinkCard() {
   }, { name: 'modpack-server:recheck' });
 
   const reviewUpdate = (next: PackInstallSource) => area.startInstall({ source: next, name: name(), mode: 'update' });
+  // Players get nothing until an owner offers this pack; once they do, Player modpack is one click away.
+  const offer = () => offerToPlayers(area.workspace(), area.gates());
+  const [offering, setOffering] = createSignal(false, { name: 'modpack-server:offering' });
+  const offerPack = async () => {
+    setOffering(true);
+    try {
+      await area.setClientMode('server-modpack');
+      toast.show({ title: t('server-pack.offered'), tone: 'success' });
+    } catch (reason) {
+      toast.show({ title: t('server-pack.offer-failed'), description: t(errorMessage(reason)), tone: 'danger' });
+    } finally { setOffering(false); }
+  };
 
   return (
     <ModpackLinkCard phase={area.link().phase} path={path()} icon={area.linkIcon()} name={name()} source={kind()} sourceName={sourceName()}
@@ -148,6 +161,13 @@ function LinkCard() {
               {t('server-pack.link-check')}
             </MenuItem>
             <MenuItem icon={<Icon name="icons/content/storage" />} onSelect={() => transitionTo(`/servers/${area.id()}/resources`)}>{t('server-pack.link-open-resources')}</MenuItem>
+            <Show when={area.clientMode() === 'none'} fallback={
+              <MenuItem icon={<Icon name="icons/content/modpack" />} onSelect={() => transitionTo(modpackPath(area.id(), 'overview'))}>{t('server-pack.open-player-pack')}</MenuItem>
+            }>
+              <Show when={offer()?.enabled}>
+                <MenuItem icon={<Icon name="icons/content/people" />} disabled={offering()} onSelect={() => void offerPack()}>{t('server-pack.offer-action')}</MenuItem>
+              </Show>
+            </Show>
             <MenuSeparator />
             <MenuItem tone="danger" icon={<Icon name="icons/actions/close" />} disabled={!area.link().canChange} onSelect={() => setUnlinking(true)}>
               {t('server-pack.unlink')}

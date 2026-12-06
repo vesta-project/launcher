@@ -1,4 +1,8 @@
-import { Skeleton } from '@vesta/ui';
+import { Button, Skeleton } from '@vesta/ui';
+import { transitionTo } from '../../../app/transition';
+import { Icon } from '../../../components/icon';
+import { modpackPath } from '../../../features/servers/modpack-area-model';
+import { t } from '../../../localization';
 import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { modpackPick } from '../../../features/servers/modpack-handoff';
@@ -61,6 +65,14 @@ function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.E
       <Show when={view() !== 'waiting'} fallback={<Skeleton height={88} />}>
       <Show when={view() !== 'unlinked'} fallback={<>
         <Show when={!!area.workspace()}><FirstRun section="server" /></Show>
+        {/* Player modpack is hidden until players get one; this is the way in while nothing is linked. */}
+        <Show when={area.workspace() && area.clientMode() === 'none' && area.gates().edit}>
+          <div data-vesta="software-player-pack">
+            <Button size="sm" variant="ghost" icon={<Icon name="icons/content/modpack" />} onClick={() => transitionTo(modpackPath(area.id(), 'overview'))}>
+              {t('server-pack.make-player-pack')}
+            </Button>
+          </div>
+        </Show>
         {props.children}
       </>}>
         <div data-vesta="software-modpack" data-linked={linked() ? '' : undefined}>
