@@ -18,6 +18,7 @@ import {
   defaultDestination,
   canTargetClientPack,
   canTargetInstance,
+  singleplayerOnly,
   preferredDestination,
   projectSides,
   serverPermissions,
@@ -208,6 +209,9 @@ export function InstancePickerDialog() {
               return { kind: 'warning', reason: `browse.reason-${compatibility.reason}` };
             return { kind: 'ready' };
           })();
+          // A server-side mod still works in singleplayer; say so instead of hiding the instance.
+          if (status.kind === 'ready' && singleplayerOnly(project))
+            return { instance, status: { kind: 'warning', reason: 'browse.reason-singleplayer-only' } as Status };
           return { instance, status };
         });
     },

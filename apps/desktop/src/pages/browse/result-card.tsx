@@ -31,6 +31,7 @@ import {
   toggleCategory,
   type,
 } from '../../features/browse/browse-store';
+import { openProjectAs } from '../../features/browse/browse-projects';
 import { t } from '../../localization';
 import { loaderLabels } from './filter-panel';
 import { InstallButton } from './install-button';
@@ -158,6 +159,8 @@ export function ResultCard(props: { project: () => ResourceProject; index: () =>
             onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
+              // A hit carries the tab's type; the page shows that build.
+              openProjectAs(project().source, project().id, project().resource_type);
               transitionTo(path());
             }}
           >
