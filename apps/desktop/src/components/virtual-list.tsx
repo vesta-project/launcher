@@ -122,6 +122,8 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
       let frame: number | undefined;
       const measure = () => {
         frame = undefined;
+        // Hidden (a kept view that is not shown): keep the last window so the rows are ready.
+        if (!root.isConnected || root.getClientRects().length === 0) return;
         const origin =
           root.getBoundingClientRect().top -
           element.getBoundingClientRect().top +

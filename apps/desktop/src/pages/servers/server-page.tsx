@@ -17,7 +17,7 @@ import { invalidateServerResources, useServerResource } from '../../features/ser
 import { backupsResource, contentResource, operationsResource } from '../../features/servers/server-resources';
 import {
   activeNavEntry, agentReachable, backupsConfigured, navEntryPath, paneState, resolveServerLocation, serverNavEntries, serverPath, visibleMainTabs,
-  visibleSections, type MainTabId, type ServerNavEntry, type SettingsSectionId,
+  visibleSections, type MainTabId, type ServerNavEntry, type SettingsSectionId, type ShellTab,
 } from '../../features/servers/shell-model';
 import { putSnapshot, removeServer, serverCommand, serverSnapshot, serversLoaded, useServerTopic } from '../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
@@ -140,6 +140,18 @@ function ServerContent(props: { id: string }) {
     const current = activeTab();
     return current !== entry.tab.id && activeEntry() === entry.value ? tabs().find((tab) => tab.id === current) ?? entry.tab : entry.tab;
   };
+  // Views an entry has shown, kept mounted while the entry stays open so switching back (Resources'
+  // Server | Players) is a show/hide on the click's own frame instead of a remount.
+  const keptViews = createMemo<Readonly<Record<string, readonly MainTabId[]>>>((previous) => {
+    const kept = previous ?? {};
+    const entry = activeEntry();
+    const shown = activeTab();
+    const views = kept[entry] ?? [];
+    return views.includes(shown) ? kept : { [entry]: [...views, shown] };
+  }, { name: 'server-workspace:kept-views' });
+  const viewsOf = (entry: ServerNavEntry) => (keptViews()[entry.value] ?? [paneTab(entry).id])
+    .map((id) => tabs().find((tab) => tab.id === id))
+    .filter((tab): tab is ShellTab<MainTabId> => !!tab);
   const settings = () => location().mode === 'settings';
   const section = (): SettingsSectionId => {
     const current = location();
@@ -228,14 +240,20 @@ function ServerContent(props: { id: string }) {
                     {(entry) => (
                       <Show when={activeEntry() === entry().value}>
                         <TabPanel forceMount value={entry().value} class={views[paneTab(entry()).id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
-                          <Show when={paneState(snapshot(), paneTab(entry())) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
-                            {/* Tabs that write files wait for an install or software change to finish. */}
-                            <Show when={heldTabs.has(paneTab(entry()).id)} fallback={<Dynamic component={views[paneTab(entry()).id].view} snapshot={snapshot()} />}>
-                              <ServerHoldLock snapshot={snapshot()} hold={hold()}>
-                                <Dynamic component={views[paneTab(entry()).id].view} snapshot={snapshot()} />
-                              </ServerHoldLock>
-                            </Show>
-                          </Show>
+                          <For each={viewsOf(entry())} keyed={(tab) => tab.id}>
+                            {(tab) => (
+                              <div data-vesta="pane-view" hidden={paneTab(entry()).id !== tab().id}>
+                                <Show when={paneState(snapshot(), tab()) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
+                                  {/* Tabs that write files wait for an install or software change to finish. */}
+                                  <Show when={heldTabs.has(tab().id)} fallback={<Dynamic component={views[tab().id].view} snapshot={snapshot()} />}>
+                                    <ServerHoldLock snapshot={snapshot()} hold={hold()}>
+                                      <Dynamic component={views[tab().id].view} snapshot={snapshot()} />
+                                    </ServerHoldLock>
+                                  </Show>
+                                </Show>
+                              </div>
+                            )}
+                          </For>
                         </TabPanel>
                       </Show>
                     )}
