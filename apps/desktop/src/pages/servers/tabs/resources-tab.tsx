@@ -631,7 +631,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             <Show when={visibleCount()} fallback={<ContentEmpty inventory={value()} query={query()} onClear={() => setQuery('')} />}>
               <div data-vesta="table-scroll" class="resource-table server-content-table">
                 <div data-vesta="table" role="table" aria-label={t('server-content.tab')} aria-colcount={5} aria-rowcount={rows().length + 1}>
-                  <VirtualList
+                  <VirtualList stagger
                     items={rows()}
                     key={(row) => row.id}
                     rowHeight={44}

@@ -7,6 +7,7 @@ import {
   createSignal,
   onSettled,
   children,
+  untrack,
 } from "solid-js";
 import { rowOffsets, virtualWindow } from "./virtual-window";
 import "./virtual-list.css";
@@ -25,8 +26,16 @@ export interface VirtualListProps<T> {
   /** Keep an open overlay's anchor mounted even if it leaves the window. */
   pinnedKey?: string | number | null;
   rowRole?: "row";
+  /**
+   * Paint the list's frame (header, full height) first and add the rows over the next frames,
+   * so switching to a tab that holds this list answers on the click's own frame.
+   */
+  stagger?: boolean;
   children: (item: () => T, index: () => number) => JSX.Element;
 }
+
+/** Rows added per frame while a list staggers in. */
+const STAGGER_ROWS = 8;
 
 /** Uses an existing scroll pane, preserving the caller's region and scroll behavior. */
 export function VirtualList<T>(props: VirtualListProps<T>) {
@@ -54,7 +63,11 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
       ),
     { name: "virtual-list:window" },
   );
-  const rendered = createMemo(
+  // Rows mounted so far while staggering in; everything once it is done.
+  const [limit, setLimit] = createSignal(untrack(() => props.stagger) ? 0 : Infinity, {
+    name: "virtual-list:limit",
+  });
+  const windowRows = createMemo(
     () => {
       const { start, end } = window();
       const indices = new Set(
@@ -69,8 +82,35 @@ export function VirtualList<T>(props: VirtualListProps<T>) {
         .sort((a, b) => a - b)
         .map((index) => ({ item: props.items[index], index }));
     },
+    { name: "virtual-list:window-rows" },
+  );
+  const rendered = createMemo(
+    () => {
+      const rows = windowRows();
+      const shown = limit();
+      return shown >= rows.length ? rows : rows.slice(0, shown);
+    },
     { name: "virtual-list:rows" },
   );
+
+  onSettled(() => {
+    if (!untrack(() => props.stagger)) return;
+    // The click's frame paints the frame only; rows follow a few per frame, top first.
+    let shown = 0;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(step);
+    });
+    function step() {
+      shown += STAGGER_ROWS;
+      if (shown >= untrack(() => windowRows().length)) {
+        setLimit(Infinity);
+        return;
+      }
+      setLimit(shown);
+      frame = requestAnimationFrame(step);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
 
   createEffect(
     () => ({

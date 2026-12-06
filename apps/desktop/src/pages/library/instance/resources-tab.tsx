@@ -597,7 +597,7 @@ function ResourceList(props: {
               aria-colcount={6}
               aria-rowcount={rows().length + 1}
             >
-              <VirtualList
+              <VirtualList stagger
                 items={rows()}
                 key={(row) => row.id}
                 rowHeight={44}
