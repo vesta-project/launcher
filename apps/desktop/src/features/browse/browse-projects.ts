@@ -4,6 +4,7 @@ import { fetchPeerProject, fetchProject, fetchProjects, fetchVersionDetails, fet
 import {
   projectKey,
   type ResourceProject,
+  type ResourceType,
   type ResourceVersion,
   type ResourceVersionDetails,
   type SourceId,
@@ -161,6 +162,19 @@ export async function loadProjects(platform: SourceId, ids: readonly string[]): 
   }
   return found;
 }
+
+/* ---- Which build a page is for ---- */
+
+const typeHints = new Map<string, ResourceType>();
+/**
+ * Remembers which type a project is being opened as: the Browse tab of its card, or the kind of
+ * an installed row. A project with several builds (a mod that also ships a datapack) shows and
+ * installs as that type; without a hint the provider's own type stands.
+ */
+export function openProjectAs(platform: string, id: string, type: ResourceType) {
+  typeHints.set(projectKey(platform, id), type);
+}
+export const projectTypeHint = (platform: string, id: string) => typeHints.get(projectKey(platform, id));
 
 /** Hits are partial (no description), so seed them as stale: details still load in full. */
 export function seedProjects(hits: readonly ResourceProject[]) {

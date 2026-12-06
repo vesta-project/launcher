@@ -34,6 +34,8 @@ export interface ResourceProject {
   id: string;
   source: SourceId;
   resource_type: ResourceType;
+  /** Every type the project ships builds for (Modrinth: a mod that also has a datapack and a plugin). */
+  project_types?: ResourceType[];
   name: string;
   summary: string;
   description: string | null;
@@ -466,6 +468,14 @@ export const isProjectTab = (value: unknown): value is ProjectTab => projectTabs
 
 export const projectPath = (platform: string, id: string, tab: ProjectTab = 'description') =>
   `/browse/project/${encodeURIComponent(platform)}/${encodeURIComponent(id)}${tab === 'description' ? '' : `/${tab}`}`;
+
+/**
+ * A project with several builds is the type being browsed when it ships that one: from the Mods
+ * tab VeinMiner is a mod, so its page, versions and install checks treat it as a mod.
+ */
+export function asBrowsedType<T extends Pick<ResourceProject, 'resource_type' | 'project_types'>>(project: T, type: ResourceType): T {
+  return project.resource_type !== type && project.project_types?.includes(type) ? { ...project, resource_type: type } : project;
+}
 
 export const versionPath = (platform: string, id: string, versionId: string) =>
   `${projectPath(platform, id)}/version/${encodeURIComponent(versionId)}`;

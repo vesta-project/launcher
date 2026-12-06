@@ -99,9 +99,17 @@ export function canTargetClientPack(project: Pick<ResourceProject, 'resource_typ
   return ['mod', 'resourcepack', 'shader'].includes(project.resource_type) && projectSides(project).client !== 'unsupported';
 }
 
-/** Datapacks proceed to the instance's world chooser; plugins never create client instances. */
+/**
+ * Datapacks proceed to the instance's world chooser; plugins never go into instances. Server-side
+ * mods do: singleplayer runs its own server, so they work there (see `singleplayerOnly`).
+ */
 export function canTargetInstance(project: Pick<ResourceProject, 'resource_type' | 'environment'> & Record<string, unknown>): boolean {
-  return project.resource_type !== 'plugin' && (project.resource_type !== 'mod' || projectSides(project).client !== 'unsupported');
+  return project.resource_type !== 'plugin';
+}
+
+/** A server-side mod in an instance: it runs in singleplayer, not when joining other servers. */
+export function singleplayerOnly(project: Pick<ResourceProject, 'resource_type' | 'environment'> & Record<string, unknown>): boolean {
+  return project.resource_type === 'mod' && projectSides(project).client === 'unsupported';
 }
 
 export interface ServerTarget {

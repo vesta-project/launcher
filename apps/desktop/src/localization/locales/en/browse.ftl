@@ -104,6 +104,7 @@ browse-reason-loader = Not available for this instance's loader.
 browse-reason-no-version = No version matches this instance.
 browse-reason-fabric-on-quilt = Fabric build, runs on Quilt.
 browse-reason-forge-on-neoforge = Forge build, runs on NeoForge.
+browse-reason-singleplayer-only = Server-side mod: works in singleplayer.
 
 browse-install-started = Installing { $name } into { $title }.
 browse-no-version = No version of { $name } fits { $title }.

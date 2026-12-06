@@ -101,7 +101,7 @@ test('datapacks select an instance first and install into an opaque world direct
   harness('pages/browse/install-actions.ts', async (api, c) => {
     c.versions = [{ ...release, loaders: ['datapack'] }];
     await api.runInstall(project, 'datapack', undefined);
-    expect(api.pickerProject()).toEqual(project);
+    expect(api.pickerProject()).toEqual({ ...project, resource_type: 'datapack' });
     const rows = deferred();
     c.invoke = async (command, args) => {
       expect(command).toBe('list_instance_worlds');
@@ -172,7 +172,7 @@ test('a version page installs exactly its version: into the target, through the 
     expect(calls[0][3]).toEqual(older);
 
     await api.runInstall(project, 'mod', undefined, older);
-    expect(api.pickerProject()).toEqual(project);
+    expect(api.pickerProject()).toEqual({ ...project, resource_type: 'mod' });
     expect(api.pickerVersion()).toEqual(older);
     await api.installFromPicker(project, 'mod', { ...instance, name: 'Instance' });
     expect(calls[1][3]).toEqual(older);

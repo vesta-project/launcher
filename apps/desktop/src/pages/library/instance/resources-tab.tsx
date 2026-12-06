@@ -23,7 +23,7 @@ import {
 } from "../../../features/instances/native-service";
 import { navigate } from "../../../app/router";
 import { projectPath } from "../../../features/browse/browse-model";
-import { prefetchProject } from "../../../features/browse/browse-projects";
+import { openProjectAs, prefetchProject } from "../../../features/browse/browse-projects";
 import { createSearchQuery } from "../../../components/search-query";
 import { EmptyState } from "../../../components/empty-state";
 import { SelectionBar } from "../../../components/selection-bar";
@@ -279,6 +279,7 @@ function ResourceList(props: {
         )) return;
         const selection = window.getSelection();
         if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+        openProjectAs(project.source, project.id, item().kind);
         navigate(projectPath(project.source, project.id));
       }}
       class={{
@@ -305,6 +306,7 @@ function ResourceList(props: {
             const project = item().project;
             if (!project || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
+            openProjectAs(project.source, project.id, item().kind);
             navigate(projectPath(project.source, project.id));
           }}
         >

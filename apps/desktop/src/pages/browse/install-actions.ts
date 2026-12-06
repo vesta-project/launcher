@@ -174,7 +174,8 @@ export async function runInstall(
   }
   if (!target || !canTargetInstance({ ...project, resource_type: kind })) {
     setPickerVersion(pinned);
-    setPickerProject(project);
+    // The picker checks targets for the type being installed, not the provider's first type.
+    setPickerProject(project.resource_type === kind ? project : { ...project, resource_type: kind });
     return;
   }
   if (kind === 'datapack') return chooseWorld(project, target, pinned);
