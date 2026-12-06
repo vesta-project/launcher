@@ -10,7 +10,7 @@ import { createSearchQuery } from '../../../components/search-query';
 import { VirtualList } from '../../../components/virtual-list';
 import { browseForServer } from '../../../features/browse/browse-store';
 import { projectPath, type ResourceVersion } from '../../../features/browse/browse-model';
-import { loadProject, loadVersionDetails, loadVersionLists, peekProject, peekVersions, prefetchProject } from '../../../features/browse/browse-projects';
+import { loadProject, loadVersionDetails, loadVersionLists, openProjectAs, peekProject, peekVersions, prefetchProject } from '../../../features/browse/browse-projects';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import {
@@ -301,12 +301,19 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       const provider = entry().provider ?? entry().displayProvider;
       return provider ? projectPath(provider.provider, provider.projectId) : undefined;
     };
+    /** Opens the project page as this entry's kind (a mod with a datapack build stays a mod). */
+    const open = (path: string) => {
+      const provider = entry().provider ?? entry().displayProvider;
+      const kind = entry().kind;
+      if (provider) openProjectAs(provider.provider, provider.projectId, kind === 'resource_pack' ? 'resourcepack' : kind);
+      navigate(path);
+    };
     return (
       <div data-vesta="table-row" role="presentation" class={{ 'resource-row': true, 'row-disabled': entry().enabled === false || entry().pending === 'remove' }}
         data-pending={entry().pending ?? undefined}
         onClick={event => {
           if ((event.target as Element).closest('a,button,input,[role="switch"],[role="menuitem"]')) return;
-          const path = link(); if (path) navigate(path);
+          const path = link(); if (path) open(path);
         }}>
         <div data-vesta="table-cell" role="cell" class="col-name">
           <a data-vesta="resource-identity" href={link() ? `#${link()}` : undefined}
@@ -316,7 +323,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
               const path = link();
               if (!path || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault();
-              navigate(path);
+              open(path);
             }}>
             <Show when={project()?.icon_url} fallback={
               <span data-vesta="server-content-placeholder" data-kind={entry().kind} aria-hidden="true"><Icon name={kindIcon[entry().kind]} size={14} /></span>

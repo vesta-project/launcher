@@ -1,8 +1,7 @@
 import { createEffect, createMemo, createSignal, untrack, type Accessor } from 'solid-js';
 import { activateVersionFilter } from '../../../features/browse/version-filter';
 import { asBrowsedType, projectKey, sortVersions, type ResourceProject, type ResourceVersion, type SourceId } from '../../../features/browse/browse-model';
-import { query } from '../../../features/browse/browse-store';
-import { hasCompleteProject, loadProject, loadVersions, peekProject, peekVersions, watchProject } from '../../../features/browse/browse-projects';
+import { hasCompleteProject, loadProject, loadVersions, peekProject, peekVersions, projectTypeHint, watchProject } from '../../../features/browse/browse-projects';
 
 export interface ProjectData {
   source: SourceId;
@@ -23,9 +22,9 @@ const message = (reason: unknown) => (reason instanceof Error ? reason.message :
 
 /** Project and version list for one page; cached data shows at once and is revalidated. */
 export function useProjectData(source: SourceId, id: string): ProjectData {
-  // The Browse tab the page was opened from picks the type of a project with several builds.
-  const browsed = untrack(query).type;
-  const shown = (value: ResourceProject | undefined) => (value ? asBrowsedType(value, browsed) : value);
+  // What opened the page (a Browse tab, an installed row) picks the type of a project with several builds.
+  const hint = projectTypeHint(source, id);
+  const shown = (value: ResourceProject | undefined) => (value && hint ? asBrowsedType(value, hint) : value);
   const [project, setProject] = createSignal<ResourceProject | undefined>(untrack(() => shown(peekProject(source, id))), {
     name: 'projectPageProject',
   });
