@@ -10,7 +10,7 @@ import type { InstallReview } from './review-state';
  * What a server install asks before it runs, once its plan is known: the software switch it
  * needs, an invalid pack, a fresh world, warnings and their consent, and a backup first.
  */
-export function ReviewChecks(props: { review: InstallReview }) {
+export function ReviewChecks(props: { review: InstallReview; /** The switch's from → to is already shown (update dialog). */ switchShown?: boolean }) {
   const review = () => props.review;
   return (
     <Show when={review().plan()}>
@@ -19,11 +19,13 @@ export function ReviewChecks(props: { review: InstallReview }) {
           <Show when={review().switchTo()}>
             {(change) => (
               <div data-vesta="pack-review-switch" data-acknowledged={review().acknowledged() ? '' : undefined}>
-                <p>
-                  <Icon name="icons/controls/warning" size={14} />
-                  <strong>{t('server-pack.review-switch', { target: runtimeLabel(change().to) })}</strong>
-                  <Show when={change().from}>{(from) => <small>{t('server-pack.review-switch-current', { source: runtimeLabel(from()) })}</small>}</Show>
-                </p>
+                <Show when={!props.switchShown || !change().from}>
+                  <p>
+                    <Icon name="icons/controls/warning" size={14} />
+                    <strong>{t('server-pack.review-switch', { target: runtimeLabel(change().to) })}</strong>
+                    <Show when={change().from}>{(from) => <small>{t('server-pack.review-switch-current', { source: runtimeLabel(from()) })}</small>}</Show>
+                  </p>
+                </Show>
                 <Checkbox size="sm" checked={review().acknowledged()} disabled={review().busy()} onChange={review().acknowledgeSwitch} label={t('server-pack.review-switch-ack')} />
               </div>
             )}

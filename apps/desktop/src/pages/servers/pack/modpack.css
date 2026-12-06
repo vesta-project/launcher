@@ -1939,20 +1939,55 @@
     font-size: var(--vesta-text-xs);
   }
 
-  /* The shared release list reflows on the pack-view container, as it does on instances. */
-  :where([data-vesta="modpack-releases-list"]) {
+  /*
+   * Change version: the shared release list as a server panel under the link card. It reflows
+   * on the pack-view container, as it does on instances; the rows sit flush in the panel.
+   */
+  :where([data-vesta="modpack-panel"][data-releases]) {
+    overflow: hidden;
     container: pack-view / inline-size;
   }
 
-  /* Change version: a back step and title over the shared release list. */
-  :where([data-vesta="modpack-releases-head"]) {
-    display: flex;
-    align-items: center;
-    gap: var(--vesta-space-2);
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases"]) {
+    gap: var(--vesta-space-3);
+    padding-block-start: var(--vesta-space-3);
   }
 
-  :where([data-vesta="modpack-releases-head"] h3) {
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases-head"]) {
+    padding-inline: var(--vesta-space-4) var(--vesta-space-3);
+  }
+
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases-head"] > h3) {
     margin: 0;
-    font-size: var(--vesta-text-md);
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="release-list"]) {
+    border: 0;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: 0;
+  }
+
+  :where([data-vesta="modpack-releases-notes"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+  }
+
+  /* A note above the list leads into its header. */
+  :where([data-vesta="modpack-releases-notes"]:first-child) {
+    padding-block-end: 0;
+  }
+
+  /* Server checks in the update dialog: the same rhythm as the instance dialog's notes. */
+  :where([data-vesta="pack-update-checks"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    margin-block: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="pack-update-checks"]:empty) {
+    display: none;
   }
 }

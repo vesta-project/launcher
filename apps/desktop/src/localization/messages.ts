@@ -1432,6 +1432,7 @@ export const messageIds = [
   "server-pack.reset-world-pending",
   "server-pack.reset-world-description",
   "server-pack.install-complete",
+  "server-pack.update-complete",
   "install.modpack-url",
   "install.invalid-url",
   "install.launcher-path",

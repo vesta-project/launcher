@@ -27,6 +27,7 @@ import { FirstRun } from './first-run';
 import { ModpackLinkCard } from './link-card';
 import { PackReleaseList } from '../../library/instance/pack-release-list';
 import type { LinkedPack, PackRelease } from '../../../features/instances/versions';
+import { ServerPackUpdateDialog, isPackUpdate } from './server-pack-update';
 
 /**
  * Server → Modpack → Server modpack: the server installation's own, optional link. Unlinked it
@@ -34,24 +35,28 @@ import type { LinkedPack, PackRelease } from '../../../features/instances/versio
  */
 export function ServerModpack() {
   const area = useModpackArea();
-  // "Change version" swaps the overview for the pack's release list, like an instance's Versions.
+  // "Change version" shows the pack's releases under the card, like an instance's Versions.
   const [choosing, setChoosing] = createSignal(false, { name: 'modpack-server:choosing' });
   return (
     <div data-vesta="modpack-scroll">
       <Show when={area.link().phase !== 'unlinked'} fallback={<FirstRun section="server" />}>
-        <Show when={!choosing()} fallback={<ServerPackReleases onClose={() => setChoosing(false)} />}>
         <div data-vesta="modpack-server">
           <LinkCard onChangeVersion={() => setChoosing(true)} />
           <PendingPanel />
-          <div data-vesta="modpack-overview">
-            <div data-vesta="modpack-overview-main">
-              <OwnedPanel />
+          <Show when={!choosing()} fallback={<ServerPackReleases onClose={() => setChoosing(false)} />}>
+            <div data-vesta="modpack-overview">
+              <div data-vesta="modpack-overview-main">
+                <OwnedPanel />
+              </div>
+              <aside data-vesta="modpack-overview-side">
+                <OfferingPanel />
+              </aside>
             </div>
-            <aside data-vesta="modpack-overview-side">
-              <OfferingPanel />
-            </aside>
-          </div>
+          </Show>
         </div>
+        {/* An update (from the card, a release or Browse) is reviewed over this view. */}
+        <Show when={isPackUpdate(area.install()) ? area.install() : undefined} keyed>
+          {(request) => <ServerPackUpdateDialog request={request} />}
         </Show>
       </Show>
     </div>
@@ -175,8 +180,8 @@ const packLoaders = ['fabric', 'forge', 'neoforge', 'quilt'];
 const releaseChannel = (value: string): PackRelease['channel'] => (value === 'beta' || value === 'alpha' ? value : 'release');
 
 /**
- * The linked provider pack's releases, drawn exactly like an instance's Versions list. Picking
- * one starts the usual install review for that version.
+ * The linked provider pack's releases in a panel under the card, drawn like an instance's
+ * Versions list. Picking one opens the update dialog for that version; the list stays behind it.
  */
 function ServerPackReleases(props: { onClose: () => void }) {
   const area = useModpackArea();
@@ -220,33 +225,34 @@ function ServerPackReleases(props: { onClose: () => void }) {
   const pick = (release: PackRelease) => {
     const value = untrack(provider);
     if (!value || untrack(blocked)) return;
-    props.onClose();
     area.startInstall({ source: { source: 'provider', provider: value.provider, projectId: value.projectId, versionId: release.id }, name: untrack(name), mode: 'update' });
   };
+  const close = () => (
+    <IconButton size="sm" variant="ghost" label={t('nav.close')} icon={<Icon name="icons/actions/close" size={14} />} onClick={() => props.onClose()} />
+  );
+  const shown = () => (loadState() === 'ready' || (loadState() === 'loading' && pack()?.releases.length) ? pack() : undefined);
   return (
-    <div data-vesta="modpack-server" data-releases="">
-      <header data-vesta="modpack-releases-head">
-        <Button size="sm" variant="ghost" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => props.onClose()}>{t('server-pack.back')}</Button>
-        <h3>{t('server-pack.change-version')}</h3>
-      </header>
-      <Show when={blocked()}>{(reason) => <p data-vesta="server-callout" data-tone="neutral">{t(reason())}</p>}</Show>
-      <Show when={loadState() === 'failed'}>
-        <div data-vesta="server-callout" data-tone="danger">
-          <span>{t('server-pack.releases-failed')}</span>
-          <Button size="sm" variant="ghost" onClick={load}>{t('common.retry')}</Button>
-        </div>
+    <section data-vesta="modpack-panel" data-releases="">
+      {/* Why picking is off comes first: the list can be long. */}
+      <Show when={blocked()}>
+        {(reason) => <div data-vesta="modpack-releases-notes"><p data-vesta="server-callout" data-tone="neutral">{t(reason())}</p></div>}
       </Show>
-      <Show when={loadState() === 'loading' && !pack()?.releases.length}>
-        <p data-vesta="server-callout" data-tone="neutral">{t('server-pack.releases-loading')}</p>
-      </Show>
-      <Show when={loadState() === 'ready' || (loadState() === 'loading' && pack()?.releases.length) ? pack() : undefined}>
-        {(value) => (
-          <div data-vesta="modpack-releases-list">
-            <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} />
+      <Show when={shown()} fallback={
+        <>
+          <header data-vesta="modpack-panel-head"><h3>{t('linking.versions-title')}</h3>{close()}</header>
+          <div data-vesta="modpack-releases-notes">
+            <Show when={loadState() === 'failed'} fallback={<p data-vesta="server-muted">{t('server-pack.releases-loading')}</p>}>
+              <div data-vesta="server-callout" data-tone="danger">
+                <span>{t('server-pack.releases-failed')}</span>
+                <Button size="sm" variant="ghost" onClick={load}>{t('common.retry')}</Button>
+              </div>
+            </Show>
           </div>
-        )}
+        </>
+      }>
+        {(value) => <PackReleaseList pack={value()} minecraft={minecraft()} busy={!!blocked()} onPick={pick} actions={close()} />}
       </Show>
-    </div>
+    </section>
   );
 }
 

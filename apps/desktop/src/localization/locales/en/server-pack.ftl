@@ -563,6 +563,7 @@ server-pack-warning-software-checksum = The required server software uses upstre
 server-pack-stop-to-install = Stop the server to install
 server-pack-show-changes = Show changes
 server-pack-install-complete = Modpack installed
+server-pack-update-complete = Updated to { $version }
 
 server-pack-install-extracting = Extracting and hashing server files
 

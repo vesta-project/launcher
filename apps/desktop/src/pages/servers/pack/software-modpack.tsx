@@ -12,6 +12,7 @@ import { InstallJobPanel, showsJobPanel } from './install-job';
 import { InstallOnServerDialog } from './install-on-server';
 import { ProviderPickDialog } from './provider-pick';
 import { ServerModpack } from './server-modpack';
+import { isPackUpdate } from './server-pack-update';
 import './modpack.css';
 
 /**
@@ -44,7 +45,8 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
   const linked = () => area.link().phase !== 'unlinked';
   // Until the workspace is read, linked or not is unknown: hold the space rather than flash the
   // unlinked pickers. A failed read falls back to them so the software stays editable.
-  const view = () => showsJobPanel(phase()) ? 'job' : area.install() ? 'review'
+  // A linked pack's update is a dialog over the linked view; a link review replaces it.
+  const view = () => showsJobPanel(phase()) ? 'job' : area.install() && !isPackUpdate(area.install()) ? 'review'
     : !area.workspace() ? (area.error() ? 'unlinked' : 'waiting') : linked() ? 'linked' : 'unlinked';
   return (
     <SettingsColumns aside={<>{props.aside}<Show when={view() === 'unlinked'}>{props.unlinkedAside}</Show></>}>
@@ -57,7 +59,7 @@ function SoftwareModpackBody(props: { aside: JSX.Element; unlinkedAside: JSX.Ele
       </>}>
         <div data-vesta="software-modpack" data-linked={linked() ? '' : undefined}>
           <Show when={view() === 'job'} fallback={
-            <Show when={area.install()} keyed fallback={<ServerModpack />}>
+            <Show when={view() === 'review' ? area.install() : undefined} keyed fallback={<ServerModpack />}>
               {(request) => <InstallOnServerDialog request={request} />}
             </Show>
           }>

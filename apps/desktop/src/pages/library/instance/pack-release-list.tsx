@@ -1,5 +1,6 @@
 import { Badge, Button, SegmentedControl, TextField } from "@vesta/ui";
 import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { EmptyLine } from "../../../components/empty-state";
 import { Icon } from "../../../components/icon";
 import { releaseChangelog, type LinkedPack, type PackRelease } from "../../../features/instances/versions";
@@ -13,7 +14,7 @@ import "./versions-tab.css";
  * changelog; its action (update / downgrade / switch) is handed to `onPick`. Instances and
  * servers share it.
  */
-export function PackReleaseList(props: { pack: LinkedPack; minecraft: string; busy: boolean; onPick: (release: PackRelease) => void }) {
+export function PackReleaseList(props: { pack: LinkedPack; minecraft: string; busy: boolean; onPick: (release: PackRelease) => void; /** Extra header controls, after the filter. */ actions?: JSX.Element }) {
   const titleId = createUniqueId();
   const [releaseFilter, setReleaseFilter] = createSignal("stable", { name: "pack-releases:filter" });
   const [releaseQuery, setReleaseQuery] = createSignal("", { name: "pack-releases:query" });
@@ -44,6 +45,7 @@ export function PackReleaseList(props: { pack: LinkedPack; minecraft: string; bu
             { value: "all", label: t("linking.all-channels") },
           ]}
         />
+        {props.actions}
       </header>
       <ol data-vesta="release-list">
         <For
