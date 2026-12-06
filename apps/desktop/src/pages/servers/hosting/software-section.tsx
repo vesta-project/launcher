@@ -28,7 +28,7 @@ import { SettingsPage, SettingsPanel } from '../settings-parts';
 import { Hint, HostingError } from './parts';
 import type { JavaActions } from './java-panel';
 import { useSoftwareJobs } from './software-jobs';
-import { CustomJarPanel } from './custom-jar';
+import { CustomJarDialog } from './custom-jar';
 import { roleKey } from '../../../features/servers/capabilities';
 import { launchKind } from '../../../features/servers/content-model';
 import { SoftwareModpack } from '../pack/software-modpack';
@@ -54,6 +54,9 @@ function SoftwareMark(props: { software: SoftwareId | null | undefined; size?: '
 export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   const { software, java, stopped, busy, accepted, outcome, javaActions } = useSoftwareJobs(() => props.snapshot);
   const [restoring, setRestoring] = createSignal(false, { name: 'server-software:restoring' });
+  /** Leaving a custom JAR for the managed software saved before it. */
+  const [unjarring, setUnjarring] = createSignal(false, { name: 'server-software:leave-custom-jar' });
+  const owner = () => !props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner';
   /** Why the pickers are hidden, said under what runs; unavailable and recovery have their own callouts. */
   const lockReason = (state: SoftwareState) => (!state.available || state.recoveryRequired ? null : softwareLockReason({
     jobRunning: busy(), custom: launchKind(state).kind === 'custom', changeAllowed: stopped(),
@@ -87,10 +90,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
             </Show>
           </>}</Show>
         </>}
-        footer={<JavaLine snapshot={props.snapshot} java={java.value()} />}
-        unlinkedAside={<Show when={(!props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner') && software.value()}>{(state) => (
-                <CustomJarPanel snapshot={props.snapshot} state={state()} java={java.value()} jobRunning={busy()} onAccepted={accepted} />
-        )}</Show>}>
+        footer={<JavaLine snapshot={props.snapshot} java={java.value()} />}>
       <Show when={software.value()} fallback={<Show when={!software.error()}><Skeleton height={132} radius={12} /></Show>}>
         {(state) => (
           <>
@@ -114,6 +114,12 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                 <div data-vesta="server-software-installed">
                   <SoftwareMark software={state().current?.software} size="lg" />
                   <div><strong>{launchText(state().current)}</strong></div>
+                  <Show when={owner()}>
+                    <Button size="sm" variant="outline" icon={<Icon name="icons/content/history" />} disabled={busy() || !stopped()}
+                      data-tip={!stopped() ? t('server-hosting.stop-first') : undefined} onClick={() => setUnjarring(true)}>
+                      {t('server-hosting.custom-jar-restore')}
+                    </Button>
+                  </Show>
                 </div>
               }>
                 <For each={[state().current?.installationId ?? 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
@@ -127,6 +133,9 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
 
       <Show when={restoring() ? software.value() : undefined}>
         {(state) => <RestoreDialog snapshot={props.snapshot} state={state()} onClose={() => setRestoring(false)} onAccepted={(job) => { setRestoring(false); accepted(job); }} />}
+      </Show>
+      <Show when={unjarring()}>
+        <CustomJarDialog snapshot={props.snapshot} path={null} onClose={() => setUnjarring(false)} onAccepted={accepted} />
       </Show>
     </SettingsPage>
     </ServerHoldLock>

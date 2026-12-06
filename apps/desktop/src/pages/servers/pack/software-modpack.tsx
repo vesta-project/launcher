@@ -25,9 +25,9 @@ import './modpack.css';
  * shows here too, so reopening the section after leaving finds the same live job. Unlinked, a
  * compact Modpack card sits above the pickers.
  *
- * `unlinkedAside` (custom JAR) sits beside the pickers only while no modpack decides the software.
+ * `unlinkedAside` sits beside the pickers only while no modpack decides the software.
  */
-export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
+export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside?: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
   const area = createModpackArea(() => props.snapshot);
   return (
     <ModpackAreaContext value={area}>
@@ -41,7 +41,7 @@ export function SoftwareModpack(props: { snapshot: ServerSnapshot; unlinkedAside
   );
 }
 
-function SoftwareModpackBody(props: { unlinkedAside: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
+function SoftwareModpackBody(props: { unlinkedAside?: JSX.Element; notice?: JSX.Element; footer?: JSX.Element; children: JSX.Element }) {
   const area = useModpackArea();
   const phase = () => packJobPhase(area.id());
   const linked = () => area.link().phase !== 'unlinked';
