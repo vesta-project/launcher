@@ -21,7 +21,7 @@ import { ConnectionTab } from './tabs/connection-tab';
 import { StartupSection } from './tabs/startup-tab';
 import { AdvancedSection, GameplaySection } from './tabs/properties-tab';
 import { ServerProfilePanel } from './tabs/server-profile';
-import { SoftwareSection } from './hosting/software-section';
+import { JavaSection } from './hosting/java-section';
 import { WorldSection } from './hosting/world-section';
 import { ServerHoldLock } from './install-hold';
 import { useServerShell } from './shell-context';
@@ -35,7 +35,7 @@ const views: Record<SettingsSectionId, { view: Component<{ snapshot: ServerSnaps
   general: { view: ServerProfilePanel, flush: true, held: true },
   gameplay: { view: GameplaySection, flush: true, held: true },
   world: { view: WorldSection, flush: true },
-  software: { view: SoftwareSection, flush: true },
+  java: { view: JavaSection, flush: true },
   startup: { view: StartupSection, flush: true },
   schedules: { view: AutomationTab, flush: true },
   backups: { view: BackupsSettings, flush: true, held: true },

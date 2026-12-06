@@ -365,12 +365,6 @@ server-pack-link-pending-help = { $count ->
     [one] 1 change waits in Resources. Until then you can't start another update or unlink.
    *[other] { $count } changes wait in Resources. Until then you can't start another update or unlink.
 }
-server-pack-owned-title = Content from this modpack
-server-pack-owned-more = +{ $count } more
-server-pack-offering-none = Players aren't offered a pack. Linking the server doesn't change that.
-server-pack-offering-server = Players are offered this modpack.
-server-pack-offering-custom = Players get your custom client pack, separate from this modpack.
-server-pack-offering-open = Open client pack
 server-pack-unlink = Unlink
 server-pack-unlink-title = Unlink { $name }
 server-pack-unlink-description = The server stops tracking this modpack. Choose what happens to the files it installed.
@@ -424,6 +418,9 @@ server-pack-link-players-unchanged = What players get doesn't change. That's a s
 server-pack-offer-title = Also offer it to players
 server-pack-offer-description = Players get this same modpack when they join, downloaded from its provider.
 server-pack-offer-action = Offer to players
+server-pack-offered = Players now get this modpack
+server-pack-offer-failed = Couldn't offer it to players
+server-pack-open-player-pack = Open Player modpack
 server-pack-pick-review-link = Review link
 server-pack-pick-review-update = Review update
 server-pack-pick-point-server = Its server-side content is installed on the server; client-only mods are skipped.
@@ -454,6 +451,10 @@ server-pack-mode-change-custom-new = Players get the custom pack once you publis
 server-pack-mode-change-server = Players get { $name } when they join.
 server-pack-mode-save = Save
 server-pack-mode-saved = Saved what players get
+server-pack-players-change = Change
+server-pack-players-change-failed = Couldn't change what players get
+server-pack-players-none-hint = Offer the server's modpack, or build a custom pack.
+server-pack-players-server-hint = It follows the server: when the server's modpack updates, so does theirs.
 server-pack-use-as-client-pack = Use as the client pack
 server-pack-check-content = Check for updates
 server-pack-checking-content = Checking for updates…
@@ -563,6 +564,8 @@ server-pack-warning-software-checksum = The required server software uses upstre
 server-pack-stop-to-install = Stop the server to install
 server-pack-show-changes = Show changes
 server-pack-install-complete = Modpack installed
+server-pack-update-complete = Updated to { $version }
+server-pack-update-ready = { $version } is ready
 
 server-pack-install-extracting = Extracting and hashing server files
 
@@ -575,6 +578,7 @@ server-pack-reset-world = Start with a new world
 server-pack-reset-world-description = The existing world is kept on disk. A new world will generate after installation.
 server-pack-reset-world-action = Create new world
 server-pack-reset-world-pending = The pack is installed. Finishing the new world setup.
+server-pack-world-newer = This world was saved by Minecraft { $version }. Minecraft { $minecraft } is older and can't open it.
 
 ## Install job: one view of a modpack install, wherever it is opened from.
 server-pack-job-stage-archive = Finding the modpack
@@ -615,20 +619,18 @@ server-pack-job-busy = A modpack install is already running on this server.
 server-pack-job-cancel-backup-continues = The backup will still finish on the server.
 server-pack-job-activity-title = Installing { $name } on { $server }
 server-pack-job-activity-done = Installed { $name } on { $server }
+server-pack-job-error-java = No Java on the server computer can run this version, and Vesta couldn't download one. Add one in Settings, then Java.
 server-pack-job-error-busy = Another install is already running on this server. Wait for it to finish.
 server-pack-job-error-interrupted = The server restarted before the install finished. Nothing was switched over; install again.
 
 # Install result: what changed
-server-pack-changes-show = Show what changed
-server-pack-changes-hide = Hide changes
 server-pack-changes-updated = Updated
 server-pack-changes-kept = Kept your version
 server-pack-changes-skipped = Left out
 server-pack-changes-added = Added
 server-pack-changes-removed = Removed
 server-pack-changes-other = Other
-server-pack-changes-skipped-help = These came with the pack but were left out, usually because they only run in players' games.
-server-pack-changes-kept-help = You had changed these, so your version stayed.
-server-pack-changes-add = Add anyway
-server-pack-changes-add-all = Add all
-server-pack-changes-add-unavailable = Adding a left out file needs a newer Vesta Server.
+server-pack-changes-skipped-help = Only needed in players' games
+server-pack-changes-kept-help = You'd changed these, so yours stayed
+server-pack-changes-all = Show all { $count }
+server-pack-changes-fewer = Show fewer

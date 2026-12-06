@@ -243,13 +243,16 @@
 
   :where([data-vesta='pack-releases-head']) {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--vesta-space-2);
   }
 
+  /* The title stays on one line; a narrow pane moves search and the filter below it. */
   :where([data-vesta='pack-releases-head'] > h3) {
     display: flex;
-    flex: 1;
+    flex: 1 0 auto;
+    white-space: nowrap;
     align-items: baseline;
     gap: var(--vesta-space-2);
     min-inline-size: 0;

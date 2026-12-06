@@ -8,7 +8,7 @@ import { initialChoice, selectable } from '../../features/servers/software-flow'
 import { gameStopped } from '../../features/servers/hosting-model';
 import {
   accessSourcesResource, backupStorageResource, contentResource, backupsResource, bansResource, brandingResource, devicesResource, invitationsResource,
-  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, startupResource,
+  motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, startupResource, javaInventoryResource,
   usersResource, whitelistResource, worldResource, warmSoftwareMetadata, packWorkspaceResource, metricsHistoryResource,
 } from '../../features/servers/server-resources';
 import { workflowsResource } from './automation/resources';
@@ -32,7 +32,7 @@ export function prefetchServerTarget(snapshot: ServerSnapshot, target: string) {
   const needs: Record<string, readonly string[]> = {
     overview: ['tasks.view', 'pack.edit', 'metrics.view'], files: ['files.list'], resources: ['files.list', 'pack.edit'], pack: ['pack.edit'],
     backups: ['backups.view', 'backups.configure'], general: ['config.view'], gameplay: ['config.view'], world: ['config.view'], advanced: ['config.view'],
-    software: ['content.install'], power: ['config.view'], players: ['players.view'],
+    software: ['content.install'], java: ['content.install'], power: ['config.view'], players: ['players.view'],
     access: ['principals.view', 'roles.create', 'roles.manage', 'invitations.create', 'devices.revoke', 'access-sources.manage'], schedules: ['automation.view'],
   };
   if (agentReachable(snapshot) && anyVisible(snapshot.capabilities, needs[target] ?? [])) prefetchers.get(target)?.(snapshot);
@@ -84,6 +84,11 @@ registerServerPrefetch('software', (snapshot) => {
     if (choice.software && state.catalog.some(entry => entry.software === choice.software && selectable(entry))) void warmSoftwareMetadata(snapshot.connection.id, choice.software, choice.minecraft);
   }).catch(() => {});
   prefetchServerResource(snapshot.connection.id, softwareJobsResource);
+  if (can(snapshot, 'pack.edit')) prefetchServerResource(snapshot.connection.id, packWorkspaceResource);
+});
+registerServerPrefetch('java', (snapshot) => {
+  prefetchServerResource(snapshot.connection.id, softwareResource);
+  prefetchServerResource(snapshot.connection.id, javaInventoryResource);
 });
 registerServerPrefetch('startup', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, sleepPolicyResource);

@@ -228,6 +228,22 @@ fn backup_terminal(state: &str) -> bool {
         "succeeded" | "failed" | "uncertain" | "recovery_required"
     )
 }
+/// Whether a management request is worth a row in Activity. Identifying a jar only looks it up
+/// (Resources does it on its own for every unrecognised file), so it never gets one.
+fn shows_in_activity(action: &str) -> bool {
+    action != "content/identify"
+}
+
+#[cfg(test)]
+mod activity_tests {
+    #[test]
+    fn identifying_a_jar_stays_out_of_activity() {
+        assert!(!super::shows_in_activity("content/identify"));
+        assert!(super::shows_in_activity("content/install"));
+        assert!(super::shows_in_activity("backup/create"));
+    }
+}
+
 pub(super) fn management_activity(
     app: &AppHandle,
     connection: &str,
@@ -236,6 +252,9 @@ pub(super) fn management_activity(
     state: &str,
     initial: bool,
 ) {
+    if !shows_in_activity(action) {
+        return;
+    }
     let id = format!("server:{connection}:manage:{receipt}");
     if initial {
         crate::tasks::activity::publish(

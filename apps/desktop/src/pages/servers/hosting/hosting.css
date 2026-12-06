@@ -3,6 +3,10 @@
  * Hooks: [data-vesta=server-hosting-form|hint|review|warnings|job|keys|actions|server-sftp-link|server-sftp-key-add]
  */
 @layer launcher {
+  /* The Software tab uses the pane's width, like an instance's Software tab. */
+  .server-software-tab { --content-max-width: 100%; --content-wide-max-width: none; --settings-max-width: none; }
+  .server-software-tab :where([data-vesta="modpack-server"]) { max-inline-size: none; }
+
   :where([data-vesta="server-hosting-form"]) { display: flex; flex-direction: column; gap: var(--vesta-space-3); min-inline-size: 0; }
   :where([data-vesta="server-hosting-hint"]) { margin: 0; color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); line-height: 1.45; }
   :where([data-vesta="settings-panel-body"]) > :where([data-vesta="server-hosting-hint"]) { padding-inline: var(--vesta-space-4); padding-block-end: var(--vesta-space-3); }
@@ -173,8 +177,8 @@
 }
 
 @layer launcher {
-  :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: 0 var(--vesta-space-4) var(--vesta-space-4); }
-  /* Why the pickers are hidden right now, under what runs. */
+  :where([data-vesta="server-software-installed"]) { display: flex; align-items: center; gap: var(--vesta-space-3); padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4); }
+  /* Why the pickers are locked right now, above them. */
   /* Icon, sentence and Stop share one centre line; the button drops below only when it can't fit. */
   :where([data-vesta="server-software-locked"]) {
     display: flex;
@@ -182,7 +186,7 @@
     align-items: center;
     gap: var(--vesta-space-2) var(--vesta-space-3);
     margin: 0;
-    padding: 0 var(--vesta-space-4) var(--vesta-space-4);
+    padding: 0 var(--vesta-space-4);
     color: var(--vesta-color-text-muted);
     font-size: var(--vesta-text-sm);
     line-height: var(--vesta-leading-normal);
@@ -190,6 +194,18 @@
   :where([data-vesta="server-software-locked"]) > [data-vesta="icon"] { flex: none; margin-inline-end: calc(var(--vesta-space-1) * -1); }
   :where([data-vesta="server-software-locked"]) > span { flex: 0 1 auto; min-inline-size: 0; }
   :where([data-vesta="server-software-locked"]) > [data-vesta="button"] { flex: none; }
+
+  /* Which Java runs it, under the software; changing it is Settings → Java. */
+  :where([data-vesta="server-software-java"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    margin: 0;
+    padding-inline: var(--vesta-space-1);
+    color: var(--vesta-color-text-muted);
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="server-software-java"]) > [data-vesta="button"] { margin-inline-start: auto; }
 }
 
 /* Custom JAR: what the agent reported, and a folder browser limited to .jar files. */
@@ -197,13 +213,4 @@
   :where([data-vesta="server-custom-jar-facts"]) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--vesta-space-1-5) var(--vesta-space-4); margin: 0; font-size: var(--vesta-text-sm); }
   :where([data-vesta="server-custom-jar-facts"]) dt { color: var(--vesta-color-text-muted); }
   :where([data-vesta="server-custom-jar-facts"]) dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
-  :where([data-vesta="server-jar-picker"]) { display: flex; flex-direction: column; gap: var(--vesta-space-2); }
-  :where([data-vesta="server-jar-picker-path"]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--vesta-space-1); color: var(--vesta-color-text-muted); font-size: var(--vesta-text-sm); }
-  :where([data-vesta="server-jar-picker-path"]) button { padding: 0 var(--vesta-space-1); border: 0; border-radius: var(--vesta-radius-sm); background: none; color: inherit; font: inherit; cursor: default; }
-  :where([data-vesta="server-jar-picker-path"]) button:hover { background: var(--vesta-color-fill); color: var(--vesta-color-text); }
-  :where([data-vesta="server-jar-picker-list"]) { display: flex; flex-direction: column; max-block-size: 320px; margin: 0; padding: var(--vesta-space-1); overflow-y: auto; border: var(--vesta-border-width) solid var(--vesta-color-border); border-radius: var(--vesta-radius-lg, 10px); list-style: none; }
-  :where([data-vesta="server-jar-picker-row"]) { display: flex; align-items: center; gap: var(--vesta-space-2); inline-size: 100%; min-block-size: 30px; padding: 0 var(--vesta-space-2); border: 0; border-radius: var(--vesta-radius-sm); background: none; color: var(--vesta-color-text); font: inherit; font-size: var(--vesta-text-sm); text-align: start; cursor: default; }
-  :where([data-vesta="server-jar-picker-row"]):hover { background: var(--vesta-color-fill); }
-  :where([data-vesta="server-jar-picker-row"][aria-selected="true"]) { background: color-mix(in oklab, var(--vesta-color-accent) 16%, transparent); color: var(--vesta-color-accent-text); }
-  :where([data-vesta="server-jar-picker-row"]) > :where([data-vesta="icon"]) { color: var(--vesta-color-text-muted); }
 }

@@ -1053,6 +1053,7 @@ mod tests {
 
     fn version(files: Vec<ResourceVersionFile>) -> ResourceVersion {
         ResourceVersion {
+            name: None,
             id: "version".to_string(),
             project_id: "project".to_string(),
             version_number: "1".to_string(),

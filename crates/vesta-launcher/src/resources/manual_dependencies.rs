@@ -1498,6 +1498,7 @@ mod tests {
     }
     fn version(project: &str, id: &str, dependencies: Vec<ResourceDependency>) -> ResourceVersion {
         ResourceVersion {
+            name: None,
             id: id.into(),
             project_id: project.into(),
             version_number: id.into(),

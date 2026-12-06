@@ -7,6 +7,17 @@ export type SourceId = 'modrinth' | 'curseforge' | 'smithed';
 export type SortOrder = 'asc' | 'desc';
 export type ReleaseType = 'release' | 'beta' | 'alpha';
 
+/**
+ * A release's label: its version number, unless another release reuses that number. Then
+ * its title from the number on ("Aged 3.1.0 hotfix" → "3.1.0 hotfix") tells the two apart.
+ */
+export function releaseLabel(version: { version_number: string; name?: unknown }, all: readonly { version_number: string }[]): string {
+  const number = version.version_number;
+  const name = typeof version.name === 'string' ? version.name.trim() : '';
+  if (!name || all.filter((other) => other.version_number === number).length < 2) return number;
+  const at = name.indexOf(number);
+  return at >= 0 ? name.slice(at) : `${number} ${name}`;
+}
 export const resourceTypes: ResourceType[] = ['mod', 'plugin', 'modpack', 'server', 'resourcepack', 'shader', 'datapack', 'world'];
 export const loaderIds = ['fabric', 'forge', 'neoforge', 'quilt'] as const;
 export const pluginLoaderIds = ['paper', 'spigot', 'bukkit', 'purpur', 'folia'] as const;
@@ -128,6 +139,8 @@ export interface ResourceVersion {
   id: string;
   project_id: string;
   version_number: string;
+  /** The release's title (Modrinth), e.g. "Aged 3.1.0 hotfix". */
+  name?: string | null;
   game_versions: string[];
   loaders: string[];
   download_url: string;

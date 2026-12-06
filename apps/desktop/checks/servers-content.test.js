@@ -59,10 +59,10 @@ describe('server content software note', () => {
     expect(softwareNote(seedContentInventory('fabric'))).toBe(null);
     expect(softwareNote(seedContentInventory('paper'))).toBe(null);
     expect(softwareNote(null)).toBe(null);
-    // The way to change it shows only for people who may open Settings > Software.
+    // The way to change it shows only for people who may open Software.
     const tab = readFileSync(new URL('../src/pages/servers/tabs/resources-tab.tsx', import.meta.url), 'utf8');
-    expect(tab).toContain("visibleSections(props.snapshot).some((section) => section.id === 'software')");
+    expect(tab).toContain('canOpenSoftware(props.snapshot)');
     expect(tab).toContain('<Show when={canChangeSoftware()}>');
-    expect(tab).toContain('/settings/software');
+    expect(tab).toContain('navigate(serverModpackPath(id()))');
   });
 });

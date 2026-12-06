@@ -262,6 +262,7 @@ mod tests {
     fn details() -> ResourceVersionDetails {
         ResourceVersionDetails {
             version: ResourceVersion {
+                name: None,
                 id: "version".into(),
                 project_id: "project".into(),
                 version_number: "1.0".into(),

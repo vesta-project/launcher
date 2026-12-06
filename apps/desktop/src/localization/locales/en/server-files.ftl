@@ -15,6 +15,7 @@ server-files-new-folder = New folder
 server-files-create = Create
 server-files-upload = Upload
 server-files-download = Download
+server-files-use-as-server-jar = Use as server JAR
 server-files-downloaded = Saved { $name } ({ $size })
 server-files-rename = Rename
 server-files-move-to-trash = Move to trash

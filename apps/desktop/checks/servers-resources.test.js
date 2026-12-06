@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   baseName, contentErrorMessage, contentGates, contentKinds, contentList, contentName, contentRows, contentUpdate, customJarReview,
-  datapackId, isServerJarPath, jarPickerEntries, launchKind, mutationRequest, pendingLabel, pendingSummary, primaryKind,
+  datapackId, isRootServerJar, isServerJarPath, launchKind, mutationRequest, pendingLabel, pendingSummary, primaryKind,
   providerLookups, rowActions, updateRequest,
 } from '../src/features/servers/content-model.ts';
 import { seedContentInventory } from '../src/features/servers/fixtures-content.ts';
@@ -150,14 +150,9 @@ describe('custom server JAR', () => {
     for (const path of ['/server.jar', '../server.jar', 'a/../b.jar', 'C:/x.jar', 'a\\b.jar', 'server.zip', 'a//b.jar']) expect(isServerJarPath(path)).toBe(false);
   });
 
-  test('the picker lists folders first, then jars only', () => {
-    const entries = [
-      { name: 'server.properties', kind: 'file', size: '1', modifiedAtMs: null },
-      { name: 'paper.jar', kind: 'file', size: '1', modifiedAtMs: null },
-      { name: 'world', kind: 'directory', size: '0', modifiedAtMs: null },
-      { name: 'Alpha.jar', kind: 'file', size: '1', modifiedAtMs: null },
-    ];
-    expect(jarPickerEntries(entries).map((entry) => entry.name)).toEqual(['world', 'Alpha.jar', 'paper.jar']);
+  test('Files offers only jars in the server folder itself as the server JAR', () => {
+    for (const path of ['server.jar', 'Paper-1.21.jar']) expect(isRootServerJar(path)).toBe(true);
+    for (const path of ['mods/sodium.jar', 'plugins/x.jar', 'server.properties', '../server.jar']) expect(isRootServerJar(path)).toBe(false);
   });
 
   test('the review shows what the agent reported', () => {

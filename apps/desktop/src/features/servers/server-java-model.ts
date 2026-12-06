@@ -87,12 +87,15 @@ export interface JavaCompatibility {
   selected: number | null;
   /** The managed major the agent offers to download, when one would fix it. */
   download: number | null;
+  /** The installed Java the plan switches to, when the selected one can't run it. */
+  switchTo: { major: number; vendor: string } | null;
 }
 
 /** Reads the plan's own Java verdict; an older agent without it is "unknown", never "ok". */
-export function javaCompatibility(plan: Pick<SoftwarePlan, 'java' | 'javaCompatible' | 'selectedJavaMajor' | 'managedDownloadMajor'>): JavaCompatibility {
+export function javaCompatibility(plan: Pick<SoftwarePlan, 'java' | 'javaCompatible' | 'selectedJavaMajor' | 'managedDownloadMajor' | 'javaSwitch'>): JavaCompatibility {
   const state = plan.javaCompatible === true ? 'ok' : plan.javaCompatible === false ? 'incompatible' : 'unknown';
-  return { state, required: plan.java.major, selected: plan.selectedJavaMajor ?? null, download: plan.managedDownloadMajor ?? null };
+  const switchTo = plan.javaSwitch ? { major: plan.javaSwitch.major, vendor: plan.javaSwitch.vendor } : null;
+  return { state, required: plan.java.major, selected: plan.selectedJavaMajor ?? null, download: plan.managedDownloadMajor ?? null, switchTo };
 }
 
 /** An installed runtime of the major the plan needs, which could be selected instead of downloading. */
@@ -129,36 +132,16 @@ export function javaRejection(code: string, reason: string | null | undefined): 
   return 'server-java.failed';
 }
 
-// ------------------------------------------------------------------ picker options
-
-/** One entry in the Java picker, the same Select shape as an instance's Java setting. */
-export type JavaChoice =
-  | { kind: 'runtime'; value: string; row: JavaRow; required: boolean }
-  | { kind: 'download'; value: string; major: number; required: boolean }
-  | { kind: 'custom'; value: string };
-
-export const CUSTOM_CHOICE = 'custom';
-export const runtimeChoice = (runtimeId: string) => `runtime:${runtimeId}`;
+// ------------------------------------------------------------------ sections
 
 /**
- * The picker's entries: every runtime on the server computer, newest major first, then managed
- * downloads for majors it doesn't have yet (the one the software needs first), then a custom
- * path when the host allows one.
+ * The Java page, one section per major like the launcher's Settings → Java: every group from
+ * javaGroups plus an empty, downloadable one for each managed line worth offering, newest first.
  */
-export function javaChoices(inventory: ServerJavaInventory, requiredMajor: number | null): JavaChoice[] {
-  const choices: JavaChoice[] = [];
-  for (const group of javaGroups(inventory, requiredMajor)) {
-    for (const row of group.rows) choices.push({ kind: 'runtime', value: runtimeChoice(row.runtime.id), row, required: group.required });
-  }
-  for (const major of downloadOffers(inventory, requiredMajor)) {
-    choices.push({ kind: 'download', value: `download:${major}`, major, required: major === requiredMajor });
-  }
-  if (inventory.customPathsAllowed) choices.push({ kind: 'custom', value: CUSTOM_CHOICE });
-  return choices;
+export function javaSections(inventory: ServerJavaInventory, requiredMajor: number | null): JavaGroup[] {
+  const groups = javaGroups(inventory, requiredMajor);
+  const shown = new Set(groups.map((group) => group.major));
+  const offered = downloadOffers(inventory, requiredMajor).filter((major) => !shown.has(major))
+    .map((major): JavaGroup => ({ major, rows: [], inUse: false, required: false, missing: true }));
+  return [...groups, ...offered].sort((a, b) => b.major - a.major);
 }
-
-export const javaRowMessage: Record<JavaSource, MessageId> = {
-  managed: 'server-java.option-managed',
-  detected: 'server-java.option-detected',
-  custom: 'server-java.option-custom',
-};

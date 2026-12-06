@@ -902,6 +902,7 @@ mod tests {
 
     fn version(id: &str, game_version: &str, loaders: &[&str]) -> ResourceVersion {
         ResourceVersion {
+            name: None,
             id: id.to_string(),
             project_id: "project".to_string(),
             version_number: id.to_string(),

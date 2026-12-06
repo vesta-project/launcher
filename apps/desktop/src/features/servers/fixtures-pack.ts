@@ -58,7 +58,15 @@ export function createPackFixtures(host: Host): typeof serversPackNative & { fix
   }
   function installJob(id: string, softwareSwitch: boolean): string | null {
     if (!host.jobs) return null;
-    const job = { id: crypto.randomUUID(), state: 'queued', error: null as string | null, decisions: ['kept:config/sodium-options.json'] };
+    // Decisions as Vesta Server records them (`kind:path`): replaced, kept (edited on the server) and left out.
+    const decisions = [
+      ...['sodium', 'lithium', 'create', 'jade', 'spark', 'ferritecore', 'chunky', 'waystones', 'balm', 'collective'].map((name) => `replace:mods/${name}.jar`),
+      'keep:config/sodium-options.json', 'keep:config/jade/plugins.json',
+      ...['iris', 'sodium-extra', 'reeses-sodium-options', 'mod-menu', 'zoomify', 'continuity', 'entity-model-features', 'entity-texture-features', 'cull-leaves', 'dynamic-fps', 'better-ping-display', 'controlling']
+        .map((name) => `preserved_or_skipped:mods/${name}.jar`),
+      'preserved_or_skipped:resourcepacks/fresh-animations.zip',
+    ];
+    const job = { id: crypto.randomUUID(), state: 'queued', error: null as string | null, decisions };
     const s = states.get(id)!;
     s.view.installJob = job;
     void (async () => {

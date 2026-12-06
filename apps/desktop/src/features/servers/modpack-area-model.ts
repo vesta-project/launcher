@@ -37,7 +37,7 @@ export function modpackSection(_item: string | undefined): ModpackSection {
   return 'client';
 }
 
-export const serverModpackPath = (id: string) => `/servers/${id}/settings/software`;
+export const serverModpackPath = (id: string) => `/servers/${id}/software`;
 
 /* ---- Server modpack link ---- */
 

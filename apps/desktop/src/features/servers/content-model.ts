@@ -8,7 +8,7 @@ import type { ResourceProject, ResourceVersion } from '../browse/browse-model';
 import { gate } from './capabilities';
 import { errorMessage } from './errors';
 import type { SoftwareState } from './hosting-native';
-import type { CapabilityView, FileEntry, ServerCommandError, ServerSnapshot } from './native';
+import type { CapabilityView, ServerCommandError, ServerSnapshot } from './native';
 import type {
   ContentInstallRequest, ContentMutation, ContentPending, ContentProvider, CustomJarPlan, ServerContentEntry,
   ServerContentInventory, ServerContentKind,
@@ -333,12 +333,8 @@ export function isServerJarPath(path: string): boolean {
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
-/** A picker listing: folders first, then only `.jar` files; everything else is left out. */
-export function jarPickerEntries(entries: readonly FileEntry[]): FileEntry[] {
-  return entries
-    .filter((entry) => entry.kind === 'directory' || entry.name.toLowerCase().endsWith('.jar'))
-    .toSorted((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1));
-}
+/** A `.jar` directly in the server folder, where server JARs live; jars in mods/ or plugins/ are content. */
+export const isRootServerJar = (path: string) => !path.includes('/') && isServerJarPath(path);
 
 const jarRisks: Record<string, MessageId> = {
   executes_owner_selected_server_jar: 'server-hosting.custom-jar-risk-executes',

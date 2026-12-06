@@ -40,8 +40,8 @@ async function harness(entry, run) {
     '../create/install-navigation': 'export const openInstallSource = (source) => c.handoffs.push(source);',
     '../../features/browse/new-instance-install': 'export const installIntoNewInstance = async (...args) => c.handoffs.push(args);',
     '../../features/servers/modpack-handoff': `export const offerModpack = (value) => c.offers.push(value); export const clearModpackPick = (id) => c.cleared.push(id);`,
-    '../../features/servers/modpack-area-model': `export const modpackPath = (id, tab) => tab === 'overview' ? '/servers/' + id + '/pack/client' : '/servers/' + id + '/pack/' + tab; export const serverModpackPath = (id) => '/servers/' + id + '/settings/software';`,
-    '../../features/servers/shell-model': `export const visibleSections = () => c.softwareSections ? [{ id: 'software' }] : [{ id: 'connection' }];`,
+    '../../features/servers/modpack-area-model': `export const modpackPath = (id, tab) => tab === 'overview' ? '/servers/' + id + '/pack/client' : '/servers/' + id + '/pack/' + tab; export const serverModpackPath = (id) => '/servers/' + id + '/software';`,
+    '../../features/servers/shell-model': `export const canOpenSoftware = () => !!c.softwareSections;`,
     '../../features/servers/store': `export const serversLoaded = () => c.serversLoaded; export const serverSnapshot = (id) => c.snapshots[id];`,
     '../../app/router': `export const navigate = (path) => { c.navigations.push(path); return c.navigationAllowed; };`,
     '../../features/browse/install-targets': `export const canTargetInstance = () => true;`,
@@ -246,7 +246,7 @@ test('modpack install for a server lands on Software and keeps the pick only whe
     c.destination = 'server';
     c.snapshots = { 'conn-1': { connection: { id: 'conn-1', role: 'owner' }, capabilities: { granted: ['content.install', 'pack.edit'], refused: [], roles: ['owner'], source: 'paired' } } };
     await api.runInstall(pack, 'modpack', undefined);
-    expect(c.navigations).toEqual(['/servers/conn-1/settings/software']);
+    expect(c.navigations).toEqual(['/servers/conn-1/software']);
     expect(c.offers).toEqual([expect.objectContaining({ serverId: 'conn-1', destination: 'server', projectId: 'project' })]);
 
     c.navigations = []; c.offers = []; c.cleared = []; c.notices = [];

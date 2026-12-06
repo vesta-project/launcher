@@ -16,6 +16,8 @@ export interface ServerWorld {
   sizeObservedAtMs: number | null;
   lastModifiedAtMs: number | null;
   lastPlayedAtMs: number | null;
+  /** The Minecraft version that last saved the world (`level.dat`); null when unknown or from an older Host. */
+  minecraftVersion?: string | null;
   dimensions: WorldDimension[];
   datapacks: WorldDatapack[];
   datapackStateSource: 'saved_level_dat' | null;
@@ -99,6 +101,8 @@ export interface SoftwarePlan {
   javaCompatible?: boolean | null;
   selectedJavaMajor?: number | null;
   managedDownloadMajor?: number | null;
+  /** The Host switches to this installed Java with the software (the selected one can't run it). */
+  javaSwitch?: { fromMajor: number; major: number; version: string; vendor: string; managed: boolean } | null;
   warnings: (SoftwareWarning | string)[];
   risks: string[];
 }

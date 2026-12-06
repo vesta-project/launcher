@@ -1635,23 +1635,10 @@
   }
 }
 
-/* Client pack overview: the pack on the left, what players are offered on the right. */
 @layer launcher {
-  :where([data-vesta="modpack-overview"][data-wide]) {
-    grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-    max-inline-size: var(--content-wide-max-width, 1160px);
-  }
-  :where([data-vesta="modpack-overview-side"] [data-vesta="modpack-modes"]) {
-    grid-template-columns: minmax(0, 1fr);
-  }
   /* The section row's end: unpublished changes, then "Use a modpack". */
   :where([data-vesta="modpack-tabbar"] > [data-vesta="button"]) {
     flex: none;
-  }
-}
-@layer launcher {
-  @container pane (max-width: 760px) {
-    :where([data-vesta="modpack-overview"][data-wide]) { grid-template-columns: minmax(0, 1fr); }
   }
 }
 
@@ -1842,90 +1829,56 @@
   }
 }
 
-/* Install result: what changed, grouped and folded, left aligned under the centred result. */
+/* Install result: what changed, as rows of icon and name, a few per group until shown in full. */
 @layer launcher {
   :where([data-vesta="pack-changes"]) {
     display: grid;
-    justify-items: center;
-    gap: var(--vesta-space-2);
-    inline-size: min(100%, 560px);
+    gap: var(--vesta-space-4);
+    justify-self: stretch;
+    min-inline-size: 0;
     text-align: start;
   }
-  :where([data-vesta="pack-changes-groups"]) {
-    display: grid;
-    gap: var(--vesta-space-2);
-    inline-size: 100%;
-    max-block-size: 360px;
-    overflow-y: auto;
-    padding: var(--vesta-space-1);
-  }
-  :where([data-vesta="pack-changes-group"]) {
-    border: var(--vesta-border-width) solid var(--vesta-color-border);
-    border-radius: var(--vesta-radius-md);
-    background: var(--vesta-color-surface);
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(summary) {
+  :where([data-vesta="pack-changes-group"]) { display: grid; gap: var(--vesta-space-2); min-inline-size: 0; }
+  :where([data-vesta="pack-changes-head"]) {
     display: flex;
-    align-items: center;
-    gap: var(--vesta-space-2);
-    min-block-size: 36px;
-    padding: var(--vesta-space-1) var(--vesta-space-3);
-    cursor: default;
-    list-style: none;
-    font-size: var(--vesta-text-sm);
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(summary)::-webkit-details-marker { display: none; }
-  :where([data-vesta="pack-changes-group"]) > :where(summary):focus-visible {
-    outline: var(--vesta-focus-width) solid var(--vesta-color-focus);
-    outline-offset: calc(var(--vesta-focus-width) * -1);
-    border-radius: var(--vesta-radius-md);
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(summary) > :where([data-vesta="icon"]) {
-    color: var(--vesta-color-text-muted);
-    transition: transform var(--vesta-duration-fast) var(--vesta-ease-standard);
-  }
-  :where([data-vesta="pack-changes-group"][open]) > :where(summary) > :where([data-vesta="icon"]) { transform: rotate(90deg); }
-  :where([data-vesta="pack-changes-title"]) { font-weight: var(--vesta-weight-semibold); }
-  :where([data-vesta="pack-changes-count"]) {
-    min-inline-size: 22px;
-    padding: 0 var(--vesta-space-2);
-    border-radius: var(--vesta-radius-full);
-    background: var(--vesta-color-fill);
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-xs);
-    line-height: 20px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
-  :where([data-vesta="pack-changes-spacer"]) { flex: 1; }
-  :where([data-vesta="pack-changes-help"]) {
-    margin: 0;
-    padding: 0 var(--vesta-space-3) var(--vesta-space-2) calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
-    color: var(--vesta-color-text-muted);
-    font-size: var(--vesta-text-xs);
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(ul) {
-    display: grid;
-    margin: 0;
-    padding: 0 0 var(--vesta-space-1);
-    list-style: none;
-    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li) {
-    display: flex;
-    align-items: center;
-    gap: var(--vesta-space-2);
-    min-block-size: 32px;
-    padding: 0 var(--vesta-space-2) 0 calc(var(--vesta-space-3) + 14px + var(--vesta-space-2));
-  }
-  :where([data-vesta="pack-changes-group"]) > :where(ul) > :where(li:hover) { background: var(--vesta-color-fill); }
-  :where([data-vesta="pack-changes-file"]) {
-    display: flex;
-    flex: 1;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--vesta-space-2);
+    gap: var(--vesta-space-1) var(--vesta-space-2);
     min-inline-size: 0;
     font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-title"]) { font-weight: var(--vesta-weight-semibold); }
+  :where([data-vesta="pack-changes-count"]) { color: var(--vesta-color-text-muted); font-variant-numeric: tabular-nums; }
+  :where([data-vesta="pack-changes-help"]) { color: var(--vesta-color-text-muted); font-size: var(--vesta-text-xs); }
+  :where([data-vesta="pack-changes-help"])::before { content: "·"; margin-inline-end: var(--vesta-space-2); }
+  :where([data-vesta="pack-changes-list"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: var(--vesta-space-1) var(--vesta-space-4);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  :where([data-vesta="pack-changes-item"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-2);
+    min-inline-size: 0;
+    min-block-size: 28px;
+    font-size: var(--vesta-text-sm);
+  }
+  :where([data-vesta="pack-changes-item"]) > :where(img, [data-vesta="pack-changes-placeholder"]) {
+    flex: none;
+    inline-size: 20px;
+    block-size: 20px;
+    border-radius: var(--vesta-radius-sm);
+  }
+  :where([data-vesta="pack-changes-placeholder"]) {
+    display: grid;
+    place-items: center;
+    background: var(--vesta-color-fill);
+    color: var(--vesta-color-text-muted);
   }
   :where([data-vesta="pack-changes-name"]) {
     min-inline-size: 0;
@@ -1933,26 +1886,113 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  :where([data-vesta="pack-changes-folder"]) {
-    flex: none;
-    color: var(--vesta-color-text-subtle);
-    font-size: var(--vesta-text-xs);
+  :where([data-vesta="pack-changes-more"]) { justify-self: start; }
+
+  /* An update's result, on the page above the pack until Done. */
+  :where([data-vesta="pack-result"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+    min-inline-size: 0;
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-surface-raised);
+  }
+  :where([data-vesta="pack-result-head"]) { display: flex; align-items: center; gap: var(--vesta-space-2); min-inline-size: 0; }
+  :where([data-vesta="pack-result-head"]) > :where([data-vesta="icon"]) { flex: none; color: var(--vesta-color-success-text); }
+  :where([data-vesta="pack-result-head"] h3) {
+    flex: 1;
+    min-inline-size: 0;
+    margin: 0;
+    font-size: var(--vesta-text-md);
+    font-weight: var(--vesta-weight-semibold);
   }
 
-  /* The shared release list reflows on the pack-view container, as it does on instances. */
-  :where([data-vesta="modpack-releases-list"]) {
+  /*
+   * Change version: the shared release list as a server panel under the link card. It reflows
+   * on the pack-view container, as it does on instances; the rows sit flush in the panel.
+   */
+  :where([data-vesta="modpack-panel"][data-releases]) {
+    overflow: hidden;
     container: pack-view / inline-size;
   }
 
-  /* Change version: a back step and title over the shared release list. */
-  :where([data-vesta="modpack-releases-head"]) {
-    display: flex;
-    align-items: center;
-    gap: var(--vesta-space-2);
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases"]) {
+    gap: var(--vesta-space-3);
+    padding-block-start: var(--vesta-space-3);
   }
 
-  :where([data-vesta="modpack-releases-head"] h3) {
-    margin: 0;
-    font-size: var(--vesta-text-md);
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases-head"]) {
+    padding-inline: var(--vesta-space-4) var(--vesta-space-3);
   }
+
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="pack-releases-head"] > h3) {
+    margin: 0;
+    font-size: var(--vesta-text-sm);
+    font-weight: var(--vesta-weight-semibold);
+  }
+
+  :where([data-vesta="modpack-panel"][data-releases] [data-vesta="release-list"]) {
+    border: 0;
+    border-block-start: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: 0;
+  }
+
+  :where([data-vesta="modpack-releases-notes"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    padding: var(--vesta-space-3) var(--vesta-space-4) var(--vesta-space-4);
+  }
+
+  /* A note above the list leads into its header. */
+  :where([data-vesta="modpack-releases-notes"]:first-child) {
+    padding-block-end: 0;
+  }
+
+  /* Server checks in the update dialog: the same rhythm as the instance dialog's notes. */
+  :where([data-vesta="pack-update-checks"]) {
+    display: grid;
+    gap: var(--vesta-space-2);
+    margin-block: var(--vesta-space-3);
+  }
+
+  :where([data-vesta="pack-update-checks"]:empty) {
+    display: none;
+  }
+}
+
+/* Resources → Players: the toolbar (switch, What players get), then the pack (if custom). */
+@layer launcher {
+  :where([data-vesta="players-side"]) {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  /* The toolbar's end, like Check for updates and Add on the Server side. */
+  :where([data-vesta="players-get"]) { margin-inline-start: auto; }
+
+  :where([data-vesta="players-get-dialog"]) {
+    display: grid;
+    gap: var(--vesta-space-4);
+  }
+  /* Software → What players get: the current choice, then Open Player modpack for a custom pack. */
+  :where([data-vesta="players-get-body"]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--vesta-space-3);
+    padding: var(--vesta-space-1) var(--vesta-space-4) var(--vesta-space-4);
+  }
+  /* A narrow column: Change stays beside the title. */
+  [data-server-panel="players-get"] [data-vesta="prefs-card-header"] { flex-wrap: nowrap; }
+  :where([data-vesta="players-get-card"]) {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vesta-space-3);
+  }
+
+  /* Three choices read as a list, one per row. */
+  :where([data-vesta="players-get-dialog"] [data-vesta="modpack-modes"]) { grid-template-columns: minmax(0, 1fr); }
 }

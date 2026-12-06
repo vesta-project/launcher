@@ -38,6 +38,10 @@
       max-inline-size: var(--content-wide-max-width, 1160px);
       column-gap: var(--vesta-space-5, var(--vesta-space-4));
     }
+    /* A summary card beside a long list: the list keeps the width. */
+    [data-vesta="settings-columns"][data-narrow-aside] {
+      grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+    }
     /* Nothing beside it: the main column keeps its readable width. */
     [data-vesta="settings-columns"]:has(> [data-vesta="settings-columns-aside"]:empty) {
       grid-template-columns: minmax(0, var(--content-max-width));

@@ -15,6 +15,9 @@ pub struct ServerWorld {
     pub size_observed_at_ms: Option<i64>,
     pub last_modified_at_ms: Option<i64>,
     pub last_played_at_ms: Option<i64>,
+    /// The Minecraft version that last saved the world; older Hosts don't send it.
+    #[serde(default)]
+    pub minecraft_version: Option<String>,
     #[serde(default)]
     pub dimensions: Vec<WorldDimension>,
     #[serde(default)]
@@ -131,8 +134,21 @@ pub struct SoftwarePlan {
     pub java_compatible: Option<bool>,
     pub selected_java_major: Option<u32>,
     pub managed_download_major: Option<u32>,
+    /// The Host planned with another installed Java because the selected one can't run
+    /// this version; applying switches to it. Older Hosts never send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java_switch: Option<JavaSwitch>,
     pub warnings: Vec<String>,
     pub risks: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaSwitch {
+    pub from_major: u32,
+    pub major: u32,
+    pub version: String,
+    pub vendor: String,
+    pub managed: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,3 @@
-import { ModpackTab } from './pack/modpack-tab';
 import { Button, Tab, TabList, TabPanel, Tabs } from '@vesta/ui';
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack, type Component } from 'solid-js';
 import { Dynamic } from '@solidjs/web';
@@ -18,7 +17,7 @@ import { invalidateServerResources, useServerResource } from '../../features/ser
 import { backupsResource, contentResource, operationsResource } from '../../features/servers/server-resources';
 import {
   activeNavEntry, agentReachable, backupsConfigured, navEntryPath, paneState, resolveServerLocation, serverNavEntries, serverPath, visibleMainTabs,
-  visibleSections, type MainTabId, type ServerNavEntry, type SettingsSectionId,
+  visibleSections, type MainTabId, type ServerNavEntry, type SettingsSectionId, type ShellTab,
 } from '../../features/servers/shell-model';
 import { putSnapshot, removeServer, serverCommand, serverSnapshot, serversLoaded, useServerTopic } from '../../features/servers/store';
 import type { ServerCommandError, ServerSnapshot } from '../../features/servers/native';
@@ -29,7 +28,8 @@ import { ConsoleTab } from './tabs/console-tab';
 import { FilesTab } from './tabs/files-tab';
 import { OverviewTab } from './tabs/overview-tab';
 import { PlayerManager } from './tabs/players-tab';
-import { ServerResourcesTab } from './tabs/resources-tab';
+import { PlayerPackTab, ServerResourcesTab } from './tabs/resources-tab';
+import { SoftwareSection } from './hosting/software-section';
 import { prefetchServerTarget, useServerNavPrefetch } from './nav-prefetch';
 import { FingerprintView, ServerErrorNote } from './parts';
 import { ServerHeader } from './server-header';
@@ -47,7 +47,8 @@ const views: Record<MainTabId, { view: Component<{ snapshot: ServerSnapshot }>; 
   console: { view: ConsoleTab, flush: true },
   players: { view: PlayerManager, flush: true },
   resources: { view: ServerResourcesTab, flush: true },
-  pack: { view: ModpackTab, flush: true },
+  software: { view: SoftwareSection, flush: true },
+  pack: { view: PlayerPackTab, flush: true },
   backups: { view: BackupsTab, flush: true },
   files: { view: FilesTab, flush: true },
 };
@@ -122,18 +123,35 @@ function ServerContent(props: { id: string }) {
   const backups = useServerResource(id, backupsResource, {
     enabled: () => reachable() && gate(snapshot().capabilities, 'backups.view') === 'allowed' && !backupsFlag(),
   });
+  // Pack editors reach what players get from Resources; players see what they're offered.
+  const editsPack = () => gate(snapshot().capabilities, 'pack.edit') === 'allowed';
   const tabs = () => visibleMainTabs({ snapshot: snapshot(), backupsConfigured: backupsConfigured(snapshot(), backups.value()), requested: route().detail });
   const activeTab = (): MainTabId => {
     const current = location();
     return current.mode === 'main' && tabs().some((tab) => tab.id === current.tab) ? current.tab : 'overview';
   };
-  // Pack editors get Server modpack and Client pack as two entries under a "Modpack" group.
-  const editsPack = () => gate(snapshot().capabilities, 'pack.edit') === 'allowed';
   const entries = () => serverNavEntries(tabs(), editsPack());
   const navItems = (): NavItem[] => entries().flatMap((entry, index, all): NavItem[] => (entry.group && all[index - 1]?.group !== entry.group
     ? [{ key: `group:${entry.group}`, heading: 'server-pack.title' }, { key: entry.value, entry }]
     : [{ key: entry.value, entry }]));
   const activeEntry = () => activeNavEntry(activeTab(), route().item, editsPack());
+  // An entry can show another tab: Resources shows Players (the pack tab) for pack editors.
+  const paneTab = (entry: ServerNavEntry) => {
+    const current = activeTab();
+    return current !== entry.tab.id && activeEntry() === entry.value ? tabs().find((tab) => tab.id === current) ?? entry.tab : entry.tab;
+  };
+  // Views an entry has shown, kept mounted while the entry stays open so switching back (Resources'
+  // Server | Players) is a show/hide on the click's own frame instead of a remount.
+  const keptViews = createMemo<Readonly<Record<string, readonly MainTabId[]>>>((previous) => {
+    const kept = previous ?? {};
+    const entry = activeEntry();
+    const shown = activeTab();
+    const views = kept[entry] ?? [];
+    return views.includes(shown) ? kept : { [entry]: [...views, shown] };
+  }, { name: 'server-workspace:kept-views' });
+  const viewsOf = (entry: ServerNavEntry) => (keptViews()[entry.value] ?? [paneTab(entry).id])
+    .map((id) => tabs().find((tab) => tab.id === id))
+    .filter((tab): tab is ShellTab<MainTabId> => !!tab);
   const settings = () => location().mode === 'settings';
   const section = (): SettingsSectionId => {
     const current = location();
@@ -221,15 +239,21 @@ function ServerContent(props: { id: string }) {
                   <For each={entries()} keyed={(entry) => entry.value}>
                     {(entry) => (
                       <Show when={activeEntry() === entry().value}>
-                        <TabPanel forceMount value={entry().value} class={views[entry().tab.id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
-                          <Show when={paneState(snapshot(), entry().tab) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
-                            {/* Tabs that write files wait for an install or software change to finish. */}
-                            <Show when={heldTabs.has(entry().tab.id)} fallback={<Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />}>
-                              <ServerHoldLock snapshot={snapshot()} hold={hold()}>
-                                <Dynamic component={views[entry().tab.id].view} snapshot={snapshot()} />
-                              </ServerHoldLock>
-                            </Show>
-                          </Show>
+                        <TabPanel forceMount value={entry().value} class={views[paneTab(entry()).id].flush ? 'instance-pane instance-pane-flush' : 'instance-pane'}>
+                          <For each={viewsOf(entry())} keyed={(tab) => tab.id}>
+                            {(tab) => (
+                              <div data-vesta="pane-view" hidden={paneTab(entry()).id !== tab().id}>
+                                <Show when={paneState(snapshot(), tab()) === 'ready'} fallback={<ServerOfflinePane snapshot={snapshot()} />}>
+                                  {/* Tabs that write files wait for an install or software change to finish. */}
+                                  <Show when={heldTabs.has(tab().id)} fallback={<Dynamic component={views[tab().id].view} snapshot={snapshot()} />}>
+                                    <ServerHoldLock snapshot={snapshot()} hold={hold()}>
+                                      <Dynamic component={views[tab().id].view} snapshot={snapshot()} />
+                                    </ServerHoldLock>
+                                  </Show>
+                                </Show>
+                              </div>
+                            )}
+                          </For>
                         </TabPanel>
                       </Show>
                     )}

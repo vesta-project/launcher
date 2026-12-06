@@ -122,3 +122,17 @@ test('fresh worlds are offered only for a nonempty world and a changed pack or g
  expect(offerFreshWorld(true,pack,{...pack,projectId:'two'},'1.21','1.21')).toBe(true);
  expect(offerFreshWorld(true,null,pack,'1.21','1.21')).toBe(true);
 });
+
+import {worldNewerThan} from '../src/features/servers/pack-install-review.ts';
+test('a world saved by a newer Minecraft than the pack is flagged; snapshots and unknowns never are', () => {
+ expect(worldNewerThan('26.3','1.21.1')).toBe(true);
+ expect(worldNewerThan('1.21.4','1.21.1')).toBe(true);
+ expect(worldNewerThan('1.21','1.21.0')).toBe(false);
+ expect(worldNewerThan('1.21.1','1.21.1')).toBe(false);
+ expect(worldNewerThan('1.20.6','1.21.1')).toBe(false);
+ expect(worldNewerThan('1.21.1','26.3')).toBe(false);
+ expect(worldNewerThan('26w14a','1.21.1')).toBe(false);
+ expect(worldNewerThan('1.21.5-pre1','1.21.1')).toBe(false);
+ expect(worldNewerThan(null,'1.21.1')).toBe(false);
+ expect(worldNewerThan('26.3',null)).toBe(false);
+});

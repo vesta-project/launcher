@@ -438,6 +438,7 @@ impl CurseForgeSource {
         let fallback_name = file.file_name.clone();
 
         ResourceVersion {
+            name: None,
             id: file.id.to_string(),
             project_id,
             version_number: file.display_name,
@@ -987,6 +988,7 @@ impl ResourceSource for CurseForgeSource {
                 let (game_versions, loaders) = Self::split_game_versions(&file.game_versions);
 
                 ResourceVersion {
+                    name: None,
                     id: file.id.to_string(),
                     project_id: project_id.to_string(),
                     version_number: file.display_name,
@@ -1101,6 +1103,7 @@ impl ResourceSource for CurseForgeSource {
         };
 
         Ok(ResourceVersion {
+            name: None,
             id: file.id.to_string(),
             project_id: resolved_project_id,
             version_number: file.display_name,
@@ -1263,6 +1266,7 @@ impl ResourceSource for CurseForgeSource {
         let (game_versions, loaders) = Self::split_game_versions(&file.game_versions);
 
         let version = ResourceVersion {
+            name: None,
             id: file.id.to_string(),
             project_id: project.id.clone(),
             version_number: file.display_name.clone(),

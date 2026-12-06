@@ -5,20 +5,21 @@ import { navigate } from '../../../app/router';
 import { Icon } from '../../../components/icon';
 import { Notice, noticeCause } from '../../../components/notice';
 import { findInstance } from '../../../features/instances/catalog';
-import { nativeInstances, refreshNativeInstances, reportInstanceError } from '../../../features/instances/native-service';
-import { applyEngineVersion, packUpdateTarget, versionStore, type LinkedPack as Pack } from '../../../features/instances/versions';
+import { instancePending, nativeInstances, refreshNativeInstances, reportInstanceError } from '../../../features/instances/native-service';
+import { applyEngineVersion, packUpdateTarget, versionStore, type LinkedPack as Pack, type PackRelease } from '../../../features/instances/versions';
 import { errorMessage } from '../../../features/servers/errors';
 import { PACK_SYNC_CHANGED_EVENT, PACK_SYNC_STATUS_EVENT, type PackSyncCheck, type PackSyncPreview } from '../../../features/servers/native-pack-sync';
 import { serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { ServerPlayers } from '../../browse/server-parts';
 import { PackIdentity, packVersionLabel } from './pack-identity';
+import { PackUpdateDialog } from './pack-update-dialog';
 import { ServerUnlinkDialog, serverUpdateTarget, useModrinthServer } from './server-link';
 import './versions-tab.css';
 
 /**
  * Overview: the instance's linked pack, the same card for a provider modpack and a server
- * (only the source differs). Updates are reviewed on Versions, exactly as for any linked pack.
+ * (only the source differs). Update opens the same review dialog as Versions, right here.
  * A server link also shows the server's signed status (required update, offline). A Modrinth
  * server listing reads like a server link too: its name and icon, the Server tag and its live
  * players; a vanilla listing has no pack, so the card stands for the link alone.
@@ -53,6 +54,8 @@ export function LinkedPack(props: { instanceId: string }) {
   const [review, setReview] = createSignal<PackSyncPreview>();
   const [consent, setConsent] = createSignal(false);
   const [updating, setUpdating] = createSignal(false);
+  const [previewing, setPreviewing] = createSignal<PackRelease | undefined>(undefined, { name: 'instance:pack-previewing' });
+  const busy = () => instancePending(id) || ['running', 'warming', 'installing'].includes(findInstance(id)?.state.kind ?? '');
   const apply = async (value: PackSyncPreview, trusted: boolean) => {
     setUpdating(true);
     try { await serverCommand(api => api.packSyncApply({ reviewId: value.reviewId, consentRevision: trusted ? value.revision : null })); setReview(undefined); await refreshNativeInstances(true); }
@@ -61,7 +64,8 @@ export function LinkedPack(props: { instanceId: string }) {
   };
   const update = async () => {
     const value = pack(), next = target();
-    if (!fromServer()) { navigate(`/library/${id}/versions`, { replace: true }); return; }
+    // A provider pack reviews its next release here; without a known target, Versions lists them.
+    if (!fromServer()) { if (next) setPreviewing(next); else navigate(`/library/${id}/versions`, { replace: true }); return; }
     if (!value || updating()) return;
     if (value.source !== 'Server') { if (next) await applyEngineVersion(id, next, next.id); return; }
     if (!value.serverId) return;
@@ -139,7 +143,11 @@ export function LinkedPack(props: { instanceId: string }) {
               </div>
             )}
           </Show>
-          <Show when={review()}>{value => <Dialog open title={t('instance-pack.title')} closeLabel={t('nav.close')} onOpenChange={open => { if (!open && !updating()) { void serverCommand(api => api.packSyncDiscard(value().reviewId)); setReview(undefined); } }} footer={<Button disabled={updating() || !consent()} onClick={() => void apply(value(), consent())}>{t('versions.apply-change')}</Button>}><Checkbox label={t('server-pack.play-consent')} checked={consent()} onChange={setConsent} /></Dialog>}</Show>          <ServerUnlinkDialog instanceId={id} name={listing.identity()?.name ?? ''} open={unlinking()} onClose={() => setUnlinking(false)} />
+          <Show when={review()}>{value => <Dialog open title={t('instance-pack.title')} closeLabel={t('nav.close')} onOpenChange={open => { if (!open && !updating()) { void serverCommand(api => api.packSyncDiscard(value().reviewId)); setReview(undefined); } }} footer={<Button disabled={updating() || !consent()} onClick={() => void apply(value(), consent())}>{t('versions.apply-change')}</Button>}><Checkbox label={t('server-pack.play-consent')} checked={consent()} onChange={setConsent} /></Dialog>}</Show>
+          <ServerUnlinkDialog instanceId={id} name={listing.identity()?.name ?? ''} open={unlinking()} onClose={() => setUnlinking(false)} />
+          <Show when={previewing()}>
+            {(release) => <PackUpdateDialog instanceId={id} release={release()} busy={busy()} onClose={() => setPreviewing(undefined)} />}
+          </Show>
         </section>
       )}
     </Show>

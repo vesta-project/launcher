@@ -48,6 +48,7 @@ const packReasons: Record<string, { message: MessageId; action: RecoveryAction }
   pack_integrity_failure: { message: 'server-pack.hash-mismatch', action: 'retry' },
   modpack_requires_stopped: { message: 'server-pack.stop-to-install', action: 'none' },
   software_busy: { message: 'server-pack.job-error-busy', action: 'none' },
+  pack_java_unavailable: { message: 'server-pack.job-error-java', action: 'none' },
   software_staging_interrupted: { message: 'server-pack.job-error-interrupted', action: 'retry' },
   pack_install_backup_failed: { message: 'server-pack.review-backup-failed', action: 'retry' },
   pack_limit_invalid: { message: 'server-pack.error-pack-limit-invalid', action: 'none' },

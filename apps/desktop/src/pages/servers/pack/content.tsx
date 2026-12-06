@@ -313,7 +313,7 @@ export function ModpackContent() {
             title={t(query() ? 'server-pack.no-matches' : 'server-pack.content-empty')}
             description={query() ? undefined : t('server-pack.content-empty-hint')}>
             <Show when={query()} fallback={
-              <Show when={!readOnly()}><Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-pack.add-content')}</Button></Show>
+              <Show when={!readOnly()}><Button size="sm" variant="outline" icon={<Icon name="icons/actions/add" />} onClick={addContent}>{t('server-content.add')}</Button></Show>
             }>
               <Button size="sm" variant="outline" onClick={() => setQuery('')}>{t('common.clear-search')}</Button>
             </Show>
@@ -321,7 +321,7 @@ export function ModpackContent() {
         }>
           <div data-vesta="table-scroll" class="resource-table">
             <div data-vesta="table" role="table" aria-label={t('server-pack.tab-content')} aria-colcount={5} aria-rowcount={visible().length + 1}>
-              <VirtualList items={visible()} key={(entry) => entry.id} rowHeight={44} scrollElement={viewport()} rowRole="row"
+              <VirtualList stagger items={visible()} key={(entry) => entry.id} rowHeight={44} scrollElement={viewport()} rowRole="row"
                 headerHeight={32} headerHook="table-header" bodyHook="table-body"
                 header={
                   <div data-vesta="table-row" role="row" aria-rowindex={1}>

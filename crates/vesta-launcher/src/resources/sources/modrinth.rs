@@ -147,6 +147,8 @@ struct ModrinthVersion {
     project_id: String,
     version_number: String,
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
     game_versions: Vec<String>,
     #[serde(default)]
     loaders: Vec<String>,
@@ -701,6 +703,7 @@ impl ModrinthSource {
             mrpack_loaders
         };
         Ok(ResourceVersion {
+            name: v.name,
             id: v.id,
             project_id: v.project_id,
             version_number: v.version_number,
@@ -1351,6 +1354,19 @@ mod tests {
         .unwrap();
         assert_eq!(version.game_versions, ["1.21.1"]);
         assert_eq!(version.loaders, ["neoforge"]);
+    }
+    #[test]
+    fn keeps_the_release_title() {
+        let payload: serde_json::Value = serde_json::from_str(
+            include_str!("fixtures/aero-versions-v3.json").trim_start_matches('\u{feff}'),
+        )
+        .unwrap();
+        let version = super::ModrinthSource::map_version(
+            serde_json::from_value(payload[0].clone()).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(version.name.as_deref(), Some("Aero SMP"));
     }
     use super::{
         map_authors, map_environment, map_links, matches_resource_type, project_type_filter,

@@ -51,3 +51,14 @@ test('imported and uploaded jars are identified too, not only pack-bundled ones'
     async entry => { calls.push(entry.path); return null; });
   expect(calls).toEqual(['plugins/Essentials.jar', 'mods/custom.jar']);
 });
+
+test('a jar replaced at the same path is tried again, an unchanged one is not', async () => {
+  const attempted = new Set();
+  const calls = [];
+  const identify = async (entry) => { calls.push(entry.path); return null; };
+  await recoverBundledIdentities([item('mods/a.jar', { sha256: 'one' })], attempted, () => true, identify);
+  await recoverBundledIdentities([item('mods/a.jar', { sha256: 'one' })], attempted, () => true, identify);
+  expect(calls).toEqual(['mods/a.jar']);
+  await recoverBundledIdentities([item('mods/a.jar', { sha256: 'two' })], attempted, () => true, identify);
+  expect(calls).toEqual(['mods/a.jar', 'mods/a.jar']);
+});

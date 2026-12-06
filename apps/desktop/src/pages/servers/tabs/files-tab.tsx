@@ -27,9 +27,14 @@ import { FileEditor } from './file-editor';
 import { protectedPath, protectedSection } from '../../../features/servers/protected-edit';
 import { LogFile } from './log-file';
 import { SftpDialog, SftpSection } from '../hosting/sftp';
-import { sftpHere } from '../../../features/servers/shell-model';
+import { serverPath, sftpHere } from '../../../features/servers/shell-model';
 import { PaneRefreshButton } from '../refresh-button';
-import { gate } from '../../../features/servers/capabilities';
+import { gate, roleKey } from '../../../features/servers/capabilities';
+import { isRootServerJar } from '../../../features/servers/content-model';
+import { CustomJarDialog } from '../hosting/custom-jar';
+import { useServerResource } from '../../../features/servers/resources';
+import { packWorkspaceResource } from '../../../features/servers/server-resources';
+import { serverLinkView } from '../../../features/servers/modpack-area-model';
 import { useNativeDropZone } from '../../../features/file-drop/zone';
 import { getDropController } from '../../../features/file-drop/native-bridge';
 import { nativeInstances } from '../../../features/instances/native-service';
@@ -79,6 +84,12 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
   const [view, setView] = createSignal<'browse' | 'trash' | 'sftp'>('browse', { name: 'server-files:view' });
   const [opened, setOpened] = createSignal<Opened | null>(null, { name: 'server-files:opened' });
   const [naming, setNaming] = createSignal<NameRequest | null>(null, { name: 'server-files:naming' });
+  /** A root `.jar` the owner chose to run the server with; its review opens over the files. */
+  const [serverJar, setServerJar] = createSignal<string | null>(null, { name: 'server-files:server-jar' });
+  const owner = () => !props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner';
+  // A linked modpack decides the software, so only an unlinked server can run a JAR of its own.
+  const pack = useServerResource(id, packWorkspaceResource, { enabled: owner });
+  const ownSoftware = () => owner() && serverLinkView(pack.value()).phase === 'unlinked';
   const [uploads, setUploads] = createSignal<UploadBatch | null>(null, { name: 'server-files:uploads' });
   /** The folder row files are being dragged over, if any; a drop there uploads into it. */
   const [dropFolder, setDropFolder] = createSignal<string | null>(null, { name: 'server-files:drop-folder' });
@@ -403,6 +414,9 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
         <Show when={allowed().download}>
           <Item icon={<Icon name="icons/actions/download" />} onSelect={() => void download(path())}>{t('server-files.download')}</Item>
         </Show>
+        <Show when={ownSoftware() && entry.kind === 'file' && isRootServerJar(path())}>
+          <Item icon={<Icon name="icons/actions/play" />} onSelect={() => setServerJar(path())}>{t('server-files.use-as-server-jar')}</Item>
+        </Show>
         <Show when={allowed().rename || allowed().delete}>
           <Separator />
         </Show>
@@ -598,6 +612,10 @@ export function FilesTab(props: { snapshot: ServerSnapshot }) {
 
       <Show when={sftpOpen()}>
         <SftpDialog snapshot={props.snapshot} path={directory()} onClose={() => setSftpOpen(false)} onSettings={() => { setSftpOpen(false); setView('sftp'); }} />
+      </Show>
+      <Show when={serverJar()} keyed>
+        {(path) => <CustomJarDialog snapshot={props.snapshot} path={path} onClose={() => setServerJar(null)}
+          onAccepted={() => transitionTo(serverPath(id(), { mode: 'main', tab: 'software' }))} />}
       </Show>
       <Show when={preview()}>
         {(image) => (

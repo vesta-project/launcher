@@ -179,6 +179,12 @@
     padding: 0;
   }
 
+  /* A view kept mounted beside the shown one (server Resources: Server | Players). Shown, it adds
+     no box of its own; hidden, the hidden attribute takes it out of layout. */
+  :where([data-vesta="pane-view"]:not([hidden])) {
+    display: contents;
+  }
+
   /*
    * Pane toolbar: shared by every tab that filters or acts on a list. It continues the
    * chrome strip directly under the tabs, so controls never float on the content.

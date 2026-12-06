@@ -1,7 +1,7 @@
 import { sameReviewedPlan } from '../../../features/servers/review-plan';
 import { Button, Checkbox, Combobox, Dialog, Progress, Skeleton, toast } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { SoftwareMark as SharedMark } from '../../../components/software-mark';
 import { OptionCards } from '../../../components/option-cards';
@@ -9,14 +9,14 @@ import { t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import {
-  gameStopped, jobActive, jobPollDelay, jobStepMessage, launchSummary, reasonMessage, softwareChangeAllowed, softwareName, softwareRestoreKind, warningCopy,
+  gameStopped, jobActive, jobStepMessage, launchSummary, reasonMessage, softwareChangeAllowed, softwareName, softwareRestoreKind, warningCopy,
 } from '../../../features/servers/hosting-model';
 import type { SoftwareId, SoftwareJob, SoftwareLaunch, SoftwarePlan, SoftwareState } from '../../../features/servers/hosting-native';
 import { compareGameVersions } from '../../../features/browse/browse-model';
 import { IntentMemo } from '../../../features/servers/model';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
-import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
-import { javaInventoryResource, softwareJobsResource, softwareResource, softwareVersionsResource, softwareReleasesResource, warmSoftwareMetadata } from '../../../features/servers/server-resources';
+import { useServerResource } from '../../../features/servers/resources';
+import { softwareVersionsResource, softwareReleasesResource, warmSoftwareMetadata } from '../../../features/servers/server-resources';
 import type { ServerJavaInventory } from '../../../features/servers/native-java';
 import { isJavaJob, javaCompatibility, runtimeFor } from '../../../features/servers/server-java-model';
 import {
@@ -26,8 +26,9 @@ import {
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { SettingsPage, SettingsPanel } from '../settings-parts';
 import { Hint, HostingError } from './parts';
-import { JavaPanel, useJavaActions, type JavaActions } from './java-panel';
-import { CustomJarPanel } from './custom-jar';
+import type { JavaActions } from './java-panel';
+import { useSoftwareJobs } from './software-jobs';
+import { CustomJarDialog } from './custom-jar';
 import { roleKey } from '../../../features/servers/capabilities';
 import { launchKind } from '../../../features/servers/content-model';
 import { SoftwareModpack } from '../pack/software-modpack';
@@ -35,6 +36,8 @@ import { ServerHoldLock } from '../install-hold';
 import { useLifecycle } from '../lifecycle';
 import { lifecycleControls } from '../../../features/servers/model';
 import { useServerShell } from '../shell-context';
+import { transitionTo } from '../../../app/transition';
+import { serverPath } from '../../../features/servers/shell-model';
 import './hosting.css';
 
 /** A custom JAR is shown as itself, never as a managed family. */
@@ -47,54 +50,18 @@ function SoftwareMark(props: { software: SoftwareId | null | undefined; size?: '
   return <SharedMark software={props.software ?? 'original'} icon={props.software ? softwareIcon[props.software] : 'icons/rail/servers'} size={props.size} />;
 }
 
-/** Settings → Software: what runs the server, switching it inline, and quietly going back. */
+/** The Software tab: what runs the server, switching it inline, and quietly going back. */
 export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
-  const id = stableConnectionId(() => props.snapshot);
-  const software = useServerResource(id, softwareResource);
-  const jobs = useServerResource(id, softwareJobsResource);
-  const java = useServerResource(id, javaInventoryResource);
+  const { software, java, stopped, busy, accepted, outcome, javaActions } = useSoftwareJobs(() => props.snapshot);
   const [restoring, setRestoring] = createSignal(false, { name: 'server-software:restoring' });
-  /** The job this view accepted or found running; its outcome is shown once it ends. */
-  const [followed, setFollowed] = createSignal<string | null>(null, { name: 'server-software:followed' });
-  const stopped = () => softwareChangeAllowed(props.snapshot);
-  const latest = () => jobs.value()?.[0];
-  const busy = () => jobActive(latest());
+  /** Leaving a custom JAR for the managed software saved before it. */
+  const [unjarring, setUnjarring] = createSignal(false, { name: 'server-software:leave-custom-jar' });
+  const owner = () => !props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner';
   /** Why the pickers are hidden, said under what runs; unavailable and recovery have their own callouts. */
   const lockReason = (state: SoftwareState) => (!state.available || state.recoveryRequired ? null : softwareLockReason({
     jobRunning: busy(), custom: launchKind(state).kind === 'custom', changeAllowed: stopped(),
     lifecycle: props.snapshot.status?.lifecycle, running: props.snapshot.status?.state === 'running',
   }));
-
-  // Follow an accepted job until it ends: 2 s backing off to 10 s, only while this pane is open.
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let disposed = false;
-  onCleanup(() => { disposed = true; clearTimeout(timer); });
-  const follow = (attempt = 0) => {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      await jobs.refresh();
-      if (disposed) return;
-      if (jobActive(untrack(latest))) follow(attempt + 1);
-      else {
-        timer = undefined; void software.refresh(); void java.refresh();
-        // The software decides which content kinds the server loads.
-        invalidateServerResources(id(), ['content']);
-      }
-    }, jobPollDelay(attempt));
-  };
-  createEffect(busy, (active) => {
-    if (!active || timer) return;
-    setFollowed(untrack(latest)?.id ?? null);
-    follow();
-  }, { name: 'server-software:follow' });
-
-  const accepted = (job: SoftwareJob) => {
-    seedServerResource(id(), softwareJobsResource, [job, ...(jobs.value() ?? []).filter((entry) => entry.id !== job.id)]);
-    setFollowed(job.id);
-    follow();
-  };
-  const outcome = () => { const job = latest(); return job && job.id === followed() ? job : undefined; };
-  const javaActions = useJavaActions(() => props.snapshot, accepted);
   const shell = useServerShell();
   // Software only changes while Minecraft is stopped, so the stop sits right where it is needed.
   const lifecycle = useLifecycle(() => props.snapshot);
@@ -103,8 +70,8 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
   return (
     // A modpack install decides the software, so this page waits for it. A software change
     // is followed right here, so it is never held by its own job.
-    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software">
-    <SettingsPage>
+    <ServerHoldLock snapshot={props.snapshot} hold={shell?.hold?.() ?? null} except="software" own="pack">
+    <SettingsPage class="server-software-tab">
       {/* Pack management also works on Hosts that cannot return the software details. */}
       <SoftwareModpack snapshot={props.snapshot}
         notice={<>
@@ -123,46 +90,41 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
             </Show>
           </>}</Show>
         </>}
-        aside={<Show when={stopped() && software.value()}>{(state) => (
-              <JavaPanel snapshot={props.snapshot} inventory={java.value()} error={java.error()} loading={java.loading()} requiredMajor={state().current?.javaMajor ?? null}
-                minecraft={state().current?.version ?? null} job={isJavaJob(outcome()) ? outcome() : undefined} jobRunning={busy()} actions={javaActions}
-                onRefresh={() => void java.refresh()} />
-        )}</Show>}
-        unlinkedAside={<Show when={(!props.snapshot.connection.role || roleKey(props.snapshot.connection.role) === 'owner') && software.value()}>{(state) => (
-                <CustomJarPanel snapshot={props.snapshot} state={state()} java={java.value()} jobRunning={busy()} onAccepted={accepted} />
-        )}</Show>}>
+        footer={<JavaLine snapshot={props.snapshot} java={java.value()} />}>
       <Show when={software.value()} fallback={<Show when={!software.error()}><Skeleton height={132} radius={12} /></Show>}>
         {(state) => (
           <>
-            {/* A custom JAR has no managed family to preselect; it shows as itself until restored. */}
-            <Show when={stopped() && launchKind(state()).kind !== 'custom'} fallback={
-              <SettingsPanel title={t('server-hosting.software-label')} name="software" action={<RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />}>
+            <SettingsPanel title={t('server-hosting.software-label')} name="software" action={<RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />}>
+              <Show when={lockReason(state())}>
+                {(message) => (
+                  <p data-vesta="server-software-locked" role="note">
+                    <Icon name="icons/status/info" size={14} />
+                    <span>{t(message())}</span>
+                    <Show when={canStop() && (message() === 'server-hosting.locked-running' || message() === 'server-hosting.locked-asleep')}>
+                      <Button size="sm" variant="outline" icon={<Icon name="icons/actions/stop" />}
+                        disabled={!!lifecycle.busy() || lifecycle.pending('stop')} onClick={() => void lifecycle.submit('stop')}>
+                        {t('servers.lifecycle.stop')}
+                      </Button>
+                    </Show>
+                  </p>
+                )}
+              </Show>
+              {/* A custom JAR has no managed family to preselect; it shows as itself until restored. */}
+              <Show when={launchKind(state()).kind !== 'custom'} fallback={
                 <div data-vesta="server-software-installed">
                   <SoftwareMark software={state().current?.software} size="lg" />
-                  <div><strong>{launchText(state().current)}</strong>
-                    <Show when={java.value()?.selected}>{(runtime) => <p data-vesta="server-hosting-hint" style={{ display: 'flex', gap: 'var(--vesta-space-2)' }}><span>{runtime().vendor}</span><span>Java {runtime().major}</span></p>}</Show>
-                  </div>
+                  <div><strong>{launchText(state().current)}</strong></div>
+                  <Show when={owner()}>
+                    <Button size="sm" variant="outline" icon={<Icon name="icons/content/history" />} disabled={busy() || !stopped()}
+                      data-tip={!stopped() ? t('server-hosting.stop-first') : undefined} onClick={() => setUnjarring(true)}>
+                      {t('server-hosting.custom-jar-restore')}
+                    </Button>
+                  </Show>
                 </div>
-                <Show when={lockReason(state())}>
-                  {(message) => (
-                    <p data-vesta="server-software-locked" role="note">
-                      <Icon name="icons/status/info" size={14} />
-                      <span>{t(message())}</span>
-                      <Show when={canStop() && (message() === 'server-hosting.locked-running' || message() === 'server-hosting.locked-asleep')}>
-                        <Button size="sm" variant="outline" icon={<Icon name="icons/actions/stop" />}
-                          disabled={!!lifecycle.busy() || lifecycle.pending('stop')} onClick={() => void lifecycle.submit('stop')}>
-                          {t('servers.lifecycle.stop')}
-                        </Button>
-                      </Show>
-                    </p>
-                  )}
-                </Show>
-              </SettingsPanel>
-            }>
-            <SettingsPanel title={t('server-hosting.software-label')} name="software" action={<RestoreAction state={state()} busy={busy()} stopped={stopped()} onRestore={() => setRestoring(true)} />}>
-              <For each={[state().current?.installationId ?? 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
+              }>
+                <For each={[state().current?.installationId ?? 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
+              </Show>
             </SettingsPanel>
-            </Show>
             <SoftwareOutcome state={state()} job={isJavaJob(outcome()) ? undefined : outcome()} />
           </>
         )}
@@ -172,8 +134,28 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
       <Show when={restoring() ? software.value() : undefined}>
         {(state) => <RestoreDialog snapshot={props.snapshot} state={state()} onClose={() => setRestoring(false)} onAccepted={(job) => { setRestoring(false); accepted(job); }} />}
       </Show>
+      <Show when={unjarring()}>
+        <CustomJarDialog snapshot={props.snapshot} path={null} onClose={() => setUnjarring(false)} onAccepted={accepted} />
+      </Show>
     </SettingsPage>
     </ServerHoldLock>
+  );
+}
+
+/** Which Java runs the server, said where its software is; changed in Settings → Java. */
+function JavaLine(props: { snapshot: ServerSnapshot; java: ServerJavaInventory | undefined }) {
+  return (
+    <Show when={props.java?.selected}>
+      {(runtime) => (
+        <p data-vesta="server-software-java">
+          <Icon name="icons/content/code" size={14} />
+          <span>{t('server-hosting.java-line', { major: String(runtime().major), vendor: runtime().vendor })}</span>
+          <Button size="sm" variant="ghost" onClick={() => transitionTo(serverPath(props.snapshot.connection.id, { mode: 'settings', section: 'java' }))}>
+            {t('server-hosting.change-java')}
+          </Button>
+        </p>
+      )}
+    </Show>
   );
 }
 
@@ -278,8 +260,8 @@ export function ChangeFlow(props: {
     stopped: softwareChangeAllowed(props.snapshot), jobRunning: props.jobRunning,
   });
   const reviewing = () => !!plan();
-  // The editor is mounted only while Minecraft is stopped.
-  const locked = () => !props.state.available || props.state.recoveryRequired || props.jobRunning || busy() || reviewing();
+  // Always shown; locked while Minecraft runs or sleeps (the note above says why and offers Stop).
+  const locked = () => !props.state.available || props.state.recoveryRequired || !softwareChangeAllowed(props.snapshot) || props.jobRunning || busy() || reviewing();
 
   const softwareOptions = createMemo(() => props.state.catalog.filter(selectable).map((entry) => ({
     value: entry.software,
@@ -404,7 +386,7 @@ export function ChangeFlow(props: {
             <Show when={busy()}><Progress size="sm" label={t('server-hosting.preparing')} /></Show>
           </div>
         </Show>
-        <Show when={blocker()}>{(message) => <p data-vesta="server-hosting-hint" data-server-software-blocked>{t(message())}</p>}</Show>
+        <Show when={where() === 'changed' && blocker()}>{(message) => <p data-vesta="server-hosting-hint" data-server-software-blocked>{t(message())}</p>}</Show>
 
       <Show when={plan()}>
         {(current) => (
@@ -453,7 +435,9 @@ function JavaCompat(props: {
       <Icon name={props.compat.state === 'ok' ? 'icons/security/shield-check' : 'icons/status/info'} size={15} />
       <span data-vesta="server-java-compat-text">
         {props.compat.state === 'ok'
-          ? t('server-java.compat-ok', { version: String(props.compat.required) })
+          ? props.compat.switchTo
+            ? t('server-java.compat-switch', { major: String(props.compat.switchTo.major), vendor: props.compat.switchTo.vendor })
+            : t('server-java.compat-ok', { version: String(props.compat.required) })
           : props.compat.state === 'incompatible'
             ? props.compat.selected === null
               ? t('server-java.compat-none', { version: String(props.compat.required) })

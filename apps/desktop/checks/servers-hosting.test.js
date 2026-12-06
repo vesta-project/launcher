@@ -4,7 +4,7 @@ import {
   bindProblem, gameStopped, hasOwnKey, hostOf, jobActive, jobPollDelay, launchSummary, mayOwn, portProblem, softwareChangeAllowed,
   publicKeyProblem, reasonMessage, sftpLoopbackOnly, softwareRestoreKind, warningCopy,
 } from '../src/features/servers/hosting-model';
-import { visibleSections } from '../src/features/servers/shell-model';
+import { visibleSections, visibleMainTabs } from '../src/features/servers/shell-model';
 
 const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl rae@laptop';
@@ -53,12 +53,16 @@ describe('[software] review, apply and follow', () => {
     expect(reasonMessage('world_metadata_invalid')).toBe('server-hosting.reason-world-metadata');
     expect(reasonMessage('unheard_of')).toBeNull();
   });
-  test('the software section is owner-reserved once the role is known', () => {
+  test('Software and Java are owner-reserved once the role is known', () => {
     const caps = { source: 'role', granted: ['config.view', 'content.install'], refused: [] };
     const ids = (role) => visibleSections({ capabilities: caps, connection: { role } }).map((section) => section.id);
-    expect(ids('owner')).toContain('software');
-    expect(ids('maintainer')).not.toContain('software');
-    expect(ids(null)).toContain('software');
+    const tabs = (role) => visibleMainTabs({ snapshot: { capabilities: caps, connection: { role } }, backupsConfigured: false }).map((tab) => tab.id);
+    expect(tabs('owner')).toContain('software');
+    expect(tabs('maintainer')).not.toContain('software');
+    expect(tabs(null)).toContain('software');
+    expect(ids('owner')).toContain('java');
+    expect(ids('maintainer')).not.toContain('java');
+    expect(ids(null)).toContain('java');
     expect(mayOwn('Owner')).toBe(true);
   });
   test('apply needs a stopped server and an acknowledged, unexpired plan; the job advances to success', async () => {
