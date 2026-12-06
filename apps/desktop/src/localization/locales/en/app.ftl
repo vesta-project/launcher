@@ -77,7 +77,7 @@ instance-op-import = Import
 instance-overview = Overview
 instance-resources = Resources
 instance-worlds = Worlds
-instance-versions = Versions
+instance-versions = Software
 instance-console = Console
 instance-crash = Crash
 
