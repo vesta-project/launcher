@@ -2195,6 +2195,7 @@ export const messageIds = [
   "browse.reason-no-version",
   "browse.reason-fabric-on-quilt",
   "browse.reason-forge-on-neoforge",
+  "browse.reason-singleplayer-only",
   "browse.install-started",
   "browse.no-version",
   "browse.external-download",

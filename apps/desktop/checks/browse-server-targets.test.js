@@ -3,6 +3,7 @@ import {
   connectionState,
   clientPackState,
   canTargetInstance,
+  singleplayerOnly,
   soleDestination,
   defaultDestination,
   dependencyRows,
@@ -66,9 +67,11 @@ describe('permission filtering', () => {
 });
 
 describe('default target mapping', () => {
-  test('server plugins and server-only mods do not offer client instances; datapacks use their worlds', () => {
+  test('plugins never go into instances; server-only mods do (singleplayer), with a warning', () => {
     expect(canTargetInstance(project({ resource_type: 'plugin' }))).toBe(false);
-    expect(canTargetInstance(project({ resource_type: 'mod', environment: { client: false, server: true } }))).toBe(false);
+    expect(canTargetInstance(project({ resource_type: 'mod', environment: { client: false, server: true } }))).toBe(true);
+    expect(singleplayerOnly(project({ resource_type: 'mod', environment: { client: false, server: true } }))).toBe(true);
+    expect(singleplayerOnly(project({ resource_type: 'mod' }))).toBe(false);
     expect(canTargetInstance(project({ resource_type: 'mod' }))).toBe(true);
     expect(canTargetInstance(project({ resource_type: 'datapack', environment: { client: false, server: true } }))).toBe(true);
   });
