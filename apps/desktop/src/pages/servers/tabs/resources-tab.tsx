@@ -12,7 +12,7 @@ import { createSearchQuery } from '../../../components/search-query';
 import { VirtualList } from '../../../components/virtual-list';
 import { browseForServer } from '../../../features/browse/browse-store';
 import { projectPath, type ResourceVersion } from '../../../features/browse/browse-model';
-import { loadProject, loadVersionDetails, loadVersionLists, openProjectAs, peekProject, peekVersions, prefetchProject } from '../../../features/browse/browse-projects';
+import { loadProject, loadVersionDetails, loadVersionLists, loadVersions, openProjectAs, peekProject, peekVersions, prefetchProject } from '../../../features/browse/browse-projects';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import {
@@ -22,7 +22,13 @@ import {
 } from '../../../features/servers/content-model';
 import { lifecycleControls, newIntentId } from '../../../features/servers/model';
 import { canOpenSoftware } from '../../../features/servers/shell-model';
-import { linkProvider, serverModpackPath } from '../../../features/servers/modpack-area-model';
+import { linkProvider, serverModpackPath, updateCheckOutcome } from '../../../features/servers/modpack-area-model';
+import type { PackInstallSource } from '../../../features/servers/native-pack';
+import { isActivePhase } from '../../../features/servers/pack-install-job';
+import { openInstallReview, packInstallJob, packJobPhase, type InstallRequestSource } from '../../../features/servers/pack-install-store';
+import { formatSize } from '../../../features/instances/details';
+import { ModpackAreaContext, createModpackArea } from '../pack/area';
+import { ServerPackUpdateDialog, isPackUpdate } from '../pack/server-pack-update';
 import type { ContentChange, ServerContentEntry, ServerContentInventory } from '../../../features/servers/native-content';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { invalidateServerResources, readServerResource, useServerResource } from '../../../features/servers/resources';
@@ -60,8 +66,34 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const modpackSource = () => pack.value()?.serverModpack?.source ?? null;
   createEffect(() => { const value = linkProvider(modpackSource()); return value ? `${value.provider}:${value.projectId}` : null; }, (key) => {
     const value = key ? linkProvider(untrack(modpackSource)) : null;
-    if (value) void loadProject(value.provider, value.projectId).catch(() => {});
+    if (value) {
+      void loadProject(value.provider, value.projectId).catch(() => {});
+      void loadVersions(value.provider, value.projectId).catch(() => {});
+    }
   }, { name: 'server-content:modpack-project' });
+  // Like an instance's Resources, a linked pack with a newer version offers it on its row.
+  const [packUpdate, setPackUpdate] = createSignal<PackInstallSource | null>(null, { name: 'server-content:pack-update' });
+  createEffect(() => (canOpenSoftware(props.snapshot) && linkProvider(modpackSource()) ? `${id()}|${JSON.stringify(modpackSource())}` : null), (key) => {
+    setPackUpdate(null);
+    if (!key) return;
+    let stale = false;
+    const serverId = untrack(id);
+    void serverCommand((api) => api.serverModpackUpdate(serverId)).then((update) => {
+      const outcome = updateCheckOutcome(update);
+      if (!stale) setPackUpdate(outcome.step === 'available' ? outcome.source : null);
+    }, () => {});
+    return () => { stale = true; };
+  }, { name: 'server-content:pack-update-check' });
+  const packVersionLabel = (source: PackInstallSource) => {
+    const value = linkProvider(source);
+    return value ? peekVersions(value.provider, value.projectId)?.find((version) => version.id === value.versionId)?.version_number ?? value.versionId : '';
+  };
+  // The update is reviewed in place, in the same dialog as on Software; while it installs, the
+  // page lock takes over and the result is kept on Software.
+  const reviewingPack = () => {
+    const request = packInstallJob(id()).request, phase = packJobPhase(id());
+    return isPackUpdate(request) && phase !== 'succeeded' && (!isActivePhase(phase) || phase === 'preparing') ? request! : undefined;
+  };
   const modpackName = () => {
     const value = linkProvider(modpackSource());
     return (value ? peekProject(value.provider, value.projectId)?.name : undefined)
@@ -382,6 +414,9 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             </Show>
           </span>
         </div>
+        <div data-vesta="table-cell" role="cell" class="col-size" data-numeric="">
+          {formatSize(Math.max(1, Math.round(Number(entry().size) / 1024)))}
+        </div>
         <div data-vesta="table-cell" role="cell" class="col-enabled">
           <Show when={entry().enabled !== null}>
             <Switch size="sm" aria-label={t('server-content.enable', { name: row().name })}
@@ -456,7 +491,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
 
   const groupRow = (row: () => Extract<ListRow, { kind: 'group' }>) => (
     <div data-vesta="table-row" role="presentation" class={{'resource-group-row':true,'resource-pack-row':row().group === 'pack'}}>
-      <div data-vesta="table-cell" role="cell" aria-colspan={5}>
+      <div data-vesta="table-cell" role="cell" aria-colspan={6}>
         <Show when={row().group === 'pack'} fallback={
           <div data-vesta="resource-group">
             <Icon name={row().group === 'own' ? 'icons/content/layers' : kindIcon[row().group as ServerContentEntry['kind']]} size={14} />
@@ -464,6 +499,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             <span data-vesta="resource-group-count">{row().count}</span>
           </div>
         }>
+          <div data-vesta="resource-pack-head">
           <button type="button" data-vesta="resource-group" aria-expanded={expanded() ? 'true' : 'false'} onClick={() => setExpanded(!expanded())}>
             <Icon name="icons/controls/chevron-down" size={12} class="resource-group-chevron" />
             <Show when={(() => { const source = linkProvider(modpackSource()); return source ? peekProject(source.provider, source.projectId)?.icon_url : null; })()}>
@@ -473,6 +509,15 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
             <span data-vesta="resource-group-meta">{t('resources.modpack-group', {version:pack.value()?.serverModpack?.displayVersion ?? ''})}</span>
             <span data-vesta="resource-group-count">{row().count}</span>
           </button>
+          <Show when={packUpdate()}>
+            {(next) => (
+              <Button size="sm" variant="ghost" tone="accent" class="resource-pack-update" icon={<Icon name="icons/actions/download" size={14} />}
+                onClick={() => openInstallReview(id(), { source: next(), name: modpackName(), mode: 'update' })}>
+                {t('versions.update-to', { version: packVersionLabel(next()) })}
+              </Button>
+            )}
+          </Show>
+          </div>
         </Show>
       </div>
     </div>
@@ -576,6 +621,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
                         </div>
                         <div data-vesta="table-head" role="columnheader" class="col-name">{t('resources.name-column')}</div>
                         <div data-vesta="table-head" role="columnheader" class="col-version">{t('resources.version-column')}</div>
+                        <div data-vesta="table-head" role="columnheader" class="col-size" data-numeric="">{t('resources.size-column')}</div>
                         <div data-vesta="table-head" role="columnheader" class="col-enabled">{t('resources.enabled-column')}</div>
                         <div data-vesta="table-head" role="columnheader" class="col-menu"><span data-vesta="sr-only">{t('resources.actions-column')}</span></div>
                       </div>
@@ -593,6 +639,9 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
           )}
         </Show>
       </div>
+      <Show when={reviewingPack()} keyed>
+        {(request) => <PackUpdateHere snapshot={props.snapshot} request={request} />}
+      </Show>
       <Show when={copying()}>
         {(transfer) => (
           <TransferDialog mode={transfer().mode} from={{ connectionId: id() }} items={transfer().items}
@@ -618,4 +667,10 @@ function ContentEmpty(props: { inventory: ServerContentInventory; query: string;
       </Show>
     </EmptyState>
   );
+}
+
+/** The pack update dialog on Resources, with the modpack area it reads. */
+function PackUpdateHere(props: { snapshot: ServerSnapshot; request: InstallRequestSource }) {
+  const area = createModpackArea(() => props.snapshot);
+  return <ModpackAreaContext value={area}><ServerPackUpdateDialog request={props.request} /></ModpackAreaContext>;
 }

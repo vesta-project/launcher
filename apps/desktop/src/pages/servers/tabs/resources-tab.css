@@ -1,12 +1,12 @@
 /*
- * Server Resources tab: the instance Resources table (resources-tab.css) with a status
- * column for staged changes instead of size.
+ * Server Resources tab: the instance Resources table (resources-tab.css), with staged
+ * changes shown in the version cell.
  * Hooks: [data-server-content] [data-vesta=server-content-summary] -provider -placeholder -pending-cell
  * States: row data-pending; provider data-provider / data-unknown; summary data-tone
  */
 @layer launcher {
   .server-content-table [data-vesta="table-row"] {
-    grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 140px 56px calc(var(--instance-gutter) + 32px);
+    grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 140px 84px 56px calc(var(--instance-gutter) + 32px);
   }
 
 
@@ -88,7 +88,18 @@
     flex: 1 1 18rem;
   }
 
+  /* Narrower panes drop size, then version, like an instance's Resources. */
   @container pane (max-width: 640px) {
+    .server-content-table [data-vesta="table-row"] {
+      grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 140px 56px calc(var(--instance-gutter) + 32px);
+    }
+
+    .server-content-table .col-size {
+      display: none;
+    }
+  }
+
+  @container pane (max-width: 480px) {
     .server-content-table [data-vesta="table-row"] {
       grid-template-columns: calc(var(--instance-gutter) + 24px) minmax(0, 1fr) 56px calc(var(--instance-gutter) + 32px);
     }
