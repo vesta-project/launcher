@@ -30,7 +30,8 @@ import { formatSize } from '../../../features/instances/details';
 import { ModpackAreaContext, createModpackArea } from '../pack/area';
 import { ModpackTab } from '../pack/modpack-tab';
 import { transitionTo } from '../../../app/transition';
-import { modpackPath } from '../../../features/servers/modpack-area-model';
+import { clientPackMode, modpackPath } from '../../../features/servers/modpack-area-model';
+import { PlayersGetFromServer } from '../pack/players-side';
 import { anyVisible } from '../../../features/servers/capabilities';
 import { serverPath } from '../../../features/servers/shell-model';
 import { ServerPackUpdateDialog, isPackUpdate } from '../pack/server-pack-update';
@@ -58,7 +59,8 @@ const kindIcon: Record<ServerContentEntry['kind'], string> = {
 
 /**
  * Server | Players at the start of the Resources toolbar: the server's own resources, or what
- * players get (Player modpack). Only pack editors have two sides.
+ * players get (Player modpack). Only for pack editors, and only while players get a custom pack;
+ * otherwise the choice is the sliders button on the Server side.
  */
 function ResourceSides(props: { snapshot: ServerSnapshot; side: 'server' | 'players' }) {
   const id = () => props.snapshot.connection.id;
@@ -91,6 +93,8 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const content = useServerResource(id, contentResource, { enabled: () => !!summaryContent.value() || !!summaryContent.error() });
   // The server modpack link names the files it owns; reading it needs pack.edit.
   const pack = useServerResource(id, packWorkspaceResource, { enabled: () => gate(props.snapshot.capabilities, 'pack.edit') === 'allowed' });
+  // Players is a side of Resources only while players get a custom pack (something to build).
+  const playersCustom = () => clientPackMode(pack.value()) === 'custom';
   const canChangeSoftware = () => canOpenSoftware(props.snapshot);
   const owned = createMemo(() => new Set(Object.keys(pack.value()?.serverModpack?.files ?? {})), { name: 'server-content:owned' });
   const modpackSource = () => pack.value()?.serverModpack?.source ?? null;
@@ -557,13 +561,14 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
       <div data-vesta="resources-toolbar">
         <Show when={selectedRows().length} fallback={
         <div data-vesta="resources-tools" class="resources-bar">
-          <Show when={hasSides(props.snapshot)}><ResourceSides snapshot={props.snapshot} side="server" /></Show>
+          <Show when={hasSides(props.snapshot) && playersCustom()}><ResourceSides snapshot={props.snapshot} side="server" /></Show>
           <Show when={kinds().length > 1}>
             <SegmentedControl size="sm" aria-label={t('server-content.filter-label')} options={filterOptions()}
               value={activeFilter()} onChange={(value) => setFilter(value as ContentFilter)} />
           </Show>
           <TextField size="sm" class="resources-search" aria-label={t('server-content.search')} placeholder={t('server-content.search')}
             icon={<Icon name="icons/content/search" size={14} />} value={search.text()} onChange={setQuery} />
+          <Show when={gate(props.snapshot.capabilities, 'pack.edit') === 'allowed'}><PlayersGetFromServer snapshot={props.snapshot} /></Show>
           <Show when={inventory()?.capabilities.update && inventory()?.items.some(item => !!item.provider)}>
             <Button size="sm" variant="outline" disabled={checking()} onClick={() => void checkUpdates()}>
               {t(checking() ? 'server-pack.checking-content' : 'server-pack.check-content')}

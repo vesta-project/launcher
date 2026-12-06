@@ -1,21 +1,24 @@
 import { isContentEntry } from '../../../features/servers/content-kind';
 import { Badge, Button, Dialog, IconButton, Switch, Tab, TabList, TabPanel, Tabs, toast } from '@vesta/ui';
-import { For, Show, createMemo, createSignal, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack, type Component } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
 import { route } from '../../../app/router';
+import { transitionTo } from '../../../app/transition';
 import { EmptyState } from '../../../components/empty-state';
 import { Icon } from '../../../components/icon';
 import { sourceById } from '../../../features/browse/browse-model';
 import { errorMessage } from '../../../features/servers/errors';
 import {
-  clientModeOptions, clientSubTabs, linkSourceKind, linkSourceLabel, resolveSubTab,
+  clientModeOptions, clientSubTabs, linkSourceKind, linkSourceLabel, modpackPath, resolveSubTab,
   type ClientModeNote, type ClientPackMode, type ModpackSubTab,
 } from '../../../features/servers/modpack-area-model';
 import { modpackPick } from '../../../features/servers/modpack-handoff';
+import type { ServerSnapshot } from '../../../features/servers/native';
+import { serverPath } from '../../../features/servers/shell-model';
 import { formatNumber, t } from '../../../localization';
 import type { MessageId } from '../../../localization/messages';
 import { ServerErrorNote } from '../parts';
-import { useModpackArea } from './area';
+import { ModpackAreaContext, createModpackArea, useModpackArea } from './area';
 import { ClientLinkButton } from './client-link';
 import { ModpackContent } from './content';
 import { ModpackFiles } from './files';
@@ -52,6 +55,12 @@ const noteCopy: Record<ClientModeNote, MessageId> = {
  */
 export function PlayersSide(props: { switcher?: JSX.Element }) {
   const area = useModpackArea();
+  // Beside Resources, Players exists only for a custom pack: anything else (an old link, a change
+  // to what players get, Undo) goes back to the Server side, where the choice is made.
+  createEffect(() => ({ beside: !!props.switcher, here: route().detail === 'pack', loaded: !!area.workspace(), mode: area.clientMode() }),
+    ({ beside, here, loaded, mode }) => {
+      if (beside && here && loaded && mode !== 'custom') transitionTo(serverPath(untrack(area.id), { mode: 'main', tab: 'resources' }), { replace: true });
+    }, { name: 'players-side:custom-only' });
   return (
     <div data-vesta="players-side">
       <InstallJobBanner />
@@ -82,14 +91,42 @@ function PlayersGet() {
   const [open, setOpen] = createSignal(false, { name: 'players-get:open' });
   return (
     <span data-vesta="players-get">
-      <IconButton size="sm" variant="outline" label={t('server-pack.client-title')} icon={<Icon name="icons/content/sliders" />} onClick={() => setOpen(true)} />
+      <PlayersGetIcon onClick={() => setOpen(true)} />
       <Show when={open()}><PlayersGetDialog onClose={() => setOpen(false)} /></Show>
     </span>
   );
 }
 
+const PlayersGetIcon = (props: { onClick: () => void }) => (
+  <IconButton size="sm" variant="outline" label={t('server-pack.client-title')} icon={<Icon name="icons/content/sliders" />} onClick={props.onClick} />
+);
+
+/**
+ * The same choice from the Server side of Resources, where it lives unless players get a custom
+ * pack. Choosing Custom pack opens the Players side to build it.
+ */
+export function PlayersGetFromServer(props: { snapshot: ServerSnapshot }) {
+  const [open, setOpen] = createSignal(false, { name: 'players-get-server:open' });
+  return (
+    <>
+      <PlayersGetIcon onClick={() => setOpen(true)} />
+      <Show when={open()}>
+        {(() => {
+          const area = createModpackArea(() => props.snapshot);
+          return (
+            <ModpackAreaContext value={area}>
+              <PlayersGetDialog onClose={() => setOpen(false)}
+                onSaved={(mode) => { if (mode === 'custom') transitionTo(modpackPath(untrack(area.id), 'overview')); }} />
+            </ModpackAreaContext>
+          );
+        })()}
+      </Show>
+    </>
+  );
+}
+
 /** Nothing, the server's modpack or a custom pack, and what players may do with it. Saved with undo. */
-function PlayersGetDialog(props: { onClose: () => void }) {
+function PlayersGetDialog(props: { onClose: () => void; onSaved?: (mode: ClientPackMode) => void }) {
   const area = useModpackArea();
   const config = () => area.workspace()?.clientPack;
   const saved = () => ({ mode: area.clientMode(), requireUpdate: config()?.requireUpdate ?? false, allowCustom: config()?.allowCustomContent ?? false });
@@ -121,6 +158,7 @@ function PlayersGetDialog(props: { onClose: () => void }) {
     try {
       await area.setClientMode(next, requireUpdate(), allowCustom());
       props.onClose();
+      props.onSaved?.(next);
       toast.show({
         title: t(said(next), { name: linkName() }), tone: 'neutral',
         actions: [{ label: t('common.undo'), onClick: () => void area.setClientMode(before.mode, before.requireUpdate, before.allowCustom).catch(() => {}) }],
