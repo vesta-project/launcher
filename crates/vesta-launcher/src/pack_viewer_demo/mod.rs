@@ -63,7 +63,7 @@ pub async fn pack_demo_open(window: tauri::WebviewWindow, instance_id: i32, reso
         let vanilla = minecraft_version
             .as_deref()
             .and_then(vanilla_jar)
-            .and_then(|(version, jar)| OpenPack::open(&jar).ok().map(|(open, _)| (version, open)));
+            .and_then(|(version, jar)| OpenPack::open_jar(&jar).ok().map(|open| (version, open)));
         if let Some((_, jar)) = &vanilla {
             compare_with_vanilla(&mut summary.entries, jar);
         }

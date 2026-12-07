@@ -242,6 +242,12 @@ impl OpenPack {
         Self::open_with(path, false)
     }
 
+    /// Opens a client jar for lookups and reads only: no summary, nothing classified.
+    pub fn open_jar(path: &Path) -> Result<Self> {
+        let meta = std::fs::metadata(path).with_context(|| format!("Jar not found: {}", path.display()))?;
+        Ok(Self::open_zip(path, &meta, true)?.0)
+    }
+
     fn open_with(path: &Path, cache: bool) -> Result<(Self, PackSummary)> {
         let meta = std::fs::metadata(path).with_context(|| format!("Pack not found: {}", path.display()))?;
         if meta.is_dir() {
@@ -253,9 +259,28 @@ impl OpenPack {
             let summary = pack.summarise("folder", listing.into_iter().map(|(n, s)| (n, s, None)).collect(), truncated);
             return Ok((pack, summary));
         }
+        let started = Instant::now();
+        let (pack, cached) = Self::open_zip(path, &meta, cache)?;
+        let parsed = started.elapsed();
+        let Source::Zip(_, index) = &pack.source else { unreachable!("open_zip opens zips") };
+        let truncated = index.archive.len() > MAX_ENTRIES;
+        let mut summary = pack.summarise("zip", index.listing(), truncated);
+        summary.cached = cached;
+        log::info!(
+            "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?}, cached {cached})",
+            path.display(),
+            summary.entries.len(),
+            started.elapsed(),
+            parsed
+        );
+        Ok((pack, summary))
+    }
+
+    /// The zip's parsed directory, from the cache when the same file is already open, and
+    /// whether it was a cache hit. `cache`: keep a fresh parse for the next open.
+    fn open_zip(path: &Path, meta: &std::fs::Metadata, cache: bool) -> Result<(Self, bool)> {
         let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
         let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let started = Instant::now();
         let hit = ZIP_CACHE.lock().ok().and_then(|mut cache| {
             let hit = cache.get_mut(&key).filter(|hit| hit.stamp == stamp)?;
             hit.used = Instant::now();
@@ -270,19 +295,8 @@ impl OpenPack {
                 Arc::new(ZipIndex::new(archive))
             }
         };
-        let parsed = started.elapsed();
         // The clone gets a closed LazyFile and shares the parsed directory.
         let pack = OpenPack { source: Source::Zip(Mutex::new(index.archive.clone()), index.clone()), key: Some(key.clone()) };
-        let truncated = index.archive.len() > MAX_ENTRIES;
-        let mut summary = pack.summarise("zip", index.listing(), truncated);
-        summary.cached = cached;
-        log::info!(
-            "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?}, cached {cached})",
-            path.display(),
-            summary.entries.len(),
-            started.elapsed(),
-            parsed
-        );
         if cache && !cached {
             if let Ok(mut cache) = ZIP_CACHE.lock() {
                 if cache.len() >= ZIP_CACHE_SIZE {
@@ -293,7 +307,7 @@ impl OpenPack {
                 cache.insert(key, CachedZip { stamp, index, used: Instant::now() });
             }
         }
-        Ok((pack, summary))
+        Ok((pack, cached))
     }
 
     /// This zip's cache key, so its owner can keep it cached while it is open.
