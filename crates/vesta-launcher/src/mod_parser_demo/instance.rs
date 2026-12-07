@@ -261,15 +261,25 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
     // Metadata: loader, Minecraft version, dependencies.
     let active = active(&report.metas, loader);
     if active.is_empty() && !report.metas.is_empty() {
-        let formats: Vec<&str> = report.metas.iter().map(|m| m.loader).collect();
-        w.push("wrong-loader", "error", format!("No metadata for {} (has {})", loader.as_deref().unwrap_or("this loader"), formats.join(", ")), None, None);
+        // A file for this loader that failed to parse is a broken file, not the wrong loader.
+        let unreadable: Vec<&ModMeta> = report.metas.iter().filter(|m| m.id.is_empty() && loader.as_deref().is_none_or(|l| m.loader == l || (l == "quilt" && m.loader == "fabric"))).collect();
+        if !unreadable.is_empty() {
+            for meta in unreadable {
+                let why = meta.warnings.first().cloned().unwrap_or_else(|| "no mod id".into());
+                w.push("invalid-file", "error", format!("{} could not be read: {why}", meta.source), Some(meta.source), None);
+            }
+        } else {
+            let formats: Vec<&str> = report.metas.iter().map(|m| m.loader).collect();
+            w.push("wrong-loader", "error", format!("No metadata for {} (has {})", loader.as_deref().unwrap_or("this loader"), formats.join(", ")), None, None);
+        }
     }
     if let Some(error) = &report.error {
         w.push("wrong-loader", "warning", error.clone(), None, None);
     }
     for meta in &active {
         for warning in &meta.warnings {
-            w.push("invalid-file", "warning", warning.clone(), Some(meta.source), None);
+            let severity = if warning.to_ascii_lowercase().contains("icon") { "info" } else { "warning" };
+            w.push("invalid-file", severity, warning.clone(), Some(meta.source), None);
         }
         if let Some(range) = &meta.minecraft {
             if versions::satisfies(minecraft, range) == Some(false) {
@@ -339,9 +349,27 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
         for t in &r.content.things {
             let real = t.seen.iter().any(|s| matches!(*s, "recipe" | "tag" | "loot"));
             if t.item && t.item_model.is_none() && real && !t.block {
+                let (ns, p) = split_id(&t.id);
+                let paths = [format!("assets/{ns}/models/item/{p}.json"), format!("assets/{ns}/items/{p}.json")];
+                if paths.iter().any(|path| own_assets(path) || world.assets.contains(path)) {
+                    continue;
+                }
+                if unknowable(ns) || !own_ns.contains(ns) && !world.complete {
+                    w.unverified += 1;
+                    continue;
+                }
                 w.push("no-model", "info", format!("Item {} has no item model (renders as the missing model)", t.id), None, Some(&t.id));
             }
             if t.block && t.blockstate.is_none() && t.loot.is_some() {
+                let (ns, p) = split_id(&t.id);
+                let path = format!("assets/{ns}/blockstates/{p}.json");
+                if own_assets(&path) || world.assets.contains(&path) {
+                    continue;
+                }
+                if unknowable(ns) || !own_ns.contains(ns) && !world.complete {
+                    w.unverified += 1;
+                    continue;
+                }
                 w.push("no-model", "info", format!("Block {} has a loot table but no blockstate", t.id), t.loot.as_deref(), Some(&t.id));
             }
         }
@@ -364,7 +392,12 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
                     w.unverified += 1;
                     continue;
                 }
-                w.push("broken-recipe", "warning", format!("{} uses {}{} which nothing provides", recipe.id, if tag { "tag " } else { "" }, reference), Some(&recipe.path), Some(reference));
+                if tag {
+                    // An empty tag is legal; the recipe just can't be crafted with it.
+                    w.push("broken-recipe", "info", format!("{} uses tag {reference}, which no mod defines (empty tag)", recipe.id), Some(&recipe.path), Some(reference));
+                } else {
+                    w.push("broken-recipe", "warning", format!("{} uses {reference}, which nothing provides", recipe.id), Some(&recipe.path), Some(reference));
+                }
             }
         }
     }
@@ -524,7 +557,9 @@ pub fn report(instance_id: i32, dir: &Path, loader: &Option<String>, minecraft: 
                 for (k, v) in &w.counts {
                     *warning_totals.entry(k).or_default() += v;
                 }
-                warning_list.extend(w.list.iter().take(60).map(|x| (name.clone(), x.clone())));
+                if warning_list.len() < 4000 {
+                    warning_list.extend(w.list.iter().take(40).map(|x| (name.clone(), x.clone())));
+                }
                 mods.push(ModRow {
                     file: name.clone(),
                     enabled: *enabled,

@@ -10,7 +10,8 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     let split = |v: &str| -> (Vec<u64>, String) {
         let v = v.trim().trim_start_matches(['v', 'V']);
         let (core, pre) = match v.find(['-', '+']) {
-            Some(at) if v.as_bytes()[at] == b'-' => (&v[..at], v[at + 1..].split('+').next().unwrap_or("").to_string()),
+            // A bare trailing `-` (`>=1.9.3-`) means "lowest pre-release": "0" sorts first.
+            Some(at) if v.as_bytes()[at] == b'-' => (&v[..at], v[at + 1..].split('+').next().filter(|p| !p.is_empty()).unwrap_or("0").to_string()),
             Some(at) => (&v[..at], String::new()),
             None => (v, String::new()),
         };
@@ -28,7 +29,31 @@ pub fn compare(a: &str, b: &str) -> Ordering {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        _ => ap.cmp(&bp),
+        _ => compare_pre(&ap, &bp),
+    }
+}
+
+/// SemVer pre-release order (Fabric uses it for `1.20-2.16.37` style versions): dot-separated
+/// identifiers, numeric ones compared as numbers and before alphanumeric ones.
+fn compare_pre(a: &str, b: &str) -> Ordering {
+    let (mut x, mut y) = (a.split('.'), b.split('.'));
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(p), Some(q)) => {
+                let order = match (p.parse::<u64>(), q.parse::<u64>()) {
+                    (Ok(m), Ok(n)) => m.cmp(&n),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    _ => p.cmp(q),
+                };
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+        }
     }
 }
 
@@ -77,6 +102,8 @@ fn fabric_term(version: &str, term: &str) -> Option<bool> {
     let wildcard = v.split('.').any(|p| p == "x" || p == "X" || p == "*");
     let base = v.split('.').take_while(|p| !matches!(*p, "x" | "X" | "*")).collect::<Vec<_>>().join(".");
     let c = compare(version, &base);
+    // Prefix checks (~, ^, 1.20.x) look at the release part only: `~1.20-alpha.23` is 1.20.*.
+    let base = base.split(['-', '+']).next().unwrap_or(&base).to_string();
     let prefix = |n: usize| {
         let want: Vec<&str> = base.split('.').take(n).collect();
         let have: Vec<&str> = version.split(['.', '-', '+']).take(n).collect();
@@ -128,4 +155,24 @@ fn maven(version: &str, range: &str) -> Option<bool> {
             }
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::satisfies;
+
+    /// Repros from a 381-mod Fabric 1.20.1 pack: labels/suppsquared (moonlight 1.20-2.16.37),
+    /// sophisticatedbackpacks (sophisticatedcore 1.20.1-1.2.7.15.166) and Mo-Glass were reported
+    /// as unmet or wrong-version because pre-release parts were compared as plain strings.
+    #[test]
+    fn fabric_prerelease_ranges() {
+        assert_eq!(satisfies("1.20-2.16.37", ">=1.20-2.5.0"), Some(true));
+        assert_eq!(satisfies("1.20.1-1.2.7.15.166", ">=1.20.1-1.2.7.7 <1.20.4"), Some(true));
+        assert_eq!(satisfies("1.20.1", "~1.20-alpha.23.17.a"), Some(true));
+        assert_eq!(satisfies("1.20.1-1.4.3", "<1.20.1-2.0.0"), Some(true));
+        assert_eq!(satisfies("1.21.1", "~1.20-alpha.23.17.a"), Some(false));
+        // SimpleCopperPipes wants frozenlib `>=1.9.3-`; 1.9.3-mc1.20.1 was reported as unmet.
+        assert_eq!(satisfies("1.9.3-mc1.20.1", ">=1.9.3-"), Some(true));
+        assert_eq!(satisfies("1.9.2", ">=1.9.3-"), Some(false));
+    }
 }
