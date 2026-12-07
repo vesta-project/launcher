@@ -6,7 +6,7 @@
 use anyhow::{anyhow, bail, Result};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
@@ -18,7 +18,7 @@ pub const MAX_TEXT_BYTES: u64 = 4 * 1024 * 1024;
 
 pub enum JarReader {
     /// Opens on first use; clones start closed.
-    File(Arc<PathBuf>, Option<File>),
+    File(Arc<PathBuf>, Option<BufReader<File>>),
     Memory(Cursor<Arc<[u8]>>),
 }
 
@@ -32,9 +32,9 @@ impl Clone for JarReader {
 }
 
 impl JarReader {
-    fn file(path: &Path, file: &mut Option<File>) -> std::io::Result<()> {
+    fn file(path: &Path, file: &mut Option<BufReader<File>>) -> std::io::Result<()> {
         if file.is_none() {
-            *file = Some(File::open(path)?);
+            *file = Some(BufReader::with_capacity(64 * 1024, File::open(path)?));
         }
         Ok(())
     }
@@ -133,6 +133,24 @@ impl Jar {
     pub fn read(&self, path: &str, cap: u64) -> Result<Vec<u8>> {
         self.reader().read(path, cap)
     }
+
+    /// Parses many JSON files, in zip order, split across threads for big jars (each chunk
+    /// opens its own reader). Results come back in the order given.
+    pub fn json_many(&self, paths: &[String]) -> Vec<Result<serde_json::Value>> {
+        use rayon::prelude::*;
+        let mut order: Vec<usize> = (0..paths.len()).collect();
+        order.sort_by_key(|i| self.files.get(&paths[*i]).map(|f| f.0).unwrap_or(usize::MAX));
+        let chunk = if paths.len() > 2000 { 512 } else { paths.len().max(1) };
+        let mut parsed: Vec<(usize, Result<serde_json::Value>)> = order
+            .par_chunks(chunk)
+            .flat_map_iter(|ids| {
+                let mut reader = self.reader();
+                ids.iter().map(|i| (*i, reader.json(&paths[*i]))).collect::<Vec<_>>()
+            })
+            .collect();
+        parsed.sort_by_key(|(i, _)| *i);
+        parsed.into_iter().map(|(_, r)| r).collect()
+    }
 }
 
 pub struct JarSession<'a> {
@@ -187,7 +205,13 @@ fn strip_json_comments(text: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         if in_string {
-            out.push(c);
+            // Raw line breaks and tabs inside strings: Fabric's own reader accepts them.
+            match c {
+                '\n' => out.push_str("\\n"),
+                '\r' => {}
+                '\t' => out.push_str("\\t"),
+                _ => out.push(c),
+            }
             if c == '\\' && i + 1 < chars.len() {
                 out.push(chars[i + 1]);
                 i += 1;
@@ -221,4 +245,17 @@ fn strip_json_comments(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    /// Repro: BHMenu 2.4.2's fabric.mod.json has raw line breaks inside its description.
+    /// Fabric loads it; the demo reported the jar as having no Fabric metadata.
+    #[test]
+    fn raw_line_breaks_inside_strings_parse() {
+        let text = "{\n  \"id\": \"bhmenu\",\n  \"description\": \"Line one\nLine two\",\n}";
+        let value = super::lenient_json(text).expect("lenient parse");
+        assert_eq!(value["id"], "bhmenu");
+        assert_eq!(value["description"], "Line one\nLine two");
+    }
 }

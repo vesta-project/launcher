@@ -296,11 +296,11 @@ pub fn index(jar: &Jar) -> ContentIndex {
     counts.insert("sound events", out.sound_events.len());
 
     // Tags.
-    for path in &tag_files {
+    for (path, parsed) in tag_files.iter().zip(jar.json_many(&tag_files)) {
         let parts: Vec<&str> = path.split('/').collect();
         let (registry, rest) = if parts[3] == "worldgen" && parts.len() >= 6 { (format!("worldgen/{}", parts[4]), &parts[5..]) } else { (norm_registry(parts[3]), &parts[4..]) };
         let id = format!("{}:{}", parts[1], strip_ext(&rest.join("/")));
-        match reader.json(path) {
+        match parsed {
             Ok(json) => {
                 let values: Vec<String> = json
                     .get("values")
@@ -332,11 +332,11 @@ pub fn index(jar: &Jar) -> ContentIndex {
     counts.insert("tags", out.tags.len());
 
     // Loot tables.
-    for path in &loot_files {
+    for (path, parsed) in loot_files.iter().zip(jar.json_many(&loot_files)) {
         let parts: Vec<&str> = path.split('/').collect();
         let id = format!("{}:{}", parts[1], strip_ext(&parts[3..].join("/")));
         let kind = if parts.len() > 4 { parts[3].to_string() } else { String::new() };
-        match reader.json(path) {
+        match parsed {
             Ok(json) => {
                 let mut drops = Vec::new();
                 for pool in json.get("pools").and_then(Value::as_array).into_iter().flatten() {
@@ -359,10 +359,10 @@ pub fn index(jar: &Jar) -> ContentIndex {
     counts.insert("loot tables", out.loot.len());
 
     // Recipes.
-    for path in &recipe_files {
+    for (path, parsed) in recipe_files.iter().zip(jar.json_many(&recipe_files)) {
         let parts: Vec<&str> = path.split('/').collect();
         let id = format!("{}:{}", parts[1], strip_ext(&parts[3..].join("/")));
-        let recipe = match reader.json(path) {
+        let recipe = match parsed {
             Ok(json) => parse_recipe(id, path.clone(), &json),
             Err(error) => Recipe { id, path: path.clone(), family: "other", error: Some(error.to_string()), ..Default::default() },
         };
@@ -379,8 +379,8 @@ pub fn index(jar: &Jar) -> ContentIndex {
     counts.insert("worldgen", out.worldgen.len());
 
     // Model / blockstate / item definition references, for the warnings pass.
-    for path in &model_files {
-        let json = match reader.json(path) {
+    for (path, parsed) in model_files.iter().zip(jar.json_many(&model_files)) {
+        let json = match parsed {
             Ok(json) => json,
             Err(error) => {
                 out.invalid.push((path.clone(), error.to_string()));
@@ -415,7 +415,16 @@ pub fn index(jar: &Jar) -> ContentIndex {
     out.namespaces = namespaces.into_values().collect();
     // Things only count for namespaces this jar owns (lang keys can name other mods' items).
     let owned: HashSet<&str> = out.namespaces.iter().map(|n| n.name.as_str()).collect();
-    out.things = things.into_values().filter(|t| owned.contains(split_id(&t.id).0)).collect();
+    // Shared namespaces (minecraft, c, ...) only count when the jar ships a model or blockstate for
+    // the id: a mod's data/minecraft recipes and tags don't make vanilla items its own.
+    let shared = |ns: &str| matches!(ns, "minecraft" | "c" | "forge" | "neoforge" | "fabric" | "common");
+    out.things = things
+        .into_values()
+        .filter(|t| {
+            let ns = split_id(&t.id).0;
+            owned.contains(ns) && (!shared(ns) || t.seen.iter().any(|s| matches!(*s, "model" | "blockstate" | "items")))
+        })
+        .collect();
     counts.insert("items", out.things.iter().filter(|t| t.item).count());
     counts.insert("blocks", out.things.iter().filter(|t| t.block).count());
     out.counts = counts;
