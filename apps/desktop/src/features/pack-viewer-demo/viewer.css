@@ -200,3 +200,9 @@
 .pv-ov-ref { display: grid; grid-template-columns: minmax(0, 200px) 110px minmax(0, 1fr); gap: var(--vesta-space-2); align-items: center; inline-size: 100%; }
 .pv-ov-ref > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-ov-ref code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vesta-text-xs); }
+
+/* Phase 3: item definition inputs */
+.pv-item-inputs { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.pv-item-result { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--border-subtle, rgb(127 127 127 / 0.2)); }
+.pv-item-result code { word-break: break-all; }
+.pv-item-range { inline-size: 100%; }

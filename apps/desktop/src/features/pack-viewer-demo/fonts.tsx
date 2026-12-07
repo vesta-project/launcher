@@ -1,10 +1,10 @@
 // DEMO (VES-241): font definitions (`assets/<ns>/font/*.json`). Lists providers, draws bitmap
 // glyph sheets with their character mapping, and renders sample text in the pack's font
-// (bitmap and space providers; ttf through the browser's FontFace). legacy_unicode and unihex
-// are listed but not drawn.
+// (bitmap, space, legacy_unicode and unihex providers; ttf through the browser's FontFace).
 import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
-import { Badge, Slider, Switch, TextField } from '@vesta/ui';
+import { Badge, Select, Slider, Switch, TextField } from '@vesta/ui';
 import type { PackSession } from './api';
+import { legacyUnicode, unihex, type GlyphSource } from './glyph-sources';
 import { useLoaded } from './use-loaded';
 
 interface Provider {
@@ -17,8 +17,22 @@ interface Provider {
   size?: number;
   shift?: [number, number];
   id?: string;
+  sizes?: string;
+  template?: string;
+  hex_file?: string;
+  size_overrides?: { from: string; to: string; left: number; right: number }[];
   /** Font this provider came from (reference chains). */
   from: string;
+}
+
+interface PagedSource { provider: Provider; source?: GlyphSource; error?: string }
+
+async function loadPaged(session: PackSession, provider: Provider): Promise<PagedSource> {
+  try {
+    return { provider, source: provider.type === 'unihex' ? await unihex(session, provider) : await legacyUnicode(session, provider) };
+  } catch (error) {
+    return { provider, error: String(error) };
+  }
 }
 
 interface BitmapSheet { provider: Provider; image?: HTMLImageElement; rows: string[][]; cellW: number; cellH: number; error?: string }
@@ -85,6 +99,11 @@ export function FontView(props: { session: PackSession; path: string }) {
     () => Promise.all(untrack(() => font.value()?.providers ?? []).filter((p) => p.type === 'bitmap').map((p) => loadSheet(props.session, p))),
     'pack-font:sheets',
   );
+  const paged = useLoaded(
+    () => (font.value() ? props.path : undefined),
+    () => Promise.all(untrack(() => font.value()?.providers ?? []).filter((p) => p.type === 'legacy_unicode' || p.type === 'unihex').map((p) => loadPaged(props.session, p))),
+    'pack-font:paged',
+  );
   const [sample, setSample] = createSignal('The quick brown fox jumps over the lazy dog. 0123456789 ÀÉÎÕÜ', { name: 'pack-font:sample' });
   return (
     <div class="pv-detail pv-scroll-y">
@@ -94,12 +113,13 @@ export function FontView(props: { session: PackSession; path: string }) {
         <For each={font.value()?.providers ?? []}>
           {(p) => (
             <div class="pv-font-provider">
-              <Badge size="sm" tone={['bitmap', 'space', 'ttf', 'reference'].includes(p.type) ? 'accent' : 'neutral'}>{p.type}</Badge>
-              <code>{p.file ?? p.id ?? (p.advances ? `${Object.keys(p.advances).length} advances` : '')}</code>
+              <Badge size="sm" tone={['bitmap', 'space', 'ttf', 'reference', 'legacy_unicode', 'unihex'].includes(p.type) ? 'accent' : 'neutral'}>{p.type}</Badge>
+              <code>{p.file ?? p.id ?? p.hex_file ?? p.template ?? (p.advances ? `${Object.keys(p.advances).length} advances` : '')}</code>
               <span class="pv-muted">
                 {p.type === 'bitmap' ? `height ${p.height ?? 8}, ascent ${p.ascent ?? '?'}, ${p.chars?.length ?? 0} rows` : ''}
                 {p.type === 'ttf' ? `size ${p.size ?? 11}${p.shift ? `, shift ${p.shift.join(',')}` : ''}` : ''}
-                {p.type === 'legacy_unicode' || p.type === 'unihex' ? 'not drawn in this demo' : ''}
+                {p.type === 'unihex' && p.size_overrides?.length ? `${p.size_overrides.length} size overrides` : ''}
+                {p.type === 'legacy_unicode' ? `sizes ${p.sizes ?? '?'}` : ''}
                 {p.from !== fontIdFromPath(props.path) ? ` · from ${p.from}` : ''}
               </span>
             </div>
@@ -109,14 +129,17 @@ export function FontView(props: { session: PackSession; path: string }) {
       </div>
       <h3 class="pv-heading">Sample text</h3>
       <TextField size="sm" value={sample()} onChange={setSample} aria-label="Sample text" />
-      <Show when={sheets.value()}>{(all) => <SampleText session={props.session} providers={font.value()?.providers ?? []} sheets={all()} text={sample()} />}</Show>
+      <Show when={sheets.value() && paged.value()}>
+        <SampleText session={props.session} providers={font.value()?.providers ?? []} sheets={sheets.value()!} paged={paged.value()!} text={sample()} />
+      </Show>
       <For each={sheets.value() ?? []}>{(sheet) => <GlyphSheet sheet={sheet} />}</For>
+      <For each={paged.value() ?? []}>{(item) => <GlyphPages item={item} />}</For>
     </div>
   );
 }
 
 /** Draws text with bitmap glyphs (and space advances) in provider order; ttf falls back to FontFace. */
-function SampleText(props: { session: PackSession; providers: Provider[]; sheets: BitmapSheet[]; text: string }) {
+function SampleText(props: { session: PackSession; providers: Provider[]; sheets: BitmapSheet[]; paged: PagedSource[]; text: string }) {
   let canvas: HTMLCanvasElement | undefined;
   const [scale, setScale] = createSignal(3, { name: 'pack-font:scale' });
   const glyphs = createMemo(() => props.sheets.map((sheet) => ({ sheet, widths: glyphWidths(sheet) })));
@@ -140,8 +163,8 @@ function SampleText(props: { session: PackSession; providers: Provider[]; sheets
     },
   );
   createEffect(
-    () => ({ text: props.text, s: scale(), glyphs: glyphs(), providers: props.providers }),
-    ({ text, s, glyphs: sets, providers }) => {
+    () => ({ text: props.text, s: scale(), glyphs: glyphs(), providers: props.providers, paged: props.paged }),
+    ({ text, s, glyphs: sets, providers, paged }) => {
       if (!canvas) return;
       const ctx = canvas.getContext('2d')!;
       const line = 12;
@@ -150,9 +173,22 @@ function SampleText(props: { session: PackSession; providers: Provider[]; sheets
       const layout: { x: number; draw?: () => void }[] = [];
       let x = 1;
       for (const char of chars) {
-        const space = providers.find((p) => p.type === 'space' && p.advances && char in p.advances);
-        const hit = sets.find((g) => g.widths.has(char));
-        if (hit && (!space || providers.indexOf(hit.sheet.provider) < providers.indexOf(space))) {
+        const cp = char.codePointAt(0)!;
+        // The first provider (in order) that has the character draws it, as in the game.
+        let hit: (typeof sets)[number] | undefined;
+        let space: Provider | undefined;
+        let pagedGlyph: ReturnType<GlyphSource['glyph']>;
+        for (const p of providers) {
+          if (p.type === 'space' && p.advances && char in p.advances) { space = p; break; }
+          if (p.type === 'bitmap') { const set = sets.find((g) => g.sheet.provider === p && g.widths.has(char)); if (set) { hit = set; break; } }
+          if (p.type === 'legacy_unicode' || p.type === 'unihex') { const g = paged.find((item) => item.provider === p)?.source?.glyph(cp); if (g) { pagedGlyph = g; break; } }
+        }
+        if (pagedGlyph) {
+          const g = pagedGlyph;
+          const at = x;
+          if (g.sw > 0) layout.push({ x: at, draw: () => ctx.drawImage(g.image, g.sx, g.sy, g.sw, g.sh, at * s, 1 * s, g.width * s, 8 * s) });
+          x += g.advance;
+        } else if (hit) {
           const { sheet } = hit;
           const glyph = hit.widths.get(char)!;
           const height = sheet.provider.height ?? 8;
@@ -182,10 +218,10 @@ function SampleText(props: { session: PackSession; providers: Provider[]; sheets
   return (
     <div class="pv-font-sample">
       <div class="pv-toolbar">
-        <span class="pv-muted">{props.sheets.length ? 'Bitmap glyphs, widths measured like the game. Magenta boxes: characters no drawable provider covers.' : 'No bitmap providers in this font.'}</span>
+        <span class="pv-muted">{props.sheets.length || props.paged.length ? 'Glyphs from the first provider that has them, widths measured like the game. Magenta boxes: characters no drawable provider covers.' : 'No bitmap or unicode providers in this font.'}</span>
         <Slider class="pv-zoom" label="Scale" value={[scale()]} min={1} max={8} step={1} onChange={([v]) => setScale(v)} getValueLabel={([v]) => `${v}×`} size="sm" />
       </div>
-      <Show when={props.sheets.length}><div class="pv-font-canvas"><canvas ref={canvas} /></div></Show>
+      <Show when={props.sheets.length || props.paged.some((p) => p.source?.pages.size)}><div class="pv-font-canvas"><canvas ref={canvas} /></div></Show>
       <Show when={ttfProvider()}>
         <p class="pv-muted">TrueType ({ttfProvider()!.file}) through the browser, size and shift approximate:</p>
         <p class="pv-font-ttf" style={{ 'font-family': ttfFamily() ? `"${ttfFamily()}"` : undefined, 'font-size': `${(ttfProvider()!.size ?? 11) * scale() / 1.5}px` }}>
@@ -240,6 +276,65 @@ function GlyphSheet(props: { sheet: BitmapSheet }) {
           <canvas ref={canvas} />
         </div>
         <p class="pv-muted pv-font-hover">{hover() ?? 'Hover a cell to see its character.'}</p>
+      </Show>
+    </section>
+  );
+}
+
+const pageLabel = (page: number) => `U+${(page << 8).toString(16).toUpperCase().padStart(4, '0')}–${((page << 8) | 0xff).toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** legacy_unicode / unihex: one 256-codepoint page at a time, as a 16 × 16 grid. */
+function GlyphPages(props: { item: PagedSource }) {
+  let canvas!: HTMLCanvasElement;
+  const pages = () => [...(props.item.source?.pages.keys() ?? [])].sort((a, b) => a - b);
+  const [chosen, setChosen] = createSignal<number>();
+  const page = () => chosen() ?? pages()[0];
+  const [hover, setHover] = createSignal<string>();
+  const [cellW, setCellW] = createSignal(16);
+  const scale = 2;
+  createEffect(
+    () => ({ source: props.item.source, page: page() }),
+    ({ source, page: p }) => {
+      if (!source || p === undefined || !canvas) return;
+      const drawn = source.page(p);
+      setCellW(drawn.cellW);
+      canvas.width = drawn.canvas.width * scale; canvas.height = drawn.canvas.height * scale;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(drawn.canvas, 0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = 'rgba(127,127,127,0.35)';
+      for (let i = 0; i <= 16; i++) {
+        ctx.beginPath(); ctx.moveTo(0, i * 16 * scale + 0.5); ctx.lineTo(canvas.width, i * 16 * scale + 0.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(i * drawn.cellW * scale + 0.5, 0); ctx.lineTo(i * drawn.cellW * scale + 0.5, canvas.height); ctx.stroke();
+      }
+    },
+  );
+  const onMove = (event: MouseEvent) => {
+    const r = canvas.getBoundingClientRect();
+    const k = r.width / canvas.width;
+    const col = Math.floor((event.clientX - r.left) / (cellW() * scale * k)), row = Math.floor((event.clientY - r.top) / (16 * scale * k));
+    if (col < 0 || col > 15 || row < 0 || row > 15) { setHover(undefined); return; }
+    const cp = ((page() ?? 0) << 8) | (row << 4) | col;
+    const g = props.item.source?.glyph(cp);
+    setHover(`U+${cp.toString(16).toUpperCase().padStart(4, '0')} “${String.fromCodePoint(cp)}”: ${g ? `${g.width} px wide, advance ${g.advance}` : 'no glyph'}`);
+  };
+  return (
+    <section class="pv-font-sheet">
+      <div class="pv-toolbar">
+        <span><Badge size="sm">{props.item.provider.type}</Badge> <code>{props.item.provider.hex_file ?? props.item.provider.template}</code></span>
+        <Show when={pages().length > 1}>
+          <Select size="sm" aria-label="Unicode page" value={String(page())} onChange={(v) => setChosen(Number(v))}
+            options={pages().map((p) => ({ value: String(p), label: `${pageLabel(p)} (${props.item.source!.pages.get(p)} glyphs)` }))} />
+        </Show>
+      </div>
+      <Show when={props.item.error}><p class="pv-error">{props.item.error}</p></Show>
+      <For each={props.item.source?.notes ?? []}>{(note) => <p class="pv-muted">{note}</p>}</For>
+      <Show when={pages().length}>
+        <p class="pv-muted">{pageLabel(page()!)}</p>
+        <div class="pv-checker pv-font-canvas" onMouseMove={onMove} onMouseLeave={() => setHover(undefined)}>
+          <canvas ref={canvas} />
+        </div>
+        <p class="pv-muted pv-font-hover">{hover() ?? 'Hover a cell to see its codepoint.'}</p>
       </Show>
     </section>
   );

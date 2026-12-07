@@ -1,6 +1,6 @@
 // DEMO (VES-241): renders resolved models with three.js and orbit controls. No launcher
 // imports, so it can move to a shared component later. Blockstate parts are rotated (x, y)
-// about the block centre; uvlock is ignored. Approximations: no ambient occlusion, one fixed
+// about the block centre; uvlock keeps textures world-aligned (see uvLocked). Approximations: no ambient occlusion, one fixed
 // tint colour, `shade: false` ignored, animated textures show their first frame, and
 // `builtin/generated` items are flat sprites (not extruded).
 import * as THREE from 'three';
@@ -9,7 +9,7 @@ import { faceTexture, type ModelElement, type ModelFace, type ResolvedModel } fr
 
 export type TextureLoader = (resourceId: string) => Promise<HTMLImageElement | undefined>;
 /** One model placed by a blockstate: rotated about the block centre, x then y, in 90° steps. */
-export interface ModelPart { model: ResolvedModel; x?: number; y?: number }
+export interface ModelPart { model: ResolvedModel; x?: number; y?: number; uvlock?: boolean }
 type FaceName = keyof ModelElement['faces'];
 type V3 = [number, number, number];
 
@@ -35,6 +35,36 @@ function defaultUv(face: FaceName, [x1, y1, z1]: V3, [x2, y2, z2]: V3): [number,
     case 'up': return [x1, z1, x2, z2];
     case 'down': return [x1, 16 - z2, x2, 16 - z1];
   }
+}
+
+const faceNormals: Record<FaceName, V3> = { north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
+
+/** Blockstate rotation as the game applies it: rotateYXZ(-y, -x, 0) about the block centre. */
+function blockRotation(x: number, y: number) {
+  return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((-x * Math.PI) / 180, (-y * Math.PI) / 180, 0, 'YXZ'));
+}
+
+/**
+ * uvlock: the game keeps the texture fixed to the world while the element turns. For a box
+ * element turned in 90° steps, that is the same as authoring the turned box directly: every
+ * face lands on a world direction and takes that direction's default UVs. Matches vanilla
+ * whenever a face's UV is its default (true for stairs, walls, fences and most vanilla
+ * models); faces with hand-picked UVs lose their offset.
+ */
+function uvLocked(element: ModelElement, x: number, y: number): { face: FaceName; source: ModelFace; from: V3; to: V3 }[] {
+  const m = blockRotation(x, y);
+  const turn = (p: V3): V3 => { const v = new THREE.Vector3(p[0] - 8, p[1] - 8, p[2] - 8).applyMatrix4(m); return [v.x + 8, v.y + 8, v.z + 8].map((n) => Math.round(n * 1e4) / 1e4) as V3; };
+  const a = turn(element.from), b = turn(element.to);
+  const from: V3 = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
+  const to: V3 = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+  const out: { face: FaceName; source: ModelFace; from: V3; to: V3 }[] = [];
+  for (const [name, source] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
+    if (!source) continue;
+    const n = new THREE.Vector3(...faceNormals[name]).applyMatrix4(m);
+    const face = (Object.keys(faceNormals) as FaceName[]).find((k) => faceNormals[k].every((c, i) => Math.round([n.x, n.y, n.z][i]) === c))!;
+    out.push({ face, source, from, to });
+  }
+  return out;
 }
 
 function rotatePoint(p: V3, rotation: NonNullable<ModelElement['rotation']>): V3 {
@@ -126,8 +156,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
       target.add(new THREE.Mesh(geometry, material));
     };
     const jobs: Promise<void>[] = [];
-    for (const { model, x = 0, y = 0 } of parts) {
-      // Blockstate rotation as the game applies it: rotateYXZ(-y, -x, 0) about the block centre.
+    for (const { model, x = 0, y = 0, uvlock } of parts) {
       const pivot = new THREE.Group();
       pivot.position.set(8, 8, 8);
       pivot.rotation.set((-x * Math.PI) / 180, (-y * Math.PI) / 180, 0, 'YXZ');
@@ -142,7 +171,16 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
           jobs.push(addQuad(inner, [[0, 16, z], [16, 16, z], [16, 0, z], [0, 0, z]], [0, 0, 16, 16], { texture: `#layer${i}` }, model.textures[`layer${i}`], true));
         }
       }
+      // uvlocked faces are built already turned, so they go in an unrotated group.
+      const locked = new THREE.Group();
+      groups.push(locked);
       for (const element of model.elements) {
+        if (uvlock && (x || y) && !element.rotation?.angle) {
+          for (const { face, source, from, to } of uvLocked(element, x, y)) {
+            jobs.push(addQuad(locked, corners(face, from, to), defaultUv(face, from, to), source, faceTexture(model, source.texture)));
+          }
+          continue;
+        }
         for (const [name, face] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
           if (!face) continue;
           let points = corners(name, element.from, element.to);
