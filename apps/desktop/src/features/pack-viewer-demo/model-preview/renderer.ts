@@ -96,8 +96,50 @@ function firstFrame(image: HTMLImageElement): HTMLCanvasElement | HTMLImageEleme
   return canvas;
 }
 
+/**
+ * One WebGL renderer for every preview in the window: a WebGL context (and its buffers) per
+ * preview costs far more than drawing each frame into the shared one and copying it out. It is
+ * released a moment after the last preview goes, so swapping models doesn't rebuild it.
+ */
+let shared: { renderer: THREE.WebGLRenderer; users: number; timer?: ReturnType<typeof setTimeout> } | undefined;
+function acquireRenderer() {
+  shared ??= { renderer: new THREE.WebGLRenderer({ antialias: true, alpha: true }), users: 0 };
+  clearTimeout(shared.timer);
+  shared.users++;
+  return shared.renderer;
+}
+function releaseRenderer() {
+  const current = shared;
+  if (!current || --current.users > 0) return;
+  current.timer = setTimeout(() => {
+    if (shared !== current || current.users > 0) return;
+    shared = undefined;
+    current.renderer.dispose();
+    // Hands the WebGL context back now; dispose alone leaves it to garbage collection.
+    current.renderer.forceContextLoss();
+  }, 2000);
+}
+/** Live WebGL contexts and previews, for the memory notes. */
+export const previewStats = () => ({ contexts: shared ? 1 : 0, previews: shared?.users ?? 0 });
+
+/** Frees a subtree's geometries, materials and their textures. */
+function disposeTree(object: THREE.Object3D) {
+  object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh && !(o as THREE.LineSegments).isLineSegments) return;
+    mesh.geometry.dispose();
+    for (const material of ([] as THREE.Material[]).concat(mesh.material)) {
+      (material as THREE.MeshLambertMaterial).map?.dispose();
+      material.dispose();
+    }
+  });
+}
+
+/** A 3D preview drawn into `canvas` (a plain 2D canvas) through the shared renderer. */
 export function createModelPreview(canvas: HTMLCanvasElement) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const renderer = acquireRenderer();
+  const output = canvas.getContext('2d')!;
+  let size = { width: 0, height: 0, ratio: 1 };
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500);
   camera.position.set(30, 26, 30);
@@ -127,7 +169,19 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     firstperson_righthand: [-14, 10, 44], firstperson_lefthand: [14, 10, 44],
   };
   const defaultCamera = () => (lastParts.length && lastParts.every((p) => p.model.generated) ? [4, 3, 40] : [30, 26, 30]) as [number, number, number];
-  const render = () => renderer.render(scene, camera);
+  let disposed = false;
+  const render = () => {
+    const { width, height, ratio } = size;
+    if (disposed || !width || !height) return;
+    const pixels = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (renderer.domElement.width !== pixels[0] || renderer.domElement.height !== pixels[1]) {
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(width, height, false);
+    }
+    renderer.render(scene, camera);
+    output.clearRect(0, 0, canvas.width, canvas.height);
+    output.drawImage(renderer.domElement, 0, 0);
+  };
   controls.addEventListener('change', render);
   let generation = 0;
 
@@ -206,8 +260,8 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
       }
     }
     await Promise.all(jobs);
-    const dispose = (g: THREE.Object3D) => g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
-    if (mine !== generation) { groups.forEach(dispose); return; }
+    // Superseded while loading: free what was built (textures included) and stop.
+    if (mine !== generation || disposed) { groups.forEach(disposeTree); return; }
     clear();
     if (groups.length) root.add(...groups);
     lastParts = parts;
@@ -219,6 +273,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
 
   /** Shows a prebuilt object (entity models), centred on its bounds. Takes ownership of it. */
   function showObject(object: THREE.Object3D, bounds: THREE.Box3) {
+    if (disposed) { disposeTree(object); return; }
     generation++;
     clear();
     lastParts = [];
@@ -240,13 +295,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
 
   function clear() {
     for (const child of root.children.slice()) {
-      child.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        const material = mesh.material as THREE.MeshLambertMaterial;
-        material.map?.dispose(); material.dispose();
-      });
+      disposeTree(child);
       root.remove(child);
     }
   }
@@ -277,13 +326,21 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     showObject,
     setDisplay,
     resize(width: number, height: number, ratio = window.devicePixelRatio) {
-      renderer.setPixelRatio(ratio);
-      renderer.setSize(width, height, false);
+      size = { width, height, ratio };
+      canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
       camera.aspect = width / Math.max(1, height);
       camera.updateProjectionMatrix();
       render();
     },
-    // forceContextLoss hands the WebGL context back now; dispose alone leaves it to GC.
-    dispose() { generation++; clear(); controls.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
+    dispose() {
+      if (disposed) return;
+      generation++;
+      clear();
+      disposeTree(cube);
+      controls.dispose();
+      disposed = true;
+      canvas.width = canvas.height = 0;
+      releaseRenderer();
+    },
   };
 }
