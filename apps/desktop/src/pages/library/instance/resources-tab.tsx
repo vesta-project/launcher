@@ -45,6 +45,7 @@ import { PackUpdateDialog } from "./pack-update-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
 import { PackViewerDemoHost, PackViewerDemoMenuItem } from "../../../features/pack-viewer-demo/entry"; // DEMO (VES-241)
+import { ModParserDemoHost, ModParserDemoMenuItem } from "../../../features/mod-parser-demo/entry"; // DEMO (VES-242)
 import "./resources-tab.css";
 
 type Filter = "all" | ResourceKind;
@@ -417,6 +418,7 @@ function ResourceList(props: {
               {t("resources.show-in-folder")}
             </MenuItem>
             <PackViewerDemoMenuItem instanceId={props.entry.instance.id} resourceId={item().id} kind={item().kind} native={!!nativeInstances} />
+            <ModParserDemoMenuItem instanceId={props.entry.instance.id} resourceId={item().id} kind={item().kind} native={!!nativeInstances} />
             <MenuSeparator />
             <MenuItem
               disabled={busy() || !canRemove([item().id])}
@@ -744,6 +746,7 @@ function ResourceList(props: {
         )}
       </Show>
       <PackViewerDemoHost />
+      <ModParserDemoHost />
       <Dialog
         closeLabel={t('nav.close')}
         title={t(

@@ -3,6 +3,7 @@
 
 mod check;
 mod reader;
+pub(crate) use reader::safe_relative; // also used by the mod parser demo (VES-242)
 
 use anyhow::anyhow;
 use anyhow_tauri::TAResult as Result;
@@ -47,13 +48,23 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
         return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
     }
     let opened = tokio::task::spawn_blocking(move || -> anyhow::Result<PackOpened> {
-        let started = Instant::now();
         let resource = crate::resources::ledger::get_resource(instance_id, resource_id)?;
         if !resource.resource_type.eq_ignore_ascii_case("resourcepack") {
             anyhow::bail!("Not a resource pack");
         }
-        let (pack, mut summary) = OpenPack::open(std::path::Path::new(&resource.local_path))?;
         let minecraft_version = crate::commands::instances::get_instance(instance_id).ok().map(|i| i.minecraft_version);
+        open_session(std::path::Path::new(&resource.local_path), resource.display_name, minecraft_version)
+    })
+    .await
+    .map_err(|error| anyhow!(error))??;
+    Ok(opened)
+}
+
+/// Opens any zip or folder as a viewer session, with the instance's client jar as the vanilla
+/// layer. Also used by the mod parser demo (VES-242) to browse a mod jar's assets.
+pub(crate) fn open_session(path: &std::path::Path, name: String, minecraft_version: Option<String>) -> anyhow::Result<PackOpened> {
+        let started = Instant::now();
+        let (pack, mut summary) = OpenPack::open(path)?;
         let vanilla = minecraft_version
             .as_deref()
             .and_then(vanilla_jar)
@@ -66,11 +77,7 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
         let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone() };
         SESSIONS.lock().map_err(|_| anyhow!("Pack sessions poisoned"))?.insert(session, Arc::new(state));
         let open_millis = started.elapsed().as_millis() as u64;
-        Ok(PackOpened { session, name: resource.display_name, minecraft_version, vanilla_version, open_millis, summary })
-    })
-    .await
-    .map_err(|error| anyhow!(error))??;
-    Ok(opened)
+        Ok(PackOpened { session, name, minecraft_version, vanilla_version, open_millis, summary })
 }
 
 /// Flags each `assets/` file as identical to, overriding, or absent from the client jar.
@@ -91,7 +98,7 @@ fn compare_with_vanilla(entries: &mut [PackEntry], jar: &OpenPack) {
 }
 
 /// `<profile>/data/versions/<mc>/<mc>.jar` for the instance, when it exists.
-fn vanilla_jar(version: &str) -> Option<(String, std::path::PathBuf)> {
+pub(crate) fn vanilla_jar(version: &str) -> Option<(String, std::path::PathBuf)> {
     let versions = crate::utils::db_manager::get_app_config_dir().ok()?.join("data").join("versions");
     let jar = versions.join(version).join(format!("{version}.jar"));
     if jar.is_file() {

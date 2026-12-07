@@ -13,6 +13,7 @@ pub mod models;
 mod modpack;
 mod notifications;
 mod pack_viewer_demo; // DEMO (VES-241), dev-only resource pack viewer
+mod mod_parser_demo; // DEMO (VES-242), dev-only mod content parser
 mod panic_report;
 pub mod resources;
 pub mod schema; // Diesel schema definitions
@@ -583,6 +584,7 @@ pub fn run(context: tauri::Context) {
             commands::resources::delete_resource,
             commands::resources::open_resource_in_folder,
             pack_viewer_demo::pack_demo_open, pack_viewer_demo::pack_demo_read, pack_viewer_demo::pack_demo_close, pack_viewer_demo::pack_demo_thumbs, pack_viewer_demo::pack_demo_check, // DEMO (VES-241)
+            mod_parser_demo::mod_demo_open, mod_parser_demo::mod_demo_close, mod_parser_demo::mod_demo_icons, mod_parser_demo::mod_demo_read_nested, mod_parser_demo::mod_demo_warnings, mod_parser_demo::mod_demo_instance_list, mod_parser_demo::mod_demo_instance_index, mod_parser_demo::mod_demo_instance_report, // DEMO (VES-242)
             commands::resources::toggle_resource,
             commands::resources::clear_modpack_resource_provenance,
             commands::resources::backfill_modpack_resource_provenance_fast,
