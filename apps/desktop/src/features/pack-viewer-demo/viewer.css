@@ -221,3 +221,7 @@
 .pv-stack-row [data-this] { color: var(--vesta-color-accent-text, var(--vesta-color-accent)); }
 .pv-stack-row:hover:not(:disabled) { background: var(--vesta-color-surface-hover, rgb(127 127 127 / 0.1)); }
 .pv-stack-line { margin-inline-start: auto; font-size: var(--vesta-text-xs); }
+
+/* Phase 3: version verdict */
+.pv-ov-verdict { grid-column: 1 / -1; }
+.pv-ov-reasons { margin: var(--vesta-space-1) 0 0; padding-inline-start: 1.2em; display: flex; flex-direction: column; gap: 2px; }

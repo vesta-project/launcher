@@ -7,12 +7,17 @@ import { Badge } from '@vesta/ui';
 import { Notice } from '../../components/notice';
 import { innerPath, type BrokenRef, type PackCategory, type PackSession } from './api';
 import { declaredRange, formatForVersion, versionsFor } from './format-versions';
+import { packVerdict } from './compatibility';
 import { useLoaded } from './use-loaded';
 
 const categoryLabels: Record<PackCategory, string> = {
   textures: 'Textures', 'texture-meta': 'Texture metadata', models: 'Models, blockstates, items', lang: 'Languages', sounds: 'Sounds',
   fonts: 'Fonts', shaders: 'Shaders', meta: 'Pack metadata', other: 'Other',
 };
+
+const verdictTone = { compatible: 'neutral', partial: 'warning', incompatible: 'danger', unknown: 'neutral' } as const;
+const verdictBadge = { compatible: 'success', partial: 'warning', incompatible: 'danger', unknown: 'neutral' } as const;
+const verdictShort = { compatible: 'Compatible', partial: 'Partly compatible', incompatible: 'Not made for this version', unknown: '' } as const;
 
 const size = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`);
 
@@ -36,14 +41,16 @@ export function PackOverview(props: { session: PackSession; onOpen: (path: strin
     return { categories: [...categories].sort((a, b) => b[1] - a[1]), namespaces: [...namespaces].sort((a, b) => b[1] - a[1]), vanilla, bytes, largest, legacyFolders };
   });
   const range = () => declaredRange(pack().format);
+  const verdict = createMemo(() => packVerdict(pack()));
   const instanceFormat = () => (pack().minecraftVersion ? formatForVersion(pack().minecraftVersion!) : undefined);
-  const compatible = () => {
-    const r = range(), f = instanceFormat();
-    if (!r || f === undefined) return undefined;
-    return Math.floor(Number.parseFloat(r.min)) <= f && f <= Math.floor(Number.parseFloat(r.max));
-  };
   return (
     <div class="pv-overview pv-scroll-y">
+      <section class="pv-ov-verdict" data-level={verdict().level}>
+        <Notice tone={verdictTone[verdict().level]} variant="inline">
+          <strong>{verdict().headline}</strong>
+          <ul class="pv-ov-reasons"><For each={verdict().reasons}>{(reason) => <li>{reason}</li>}</For></ul>
+        </Notice>
+      </section>
       <section class="pv-ov-section">
         <h3 class="pv-heading">Summary</h3>
         <dl class="pv-ov-list">
@@ -77,7 +84,7 @@ export function PackOverview(props: { session: PackSession; onOpen: (path: strin
           <dd>
             {pack().minecraftVersion ?? 'Unknown'}
             <Show when={instanceFormat() !== undefined}> <span class="pv-muted">uses format {instanceFormat()}</span></Show>
-            <Show when={compatible() !== undefined}> <Badge size="sm" tone={compatible() ? 'success' : 'warning'}>{compatible() ? 'In the declared range' : 'Outside the declared range'}</Badge></Show>
+            <Show when={verdict().level !== 'unknown'}> <Badge size="sm" tone={verdictBadge[verdict().level]}>{verdictShort[verdict().level]}</Badge></Show>
           </dd>
           <Show when={pack().overlays.length}>
             <dt>Overlays</dt>
