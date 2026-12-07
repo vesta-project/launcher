@@ -1,15 +1,14 @@
-//! DEMO (VES-242): instance-wide view and warnings. A "world" is everything the instance's
-//! enabled mods (nested jars included) and the client jar provide: mod ids, asset paths,
-//! items, blocks and tags. Warnings check one jar's references against it.
+//! DEMO (VES-242): warnings for one mod. Its "world" is what this jar (nested jars included)
+//! and the client jar provide: mod ids, asset paths, items, blocks and tags. References into
+//! other mods' namespaces are counted as unverified, never flagged.
 
 use super::content::{full_id, recipe_refs, split_id};
 use super::jar::Jar;
 use super::meta::ModMeta;
-use super::{index_file, versions, Indexed, JarReport};
+use super::{versions, Indexed, JarReport};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
@@ -31,15 +30,6 @@ pub struct World {
     /// `registry|ns:id`.
     pub tags: HashSet<String>,
     pub provided: HashMap<String, Vec<Provider>>,
-    pub by_ns: HashMap<String, Vec<Arc<Jar>>>,
-    /// Built from the whole instance (not just one jar and vanilla).
-    pub complete: bool,
-}
-
-static WORLDS: LazyLock<Mutex<HashMap<i32, Arc<World>>>> = LazyLock::new(Default::default);
-
-pub fn cached_world(instance_id: i32) -> Option<Arc<World>> {
-    WORLDS.lock().ok()?.get(&instance_id).cloned()
 }
 
 /// The metadata the instance's loader reads from this jar (Quilt also reads Fabric's,
@@ -69,8 +59,8 @@ fn walk_reports<'a>(report: &'a JarReport, parent: Option<&'a str>, out: &mut Ve
 }
 
 impl World {
-    pub fn build(mods: &[(String, &Indexed)], vanilla: Option<&Indexed>, loader: &Option<String>, complete: bool) -> World {
-        let mut world = World { assets: HashSet::new(), items: HashSet::new(), blocks: HashSet::new(), tags: HashSet::new(), provided: HashMap::new(), by_ns: HashMap::new(), complete };
+    pub fn build(mods: &[(String, &Indexed)], vanilla: Option<&Indexed>, loader: &Option<String>) -> World {
+        let mut world = World { assets: HashSet::new(), items: HashSet::new(), blocks: HashSet::new(), tags: HashSet::new(), provided: HashMap::new() };
         let add_content = |world: &mut World, report: &JarReport| {
             for t in &report.content.things {
                 if t.item { world.items.insert(t.id.clone()); }
@@ -83,20 +73,10 @@ impl World {
         if let Some(v) = vanilla {
             world.assets.extend(v.jars[0].paths().filter(|p| p.starts_with("assets/")).map(str::to_string));
             add_content(&mut world, &v.report);
-            world.by_ns.entry("minecraft".into()).or_default().push(v.jars[0].clone());
         }
         for (file, indexed) in mods {
             for jar in &indexed.jars {
-                let mut namespaces = HashSet::new();
-                for path in jar.paths().filter(|p| p.starts_with("assets/")) {
-                    world.assets.insert(path.to_string());
-                    if let Some(ns) = path.split('/').nth(1) {
-                        namespaces.insert(ns.to_string());
-                    }
-                }
-                for ns in namespaces {
-                    world.by_ns.entry(ns).or_default().push(jar.clone());
-                }
+                world.assets.extend(jar.paths().filter(|p| p.starts_with("assets/")).map(str::to_string));
             }
             let mut reports = Vec::new();
             walk_reports(&indexed.report, None, &mut reports);
@@ -114,27 +94,22 @@ impl World {
     }
 }
 
-/// Finds assets across this jar (and its nested jars), the client jar and the instance.
+/// Finds assets across this jar (and its nested jars) and the client jar.
 pub struct Resolver<'a> {
     own: &'a [Arc<Jar>],
     vanilla: Option<Arc<Jar>>,
-    world: Option<Arc<World>>,
 }
 
 impl<'a> Resolver<'a> {
-    pub fn new(own: &'a [Arc<Jar>], vanilla: Option<Arc<Jar>>, world: Option<Arc<World>>) -> Self {
-        Resolver { own, vanilla, world }
+    pub fn new(own: &'a [Arc<Jar>], vanilla: Option<Arc<Jar>>) -> Self {
+        Resolver { own, vanilla }
     }
 
     pub fn find(&self, path: &str) -> Option<Arc<Jar>> {
         if let Some(jar) = self.own.iter().find(|j| j.contains(path)) {
             return Some(jar.clone());
         }
-        if let Some(v) = self.vanilla.as_ref().filter(|v| v.contains(path)) {
-            return Some(v.clone());
-        }
-        let ns = path.split('/').nth(1)?;
-        self.world.as_ref()?.by_ns.get(ns)?.iter().find(|j| j.contains(path)).cloned()
+        self.vanilla.as_ref().filter(|v| v.contains(path)).cloned()
     }
 
     fn json(&self, path: &str) -> Option<Value> {
@@ -215,10 +190,8 @@ pub struct Warning {
 pub struct Warnings {
     pub list: Vec<Warning>,
     pub counts: BTreeMap<&'static str, usize>,
-    /// References into namespaces nothing here could check (other mods before the instance is
-    /// indexed, or the loader's own jar).
+    /// References into other mods' namespaces or the loader's jar, which this view does not open.
     pub unverified: usize,
-    pub instance_checked: bool,
     pub vanilla_checked: bool,
     pub millis: u64,
 }
@@ -241,21 +214,14 @@ fn loader_namespace(ns: &str, loader: &Option<String>) -> bool {
     }
 }
 
-pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str, vanilla: Option<&Arc<Jar>>, world: Option<&World>) -> Warnings {
+pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str, vanilla: Option<&Arc<Jar>>) -> Warnings {
     let started = Instant::now();
-    let own_world;
     let vanilla_indexed = vanilla_index(vanilla);
-    let world = match world {
-        Some(w) => w,
-        None => {
-            own_world = World::build(&[(indexed.report.file.clone(), indexed)], vanilla_indexed.as_deref(), loader, false);
-            &own_world
-        }
-    };
-    let mut w = Warnings { instance_checked: world.complete, vanilla_checked: vanilla.is_some(), ..Default::default() };
+    let world = &World::build(&[(indexed.report.file.clone(), indexed)], vanilla_indexed.as_deref(), loader);
+    let mut w = Warnings { vanilla_checked: vanilla.is_some(), ..Default::default() };
     let own_ns: HashSet<&str> = indexed.report.content.namespaces.iter().map(|n| n.name.as_str()).collect();
-    // Something we can't see might provide it: another mod (instance not indexed) or the loader.
-    let unknowable = |ns: &str| loader_namespace(ns, loader) || (ns == "minecraft" && vanilla.is_none()) || (!world.complete && ns != "minecraft" && !own_ns.contains(ns));
+    // Something we can't see might provide it: another mod or the loader.
+    let unknowable = |ns: &str| loader_namespace(ns, loader) || (ns == "minecraft" && vanilla.is_none()) || (ns != "minecraft" && !own_ns.contains(ns));
     let report = &indexed.report;
 
     // Metadata: loader, Minecraft version, dependencies.
@@ -293,8 +259,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
             let providers = world.provided.get(&dep.id);
             match dep.kind {
                 "required" => match providers {
-                    None if !world.complete => w.unverified += 1,
-                    None => w.push("unmet-dependency", "error", format!("{} requires {}{}, which is not installed", meta.id, dep.id, dep.range.as_deref().map(|r| format!(" {r}")).unwrap_or_default()), Some(meta.source), Some(&dep.id)),
+                    None => w.unverified += 1,
                     Some(list) => {
                         if let Some(range) = &dep.range {
                             let checks: Vec<Option<bool>> = list.iter().map(|p| p.version.as_deref().and_then(|v| versions::satisfies(v, range))).collect();
@@ -354,7 +319,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
                 if paths.iter().any(|path| own_assets(path) || world.assets.contains(path)) {
                     continue;
                 }
-                if unknowable(ns) || !own_ns.contains(ns) && !world.complete {
+                if unknowable(ns) {
                     w.unverified += 1;
                     continue;
                 }
@@ -366,7 +331,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
                 if own_assets(&path) || world.assets.contains(&path) {
                     continue;
                 }
-                if unknowable(ns) || !own_ns.contains(ns) && !world.complete {
+                if unknowable(ns) {
                     w.unverified += 1;
                     continue;
                 }
@@ -417,252 +382,4 @@ fn vanilla_index(vanilla: Option<&Arc<Jar>>) -> Option<Arc<Indexed>> {
     let indexed = Arc::new(Indexed { report, jars: vec![jar.clone()] });
     VANILLA.lock().ok()?.push((key, indexed.clone()));
     Some(indexed)
-}
-
-// ---- Report ----
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchResult {
-    pub indexed: usize,
-    pub errors: Vec<(String, String)>,
-    pub millis: u64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModRow {
-    file: String,
-    enabled: bool,
-    size: u64,
-    ids: Vec<String>,
-    name: Option<String>,
-    version: Option<String>,
-    /// Metadata formats in the jar.
-    formats: Vec<&'static str>,
-    namespaces: Vec<String>,
-    counts: BTreeMap<&'static str, usize>,
-    nested: usize,
-    warnings: BTreeMap<&'static str, usize>,
-    unverified: usize,
-    error: Option<String>,
-    parse_millis: u64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NamespaceRow {
-    name: String,
-    /// Owners by mod id (or file): jar-in-jar copies of one library count once.
-    owners: Vec<String>,
-    files: Vec<String>,
-    /// Shared by design (minecraft, c, forge, ...).
-    expected: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileCollision {
-    a: String,
-    b: String,
-    count: usize,
-    samples: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DuplicateId {
-    id: String,
-    /// "duplicate" (two top-level jars), "jij-clash" (nested copies with different versions)
-    /// or "jij-shadowed" (a top-level jar and a nested copy with a different version).
-    kind: &'static str,
-    providers: Vec<Provider>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstanceReport {
-    mods: Vec<ModRow>,
-    totals: BTreeMap<String, usize>,
-    namespaces: Vec<NamespaceRow>,
-    file_collisions: Vec<FileCollision>,
-    duplicates: Vec<DuplicateId>,
-    warnings: BTreeMap<&'static str, usize>,
-    /// Warnings for every mod, flattened (capped per mod).
-    warning_list: Vec<(String, Warning)>,
-    vanilla_checked: bool,
-    timings: BTreeMap<&'static str, u64>,
-}
-
-pub fn report(instance_id: i32, dir: &Path, loader: &Option<String>, minecraft: &str) -> anyhow::Result<InstanceReport> {
-    use rayon::prelude::*;
-    let mut timings = BTreeMap::new();
-    let started = Instant::now();
-    let mut files: Vec<(String, bool, std::path::PathBuf)> = std::fs::read_dir(dir)?
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().to_string();
-            let lower = name.to_ascii_lowercase();
-            (lower.ends_with(".jar") || lower.ends_with(".jar.disabled")).then(|| (name, lower.ends_with(".jar"), e.path()))
-        })
-        .collect();
-    files.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
-    let indexed: Vec<(String, bool, anyhow::Result<Arc<Indexed>>)> = files.par_iter().map(|(name, enabled, path)| (name.clone(), *enabled, index_file(path))).collect();
-    timings.insert("index", started.elapsed().as_millis() as u64);
-
-    let t = Instant::now();
-    let vanilla = super::vanilla_for(minecraft);
-    let vanilla_indexed = vanilla_index(vanilla.as_ref());
-    timings.insert("vanilla", t.elapsed().as_millis() as u64);
-    let t = Instant::now();
-    let enabled: Vec<(String, Arc<Indexed>)> = indexed.iter().filter(|(_, e, _)| *e).filter_map(|(n, _, r)| r.as_ref().ok().map(|i| (n.clone(), i.clone()))).collect();
-    let refs: Vec<(String, &Indexed)> = enabled.iter().map(|(n, i)| (n.clone(), i.as_ref())).collect();
-    let world = Arc::new(World::build(&refs, vanilla_indexed.as_deref(), loader, true));
-    if let Ok(mut worlds) = WORLDS.lock() {
-        worlds.insert(instance_id, world.clone());
-    }
-    timings.insert("world", t.elapsed().as_millis() as u64);
-
-    let t = Instant::now();
-    let per_mod: Vec<Option<Warnings>> = indexed
-        .par_iter()
-        .map(|(_, enabled, r)| match (enabled, r) {
-            (true, Ok(i)) => Some(warnings_for(i, loader, minecraft, vanilla.as_ref(), Some(&world))),
-            _ => None,
-        })
-        .collect();
-    timings.insert("warnings", t.elapsed().as_millis() as u64);
-
-    let t = Instant::now();
-    let mut totals: BTreeMap<String, usize> = BTreeMap::new();
-    let mut mods = Vec::new();
-    let mut warning_totals: BTreeMap<&'static str, usize> = BTreeMap::new();
-    let mut warning_list = Vec::new();
-    for ((name, enabled, result), warnings) in indexed.iter().zip(per_mod) {
-        let size = files.iter().find(|f| &f.0 == name).and_then(|f| super::jar::stamp(&f.2).ok()).map(|s| s.1).unwrap_or(0);
-        match result {
-            Ok(i) => {
-                let r = &i.report;
-                let act = active(&r.metas, loader);
-                let mut nested = Vec::new();
-                walk_reports(r, None, &mut nested);
-                if *enabled {
-                    *totals.entry("mods".into()).or_default() += 1;
-                    *totals.entry("nested jars".into()).or_default() += nested.len() - 1;
-                    for (k, v) in &r.content.counts {
-                        *totals.entry((*k).to_string()).or_default() += v;
-                    }
-                }
-                let w = warnings.unwrap_or_default();
-                for (k, v) in &w.counts {
-                    *warning_totals.entry(k).or_default() += v;
-                }
-                if warning_list.len() < 4000 {
-                    warning_list.extend(w.list.iter().take(40).map(|x| (name.clone(), x.clone())));
-                }
-                mods.push(ModRow {
-                    file: name.clone(),
-                    enabled: *enabled,
-                    size,
-                    ids: act.iter().map(|m| m.id.clone()).collect(),
-                    name: act.first().and_then(|m| m.name.clone()).or_else(|| r.metas.first().and_then(|m| m.name.clone())),
-                    version: act.first().and_then(|m| m.version.clone()),
-                    formats: r.metas.iter().map(|m| m.loader).collect(),
-                    namespaces: r.content.namespaces.iter().map(|n| n.name.clone()).collect(),
-                    counts: r.content.counts.clone(),
-                    nested: nested.len() - 1,
-                    warnings: w.counts,
-                    unverified: w.unverified,
-                    error: r.error.clone(),
-                    parse_millis: r.millis,
-                });
-            }
-            Err(error) => mods.push(ModRow {
-                file: name.clone(), enabled: *enabled, size, ids: vec![], name: None, version: None, formats: vec![], namespaces: vec![],
-                counts: BTreeMap::new(), nested: 0, warnings: BTreeMap::new(), unverified: 0, error: Some(format!("{error:#}")), parse_millis: 0,
-            }),
-        }
-    }
-    *totals.entry("disabled".into()).or_default() += files.iter().filter(|f| !f.1).count();
-
-    // Owners: the active mod id of whichever jar (top-level or nested) carries the files.
-    let owner_of = |r: &JarReport, file: &str| active(&r.metas, loader).first().map(|m| m.id.clone()).unwrap_or_else(|| file.to_string());
-    let mut ns_owners: BTreeMap<String, (HashSet<String>, HashSet<String>)> = BTreeMap::new();
-    let mut path_owner: HashMap<String, String> = HashMap::new();
-    let mut pairs: HashMap<(String, String), (usize, Vec<String>)> = HashMap::new();
-    for (file, i) in &enabled {
-        let mut reports = Vec::new();
-        walk_reports(&i.report, None, &mut reports);
-        for (r, _) in reports {
-            let owner = owner_of(r, file);
-            for ns in &r.content.namespaces {
-                let entry = ns_owners.entry(ns.name.clone()).or_default();
-                entry.0.insert(owner.clone());
-                entry.1.insert(file.clone());
-            }
-        }
-        // File-level collisions between different mods (top-level jars), ignoring files the game merges.
-        let owner = owner_of(&i.report, file);
-        for path in i.jars[0].paths() {
-            if !(path.starts_with("assets/") || path.starts_with("data/")) || merged(path) {
-                continue;
-            }
-            match path_owner.get(path) {
-                None => { path_owner.insert(path.to_string(), owner.clone()); }
-                Some(first) if *first != owner => {
-                    let key = if *first < owner { (first.clone(), owner.clone()) } else { (owner.clone(), first.clone()) };
-                    let e = pairs.entry(key).or_default();
-                    e.0 += 1;
-                    if e.1.len() < 5 { e.1.push(path.to_string()); }
-                }
-                _ => {}
-            }
-        }
-    }
-    let expected_ns = ["minecraft", "c", "forge", "neoforge", "fabric", "common", "realms"];
-    let namespaces: Vec<NamespaceRow> = ns_owners
-        .into_iter()
-        .map(|(name, (owners, files))| {
-            let mut owners: Vec<String> = owners.into_iter().collect();
-            owners.sort();
-            let mut files: Vec<String> = files.into_iter().collect();
-            files.sort();
-            NamespaceRow { expected: expected_ns.contains(&name.as_str()), name, owners, files }
-        })
-        .collect();
-    let mut file_collisions: Vec<FileCollision> = pairs.into_iter().map(|((a, b), (count, samples))| FileCollision { a, b, count, samples }).collect();
-    file_collisions.sort_by(|x, y| y.count.cmp(&x.count));
-
-    let mut duplicates = Vec::new();
-    let mut ids: Vec<(&String, &Vec<Provider>)> = world.provided.iter().collect();
-    ids.sort_by(|a, b| a.0.cmp(b.0));
-    for (id, providers) in ids {
-        if providers.len() < 2 {
-            continue;
-        }
-        let top: Vec<&Provider> = providers.iter().filter(|p| p.nested.is_none()).collect();
-        let distinct_top_files: HashSet<&str> = top.iter().map(|p| p.file.as_str()).collect();
-        let versions: HashSet<Option<&str>> = providers.iter().map(|p| p.version.as_deref()).collect();
-        let kind = if distinct_top_files.len() > 1 {
-            "duplicate"
-        } else if versions.len() < 2 {
-            continue;
-        } else if top.is_empty() {
-            "jij-clash"
-        } else {
-            "jij-shadowed"
-        };
-        duplicates.push(DuplicateId { id: id.clone(), kind, providers: providers.clone() });
-    }
-    timings.insert("collisions", t.elapsed().as_millis() as u64);
-    timings.insert("total", started.elapsed().as_millis() as u64);
-    totals.insert("asset paths".into(), world.assets.len());
-    Ok(InstanceReport { mods, totals, namespaces, file_collisions, duplicates, warnings: warning_totals, warning_list, vanilla_checked: vanilla.is_some(), timings })
-}
-
-/// Files the game merges across mods rather than one replacing another.
-fn merged(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    parts.get(2).is_some_and(|f| matches!(*f, "tags" | "lang" | "atlases" | "sounds.json" | "particles" | "font"))
-        || path.ends_with("/sounds.json")
 }

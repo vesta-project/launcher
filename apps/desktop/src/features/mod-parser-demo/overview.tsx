@@ -1,6 +1,6 @@
 // DEMO (VES-242): per-mod overview: what it adds, and what looks broken. Missing textures and
 // models, broken recipe references and unmet dependencies are checked against this jar, the
-// client jar and, once the "Whole instance" tab has indexed it, every other mod.
+// client jar; references into other mods are counted, not checked.
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { Badge, Button } from '@vesta/ui';
 import { Notice } from '../../components/notice';
@@ -13,7 +13,7 @@ const order = ['wrong-loader', 'version-mismatch', 'unmet-dependency', 'incompat
 
 export function OverviewView(props: { session: ModSession; onTab: (tab: string) => void; onItem: (id: string) => void }) {
   const report = () => props.session.report;
-  // Re-run each time the tab mounts: the instance index may have been built in between.
+  // "Check again" re-runs the check (the jar may have changed on disk).
   const [run, setRun] = createSignal(0);
   const warnings = useLoaded(() => String(run()), () => props.session.warnings(), 'mod-overview:warnings');
   const groups = createMemo(() => {
@@ -57,15 +57,9 @@ export function OverviewView(props: { session: ModSession; onTab: (tab: string) 
             {(w) => (
               <div class="pv-ov-stack">
                 <p class="pv-muted">
-                  Checked in {w().millis} ms against this jar{w().vanillaChecked ? ', the client jar' : ''}{w().instanceChecked ? ' and every mod in the instance' : ''}.
+                  Checked in {w().millis} ms against this jar{w().vanillaChecked ? ', the client jar' : ''}.
                   <Show when={w().unverified}> {w().unverified} references point at other mods and were not checked.</Show>
                 </p>
-                <Show when={!w().instanceChecked}>
-                  <Notice tone="neutral" variant="inline">
-                    Dependencies and references to other mods need the whole instance.{' '}
-                    <Button size="sm" variant="ghost" onClick={() => props.onTab('instance')}>Scan the instance</Button>
-                  </Notice>
-                </Show>
                 <Show when={!groups().length}><Notice tone="neutral" variant="inline">Nothing looks broken.</Notice></Show>
                 <For each={groups()}>{(g) => <WarningGroup label={warningLabels[g.kind] ?? g.kind} count={g.count} items={g.items} onItem={props.onItem} />}</For>
                 <Button size="sm" variant="ghost" onClick={() => setRun(run() + 1)}>Check again</Button>

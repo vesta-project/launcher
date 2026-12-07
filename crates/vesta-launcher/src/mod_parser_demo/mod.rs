@@ -201,14 +201,14 @@ pub fn mod_demo_close(handle: u64) {
 
 /// Item icons for recipe cards and the item grid, resolved through item definitions or item
 /// models (else the blockstate's first model), their parents and a texture variable, across
-/// this jar, the client jar and (once the instance is indexed) the other mods. Same binary
+/// this jar and the client jar. Same binary
 /// layout as the pack viewer's thumbnails: u32 width, u32 height, RGBA; 0x0 = no icon.
 #[tauri::command]
 pub async fn mod_demo_icons(handle: u64, ids: Vec<String>, max: u32) -> Result<tauri::ipc::Response> {
     let state = session(handle)?;
     let max = max.clamp(16, 128);
     let bytes = tokio::task::spawn_blocking(move || {
-        let resolver = instance::Resolver::new(&state.indexed.jars, state.vanilla.clone(), instance::cached_world(state.instance_id));
+        let resolver = instance::Resolver::new(&state.indexed.jars, state.vanilla.clone());
         let mut out = Vec::new();
         for id in ids.iter().take(256) {
             match resolver.icon(id).and_then(|(jar, path)| thumbnail(&jar, &path, max).ok()) {
@@ -261,100 +261,15 @@ pub async fn mod_demo_read_nested(handle: u64, chain: Vec<String>, path: String)
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Per-mod warnings. Uses the instance index when it has been built; otherwise references
-/// to other mods are counted as unverified.
+/// Per-mod warnings. References to other mods are counted as unverified.
 #[tauri::command]
 pub async fn mod_demo_warnings(handle: u64) -> Result<instance::Warnings> {
     let state = session(handle)?;
     let warnings = tokio::task::spawn_blocking(move || -> anyhow::Result<instance::Warnings> {
         let (info, _) = instance_info(state.instance_id)?;
-        let world = instance::cached_world(state.instance_id);
-        Ok(instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, state.vanilla.as_ref(), world.as_deref()))
+        Ok(instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, state.vanilla.as_ref()))
     })
     .await
     .map_err(|error| anyhow!(error))??;
     Ok(warnings)
-}
-
-// ---- Instance-wide ----
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstanceJar {
-    file: String,
-    size: u64,
-    enabled: bool,
-    /// Already parsed (in the in-memory cache, unchanged on disk).
-    cached: bool,
-}
-
-fn mods_dir(instance_id: i32) -> anyhow::Result<PathBuf> {
-    let (_, dir) = instance_info(instance_id)?;
-    Ok(dir.ok_or_else(|| anyhow!("Instance has no game directory"))?.join("mods"))
-}
-
-/// Jars in the instance's mods folder (top level, `.jar` and `.jar.disabled`).
-#[tauri::command]
-pub async fn mod_demo_instance_list(instance_id: i32) -> Result<Vec<InstanceJar>> {
-    dev_only()?;
-    let list = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<InstanceJar>> {
-        let dir = mods_dir(instance_id)?;
-        let mut out = Vec::new();
-        for entry in std::fs::read_dir(&dir)?.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let lower = name.to_ascii_lowercase();
-            if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) || !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
-                continue;
-            }
-            let path = entry.path();
-            let stamp = jar::stamp(&path).ok();
-            let cached = INDEXED.lock().ok().is_some_and(|c| c.get(&path).is_some_and(|(s, _)| Some(*s) == stamp));
-            out.push(InstanceJar { size: stamp.map(|s| s.1).unwrap_or(0), enabled: lower.ends_with(".jar"), file: name, cached });
-        }
-        out.sort_by(|a, b| a.file.to_ascii_lowercase().cmp(&b.file.to_ascii_lowercase()));
-        Ok(out)
-    })
-    .await
-    .map_err(|error| anyhow!(error))??;
-    Ok(list)
-}
-
-/// Parses a batch of the instance's jars (in parallel) into the cache. The UI calls this in
-/// small batches so it can show progress and stay responsive.
-#[tauri::command]
-pub async fn mod_demo_instance_index(instance_id: i32, files: Vec<String>) -> Result<instance::BatchResult> {
-    dev_only()?;
-    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<instance::BatchResult> {
-        use rayon::prelude::*;
-        let started = Instant::now();
-        let dir = mods_dir(instance_id)?;
-        let errors: Vec<(String, String)> = files
-            .par_iter()
-            .filter_map(|file| {
-                // File names only: nothing outside the mods folder can be opened.
-                if file.contains(['/', '\\']) || file.contains("..") {
-                    return Some((file.clone(), "Refused file name".into()));
-                }
-                index_file(&dir.join(file)).err().map(|e| (file.clone(), format!("{e:#}")))
-            })
-            .collect();
-        Ok(instance::BatchResult { indexed: files.len(), errors, millis: started.elapsed().as_millis() as u64 })
-    })
-    .await
-    .map_err(|error| anyhow!(error))??;
-    Ok(result)
-}
-
-/// The whole-instance report, from the cache (jars not indexed yet are parsed now).
-#[tauri::command]
-pub async fn mod_demo_instance_report(instance_id: i32) -> Result<instance::InstanceReport> {
-    dev_only()?;
-    let report = tokio::task::spawn_blocking(move || -> anyhow::Result<instance::InstanceReport> {
-        let (info, _) = instance_info(instance_id)?;
-        let dir = mods_dir(instance_id)?;
-        instance::report(instance_id, &dir, &info.loader, &info.minecraft_version)
-    })
-    .await
-    .map_err(|error| anyhow!(error))??;
-    Ok(report)
 }

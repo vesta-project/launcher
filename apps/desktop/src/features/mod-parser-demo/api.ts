@@ -66,25 +66,7 @@ export interface InstanceInfo { id: number; name: string; minecraftVersion: stri
 export interface ModOpened { handle: number; pack: PackOpened; report: JarReport; instance: InstanceInfo; disabled: boolean; openMillis: number }
 
 export interface Warning { kind: string; severity: 'error' | 'warning' | 'info'; message: string; file?: string | null; reference?: string | null }
-export interface Warnings { list: Warning[]; counts: Record<string, number>; unverified: number; instanceChecked: boolean; vanillaChecked: boolean; millis: number }
-
-export interface InstanceJar { file: string; size: number; enabled: boolean; cached: boolean }
-export interface ModRow {
-  file: string; enabled: boolean; size: number; ids: string[]; name?: string | null; version?: string | null; formats: string[];
-  namespaces: string[]; counts: Record<string, number>; nested: number; warnings: Record<string, number>; unverified: number; error?: string | null; parseMillis: number;
-}
-export interface Provider { file: string; version?: string | null; nested?: string | null }
-export interface InstanceReport {
-  mods: ModRow[];
-  totals: Record<string, number>;
-  namespaces: { name: string; owners: string[]; files: string[]; expected: boolean }[];
-  fileCollisions: { a: string; b: string; count: number; samples: string[] }[];
-  duplicates: { id: string; kind: 'duplicate' | 'jij-clash' | 'jij-shadowed'; providers: Provider[] }[];
-  warnings: Record<string, number>;
-  warningList: [string, Warning][];
-  vanillaChecked: boolean;
-  timings: Record<string, number>;
-}
+export interface Warnings { list: Warning[]; counts: Record<string, number>; unverified: number; vanillaChecked: boolean; millis: number }
 
 export const warningLabels: Record<string, string> = {
   'unmet-dependency': 'Unmet dependencies',
@@ -98,9 +80,6 @@ export const warningLabels: Record<string, string> = {
   'invalid-file': 'Invalid files',
 };
 
-export const instanceList = (instanceId: number) => invoke<InstanceJar[]>('mod_demo_instance_list', { instanceId });
-export const instanceIndex = (instanceId: number, files: string[]) => invoke<{ indexed: number; errors: [string, string][]; millis: number }>('mod_demo_instance_index', { instanceId, files });
-export const instanceReport = (instanceId: number) => invoke<InstanceReport>('mod_demo_instance_report', { instanceId });
 
 /** One open mod: its pack session (assets), report, and batched item icons. */
 export async function openMod(instanceId: number, resourceId: number) {

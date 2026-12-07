@@ -11,12 +11,11 @@ import { MetadataView } from './metadata';
 import { ContentView } from './content';
 import { RecipesView } from './recipes';
 import { ItemsView } from './items';
-import { InstanceView } from './instance-view';
 import { OverviewView } from './overview';
 import '../pack-viewer-demo/viewer.css';
 import './mod-viewer.css';
 
-type TabId = 'overview' | 'metadata' | 'content' | 'recipes' | 'items' | 'instance';
+type TabId = 'overview' | 'metadata' | 'content' | 'recipes' | 'items';
 
 export function ModParserDemo(props: { instanceId: number; resourceId: number; onClose: () => void }) {
   const opened = useLoaded(() => `${props.instanceId}:${props.resourceId}`, () => openMod(props.instanceId, props.resourceId), 'mod-parser:open');
@@ -63,7 +62,6 @@ function ModBody(props: { session: ModSession }) {
     { id: 'content' as const, label: 'Content' },
     { id: 'recipes' as const, label: 'Recipes', badge: String(counts().recipes ?? 0) },
     { id: 'items' as const, label: 'Items & blocks', badge: String(report().content.things.length) },
-    { id: 'instance' as const, label: 'Whole instance' },
   ]);
   return (
     <div class="pv-body">
@@ -79,7 +77,6 @@ function ModBody(props: { session: ModSession }) {
         <Show when={tab() === 'content'}><ContentView session={props.session} onItem={openItem} /></Show>
         <Show when={tab() === 'recipes'}><RecipesView session={props.session} onItem={openItem} /></Show>
         <Show when={tab() === 'items'}><ItemsView session={props.session} selected={item()} onSelect={setItem} /></Show>
-        <Show when={tab() === 'instance'}><InstanceView instanceId={props.session.instance.id} loader={props.session.instance.loader} onIndexed={props.session.resetIcons} /></Show>
       </div>
     </div>
   );
