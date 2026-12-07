@@ -126,11 +126,14 @@ pub struct Resolver<'a> {
     own: &'a Indexed,
     vanilla: Option<Arc<Jar>>,
     opened: RefCell<HashMap<usize, Arc<Jar>>>,
+    /// Other mods' jars, by asset namespace, once the instance world is built.
+    others: Option<Arc<super::world::InstanceWorld>>,
+    opened_ns: RefCell<HashMap<String, Option<Arc<Jar>>>>,
 }
 
 impl<'a> Resolver<'a> {
-    pub fn new(own: &'a Indexed, vanilla: Option<Arc<Jar>>) -> Self {
-        Resolver { own, vanilla, opened: RefCell::default() }
+    pub fn new(own: &'a Indexed, vanilla: Option<Arc<Jar>>, others: Option<Arc<super::world::InstanceWorld>>) -> Self {
+        Resolver { own, vanilla, opened: RefCell::default(), others, opened_ns: RefCell::default() }
     }
 
     pub fn find(&self, path: &str) -> Option<Arc<Jar>> {
@@ -145,7 +148,14 @@ impl<'a> Resolver<'a> {
             self.opened.borrow_mut().insert(index, jar.clone());
             return Some(jar);
         }
-        self.vanilla.as_ref().filter(|v| v.contains(path)).cloned()
+        if let Some(v) = self.vanilla.as_ref().filter(|v| v.contains(path)) {
+            return Some(v.clone());
+        }
+        // Another mod's jar, by the path's asset namespace (opened once per call).
+        let others = self.others.as_ref()?;
+        let ns = path.strip_prefix("assets/")?.split('/').next()?;
+        let jar = self.opened_ns.borrow_mut().entry(ns.to_string()).or_insert_with(|| others.open_assets(ns)).clone()?;
+        jar.contains(path).then_some(jar)
     }
 
     fn json(&self, path: &str) -> Option<Value> {

@@ -9,6 +9,7 @@ mod jar;
 mod meta;
 mod toml_lite;
 mod versions;
+mod world;
 
 use anyhow::anyhow;
 use anyhow_tauri::TAResult as Result;
@@ -154,6 +155,8 @@ struct ModSession {
     minecraft: String,
     /// Vanilla ids for the problems check, built on first use and shared while in use.
     vanilla_world: Mutex<Option<Arc<instance::VanillaWorld>>>,
+    /// Every enabled jar's item tags, mod ids and asset namespaces, built on first use.
+    instance_world: Mutex<Option<Arc<world::InstanceWorld>>>,
 }
 
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<ModSession>>>> = LazyLock::new(Default::default);
@@ -222,7 +225,7 @@ pub async fn mod_demo_open(window: tauri::WebviewWindow, instance_id: i32, resou
         let vanilla = vanilla_for(&info.minecraft_version);
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let report = indexed.report.clone();
-        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), path: path.clone(), indexed, vanilla, minecraft: info.minecraft_version.clone(), vanilla_world: Mutex::new(None) }));
+        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), path: path.clone(), indexed, vanilla, minecraft: info.minecraft_version.clone(), vanilla_world: Mutex::new(None), instance_world: Mutex::new(None) }));
         Ok(ModOpened { handle, pack, report, instance: info, disabled: resource.local_path.ends_with(".disabled"), open_millis: started.elapsed().as_millis() as u64 })
     })
     .await
@@ -270,7 +273,8 @@ pub async fn mod_demo_icons(handle: u64, ids: Vec<String>, max: u32) -> Result<t
     let state = session(handle)?;
     let max = max.clamp(16, 128);
     let bytes = tokio::task::spawn_blocking(move || {
-        let resolver = instance::Resolver::new(&state.indexed, state.vanilla.clone());
+        let others = state.instance_world.lock().ok().and_then(|w| w.clone());
+        let resolver = instance::Resolver::new(&state.indexed, state.vanilla.clone(), others);
         let mut out = Vec::new();
         for id in ids.iter().take(256) {
             match resolver.icon(id).and_then(|(jar, path)| thumbnail(&jar, &path, max).ok()) {
@@ -343,6 +347,39 @@ fn duplicates(path: &Path, indexed: &Indexed, loader: &Option<String>) -> Vec<(S
         }
     }
     out
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecipeContext {
+    /// Requested item tag -> its items across the instance (nested tags expanded, capped).
+    tags: HashMap<String, Vec<String>>,
+    /// Mod ids that load in the instance, for recipes that only load with another mod.
+    mods: Vec<String>,
+    millis: u64,
+}
+
+/// What the instance adds around this mod's recipes: tag members from every jar and the mods
+/// that load. Building it opens every enabled jar's directory once; it's kept while this mod is
+/// open (shared with other open mods of the same instance) and lets icons come from other mods.
+#[tauri::command]
+pub async fn mod_demo_recipe_context(handle: u64, tags: Vec<String>) -> Result<RecipeContext> {
+    let state = session(handle)?;
+    let context = tokio::task::spawn_blocking(move || -> anyhow::Result<RecipeContext> {
+        let (info, _) = instance_info(state.instance_id)?;
+        let dir = state.path.parent().ok_or_else(|| anyhow!("No mods folder"))?;
+        let world = {
+            let mut slot = state.instance_world.lock().unwrap_or_else(|e| e.into_inner());
+            slot.get_or_insert_with(|| world::instance_world(dir, &info.loader, state.vanilla.as_ref())).clone()
+        };
+        let tags = tags.iter().take(4000).map(|t| (t.clone(), world.members(t, 32))).collect();
+        let mut mods: Vec<String> = world.mods.iter().cloned().collect();
+        mods.sort();
+        Ok(RecipeContext { tags, mods, millis: world.millis })
+    })
+    .await
+    .map_err(|error| anyhow!(error))??;
+    Ok(context)
 }
 
 /// Per-mod warnings. References to other mods are counted as unverified.

@@ -1,11 +1,11 @@
 // DEMO (VES-242): small shared pieces: item icons and recipe slots. Both sit in the pack
 // viewer's inventory slot (.pv-slot), the one signature both viewers share.
-import { Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import type { Thumb } from '../pack-viewer-demo/api';
-import { shortId, type Ingredient, type ModSession, type Tag } from './api';
+import { shortId, type Ingredient, type ModSession } from './api';
 
-/** An item icon (nearest-neighbour), or the first letters of the id when none resolves. */
-export function ItemIcon(props: { session: ModSession; id: string; size?: number }) {
+/** An item icon (nearest-neighbour), or the first letters of the id when none resolves (nothing when `quiet`). */
+export function ItemIcon(props: { session: ModSession; id: string; size?: number; quiet?: boolean }) {
   let canvas!: HTMLCanvasElement;
   // Starts from an icon that already arrived, and keeps showing the last one while the next
   // loads, so a slot cycling through alternatives doesn't blink empty every second.
@@ -25,7 +25,7 @@ export function ItemIcon(props: { session: ModSession; id: string; size?: number
   });
   const size = () => props.size ?? 32;
   return (
-    <span class="md-icon" style={{ 'inline-size': `${size()}px`, 'block-size': `${size()}px` }}>
+    <span class="md-icon" data-quiet={props.quiet && !thumb()?.data ? '' : undefined} style={{ 'inline-size': `${size()}px`, 'block-size': `${size()}px` }}>
       <Show when={thumb()?.data} fallback={<span class="md-icon-text">{shortId(props.id).split(':').at(-1)!.slice(0, 2)}</span>}>
         <canvas ref={canvas} />
       </Show>
@@ -34,26 +34,26 @@ export function ItemIcon(props: { session: ModSession; id: string; size?: number
 }
 
 /**
- * One ingredient slot. Alternatives (several items, or a tag's members when this mod defines
- * the tag) cycle once a second like the game's recipe book.
+ * One ingredient slot. Alternatives (several items, or a tag's members across the instance)
+ * cycle once a second like the game's recipe book.
  */
-export function Slot(props: { session: ModSession; ingredient: Ingredient | null; tags: Map<string, Tag>; names: Map<string, string>; count?: number; onItem?: (id: string) => void }) {
+export function Slot(props: { session: ModSession; ingredient: Ingredient | null; members?: (tag: string) => string[]; names: Map<string, string>; count?: number; onItem?: (id: string) => void }) {
   const choices = createMemo(() => {
     const out: string[] = [];
     for (const choice of props.ingredient ?? []) {
       if (choice.startsWith('#')) {
-        const tag = props.tags.get(choice.slice(1));
-        const members = tag?.values.filter((v) => !v.startsWith('#')).map((v) => v.replace(/\?$/, '')) ?? [];
+        const members = props.members?.(choice.slice(1)) ?? [];
         if (members.length) out.push(...members.slice(0, 8));
       } else out.push(choice);
     }
     return out;
   });
   const [tick, setTick] = createSignal(0, { name: 'mod-slot:tick' });
-  onSettled(() => {
-    if (choices().length < 2) return;
+  // Tag members can arrive after mount (the instance's tags load once), so this follows choices.
+  createEffect(() => choices(), (list) => {
+    if (list.length < 2) return;
     // Fetch every alternative up front so each tick draws at once.
-    for (const id of choices()) void props.session.icon(id);
+    for (const id of list) void props.session.icon(id);
     const t = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(t);
   });
@@ -67,7 +67,7 @@ export function Slot(props: { session: ModSession; ingredient: Ingredient | null
   };
   return (
     <button type="button" class="pv-slot md-slot" data-empty={!props.ingredient ? '' : undefined} data-unknown={props.ingredient && !props.ingredient.length ? '' : undefined}
-      title={title()} disabled={!current()} onClick={() => { const c = current(); if (c) props.onItem?.(c); }}>
+      title={title() + (tagLabel() && !current() ? '\nNo jar in this instance adds items to this tag' : '')} disabled={!current()} onClick={() => { const c = current(); if (c) props.onItem?.(c); }}>
       <Show when={current()} fallback={<Show when={tagLabel()}><span class="md-slot-mark">#</span></Show>}>
         {(id) => <ItemIcon session={props.session} id={id()} />}
       </Show>

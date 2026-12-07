@@ -111,6 +111,8 @@ pub struct Recipe {
     pub wrapper: Option<String>,
     /// Modded types: a block of the type's mod that probably makes it (a name guess).
     pub station: Option<String>,
+    /// Mods its load conditions ask for; `a|b` means any of them.
+    pub requires: Vec<String>,
 }
 
 /// A recipe output or fluid. `amount` is in mB for fluids.
@@ -122,6 +124,8 @@ pub struct Product {
     pub chance: Option<f32>,
     pub fluid: bool,
     pub amount: Option<u64>,
+    /// Fabric amounts (droplets) as a fraction of a bucket: "⅓", "1½".
+    pub bucket: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -478,7 +482,7 @@ fn strip_ext(p: &str) -> &str {
     p.rsplit_once('.').map(|(s, _)| s).unwrap_or(p)
 }
 
-fn tag_value(s: &str) -> String {
+pub fn tag_value(s: &str) -> String {
     match s.strip_prefix('#') {
         Some(rest) => format!("#{}", full_id(rest)),
         None => full_id(s),
@@ -581,6 +585,10 @@ pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
         let mut r = parse_recipe(id, path, inner);
         r.wrapper = Some(wrapper);
         r.conditional = true;
+        required_mods(json, &mut r.requires);
+        if let Some(first) = json.get("recipes").and_then(|v| v.get(0)) {
+            required_mods(first, &mut r.requires);
+        }
         return r;
     }
     let kind = json.get("type").and_then(Value::as_str).unwrap_or("").to_string();
@@ -594,6 +602,7 @@ pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
         conditional: ["conditions", "forge:conditions", "neoforge:conditions", "fabric:load_conditions"].iter().any(|k| json.get(k).is_some()),
         ..Default::default()
     };
+    required_mods(json, &mut r.requires);
     let is_vanilla = !kind.contains(':') || kind.starts_with("minecraft:");
     match short {
         "crafting_shaped" if is_vanilla => shaped(&mut r, json, 3),
@@ -695,9 +704,52 @@ fn millibuckets(amount: u64) -> u64 {
     }
 }
 
+/// Droplets as a bucket fraction ("⅓", "1½"), when they are an even half, third, quarter or eighth.
+fn bucket_fraction(droplets: u64) -> Option<String> {
+    let (n, d) = [1u64, 2, 3, 4, 8].iter().find(|d| (droplets * **d) % 81000 == 0).map(|d| (droplets * d / 81000, *d))?;
+    let (whole, rest) = (n / d, n % d);
+    let part = match (rest, d) {
+        (0, _) => "",
+        (1, 2) => "½",
+        (1, 3) => "⅓",
+        (2, 3) => "⅔",
+        (1, 4) => "¼",
+        (3, 4) => "¾",
+        (1, 8) => "⅛",
+        (3, 8) => "⅜",
+        (5, 8) => "⅝",
+        (7, 8) => "⅞",
+        _ => return None,
+    };
+    Some(if whole == 0 { part.to_string() } else { format!("{whole}{part}") })
+}
+
 fn fluid(value: &Value) -> Option<Product> {
     let id = value.get("fluid").and_then(Value::as_str).map(full_id).or_else(|| value.get("fluidTag").and_then(Value::as_str).map(|t| format!("#{}", full_id(t))))?;
-    Some(Product { id, count: 1, fluid: true, amount: value.get("amount").and_then(Value::as_u64).map(millibuckets), ..Default::default() })
+    let raw = value.get("amount").and_then(Value::as_u64);
+    let bucket = raw.filter(|a| millibuckets(*a) != *a).and_then(bucket_fraction);
+    Some(Product { id, count: 1, fluid: true, amount: raw.map(millibuckets), bucket, ..Default::default() })
+}
+
+/// Mods a recipe's load conditions ask for (Fabric, Forge, NeoForge; `and` is followed, `not`
+/// and other conditions are ignored). Each entry is one requirement; `a|b` = any of them.
+fn required_mods(json: &Value, out: &mut Vec<String>) {
+    fn walk(c: &Value, out: &mut Vec<String>) {
+        let kind = c.get("condition").or_else(|| c.get("type")).and_then(Value::as_str).unwrap_or("");
+        let strings = |v: Option<&Value>| -> Vec<String> { v.map(as_list).unwrap_or_default().into_iter().filter_map(|s| s.as_str().map(str::to_string)).collect() };
+        match kind.rsplit(':').next().unwrap_or("") {
+            "all_mods_loaded" => out.extend(strings(c.get("values"))),
+            "any_mods_loaded" => out.extend(Some(strings(c.get("values")).join("|")).filter(|s| !s.is_empty())),
+            "mod_loaded" => out.extend(c.get("modid").or_else(|| c.get("mod")).and_then(Value::as_str).map(str::to_string)),
+            "and" => c.get("values").or_else(|| c.get("conditions")).map(as_list).unwrap_or_default().into_iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    for key in ["conditions", "forge:conditions", "neoforge:conditions", "fabric:load_conditions"] {
+        json.get(key).map(as_list).unwrap_or_default().into_iter().for_each(|c| walk(c, out));
+    }
+    out.retain(|m| m != "minecraft");
+    out.dedup();
 }
 
 /// One output in the shapes mods use: `"id"`, `{item|id, count, chance}`, Immersive

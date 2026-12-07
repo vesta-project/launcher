@@ -59,9 +59,13 @@ export interface Recipe {
   wrapper?: string | null;
   /** Modded types: the block that probably makes it (a name guess). */
   station?: string | null;
+  /** Mods its load conditions ask for; `a|b` = any of them. */
+  requires: string[];
 }
-/** A recipe output or fluid; `amount` is mB for fluids. */
-export interface Product { id: string; count: number; chance?: number | null; fluid: boolean; amount?: number | null }
+/** A recipe output or fluid; `amount` is mB for fluids, `bucket` a Fabric amount as a bucket fraction. */
+export interface Product { id: string; count: number; chance?: number | null; fluid: boolean; amount?: number | null; bucket?: string | null }
+/** Tag members and loaded mods across the whole instance. */
+export interface RecipeWorld { tags: Record<string, string[]>; mods: string[]; millis: number }
 export interface ContentIndex {
   namespaces: { name: string; assets: number; data: number }[];
   counts: Record<string, number>;
@@ -135,10 +139,23 @@ export async function openMod(instanceId: number, resourceId: number) {
     }
     return pending;
   };
+  let world: Promise<RecipeWorld> | undefined;
+  /** Every item tag this mod's recipes name, resolved across the instance, plus the mods that load. Once per session. */
+  const recipeWorld = () => {
+    if (!world) {
+      const tags = new Set<string>();
+      for (const r of opened.report.content.recipes) for (const ing of [...r.slots, ...r.tools]) for (const c of ing ?? []) if (c.startsWith('#')) tags.add(c.slice(1));
+      world = invoke<RecipeWorld>('mod_demo_recipe_context', { handle: opened.handle, tags: [...tags] });
+      // Icons that failed before other mods' jars were reachable get another try.
+      void world.then(() => { for (const [id, t] of ready) if (!t.data) { ready.delete(id); icons.delete(id); } }, () => { world = undefined; });
+    }
+    return world;
+  };
   return {
     ...opened,
     pack,
     icon,
+    recipeWorld,
     /** The icon if it has already arrived. */
     iconNow: (id: string) => ready.get(id),
     warnings: () => invoke<Warnings>('mod_demo_warnings', { handle: opened.handle }),
