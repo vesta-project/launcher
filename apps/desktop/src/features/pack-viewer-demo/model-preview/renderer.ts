@@ -283,6 +283,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
       camera.updateProjectionMatrix();
       render();
     },
-    dispose() { generation++; clear(); controls.dispose(); renderer.dispose(); },
+    // forceContextLoss hands the WebGL context back now; dispose alone leaves it to GC.
+    dispose() { generation++; clear(); controls.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }

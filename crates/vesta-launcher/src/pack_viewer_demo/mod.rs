@@ -209,6 +209,24 @@ pub fn pack_demo_close(session: u64) {
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions.remove(&session);
     }
+    release_unused();
+}
+
+/// Drops cached zips (parsed directories, indexes, summaries) that no open session uses, after
+/// a session or a whole window closes. Reopening a closed pack parses it again.
+fn release_unused() {
+    let keep: Vec<std::path::PathBuf> = SESSIONS
+        .lock()
+        .map(|sessions| {
+            sessions
+                .values()
+                .flat_map(|s| [s.pack.cache_key(), s.vanilla.as_ref().and_then(OpenPack::cache_key)])
+                .flatten()
+                .map(std::path::Path::to_path_buf)
+                .collect()
+        })
+        .unwrap_or_default();
+    reader::prune_zip_cache(&keep);
 }
 
 /// Opens the viewer in its own window (one per pack; a second open focuses it). The page reads
@@ -262,6 +280,7 @@ pub async fn pack_demo_open_window(
             if let Ok(mut sessions) = SESSIONS.lock() {
                 sessions.retain(|_, session| session.window != label);
             }
+            release_unused();
         }
     });
     Ok(())

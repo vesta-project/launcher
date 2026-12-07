@@ -1,7 +1,7 @@
 // DEMO (VES-241): the root of a pack viewer window. The launcher's theme, scheme, motion and
 // language apply here too; nothing else from the shell runs (no tray, tasks or onboarding).
 // The window starts hidden and is shown once the theme has painted, like the main window.
-import { Show, createEffect, onSettled, untrack } from 'solid-js';
+import { Show, createEffect, createSignal, flush, onSettled, untrack } from 'solid-js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { IconButton, ToastRegion } from '@vesta/ui';
 import { Icon } from '../../components/icon';
@@ -22,6 +22,13 @@ const afterPaint = () => new Promise<void>((resolve) => {
 });
 
 export function PackViewerWindow(props: { target: PackViewerTarget }) {
+  // Closing unmounts the viewer first, so its cleanups (3D renderers, object URLs, the backend
+  // session) run before the webview goes away, instead of being left to the process teardown.
+  const [open, setOpen] = createSignal(true, { name: 'pack-window:open' });
+  onSettled(() => {
+    const unlisten = getCurrentWindow().onCloseRequested(() => { setOpen(false); flush(); });
+    return () => { void unlisten.then((stop) => stop()); };
+  });
   usePreferences();
   const themeReady = useThemeRuntime();
   useConfigSync(() => {});
@@ -41,8 +48,10 @@ export function PackViewerWindow(props: { target: PackViewerTarget }) {
     <>
       <ToastRegion />
       <div class="pv-window" data-platform={detectPlatform()}>
-        <PackViewer instanceId={props.target.instanceId} resourceId={props.target.resourceId}
-          titlebar={(title) => <Titlebar title={title()} instanceName={props.target.instanceName} />} />
+        <Show when={open()}>
+          <PackViewer instanceId={props.target.instanceId} resourceId={props.target.resourceId}
+            titlebar={(title) => <Titlebar title={title()} instanceName={props.target.instanceName} />} />
+        </Show>
       </div>
     </>
   );

@@ -132,6 +132,8 @@ type FileIndex = HashMap<String, (u64, Option<u32>)>;
 pub struct OpenPack {
     source: Source,
     files: Arc<FileIndex>,
+    /// Key of this zip in ZIP_CACHE (folders are never cached).
+    key: Option<PathBuf>,
 }
 
 /// Parsed zip packs (and client jars) keyed by path and checked against mtime and size, so
@@ -147,6 +149,15 @@ struct CachedZip {
 }
 const ZIP_CACHE_SIZE: usize = 8;
 static ZIP_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedZip>>> = LazyLock::new(Default::default);
+
+/// Drops every cached zip whose key is not in `keep` (the packs and jars still open), so a
+/// closed viewer leaves no parsed directories or summaries behind.
+pub fn prune_zip_cache(keep: &[PathBuf]) {
+    if let Ok(mut cache) = ZIP_CACHE.lock() {
+        cache.retain(|key, _| keep.contains(key));
+        cache.shrink_to_fit();
+    }
+}
 
 /// Rejects anything that is not a plain relative path inside the pack.
 pub fn safe_relative(raw: &str) -> Option<String> {
@@ -173,7 +184,7 @@ impl OpenPack {
             let listing = list_folder(path)?;
             let truncated = listing.len() >= MAX_ENTRIES;
             let files: FileIndex = listing.iter().map(|(name, size)| (name.clone(), (*size, None))).collect();
-            let pack = OpenPack { source: Source::Folder(path.to_path_buf()), files: Arc::new(files) };
+            let pack = OpenPack { source: Source::Folder(path.to_path_buf()), files: Arc::new(files), key: None };
             let summary = pack.summarise("folder", listing.into_iter().map(|(n, s)| (n, s, None)).collect(), truncated);
             return Ok((pack, summary));
         }
@@ -182,7 +193,7 @@ impl OpenPack {
         if let Ok(mut cache) = ZIP_CACHE.lock() {
             if let Some(hit) = cache.get_mut(&key).filter(|hit| hit.stamp == stamp) {
                 hit.used = Instant::now();
-                let pack = OpenPack { source: Source::Zip(Mutex::new(hit.archive.clone()), hit.names.clone()), files: hit.files.clone() };
+                let pack = OpenPack { source: Source::Zip(Mutex::new(hit.archive.clone()), hit.names.clone()), files: hit.files.clone(), key: Some(key.clone()) };
                 let mut summary = hit.summary.clone();
                 summary.cached = true;
                 return Ok((pack, summary));
@@ -211,7 +222,7 @@ impl OpenPack {
         let truncated = listing.len() >= MAX_ENTRIES;
         let files: FileIndex = listing.iter().map(|(name, size, crc)| (name.clone(), (*size, *crc))).collect();
         let names = Arc::new(names);
-        let pack = OpenPack { source: Source::Zip(Mutex::new(archive), names.clone()), files: Arc::new(files) };
+        let pack = OpenPack { source: Source::Zip(Mutex::new(archive), names.clone()), files: Arc::new(files), key: Some(key.clone()) };
         let summary = pack.summarise("zip", listing, truncated);
         log::info!(
             "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?})",
@@ -231,6 +242,11 @@ impl OpenPack {
             cache.insert(key, CachedZip { stamp, archive: template, names, files: pack.files.clone(), summary: summary.clone(), used: Instant::now() });
         }
         Ok((pack, summary))
+    }
+
+    /// This zip's cache key, so its owner can keep it cached while it is open.
+    pub fn cache_key(&self) -> Option<&Path> {
+        self.key.as_deref()
     }
 
     pub fn contains(&self, path: &str) -> bool {
@@ -496,6 +512,30 @@ mod tests {
             assert!(open.read(evil, MAX_FILE_BYTES).is_err(), "{evil} was readable");
         }
         assert!(open.read("assets/minecraft/lang/en_us.json", MAX_FILE_BYTES).is_ok());
+    }
+
+    /// Phase 5 regression: closing the last viewer of a pack must leave nothing of it cached.
+    #[test]
+    fn pruning_drops_closed_zips_from_the_cache() {
+        use std::io::Write;
+        use zip::{write::SimpleFileOptions, ZipWriter};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pack.zip");
+        let mut writer = ZipWriter::new(File::create(&path).unwrap());
+        writer.start_file("pack.mcmeta", SimpleFileOptions::default()).unwrap();
+        writer.write_all(br#"{"pack":{"pack_format":34,"description":"x"}}"#).unwrap();
+        writer.finish().unwrap();
+        let cached = |key: &Path| ZIP_CACHE.lock().unwrap().contains_key(key);
+
+        let (open, summary) = OpenPack::open(&path).unwrap();
+        let key = open.cache_key().unwrap().to_path_buf();
+        assert!(!summary.cached && cached(&key));
+        prune_zip_cache(std::slice::from_ref(&key));
+        assert!(cached(&key), "a pack that is still open stays cached");
+        drop(open);
+        prune_zip_cache(&[]);
+        assert!(!cached(&key), "a closed pack is dropped from the cache");
+        assert!(!OpenPack::open(&path).unwrap().1.cached, "reopening parses it again");
     }
 
     #[test]
