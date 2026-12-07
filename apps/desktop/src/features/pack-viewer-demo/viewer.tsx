@@ -1,6 +1,6 @@
 // DEMO (VES-241): dev-only resource pack viewer. Opened from an instance's
 // resource pack row menu (see entry.tsx). Read-only; delete this folder to remove it.
-import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { Badge, Button, Dialog, IconButton, Select, Tab, TabList, Tabs, TextField } from '@vesta/ui';
 import { Icon } from '../../components/icon';
 import { Notice } from '../../components/notice';
@@ -68,19 +68,40 @@ function PackBody(props: { session: PackSession }) {
     for (const e of byTab().get(tab())!) if (e.vanilla) counts[e.vanilla]++;
     return counts;
   });
+  // The overview hides the split view rather than unmounting it, so it gets no entries.
   const inTab = createMemo(() => {
+    if (tab() === 'overview') return noEntries;
     const entries = byTab().get(tab())!;
     const v = vanilla();
     return v === 'all' ? entries : entries.filter((e) => e.vanilla === v);
   });
   const byPath = createMemo(() => new Map(pack().entries.map((e) => [e.path, e])));
   const selectedEntry = () => (selected() ? byPath().get(selected()!) : undefined);
-  const changeTab = (next: string) => { setTab(next as TabId); setSelected(undefined); setFolder(''); };
+  const onOverview = () => tab() === 'overview' && !selectedEntry();
+  // The split view (filter, search, tree) mounts in idle time after opening, or on the first
+  // switch away from the overview, and then stays mounted (hidden on the overview). File trees
+  // for every tab are built in idle time too, so a tab switch reuses one.
+  const [splitWanted, setSplitWanted] = createSignal(false, { name: 'pack-viewer:split' });
+  onSettled(() => {
+    let cancelled = false;
+    const queue = tabs.filter((t) => t.id !== 'overview').map((t) => byTab().get(t.id)!);
+    let handle = requestIdleCallback(() => {
+      if (cancelled) return;
+      setSplitWanted(true);
+      const step = (deadline: IdleDeadline) => {
+        while (!cancelled && queue.length && deadline.timeRemaining() > 4) cachedTree(queue.shift()!);
+        if (!cancelled && queue.length) handle = requestIdleCallback(step, { timeout: 2000 });
+      };
+      handle = requestIdleCallback(step, { timeout: 2000 });
+    }, { timeout: 1500 });
+    return () => { cancelled = true; cancelIdleCallback(handle); };
+  });
+  const changeTab = (next: string) => { setSplitWanted(true); setTab(next as TabId); setSelected(undefined); setFolder(''); };
   /** Opens a file from anywhere (overview links): its tab, then the file. */
   const openFile = (path: string) => {
     const entry = byPath().get(path);
     if (!entry) return;
-    setTab(tabFor(entry.category)); setVanilla('all'); setFolder(''); setSelected(path);
+    setSplitWanted(true); setTab(tabFor(entry.category)); setVanilla('all'); setFolder(''); setSelected(path);
   };
   return (
     <div class="pv-body">
@@ -90,8 +111,11 @@ function PackBody(props: { session: PackSession }) {
           <For each={visibleTabs()}>{(t) => <Tab value={t.id} badge={t.id === 'overview' ? undefined : <Badge size="sm">{byTab().get(t.id)!.length}</Badge>}>{t.label}</Tab>}</For>
         </TabList>
       </Tabs>
-      <Show when={tab() !== 'overview' || selectedEntry()} fallback={<PackOverview session={props.session} onOpen={openFile} onTab={(c) => changeTab(tabFor(c))} />}>
-        <div class="pv-split">
+      <Show when={onOverview()}>
+        <PackOverview session={props.session} onOpen={openFile} onTab={(c) => changeTab(tabFor(c))} />
+      </Show>
+      <Show when={splitWanted() || !onOverview()}>
+        <div class="pv-split" hidden={onOverview()}>
           <aside class="pv-tree">
             <Select size="sm" aria-label="Compare with vanilla" value={vanilla()} onChange={(v) => { setVanilla(v as VanillaFilter); setSelected(undefined); }}
               disabled={!pack().vanillaVersion}
@@ -189,6 +213,23 @@ function PackHeader(props: { session: PackSession }) {
   );
 }
 
+const noEntries: PackEntry[] = [];
+type BuiltTree = { nodes: TreeNode[]; leaves: Map<string, number>; states: Map<string, VanillaState | null | undefined> };
+/** Trees are cached per entry list (each tab's list is a stable array), so tab switches reuse them. */
+const treeCache = new WeakMap<PackEntry[], BuiltTree>();
+function cachedTree(entries: PackEntry[]): BuiltTree {
+  let built = treeCache.get(entries);
+  if (!built) {
+    const nodes = fileTree(entries.map((e) => ({ path: e.path })));
+    const leaves = new Map<string, number>();
+    const count = (node: TreeNode): number => { const n = node.children.length ? node.children.reduce((sum, c) => sum + count(c), 0) : 1; leaves.set(node.path, n); return n; };
+    nodes.forEach(count);
+    built = { nodes, leaves, states: new Map(entries.map((e) => [e.path, e.vanilla])) };
+    treeCache.set(entries, built);
+  }
+  return built;
+}
+
 interface Row { path: string; name: string; depth: number; directory: boolean; open: boolean; count: number; vanilla?: VanillaState | null }
 type TreeNode = ReturnType<typeof fileTree>[number];
 
@@ -196,18 +237,18 @@ function FileTree(props: { entries: PackEntry[]; selected?: string; folder: stri
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   const search = createSearchQuery('pack-viewer:tree');
   const [toggled, setToggled] = createSignal<ReadonlySet<string>>(new Set(), { name: 'pack-viewer:toggled' });
+  // A new entry list (tab switch) reaches the tree one frame later, so the tab's main view paints first.
+  const [entries, setEntries] = createSignal<PackEntry[]>(untrack(() => props.entries), { name: 'pack-viewer:tree-entries' });
+  createEffect(() => props.entries, (next) => {
+    const raf = requestAnimationFrame(() => setEntries(() => next));
+    return () => cancelAnimationFrame(raf);
+  });
   const filtered = createMemo(() => {
     const q = search.applied().toLowerCase();
-    return q ? props.entries.filter((e) => e.path.toLowerCase().includes(q)) : props.entries;
+    return q ? entries().filter((e) => e.path.toLowerCase().includes(q)) : entries();
   });
-  // Built once per filter change; toggling folders only re-walks it.
-  const tree = createMemo(() => {
-    const nodes = fileTree(filtered().map((e) => ({ path: e.path })));
-    const leaves = new Map<string, number>();
-    const count = (node: TreeNode): number => { const n = node.children.length ? node.children.reduce((sum, c) => sum + count(c), 0) : 1; leaves.set(node.path, n); return n; };
-    nodes.forEach(count);
-    return { nodes, leaves, states: new Map(filtered().map((e) => [e.path, e.vanilla])) };
-  });
+  // Built once per entry list (cached across tab switches); toggling folders only re-walks it.
+  const tree = createMemo(() => cachedTree(filtered()));
   const rows = createMemo(() => {
     const searching = !!search.applied();
     const { nodes, leaves, states } = tree();

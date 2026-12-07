@@ -3,7 +3,7 @@
 // frames with per-frame time, interpolate, width/height), and a vanilla comparison (side by
 // side or slider) against the instance's client jar. The grid is virtualised by rows; static
 // textures use batched backend thumbnails, animated ones load in full so they can play.
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { Badge, SegmentedControl, Slider } from '@vesta/ui';
 import { VirtualList } from '../../components/virtual-list';
 import { innerPath, type PackEntry, type PackSession, type Thumb } from './api';
@@ -127,12 +127,12 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
  * mounted for a moment, so a fast scroll neither floods the IPC nor builds state for rows that
  * are gone a frame later.
  */
-function ThumbTile(props: { session: PackSession; path: string; box: number }) {
+function ThumbTile(props: { session: PackSession; path: string; box: number; delay: number }) {
   let canvas!: HTMLCanvasElement;
   const [thumb, setThumb] = createSignal<Thumb>();
   onSettled(() => {
     let alive = true;
-    const timer = setTimeout(() => { void props.session.thumb(props.path).then((t) => { if (alive) setThumb(t); }); }, 90);
+    const timer = setTimeout(() => { void props.session.thumb(props.path).then((t) => { if (alive) setThumb(t); }); }, props.delay);
     return () => { alive = false; clearTimeout(timer); };
   });
   createEffect(
@@ -157,20 +157,43 @@ function ThumbTile(props: { session: PackSession; path: string; box: number }) {
 
 const vanillaLabels = { changed: 'Overrides vanilla', same: 'Identical to vanilla', new: 'Not in vanilla' } as const;
 
-/** Virtualised by rows: only the visible rows (plus overscan) exist in the DOM. */
+/** Animated tiles show the backend thumbnail (first frame) and play while hovered. */
+function AnimatedTile(props: { session: PackSession; path: string; box: number; delay: number }) {
+  const [hovered, setHovered] = createSignal(false);
+  return (
+    <span class="pv-tile-anim" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+      <Show when={hovered()} fallback={<ThumbTile session={props.session} path={props.path} box={props.box} delay={props.delay} />}>
+        <Texture session={props.session} path={props.path} scale={1} maxBox={props.box} />
+      </Show>
+      <span class="pv-anim-mark" aria-label="Animated">▶</span>
+    </span>
+  );
+}
+
+/**
+ * Virtualised by rows: only the visible rows (plus overscan) exist in the DOM. A tab switch
+ * builds just the visible rows of plain tiles; overscan rows and thumbnail requests follow
+ * once that first frame has painted.
+ */
 export function TextureGrid(props: { session: PackSession; entries: PackEntry[]; onOpen: (path: string) => void }) {
   const [box, setBox] = createSignal(64, { name: 'pack-grid:box' });
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
-  const [width, setWidth] = createSignal(800, { name: 'pack-grid:width' });
+  const [width, setWidth] = createSignal<number>(0, { name: 'pack-grid:width' });
+  const [painted, setPainted] = createSignal(false, { name: 'pack-grid:painted' });
+  // Measured on mount so the first build already has the real column count.
+  const attach = (el: HTMLDivElement) => { setWidth(el.clientWidth); setScroller(el); };
   onSettled(() => {
     const el = scroller();
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(el);
-    return () => observer.disconnect();
+    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setPainted(true)); });
+    return () => { observer.disconnect(); cancelAnimationFrame(raf); };
   });
+  // First tiles ask right after the first paint; tiles mounted later (scrolling) wait a moment.
+  const delay = () => (painted() ? 90 : 0);
   // Tile = box + padding (16) + border (2); gap 8. Row = tile + name line.
-  const columns = () => Math.max(1, Math.floor((width() + 8) / (box() + 26)));
+  const columns = () => Math.max(1, Math.floor(((width() || 800) + 8) / (box() + 26)));
   const rows = createMemo(() => {
     const cols = columns();
     const out: PackEntry[][] = [];
@@ -183,8 +206,8 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
         <span class="pv-muted">{props.entries.length} textures</span>
         <Slider class="pv-zoom" label="Tile size" value={[box()]} min={32} max={256} step={16} onChange={([v]) => setBox(v)} getValueLabel={([v]) => `${v}px`} size="sm" />
       </div>
-      <div class="pv-grid" ref={setScroller} style={{ '--pv-box': `${box()}px`, '--pv-cols': columns() }}>
-        <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={box() + 48} scrollElement={scroller()} overscan={2}>
+      <div class="pv-grid" ref={attach} style={{ '--pv-box': `${box()}px`, '--pv-cols': columns() }}>
+        <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={box() + 48} scrollElement={scroller()} overscan={painted() ? 2 : 0}>
           {(row) => (
             <div class="pv-grid-row">
               <For each={row()}>
@@ -192,8 +215,8 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
                   // Entries never change in place, so the tile body is built once, without reactive wrappers.
                   <button type="button" class="pv-tile" title={entry.vanilla ? `${entry.path}\n${vanillaLabels[entry.vanilla]}` : entry.path} onClick={() => props.onOpen(entry.path)}>
                     {props.session.has(`${entry.path}.mcmeta`)
-                      ? <Texture session={props.session} path={entry.path} scale={1} maxBox={box()} />
-                      : <ThumbTile session={props.session} path={entry.path} box={box()} />}
+                      ? <AnimatedTile session={props.session} path={entry.path} box={box()} delay={untrack(delay)} />
+                      : <ThumbTile session={props.session} path={entry.path} box={box()} delay={untrack(delay)} />}
                     <span class="pv-tile-name">{entry.vanilla ? <span class="pv-vdot" data-state={entry.vanilla} /> : null}{entry.path.split('/').at(-1)}</span>
                   </button>
                 )}
