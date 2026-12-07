@@ -3,6 +3,7 @@
 
 mod check;
 mod reader;
+mod stack;
 
 use anyhow::anyhow;
 use anyhow_tauri::TAResult as Result;
@@ -20,6 +21,8 @@ struct Session {
     vanilla: Option<OpenPack>,
     /// Entries as sent to the UI (with vanilla flags), kept for the reference check.
     entries: Vec<PackEntry>,
+    instance_id: i32,
+    path: std::path::PathBuf,
 }
 
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<Session>>>> = LazyLock::new(Default::default);
@@ -63,7 +66,7 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
         }
         let vanilla_version = vanilla.as_ref().map(|(version, _)| version.clone());
         let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone() };
+        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone(), instance_id, path: resource.local_path.clone().into() };
         SESSIONS.lock().map_err(|_| anyhow!("Pack sessions poisoned"))?.insert(session, Arc::new(state));
         let open_millis = started.elapsed().as_millis() as u64;
         Ok(PackOpened { session, name: resource.display_name, minecraft_version, vanilla_version, open_millis, summary })
@@ -101,7 +104,7 @@ fn vanilla_jar(version: &str) -> Option<(String, std::path::PathBuf)> {
     std::fs::read_dir(&versions).ok()?.flatten().find_map(|entry| {
         let id = entry.file_name().to_string_lossy().to_string();
         let jar = entry.path().join(format!("{id}.jar"));
-        (id.ends_with(&format!("-{version}")) && jar.is_file()).then(|| (id, jar))
+        (id.ends_with(&format!("-{version}")) && jar.is_file()).then_some((id, jar))
     })
 }
 
@@ -181,6 +184,20 @@ pub async fn pack_demo_check(session: u64) -> Result<check::RefReport> {
     let report = tokio::task::spawn_blocking(move || check::check(&state.pack, &state.entries, state.vanilla.as_ref()))
         .await
         .map_err(|error| anyhow!(error))?;
+    Ok(report)
+}
+
+/// The instance's enabled resource pack stack (options.txt order) and what each layer wins.
+#[tauri::command]
+pub async fn pack_demo_stack(session: u64) -> Result<stack::StackReport> {
+    let state = self::session(session)?;
+    let report = tokio::task::spawn_blocking(move || -> anyhow::Result<stack::StackReport> {
+        let instance = crate::commands::instances::get_instance(state.instance_id).map_err(|e| anyhow!(e))?;
+        let game_dir = crate::commands::game_options::directory(&instance).map_err(|e| anyhow!(e))?;
+        Ok(stack::stack(&game_dir, &state.path, state.vanilla.as_ref()))
+    })
+    .await
+    .map_err(|error| anyhow!(error))??;
     Ok(report)
 }
 

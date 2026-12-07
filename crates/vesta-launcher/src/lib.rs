@@ -582,7 +582,7 @@ pub fn run(context: tauri::Context) {
             commands::resources::install_resource,
             commands::resources::delete_resource,
             commands::resources::open_resource_in_folder,
-            pack_viewer_demo::pack_demo_open, pack_viewer_demo::pack_demo_read, pack_viewer_demo::pack_demo_close, pack_viewer_demo::pack_demo_thumbs, pack_viewer_demo::pack_demo_check, // DEMO (VES-241)
+            pack_viewer_demo::pack_demo_open, pack_viewer_demo::pack_demo_read, pack_viewer_demo::pack_demo_close, pack_viewer_demo::pack_demo_thumbs, pack_viewer_demo::pack_demo_check, pack_viewer_demo::pack_demo_stack, // DEMO (VES-241)
             commands::resources::toggle_resource,
             commands::resources::clear_modpack_resource_provenance,
             commands::resources::backfill_modpack_resource_provenance_fast,

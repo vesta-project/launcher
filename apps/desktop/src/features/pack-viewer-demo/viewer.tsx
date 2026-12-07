@@ -15,12 +15,14 @@ import { ModelView } from './model-view';
 import { FontView } from './fonts';
 import { TextView } from './code-view';
 import { PackOverview } from './overview';
+import { StackLine, StackView } from './stack';
 import { useLoaded } from './use-loaded';
 import './viewer.css';
 
-type TabId = 'overview' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'other' | 'all';
+type TabId = 'overview' | 'stack' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'other' | 'all';
 const tabs: { id: TabId; label: string; categories: PackCategory[] }[] = [
   { id: 'overview', label: 'Overview', categories: [] },
+  { id: 'stack', label: 'Pack stack', categories: [] },
   { id: 'textures', label: 'Textures', categories: ['textures'] },
   { id: 'models', label: 'Models', categories: ['models'] },
   { id: 'fonts', label: 'Fonts', categories: ['fonts'] },
@@ -30,6 +32,8 @@ const tabs: { id: TabId; label: string; categories: PackCategory[] }[] = [
   { id: 'other', label: 'Other', categories: ['other', 'meta', 'texture-meta'] },
   { id: 'all', label: 'All files', categories: [] },
 ];
+/** Tabs that show a whole-pack page instead of the file tree. */
+const fullPageTabs: TabId[] = ['overview', 'stack'];
 const tabFor = (category: PackCategory): TabId => tabs.find((t) => t.categories.includes(category))?.id ?? 'all';
 
 type VanillaFilter = 'all' | VanillaState;
@@ -62,7 +66,7 @@ function PackBody(props: { session: PackSession }) {
     for (const t of tabs) out.set(t.id, t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)) : pack().entries);
     return out;
   });
-  const visibleTabs = () => tabs.filter((t) => t.id === 'overview' || t.id === 'all' || byTab().get(t.id)!.length);
+  const visibleTabs = () => tabs.filter((t) => fullPageTabs.includes(t.id) || t.id === 'all' || byTab().get(t.id)!.length);
   const vanillaCounts = createMemo(() => {
     const counts = { changed: 0, same: 0, new: 0 };
     for (const e of byTab().get(tab())!) if (e.vanilla) counts[e.vanilla]++;
@@ -70,21 +74,21 @@ function PackBody(props: { session: PackSession }) {
   });
   // The overview hides the split view rather than unmounting it, so it gets no entries.
   const inTab = createMemo(() => {
-    if (tab() === 'overview') return noEntries;
+    if (fullPageTabs.includes(tab())) return noEntries;
     const entries = byTab().get(tab())!;
     const v = vanilla();
     return v === 'all' ? entries : entries.filter((e) => e.vanilla === v);
   });
   const byPath = createMemo(() => new Map(pack().entries.map((e) => [e.path, e])));
   const selectedEntry = () => (selected() ? byPath().get(selected()!) : undefined);
-  const onOverview = () => tab() === 'overview' && !selectedEntry();
+  const onOverview = () => fullPageTabs.includes(tab()) && !selectedEntry();
   // The split view (filter, search, tree) mounts in idle time after opening, or on the first
   // switch away from the overview, and then stays mounted (hidden on the overview). File trees
   // for every tab are built in idle time too, so a tab switch reuses one.
   const [splitWanted, setSplitWanted] = createSignal(false, { name: 'pack-viewer:split' });
   onSettled(() => {
     let cancelled = false;
-    const queue = tabs.filter((t) => t.id !== 'overview').map((t) => byTab().get(t.id)!);
+    const queue = tabs.filter((t) => !fullPageTabs.includes(t.id)).map((t) => byTab().get(t.id)!);
     let handle = requestIdleCallback(() => {
       if (cancelled) return;
       setSplitWanted(true);
@@ -108,11 +112,14 @@ function PackBody(props: { session: PackSession }) {
       <PackHeader session={props.session} />
       <Tabs value={tab()} onChange={changeTab} size="sm">
         <TabList>
-          <For each={visibleTabs()}>{(t) => <Tab value={t.id} badge={t.id === 'overview' ? undefined : <Badge size="sm">{byTab().get(t.id)!.length}</Badge>}>{t.label}</Tab>}</For>
+          <For each={visibleTabs()}>{(t) => <Tab value={t.id} badge={fullPageTabs.includes(t.id) ? undefined : <Badge size="sm">{byTab().get(t.id)!.length}</Badge>}>{t.label}</Tab>}</For>
         </TabList>
       </Tabs>
-      <Show when={onOverview()}>
+      <Show when={onOverview() && tab() === 'overview'}>
         <PackOverview session={props.session} onOpen={openFile} onTab={(c) => changeTab(tabFor(c))} />
+      </Show>
+      <Show when={onOverview() && tab() === 'stack'}>
+        <StackView session={props.session} onOpen={openFile} />
       </Show>
       <Show when={splitWanted() || !onOverview()}>
         <div class="pv-split" hidden={onOverview()}>
@@ -136,6 +143,7 @@ function PackBody(props: { session: PackSession }) {
                     <IconButton size="sm" variant="ghost" label="Back" icon={<Icon name="icons/navigation/arrow-back" />} onClick={() => setSelected(undefined)} />
                     <code>{entry().path}</code>
                     <Show when={entry().overlay}><Badge size="sm" tone="accent">overlay {entry().overlay}</Badge></Show>
+                    <StackLine session={props.session} entry={entry()} />
                   </div>
                   <FileDetail session={props.session} entry={entry()} />
                 </>
