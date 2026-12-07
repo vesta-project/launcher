@@ -86,3 +86,11 @@
 .md-chiplink { margin: 0; font-family: var(--vesta-font-mono); font-size: var(--vesta-text-xs); }
 .md-chiplink:disabled { color: var(--vesta-color-text-muted); cursor: default; text-decoration: none; }
 .md-row { inline-size: 100%; block-size: 28px; align-items: center; }
+.md-tile-row { display: grid; gap: 8px; block-size: 112px; align-content: start; }
+.md-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; block-size: 104px; padding: var(--vesta-space-2) 4px; border: var(--vesta-border-width) solid transparent; background: none; color: var(--vesta-color-text); border-radius: var(--vesta-radius-md); min-inline-size: 0; }
+.md-tile:hover { background: var(--vesta-color-fill-hover); }
+.md-tile[data-selected] { border-color: var(--vesta-color-accent-text); background: var(--vesta-color-fill-active); }
+.md-tile-name { font-size: var(--vesta-text-xs); text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.md-item-head { display: flex; gap: var(--vesta-space-3); align-items: center; }
+.md-loot-json { block-size: 280px; display: flex; flex-direction: column; margin-block-start: var(--vesta-space-2); }
+.md-item-detail .md-recipes { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
