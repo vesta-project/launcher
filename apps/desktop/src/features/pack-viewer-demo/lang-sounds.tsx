@@ -54,14 +54,21 @@ export function LangTable(props: { session: PackSession; path: string }) {
 const audio = typeof Audio === 'undefined' ? undefined : new Audio();
 const [playing, setPlaying] = createSignal<string>();
 audio?.addEventListener('ended', () => setPlaying(undefined));
+/** Pauses and lets go of the current sound's object URL. */
+function release() {
+  if (!audio) return;
+  audio.pause();
+  if (audio.src.startsWith('blob:')) { URL.revokeObjectURL(audio.src); audio.removeAttribute('src'); audio.load(); }
+}
 export async function playSound(session: PackSession, path: string) {
   if (!audio) return;
-  if (playing() === path) { audio.pause(); setPlaying(undefined); return; }
+  if (playing() === path) { release(); setPlaying(undefined); return; }
+  release();
   audio.src = await session.url(path);
   setPlaying(path);
   await audio.play().catch((error: unknown) => { setPlaying(undefined); throw error; });
 }
-export const stopSound = () => { audio?.pause(); setPlaying(undefined); };
+export const stopSound = () => { release(); setPlaying(undefined); };
 
 export function PlayButton(props: { session: PackSession; path: string }) {
   const [error, setError] = createSignal<string>();

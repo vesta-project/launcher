@@ -1,6 +1,21 @@
 // DEMO (VES-241): tiny keyed async loader. The result carries the key it was
 // loaded for, so a stale result is simply ignored instead of reset.
-import { createEffect, createSignal } from 'solid-js';
+import { createEffect, createSignal, onSettled } from 'solid-js';
+
+/**
+ * False until the component's first frame has painted and the browser is idle (at most ~120 ms
+ * later). For controls nobody uses in the first frame (selects, sliders) whose build would
+ * otherwise delay that frame; render a same-size placeholder until then.
+ */
+export function useAfterPaint(name: string) {
+  const [ready, setReady] = createSignal(false, { name });
+  onSettled(() => {
+    let idle = 0;
+    const frame = requestAnimationFrame(() => { idle = requestIdleCallback(() => setReady(true), { timeout: 120 }); });
+    return () => { cancelAnimationFrame(frame); cancelIdleCallback(idle); };
+  });
+  return ready;
+}
 
 type Loaded<T> = { key: string; value?: T; error?: string };
 

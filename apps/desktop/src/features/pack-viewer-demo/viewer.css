@@ -143,7 +143,9 @@
   .pv-pane { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-block-size: 0; min-inline-size: 0; background: var(--vesta-color-chrome); container: pane / inline-size; }
   .pv-pane > * { grid-area: 1 / 1; min-block-size: 0; min-inline-size: 0; }
   .pv-deck { display: flex; flex-direction: column; }
-  /* A section built ahead stays laid out (its grid measures the real width); once seen and left,
+  /* Hidden decks need no `inert`: visibility and content-visibility both take them out of the tab
+     order and the accessibility tree (and toggling `inert` costs a synchronous style pass).
+     A section built ahead stays laid out (its grid measures the real width); once seen and left,
      it skips layout and paint entirely but keeps its state and scroll. */
   .pv-deck[data-state='warming'] { visibility: hidden; }
   .pv-deck[data-state='parked'] { content-visibility: hidden; }
@@ -164,6 +166,9 @@
   }
   .pv-bar-inset { margin-inline: calc(-1 * var(--vesta-space-5)); padding-inline: var(--vesta-space-5); border-block-start: var(--pv-hairline); background: none; }
   .pv-bar-gap { flex: 1; }
+  /* Holds a control's place for the frame or two before it mounts. */
+  .pv-bar-later { display: block; block-size: 28px; }
+  .pv-stack-filter { inline-size: 184px; flex: none; }
   .pv-bar-title { font-size: var(--vesta-text-sm); font-weight: var(--vesta-weight-medium); padding-inline-start: var(--vesta-space-1); }
   .pv-bar-search { inline-size: 200px; flex: 0 1 200px; min-inline-size: 120px; }
   .pv-bar-filter { inline-size: 196px; flex: none; }

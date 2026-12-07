@@ -25,7 +25,7 @@ import { StackLine, StackView } from './stack';
 import { isOptifineEntry } from './optifine';
 import { OptifineDetail, OptifineOverview, optifineDetailKind } from './optifine-view';
 import { packBanner } from './banner';
-import { useLoaded } from './use-loaded';
+import { useAfterPaint, useLoaded } from './use-loaded';
 import '../../components/page-header.css';
 import './viewer.css';
 
@@ -64,11 +64,15 @@ export const formatSize = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes /
 
 export interface PackTitle { name: string; icon?: string }
 
+/** Sections kept built at once: the current one plus the two most recently used. */
+const KEPT_SECTIONS = 3;
+
 /** The viewer and its window chrome: `titlebar` draws the window's titlebar from the pack's name and icon. */
 export function PackViewer(props: { instanceId: number; resourceId: number; titlebar: (title: () => PackTitle) => JSX.Element }) {
   const opened = useLoaded(() => `${props.instanceId}:${props.resourceId}`, async () => packSession(await openPack(props.instanceId, props.resourceId)), 'pack-viewer:open');
   onCleanup(() => { stopSound(); opened.value()?.close(); });
   const icon = useLoaded(() => (opened.value()?.pack.hasIcon ? String(opened.value()!.pack.session) : undefined), () => opened.value()!.url('pack.png'), 'pack-viewer:icon');
+  onCleanup(() => { const url = icon.value(); if (url) URL.revokeObjectURL(url); });
   const title = createMemo(() => ({ name: opened.value()?.pack.name ?? 'Resource pack', icon: icon.value() }));
   return (
     <>
@@ -104,10 +108,21 @@ function PackBody(props: { session: PackSession; icon?: string }) {
     return out;
   });
   const visible = () => sections.filter((s) => s.kind === 'page' || s.kind === 'tree' || bySection().get(s.id)!.length);
-  // Sections built so far, in build order; each stays mounted. `seen` are the ones shown at least once.
+  // Built sections, at most KEPT_SECTIONS: the current one and the most recently used others.
+  // `mounted` keeps build order (moving a section's DOM would reset its scroll); `recent` is the
+  // use order that picks which one to drop. `seen` are the ones shown at least once.
   const [mounted, setMounted] = createSignal<SectionId[]>(['overview'], { name: 'pack-viewer:mounted' });
   const [seen, setSeen] = createSignal<ReadonlySet<SectionId>>(new Set(['overview']), { name: 'pack-viewer:seen' });
-  const mount = (id: SectionId) => { if (!untrack(mounted).includes(id)) setMounted((m) => [...m, id]); };
+  let recent: SectionId[] = ['overview'];
+  const mount = (id: SectionId) => {
+    recent = [id, ...recent.filter((r) => r !== id)];
+    const dropped = recent.slice(KEPT_SECTIONS);
+    recent = recent.slice(0, KEPT_SECTIONS);
+    const current = untrack(mounted);
+    if (current.includes(id) && !dropped.some((d) => current.includes(d))) return;
+    setMounted([...current.filter((m) => !dropped.includes(m)), ...(current.includes(id) ? [] : [id])]);
+    if (dropped.length) setSeen((s) => new Set([...s].filter((v) => !dropped.includes(v))));
+  };
   const show = (next: SectionId) => {
     mount(next);
     if (!untrack(seen).has(next)) setSeen((s) => new Set([...s, next]));
@@ -123,9 +138,15 @@ function PackBody(props: { session: PackSession; icon?: string }) {
     show(sectionForEntry(entry));
     setSelected(path);
   };
-  // Textures is the usual first stop: build it while the overview is idle, so the first switch is instant.
+  // Textures is the usual first stop: build it while the overview is idle, so the first switch is
+  // instant. It goes behind the current section in the use order, so it is the first to go.
   onSettled(() => {
-    const warm = () => { if (untrack(bySection).get('textures')?.length) mount('textures'); };
+    const warm = () => {
+      if (!untrack(bySection).get('textures')?.length || untrack(mounted).includes('textures')) return;
+      const now = untrack(section);
+      mount('textures');
+      recent = [now, ...recent.filter((r) => r !== now)];
+    };
     const handle = requestIdleCallback(warm, { timeout: 1500 });
     return () => cancelIdleCallback(handle);
   });
@@ -164,7 +185,7 @@ function PackBody(props: { session: PackSession; icon?: string }) {
               scroll and costs nothing to rebuild. */}
           <For each={mounted()}>
             {(id) => (
-              <div class="pv-deck" data-state={deckState(id)} inert={section() !== id}>
+              <div class="pv-deck" data-state={deckState(id)}>
                 <Show when={id === 'overview'}>
                   <PackOverview session={props.session} verdict={verdict()} onOpen={openFile} onSection={go} sectionCounts={bySection()} />
                 </Show>
@@ -293,6 +314,9 @@ function Browser(props: { session: PackSession; section: Section; entries: PackE
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  // The filter select and zoom slider are the costliest parts of a section to build, and nobody
+  // uses them in the first frame: their space is held, and they mount once the content has painted.
+  const controls = useAfterPaint('pack-browse:controls');
   return (
     <div class="pv-browse" data-kind={kind()} data-open={entry() ? '' : undefined}>
       <div class="pv-browse-main">
@@ -311,6 +335,7 @@ function Browser(props: { session: PackSession; section: Section; entries: PackE
           <Show when={filterable()}>
             <TextField size="sm" class="pv-bar-search" placeholder="Search" value={search.text()} onChange={search.set} icon={<Icon name="icons/content/search" />} aria-label={`Search ${props.section.label.toLowerCase()}`} />
             <Show when={props.session.pack.vanillaVersion}>
+              <Show when={controls()} fallback={<span class="pv-bar-filter pv-bar-later" aria-hidden="true" />}>
               <Select size="sm" class="pv-bar-filter" aria-label="Compare with vanilla" value={vanilla()} onChange={(v) => setVanilla(v as VanillaFilter)}
                 options={[
                   { value: 'all', label: 'Everything' },
@@ -318,10 +343,13 @@ function Browser(props: { session: PackSession; section: Section; entries: PackE
                   { value: 'new', label: `${vanillaWords.new} · ${counts().new}` },
                   { value: 'same', label: `${vanillaWords.same} · ${counts().same}` },
                 ]} />
+              </Show>
             </Show>
           </Show>
           <Show when={kind() === 'gallery'}>
+            <Show when={controls()} fallback={<span class="pv-bar-zoom pv-bar-later" aria-hidden="true" />}>
             <Slider class="pv-bar-zoom" aria-label="Tile size" showValue={false} value={[box()]} min={32} max={192} step={16} onChange={([v]) => setBox(v)} size="sm" />
+            </Show>
           </Show>
           <Show when={filterable()}><span class="pv-count">{shown().length.toLocaleString()}</span></Show>
         </div>

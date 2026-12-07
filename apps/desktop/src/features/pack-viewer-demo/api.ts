@@ -61,21 +61,55 @@ export interface PackOpened {
 export const openPack = (instanceId: number, resourceId: number) =>
   invoke<PackOpened>('pack_demo_open', { instanceId, resourceId });
 
-/** One open pack: caches bytes and object URLs until `close`. */
-export function packSession(pack: PackOpened) {
-  const bytes = new Map<string, Promise<ArrayBuffer>>();
-  const urls = new Map<string, Promise<string>>();
-  const paths = new Set(pack.entries.map((entry) => entry.path));
-  const read = (path: string) => {
-    let pending = bytes.get(path);
-    if (!pending) {
-      pending = invoke<ArrayBuffer>('pack_demo_read', { session: pack.session, path });
-      bytes.set(path, pending);
-      pending.catch(() => bytes.delete(path));
+/** Byte budgets for what a session keeps in memory (least recently used goes first). */
+export const CACHE_BUDGET = { files: 8 * 1024 * 1024, vanillaFiles: 8 * 1024 * 1024, thumbs: 16 * 1024 * 1024 };
+
+/**
+ * Promise cache with a byte budget. Loads in flight are shared; finished values are kept in
+ * least-recently-used order until their sizes pass the budget. A size below 0 means "don't
+ * keep" (failed loads, so they are retried next time).
+ */
+export function boundedCache<V>(budget: number, sizeOf: (value: V) => number) {
+  const done = new Map<string, { value: V; size: number }>();
+  const pending = new Map<string, Promise<V>>();
+  let total = 0;
+  const get = (key: string, load: () => Promise<V>): Promise<V> => {
+    const hit = done.get(key);
+    if (hit) { done.delete(key); done.set(key, hit); return Promise.resolve(hit.value); }
+    let promise = pending.get(key);
+    if (!promise) {
+      const started = load();
+      promise = started;
+      pending.set(key, started);
+      started.then((value) => {
+        if (pending.get(key) !== started) return;
+        pending.delete(key);
+        const size = sizeOf(value);
+        if (size < 0 || size > budget) return;
+        done.set(key, { value, size });
+        total += size;
+        for (const [old, entry] of done) {
+          if (total <= budget) break;
+          done.delete(old);
+          total -= entry.size;
+        }
+      }, () => { if (pending.get(key) === started) pending.delete(key); });
     }
-    return pending;
+    return promise;
   };
-  const vanillaBytes = new Map<string, Promise<ArrayBuffer | undefined>>();
+  return { get, clear: () => { done.clear(); pending.clear(); total = 0; }, stats: () => ({ entries: done.size, bytes: total }) };
+}
+
+/**
+ * One open pack. File bytes and grid thumbnails are cached within byte budgets; decoded images
+ * are never cached here (their users hold them while shown), and object URLs are handed out
+ * fresh, for the caller to revoke.
+ */
+export function packSession(pack: PackOpened) {
+  const bytes = boundedCache<ArrayBuffer>(CACHE_BUDGET.files, (b) => b.byteLength);
+  const paths = new Set(pack.entries.map((entry) => entry.path));
+  const read = (path: string) => bytes.get(path, () => invoke<ArrayBuffer>('pack_demo_read', { session: pack.session, path }));
+  const vanillaBytes = boundedCache<ArrayBuffer | undefined>(CACHE_BUDGET.vanillaFiles, (b) => (b ? b.byteLength : -1));
   /** Pack first, then the instance's client jar. Undefined when neither has it. */
   const asset = (path: string): Promise<ArrayBuffer | undefined> => {
     if (paths.has(path)) return read(path);
@@ -84,15 +118,11 @@ export function packSession(pack: PackOpened) {
   /** Reads the client jar's copy even when the pack overrides it (for comparisons). */
   const vanillaRead = (path: string): Promise<ArrayBuffer | undefined> => {
     if (!pack.vanillaVersion) return Promise.resolve(undefined);
-    let pending = vanillaBytes.get(path);
-    if (!pending) {
-      pending = invoke<ArrayBuffer>('pack_demo_read', { session: pack.session, path, vanilla: true }).catch(() => undefined);
-      vanillaBytes.set(path, pending);
-    }
-    return pending;
+    return vanillaBytes.get(path, () => invoke<ArrayBuffer>('pack_demo_read', { session: pack.session, path, vanilla: true }).catch(() => undefined));
   };
-  // Grid thumbnails: requests made in the same frame go to the backend as one batch.
-  const thumbs = new Map<string, Promise<Thumb>>();
+  // Grid thumbnails (at most 128 px, so never a full-size image): requests made in the same
+  // frame go to the backend as one batch. Failed ones are not kept, so they are asked again.
+  const thumbs = boundedCache<Thumb>(CACHE_BUDGET.thumbs, (t) => (t.data ? t.data.data.byteLength : t.width ? 0 : -1));
   let queue: { path: string; resolve: (t: Thumb) => void }[] = [];
   let flushing = false;
   const flush = () => {
@@ -110,19 +140,12 @@ export function packSession(pack: PackOpened) {
         item.resolve({ width, height, data: size ? new ImageData(new Uint8ClampedArray(buffer, at, size).slice(), width, height) : undefined });
         at += size;
       }
-    }, () => { for (const item of batch) { thumbs.delete(item.path); item.resolve({ width: 0, height: 0 }); } });
+    }, () => { for (const item of batch) item.resolve({ width: 0, height: 0 }); });
   };
-  const thumb = (path: string) => {
-    let pending = thumbs.get(path);
-    if (!pending) {
-      pending = new Promise<Thumb>((resolve) => queue.push({ path, resolve }));
-      thumbs.set(path, pending);
-      // Bounded: drop the oldest entries past 4000 (HD packs are ~64 KB per thumbnail).
-      if (thumbs.size > 4000) thumbs.delete(thumbs.keys().next().value!);
-      if (!flushing) { flushing = true; requestAnimationFrame(flush); }
-    }
-    return pending;
-  };
+  const thumb = (path: string) => thumbs.get(path, () => {
+    if (!flushing) { flushing = true; requestAnimationFrame(flush); }
+    return new Promise<Thumb>((resolve) => queue.push({ path, resolve }));
+  });
   const decodeImage = async (b: ArrayBuffer | undefined) => {
     if (!b) return undefined;
     const url = URL.createObjectURL(new Blob([b], { type: 'image/png' }));
@@ -149,16 +172,12 @@ export function packSession(pack: PackOpened) {
     read,
     text: async (path: string) => new TextDecoder().decode(await read(path)).replace(/^﻿/, ''),
     json: async <T = unknown>(path: string): Promise<T> => JSON.parse(new TextDecoder().decode(await read(path)).replace(/^﻿/, '')) as T,
-    url: (path: string) => {
-      let pending = urls.get(path);
-      if (!pending) {
-        pending = read(path).then((buffer) => URL.createObjectURL(new Blob([buffer], { type: mime(path) })));
-        urls.set(path, pending);
-      }
-      return pending;
-    },
+    /** A new object URL for one file; the caller revokes it when done. */
+    url: async (path: string) => URL.createObjectURL(new Blob([await read(path)], { type: mime(path) })),
+    /** Cache sizes, for the memory notes. */
+    stats: () => ({ files: bytes.stats(), vanillaFiles: vanillaBytes.stats(), thumbs: thumbs.stats() }),
     close: () => {
-      for (const url of urls.values()) void url.then(URL.revokeObjectURL, () => {});
+      bytes.clear(); vanillaBytes.clear(); thumbs.clear();
       void invoke('pack_demo_close', { session: pack.session }).catch(() => {});
     },
   };

@@ -6,7 +6,7 @@ import { Select, TextField } from '@vesta/ui';
 import { Icon } from '../../components/icon';
 import { VirtualList } from '../../components/virtual-list';
 import { innerPath, type PackEntry, type PackSession, type StackPath, type StackReport } from './api';
-import { useLoaded } from './use-loaded';
+import { useAfterPaint, useLoaded } from './use-loaded';
 
 const lookups = new WeakMap<StackReport, Map<string, StackPath>>();
 /** path -> shared entry, built once per report. */
@@ -61,6 +61,8 @@ function StackBody(props: { session: PackSession; report: StackReport; onOpen: (
     });
   });
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  // The filter select mounts after the first paint (it is the costliest part of this section).
+  const controls = useAfterPaint('pack-stack:controls');
   const name = (index: number) => props.report.layers[index]?.name ?? '?';
   return (
     <>
@@ -106,12 +108,14 @@ function StackBody(props: { session: PackSession; report: StackReport; onOpen: (
           </button>
         </div>
         <div class="pv-bar pv-bar-inset">
-          <Select size="sm" aria-label="Which shared files" value={filter()} onChange={(v) => setFilter(v as Filter)}
-            options={[
-              ...(mine() >= 0 ? [{ value: 'mine', label: 'Involving this pack' }] : []),
-              { value: 'packs', label: 'Between packs' },
-              { value: 'all', label: 'Everything, vanilla too' },
-            ]} />
+          <Show when={controls()} fallback={<span class="pv-stack-filter pv-bar-later" aria-hidden="true" />}>
+            <Select size="sm" class="pv-stack-filter" aria-label="Which shared files" value={filter()} onChange={(v) => setFilter(v as Filter)}
+              options={[
+                ...(mine() >= 0 ? [{ value: 'mine', label: 'Involving this pack' }] : []),
+                { value: 'packs', label: 'Between packs' },
+                { value: 'all', label: 'Everything, vanilla too' },
+              ]} />
+          </Show>
           <span class="pv-bar-gap" />
           <TextField size="sm" class="pv-bar-search" placeholder="Search" value={query()} onChange={setQuery} aria-label="Search shared files" icon={<Icon name="icons/content/search" />} />
           <span class="pv-count">{rows().length.toLocaleString()}{props.report.sharedCount > props.report.shared.length ? ` of ${props.report.sharedCount.toLocaleString()}` : ''}</span>

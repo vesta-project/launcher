@@ -31,13 +31,6 @@ export async function readAnimation(session: PackSession, path: string, source: 
   } catch { return undefined; }
 }
 
-async function loadImage(url: string) {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
-  return image;
-}
-
 /**
  * Draws one texture into a canvas at an integer scale; animates if it has .mcmeta animation.
  * `cssBox` instead sizes the frame to a fixed CSS box (for comparing different resolutions).
@@ -58,7 +51,8 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
         if (!image) throw new Error(`${path} is not in the client jar`);
         return { image, animation };
       }
-      const [image, animation] = await Promise.all([props.session.url(path).then(loadImage), readAnimation(props.session, path)]);
+      const [image, animation] = await Promise.all([props.session.assetImage(path), readAnimation(props.session, path)]);
+      if (!image) throw new Error(`${path} could not be read`);
       return { image, animation };
     },
     'pack-texture:image',
@@ -139,13 +133,8 @@ export function ThumbTile(props: { session: PackSession; path: string; box: numb
     () => ({ t: thumb(), box: props.box }),
     ({ t, box }) => {
       if (!t?.data) return;
-      if (canvas.width !== t.width || canvas.height !== t.height) {
-        canvas.width = t.width; canvas.height = t.height;
-        canvas.getContext('2d')!.putImageData(t.data, 0, 0);
-      }
-      const largest = Math.max(t.width, t.height);
-      const fit = largest <= box ? Math.floor(box / largest) : box / largest;
-      canvas.style.width = `${t.width * fit}px`; canvas.style.height = `${t.height * fit}px`;
+      if (canvas.width !== t.width || canvas.height !== t.height) paintThumb(canvas, t);
+      fitThumb(canvas, box);
     },
   );
   return (
@@ -153,6 +142,20 @@ export function ThumbTile(props: { session: PackSession; path: string; box: numb
       <canvas ref={canvas} width={1} height={1} />
     </span>
   );
+}
+
+/** Puts a thumbnail's pixels into its canvas (canvas size = thumbnail size). */
+function paintThumb(canvas: HTMLCanvasElement, t: Thumb) {
+  canvas.width = t.width; canvas.height = t.height;
+  canvas.getContext('2d')!.putImageData(t.data!, 0, 0);
+}
+/** Sizes a painted thumbnail canvas to the tile box: integer upscale when it fits, else scale down. */
+function fitThumb(canvas: HTMLCanvasElement, box: number) {
+  const { width, height } = canvas;
+  if (width <= 1 && height <= 1) return;
+  const largest = Math.max(width, height);
+  const fit = largest <= box ? Math.floor(box / largest) : box / largest;
+  canvas.style.width = `${width * fit}px`; canvas.style.height = `${height * fit}px`;
 }
 
 const vanillaLabels = { changed: 'Overrides vanilla', same: 'Identical to vanilla', new: 'Not in vanilla' } as const;
@@ -191,6 +194,53 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
   });
   // First tiles ask right after the first paint; tiles mounted later (scrolling) wait a moment.
   const delay = () => (painted() ? 90 : 0);
+  // Tiles are plain DOM: no signal, effect or owner per tile, so building a screenful is cheap.
+  // Their thumbnail is painted when it arrives; zoom and selection are applied by one effect each
+  // across the tiles that exist, and new tiles read the current values when they are built.
+  let grid: HTMLDivElement | undefined;
+  // The session never changes for a grid; read once (each untracked props read is a dev diagnostic).
+  const session = untrack(() => props.session);
+  const staticTile = (canvas: HTMLCanvasElement, path: string) => {
+    setTimeout(() => {
+      if (!canvas.isConnected) return;
+      void session.thumb(path).then((t) => {
+        if (!canvas.isConnected) return;
+        if (!t.data) { canvas.parentElement?.setAttribute('data-error', ''); return; }
+        paintThumb(canvas, t);
+        fitThumb(canvas, untrack(() => props.box));
+      });
+    }, untrack(delay));
+  };
+  /**
+   * One tile. Every attribute is a plain local, so the compiler makes no effect for it (it treats
+   * property reads and calls in JSX as reactive); entries never change in place.
+   */
+  const tile = (entry: PackEntry) => {
+    const path = entry.path, vanilla = entry.vanilla ?? undefined;
+    const title = vanilla ? `${path}
+${vanillaLabels[vanilla]}` : path;
+    const selected = untrack(() => props.selected) === path ? '' : undefined;
+    const name = path.split('/').at(-1)!.replace(/.png$/, '');
+    const open = () => props.onOpen(path);
+    const animated = session.has(`${path}.mcmeta`);
+    const paint = (c: HTMLCanvasElement) => staticTile(c, path);
+    return (
+      <button type="button" class="pv-tile" data-path={path} title={title} data-selected={selected} onClick={open}>
+        <span class="pv-slot pv-tile-slot">
+          {animated
+            ? <AnimatedTile session={session} path={path} box={props.box} delay={untrack(delay)} />
+            : <span class="pv-texture pv-thumb"><canvas width={1} height={1} ref={paint} /></span>}
+          {vanilla ? <span class="pv-vdot pv-tile-dot" data-state={vanilla} /> : null}
+        </span>
+        <span class="pv-tile-name">{name}</span>
+      </button>
+    );
+  };
+  createEffect(() => props.box, (box) => { grid?.querySelectorAll<HTMLCanvasElement>('.pv-thumb canvas').forEach((c) => fitThumb(c, box)); });
+  createEffect(() => props.selected, (path) => {
+    grid?.querySelectorAll('.pv-tile[data-selected]').forEach((el) => el.removeAttribute('data-selected'));
+    if (path) grid?.querySelector(`.pv-tile[data-path="${CSS.escape(path)}"]`)?.setAttribute('data-selected', '');
+  });
   // Tile = slot (box + 8 padding) + 8 gap; row = tile + name line. Grid padding is 16 each side.
   const columns = () => Math.max(1, Math.floor(((width() || 800) - 32 + 8) / (props.box + 16)));
   const rows = createMemo(() => {
@@ -200,26 +250,11 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
     return out;
   });
   return (
-    <div class="pv-grid" ref={attach} style={{ '--pv-box': `${props.box}px`, '--pv-cols': columns() }}>
+    <div class="pv-grid" ref={(el) => { grid = el; attach(el); }} style={{ '--pv-box': `${props.box}px`, '--pv-cols': columns() }}>
       <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={props.box + 36} scrollElement={scroller()} overscan={painted() ? 2 : 0}>
         {(row) => (
           <div class="pv-grid-row">
-            <For each={row()}>
-              {(entry) => (
-                // Entries never change in place, so the tile body is built once; only the selection is reactive.
-                <button type="button" class="pv-tile" title={entry.vanilla ? `${entry.path}
-${vanillaLabels[entry.vanilla]}` : entry.path}
-                  data-selected={props.selected === entry.path ? '' : undefined} onClick={() => props.onOpen(entry.path)}>
-                  <span class="pv-slot pv-tile-slot">
-                    {props.session.has(`${entry.path}.mcmeta`)
-                      ? <AnimatedTile session={props.session} path={entry.path} box={props.box} delay={untrack(delay)} />
-                      : <ThumbTile session={props.session} path={entry.path} box={props.box} delay={untrack(delay)} />}
-                    {entry.vanilla ? <span class="pv-vdot pv-tile-dot" data-state={entry.vanilla} /> : null}
-                  </span>
-                  <span class="pv-tile-name">{entry.path.split('/').at(-1)!.replace(/.png$/, '')}</span>
-                </button>
-              )}
-            </For>
+            <For each={row()}>{(entry) => tile(entry)}</For>
           </div>
         )}
       </VirtualList>
