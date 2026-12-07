@@ -23,6 +23,8 @@ struct Session {
     entries: Vec<PackEntry>,
     instance_id: i32,
     path: std::path::PathBuf,
+    /// The window that opened it; its sessions close with it.
+    window: String,
 }
 
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<Session>>>> = LazyLock::new(Default::default);
@@ -45,7 +47,8 @@ pub struct PackOpened {
 
 /// Opens an instance's installed resource pack read-only. Dev builds only.
 #[tauri::command]
-pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOpened> {
+pub async fn pack_demo_open(window: tauri::WebviewWindow, instance_id: i32, resource_id: i32) -> Result<PackOpened> {
+    let window = window.label().to_string();
     if !cfg!(debug_assertions) {
         return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
     }
@@ -66,7 +69,7 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
         }
         let vanilla_version = vanilla.as_ref().map(|(version, _)| version.clone());
         let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone(), instance_id, path: resource.local_path.clone().into() };
+        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone(), instance_id, path: resource.local_path.clone().into(), window };
         SESSIONS.lock().map_err(|_| anyhow!("Pack sessions poisoned"))?.insert(session, Arc::new(state));
         let open_millis = started.elapsed().as_millis() as u64;
         Ok(PackOpened { session, name: resource.display_name, minecraft_version, vanilla_version, open_millis, summary })
@@ -206,4 +209,60 @@ pub fn pack_demo_close(session: u64) {
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions.remove(&session);
     }
+}
+
+/// Opens the viewer in its own window (one per pack; a second open focuses it). The page reads
+/// `window.__VESTA_PACK_VIEWER__` and renders only the viewer. `page-viewer-` labels get the
+/// mini-window capabilities and are skipped by the window-state plugin.
+#[tauri::command]
+pub async fn pack_demo_open_window(
+    app: tauri::AppHandle,
+    instance_id: i32,
+    resource_id: i32,
+    instance_name: String,
+) -> Result<()> {
+    use tauri::Manager;
+    if !cfg!(debug_assertions) {
+        return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
+    }
+    let label = format!("page-viewer-pack-{instance_id}-{resource_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        window.show().map_err(|error| anyhow!(error))?;
+        window.set_focus().map_err(|error| anyhow!(error))?;
+        return Ok(());
+    }
+    let os = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "windows") { "windows" } else { "linux" };
+    let config = crate::utils::config::get_app_config().unwrap_or_default();
+    let appearance = crate::commands::author_themes::startup_appearance().ok();
+    let bootstrap = serde_json::json!({ "os": os, "config": config, "appearance": appearance });
+    let target = serde_json::json!({ "instanceId": instance_id, "resourceId": resource_id, "instanceName": instance_name });
+    let script = format!(
+        "window.__VESTA_OS__ = {}; window.__VESTA_BOOTSTRAP__ = {}; window.__VESTA_PACK_VIEWER__ = {};",
+        serde_json::to_string(os).map_err(|error| anyhow!(error))?,
+        bootstrap,
+        target,
+    );
+    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+        .initialization_script(&script)
+        .title("Resource pack")
+        .inner_size(1180_f64, 780_f64)
+        .min_inner_size(640_f64, 480_f64)
+        .disable_drag_drop_handler()
+        .visible(false)
+        .decorations(false);
+    #[cfg(not(target_os = "windows"))]
+    let builder = builder.background_color(tauri::webview::Color(20, 20, 20, 255));
+    #[cfg(target_os = "macos")]
+    let builder = builder.decorations(true).hidden_title(true).title_bar_style(tauri::TitleBarStyle::Overlay);
+    let window = builder.build().map_err(|error| anyhow!(error))?;
+    // A closed window can't run its page's cleanup, so its sessions are dropped here.
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Ok(mut sessions) = SESSIONS.lock() {
+                sessions.retain(|_, session| session.window != label);
+            }
+        }
+    });
+    Ok(())
 }
