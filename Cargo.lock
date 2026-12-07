@@ -9124,6 +9124,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "tokio",
+ "toml",
  "unic-langid",
  "unicode-casefold",
  "unicode-normalization",

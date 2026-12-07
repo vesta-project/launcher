@@ -7,7 +7,6 @@ mod content;
 mod instance;
 mod jar;
 mod meta;
-mod toml_lite;
 mod versions;
 mod world;
 

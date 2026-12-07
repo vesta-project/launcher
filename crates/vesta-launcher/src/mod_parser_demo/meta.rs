@@ -49,6 +49,19 @@ pub struct ModMeta {
 
 pub const META_FILES: [&str; 5] = ["fabric.mod.json", "quilt.mod.json", "META-INF/mods.toml", "META-INF/neoforge.mods.toml", "mcmod.info"];
 
+/// TOML as JSON values, so Forge metadata reads like the other formats. Dates become strings.
+fn toml_json(value: toml::Value) -> Value {
+    match value {
+        toml::Value::String(s) => Value::String(s),
+        toml::Value::Integer(i) => Value::from(i),
+        toml::Value::Float(f) => Value::from(f),
+        toml::Value::Boolean(b) => Value::Bool(b),
+        toml::Value::Datetime(d) => Value::String(d.to_string()),
+        toml::Value::Array(items) => Value::Array(items.into_iter().map(toml_json).collect()),
+        toml::Value::Table(table) => Value::Object(table.into_iter().map(|(k, v)| (k, toml_json(v))).collect()),
+    }
+}
+
 /// Every metadata file in the jar, parsed. Parse failures become a ModMeta with a warning.
 pub fn read_all(jar: &mut JarSession, has: &dyn Fn(&str) -> bool) -> Vec<ModMeta> {
     let mut out = Vec::new();
@@ -68,7 +81,7 @@ pub fn read_all(jar: &mut JarSession, has: &dyn Fn(&str) -> bool) -> Vec<ModMeta
             "fabric.mod.json" => super::jar::lenient_json(&text).map(|v| vec![fabric(&v)]).map_err(|e| e.to_string()),
             "quilt.mod.json" => super::jar::lenient_json(&text).map(|v| vec![quilt(&v)]).map_err(|e| e.to_string()),
             "mcmod.info" => super::jar::lenient_json(&text).map(|v| legacy(&v)).map_err(|e| e.to_string()),
-            _ => super::toml_lite::parse(&text).map(|v| forge(&v, file, manifest.as_deref())),
+            _ => text.parse::<toml::Table>().map(|t| forge(&toml_json(toml::Value::Table(t)), file, manifest.as_deref())).map_err(|e| e.message().to_string()),
         };
         match parsed {
             Ok(metas) => out.extend(metas),
