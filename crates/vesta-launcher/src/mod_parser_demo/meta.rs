@@ -81,7 +81,10 @@ pub fn read_all(jar: &mut JarSession, has: &dyn Fn(&str) -> bool) -> Vec<ModMeta
             "fabric.mod.json" => super::jar::lenient_json(&text).map(|v| vec![fabric(&v)]).map_err(|e| e.to_string()),
             "quilt.mod.json" => super::jar::lenient_json(&text).map(|v| vec![quilt(&v)]).map_err(|e| e.to_string()),
             "mcmod.info" => super::jar::lenient_json(&text).map(|v| legacy(&v)).map_err(|e| e.to_string()),
-            _ => text.parse::<toml::Table>().map(|t| forge(&toml_json(toml::Value::Table(t)), file, manifest.as_deref())).map_err(|e| e.message().to_string()),
+            _ => text.parse::<toml::Table>().map(|t| forge(&toml_json(toml::Value::Table(t)), file, manifest.as_deref())).map_err(|e| match e.span() {
+                Some(span) => format!("line {}: {}", text.as_bytes()[..span.start.min(text.len())].iter().filter(|b| **b == b'\n').count() + 1, e.message()),
+                None => e.message().to_string(),
+            }),
         };
         match parsed {
             Ok(metas) => out.extend(metas),
