@@ -1,17 +1,21 @@
 // DEMO (VES-242): small shared pieces: item icons and recipe slots. Both sit in the pack
 // viewer's inventory slot (.pv-slot), the one signature both viewers share.
-import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import type { Thumb } from '../pack-viewer-demo/api';
 import { shortId, type Ingredient, type ModSession, type Tag } from './api';
 
 /** An item icon (nearest-neighbour), or the first letters of the id when none resolves. */
 export function ItemIcon(props: { session: ModSession; id: string; size?: number }) {
   let canvas!: HTMLCanvasElement;
-  const [thumb, setThumb] = createSignal<Thumb | undefined>(undefined, { name: 'mod-icon:thumb' });
-  onSettled(() => {
+  // Starts from an icon that already arrived, and keeps showing the last one while the next
+  // loads, so a slot cycling through alternatives doesn't blink empty every second.
+  const [thumb, setThumb] = createSignal<Thumb | undefined>(untrack(() => props.session.iconNow(props.id)), { name: 'mod-icon:thumb' });
+  createEffect(() => props.id, (id) => {
+    const hit = props.session.iconNow(id);
+    if (hit) { setThumb(hit); return; }
     let alive = true;
     // Short delay so fast scrolling doesn't queue icons for rows that are gone a frame later.
-    const timer = setTimeout(() => { void props.session.icon(props.id).then((t) => { if (alive) setThumb(t); }); }, 60);
+    const timer = setTimeout(() => { void props.session.icon(id).then((t) => { if (alive) setThumb(t); }); }, 60);
     return () => { alive = false; clearTimeout(timer); };
   });
   createEffect(thumb, (t) => {
@@ -48,6 +52,8 @@ export function Slot(props: { session: ModSession; ingredient: Ingredient | null
   const [tick, setTick] = createSignal(0, { name: 'mod-slot:tick' });
   onSettled(() => {
     if (choices().length < 2) return;
+    // Fetch every alternative up front so each tick draws at once.
+    for (const id of choices()) void props.session.icon(id);
     const t = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(t);
   });
@@ -62,8 +68,8 @@ export function Slot(props: { session: ModSession; ingredient: Ingredient | null
   return (
     <button type="button" class="pv-slot md-slot" data-empty={!props.ingredient ? '' : undefined} data-unknown={props.ingredient && !props.ingredient.length ? '' : undefined}
       title={title()} disabled={!current()} onClick={() => { const c = current(); if (c) props.onItem?.(c); }}>
-      <Show when={current()} keyed fallback={<Show when={tagLabel()}><span class="md-slot-mark">#</span></Show>}>
-        {(id) => <ItemIcon session={props.session} id={id} />}
+      <Show when={current()} fallback={<Show when={tagLabel()}><span class="md-slot-mark">#</span></Show>}>
+        {(id) => <ItemIcon session={props.session} id={id()} />}
       </Show>
       <Show when={tagLabel() && current()}><span class="md-slot-tagmark">#</span></Show>
       <Show when={(props.count ?? 1) > 1}><span class="md-slot-count">{props.count}</span></Show>

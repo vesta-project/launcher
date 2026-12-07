@@ -102,6 +102,8 @@ export async function openMod(instanceId: number, resourceId: number) {
   const opened = await invoke<ModOpened>('mod_demo_open', { instanceId, resourceId });
   const pack = packSession(opened.pack);
   const icons = new Map<string, Promise<Thumb>>();
+  /** Icons that have arrived, so a remount or a cycling slot can draw them in the same frame. */
+  const ready = new Map<string, Thumb>();
   let queue: { id: string; resolve: (t: Thumb) => void }[] = [];
   let flushing = false;
   const flush = () => {
@@ -116,7 +118,9 @@ export async function openMod(instanceId: number, resourceId: number) {
         const width = view.getUint32(at, true), height = view.getUint32(at + 4, true);
         at += 8;
         const size = width * height * 4;
-        item.resolve({ width, height, data: size ? new ImageData(new Uint8ClampedArray(buffer, at, size).slice(), width, height) : undefined });
+        const thumb = { width, height, data: size ? new ImageData(new Uint8ClampedArray(buffer, at, size).slice(), width, height) : undefined };
+        ready.set(item.id, thumb);
+        item.resolve(thumb);
         at += size;
       }
     }, () => { for (const item of batch) { icons.delete(item.id); item.resolve({ width: 0, height: 0 }); } });
@@ -135,6 +139,8 @@ export async function openMod(instanceId: number, resourceId: number) {
     ...opened,
     pack,
     icon,
+    /** The icon if it has already arrived. */
+    iconNow: (id: string) => ready.get(id),
     warnings: () => invoke<Warnings>('mod_demo_warnings', { handle: opened.handle }),
     readNested: (chain: string[], path: string) => invoke<ArrayBuffer>('mod_demo_read_nested', { handle: opened.handle, chain, path }),
     close: () => { pack.close(); void invoke('mod_demo_close', { handle: opened.handle }).catch(() => {}); },
