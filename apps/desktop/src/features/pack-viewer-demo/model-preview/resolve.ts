@@ -11,7 +11,10 @@ export interface ModelElement {
   faces: Partial<Record<'north' | 'south' | 'east' | 'west' | 'up' | 'down', ModelFace>>;
   shade?: boolean;
 }
-interface ModelJson { parent?: string; textures?: Record<string, string | { sprite: string }>; elements?: ModelElement[] }
+export type DisplayContext = 'gui' | 'ground' | 'fixed' | 'head' | 'thirdperson_righthand' | 'thirdperson_lefthand' | 'firstperson_righthand' | 'firstperson_lefthand';
+export const displayContexts: DisplayContext[] = ['gui', 'ground', 'fixed', 'head', 'thirdperson_righthand', 'thirdperson_lefthand', 'firstperson_righthand', 'firstperson_lefthand'];
+export interface DisplayTransform { rotation?: [number, number, number]; translation?: [number, number, number]; scale?: [number, number, number] }
+interface ModelJson { parent?: string; textures?: Record<string, string | { sprite: string }>; elements?: ModelElement[]; display?: Partial<Record<DisplayContext, DisplayTransform>> }
 
 export interface ResolvedModel {
   id: string;
@@ -24,6 +27,8 @@ export interface ResolvedModel {
   generated: boolean;
   /** `builtin/entity` and friends: rendered by game code, not model JSON. */
   builtin?: string;
+  /** Display transforms per context; the nearest model in the chain that defines one wins. */
+  display: Partial<Record<DisplayContext, DisplayTransform & { from: string }>>;
   problems: string[];
 }
 
@@ -59,7 +64,7 @@ export function firstModelId(json: unknown): string | undefined {
 }
 
 export async function resolveModel(id: string, load: JsonLoader): Promise<ResolvedModel> {
-  const out: ResolvedModel = { id, chain: [], elements: [], textures: {}, generated: false, problems: [] };
+  const out: ResolvedModel = { id, chain: [], elements: [], textures: {}, generated: false, display: {}, problems: [] };
   const raw: Record<string, string> = {};
   let elements: ModelElement[] | undefined;
   let current: string | undefined = id;
@@ -75,6 +80,9 @@ export async function resolveModel(id: string, load: JsonLoader): Promise<Resolv
       if (!(key in raw)) raw[key] = typeof value === 'string' ? value : value.sprite;
     }
     if (!elements && json.elements) elements = json.elements;
+    for (const [context, transform] of Object.entries(json.display ?? {}) as [DisplayContext, DisplayTransform][]) {
+      if (!(context in out.display) && transform) out.display[context] = { ...transform, from: current };
+    }
     current = json.parent;
   }
   if (out.chain.length >= 16) out.problems.push('Parent chain is too deep (loop?)');

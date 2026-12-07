@@ -9,8 +9,8 @@ import { TextView } from './code-view';
 import { useLoaded } from './use-loaded';
 import {
   SELECT_FALLBACK, evaluateItem, evaluateOverrides, itemCases, itemInputs, modelIdFromPath, modelOverrides, overrideInputs, parseBlockstate,
-  resolveModel, texturePath, whenMatches,
-  type Blockstate, type ItemCase, type ItemInput, type ItemInputValues, type PlacedModel, type ResolvedModel,
+  displayContexts, resolveModel, texturePath, whenMatches,
+  type Blockstate, type DisplayContext, type DisplayTransform, type ItemCase, type ItemInput, type ItemInputValues, type PlacedModel, type ResolvedModel,
 } from './model-preview/resolve';
 import { createModelPreview, type ModelPart } from './model-preview/renderer';
 
@@ -25,10 +25,26 @@ function resolveCached(session: PackSession, id: string) {
 }
 
 type Kind = 'model' | 'blockstate' | 'item';
+
+interface ShownDisplay { context: DisplayContext; transform?: DisplayTransform; from?: string }
+const contextLabels: Record<DisplayContext, string> = {
+  gui: 'Inventory (gui)', ground: 'On the ground', fixed: 'Item frame (fixed)', head: 'On the head',
+  thirdperson_righthand: 'Third person, right hand', thirdperson_lefthand: 'Third person, left hand',
+  firstperson_righthand: 'First person, right hand', firstperson_lefthand: 'First person, left hand',
+};
+/** The transform the game uses for a context: left hands fall back to the right hand's (mirrored when drawn). */
+function displayFor(model: ResolvedModel, context: DisplayContext): ShownDisplay {
+  const own = model.display[context];
+  if (own) return { context, transform: own, from: own.from };
+  const right = context.endsWith('lefthand') ? model.display[context.replace('left', 'right') as DisplayContext] : undefined;
+  if (right) return { context, transform: right, from: `${right.from}, mirrored from the right hand` };
+  return { context };
+}
+const fmt = (v?: number[]) => (v ? v.map((n) => Math.round(n * 1000) / 1000).join(', ') : undefined);
 const kindOf = (path: string): Kind => (/\/blockstates\//.test(path) ? 'blockstate' : /\/items\//.test(path) ? 'item' : 'model');
 
 /** The 3D stage: draws whatever placed models it is given. */
-function ModelStage(props: { session: PackSession; placed: PlacedModel[]; onResolved: (models: ResolvedModel[]) => void }) {
+function ModelStage(props: { session: PackSession; placed: PlacedModel[]; display?: ShownDisplay; onResolved: (models: ResolvedModel[]) => void }) {
   let canvas!: HTMLCanvasElement;
   let stage!: HTMLDivElement;
   const [preview, setPreview] = createSignal<ReturnType<typeof createModelPreview>>();
@@ -54,6 +70,10 @@ function ModelStage(props: { session: PackSession; placed: PlacedModel[]; onReso
       return () => { alive = false; };
     },
   );
+  createEffect(
+    () => ({ view: preview(), display: props.display }),
+    ({ view, display }) => { view?.setDisplay(display?.context, display?.transform); },
+  );
   return (
     <div class="pv-model-stage pv-checker" ref={stage}>
       <canvas ref={canvas} />
@@ -69,6 +89,20 @@ export function ModelView(props: { session: PackSession; path: string }) {
   const [placed, setPlaced] = createSignal<PlacedModel[]>([], { name: 'pack-model:placed' });
   const [resolved, setResolved] = createSignal<ResolvedModel[]>([], { name: 'pack-model:resolved' });
   const self = () => { const id = modelIdFromPath(props.path); return id ? [{ model: id }] : []; };
+  const [context, setContext] = createSignal<DisplayContext | 'none'>('none', { name: 'pack-model:display-context' });
+  // Display transforms belong to item models; a block's placed state has none.
+  const display = createMemo(() => {
+    const c = context();
+    const first = resolved()[0];
+    return c === 'none' || kind() === 'blockstate' || !first ? undefined : displayFor(first, c);
+  });
+  const displayText = () => {
+    const d = display();
+    if (!d) return '';
+    if (!d.transform) return `${contextLabels[d.context]}: no transform in the parent chain, drawn as is`;
+    const t = d.transform;
+    return `${contextLabels[d.context]} from ${d.from}: ${[t.rotation && `rotation ${fmt(t.rotation)}`, t.translation && `translation ${fmt(t.translation)}`, t.scale && `scale ${fmt(t.scale)}`].filter(Boolean).join('; ') || 'identity'}${resolved().length > 1 ? ' (first model only)' : ''}. The grey cube is the untransformed 16px model space.`;
+  };
   // A plain model shows itself until an override is picked.
   createEffect(() => ({ path: props.path, kind: kind() }), ({ kind: k }) => { if (k === 'model') setPlaced(self()); });
   const notes = () => {
@@ -82,6 +116,7 @@ export function ModelView(props: { session: PackSession; path: string }) {
         const rotation = place && (place.x || place.y) ? ` (x ${place.x ?? 0}°, y ${place.y ?? 0}°${place.uvlock ? ', uvlock' : ''})` : '';
         return `${m.chain.join(' → ')}${m.generated ? ' → builtin/generated' : ''}${m.builtin ? ` → ${m.builtin} (drawn by game code, not shown)` : ''}${rotation}`;
       }),
+      displayText(),
       models.length === 1 ? Object.entries(models[0].textures).map(([k, v]) => `#${k} = ${v}`).join(', ') : '',
       vanilla,
       ...new Set(models.flatMap((m) => m.problems)),
@@ -91,7 +126,7 @@ export function ModelView(props: { session: PackSession; path: string }) {
     <div class="pv-detail">
       <div class="pv-model">
         <div class="pv-model-top">
-          <ModelStage session={props.session} placed={placed()} onResolved={setResolved} />
+          <ModelStage session={props.session} placed={placed()} display={display()} onResolved={setResolved} />
           <Show when={blockstate() || cases().length}>
             <aside class="pv-model-picker">
               <Show when={blockstate()}>{(state) => <BlockstatePicker state={state()} onPlace={setPlaced} />}</Show>
@@ -101,6 +136,14 @@ export function ModelView(props: { session: PackSession; path: string }) {
             </aside>
           </Show>
         </div>
+        <Show when={kind() !== 'blockstate' && resolved().length}>
+          <div class="pv-toolbar pv-model-display">
+            <Select size="sm" aria-label="Display transform" value={context()} onChange={(v) => setContext(v as DisplayContext | 'none')}
+              options={[{ value: 'none', label: 'Model space (no transform)' }, ...displayContexts.map((c) => ({
+                value: c, label: `${contextLabels[c]}${resolved()[0] && !displayFor(resolved()[0], c).transform ? ' · none' : ''}`,
+              }))]} />
+          </div>
+        </Show>
         <pre class="pv-model-notes">{notes()}</pre>
       </div>
       <TextView session={props.session} path={props.path} size={0} class="pv-model-source" />

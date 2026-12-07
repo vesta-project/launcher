@@ -5,7 +5,7 @@
 // `builtin/generated` items are flat sprites (not extruded).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { faceTexture, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
+import { faceTexture, type DisplayContext, type DisplayTransform, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
 
 export type TextureLoader = (resourceId: string) => Promise<HTMLImageElement | undefined>;
 /** One model placed by a blockstate: rotated about the block centre, x then y, in 90° steps. */
@@ -108,9 +108,25 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(0.4, 1, 0.7);
   scene.add(sun);
+  // xf holds a display transform (gui, ground, ...); root centres the 16px model space on it.
+  const xf = new THREE.Group();
+  scene.add(xf);
   const root = new THREE.Group();
   root.position.set(-8, -8, -8);
-  scene.add(root);
+  xf.add(root);
+  // The untransformed 16px model space, drawn while a display context is shown.
+  const cube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(16, 16, 16)), new THREE.LineBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.45 }));
+  cube.visible = false;
+  scene.add(cube);
+  let context: DisplayContext | undefined;
+  let lastParts: ModelPart[] = [];
+  /** Approximate cameras: what each context is usually seen from. */
+  const cameras: Record<DisplayContext, [number, number, number]> = {
+    gui: [0, 0, 64], fixed: [0, 0, 64], ground: [34, 30, 34], head: [12, 8, 60],
+    thirdperson_righthand: [60, 12, 10], thirdperson_lefthand: [-60, 12, 10],
+    firstperson_righthand: [-14, 10, 44], firstperson_lefthand: [14, 10, 44],
+  };
+  const defaultCamera = () => (lastParts.length && lastParts.every((p) => p.model.generated) ? [4, 3, 40] : [30, 26, 30]) as [number, number, number];
   const render = () => renderer.render(scene, camera);
   controls.addEventListener('change', render);
   let generation = 0;
@@ -194,8 +210,9 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     if (mine !== generation) { groups.forEach(dispose); return; }
     clear();
     if (groups.length) root.add(...groups);
+    lastParts = parts;
     // Flat item sprites read best face-on; blocks from the usual three-quarter view.
-    if (parts.every((p) => p.model.generated)) camera.position.set(4, 3, 40); else camera.position.set(30, 26, 30);
+    camera.position.set(...(context ? cameras[context] : defaultCamera()));
     controls.update();
     render();
   }
@@ -213,8 +230,30 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     }
   }
 
+  /**
+   * Applies a model's display transform the way the game does (ItemTransform.apply): translate,
+   * rotate X then Y then Z, scale; left hands mirror x translation and y/z rotation.
+   */
+  function setDisplay(next: DisplayContext | undefined, transform: DisplayTransform | undefined) {
+    context = next;
+    const left = !!next?.endsWith('lefthand');
+    const [rx, ry, rz] = transform?.rotation ?? [0, 0, 0];
+    const [tx, ty, tz] = (transform?.translation ?? [0, 0, 0]).map((v) => Math.max(-80, Math.min(80, v)));
+    const [sx, sy, sz] = (transform?.scale ?? [1, 1, 1]).map((v) => Math.max(-4, Math.min(4, v)));
+    const rad = Math.PI / 180;
+    xf.position.set(left ? -tx : tx, ty, tz);
+    xf.rotation.set(rx * rad, (left ? -ry : ry) * rad, (left ? -rz : rz) * rad, 'XYZ');
+    xf.scale.set(sx, sy, sz);
+    cube.visible = !!next;
+    camera.position.set(...(next ? cameras[next] : defaultCamera()));
+    controls.target.set(0, 0, 0);
+    controls.update();
+    render();
+  }
+
   return {
     show,
+    setDisplay,
     resize(width: number, height: number, ratio = window.devicePixelRatio) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(width, height, false);
