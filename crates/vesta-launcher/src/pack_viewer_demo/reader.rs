@@ -122,36 +122,86 @@ impl Seek for LazyFile {
 }
 
 enum Source {
-    Zip(Mutex<zip::ZipArchive<LazyFile>>, Arc<HashMap<String, usize>>),
-    Folder(PathBuf),
+    /// The reader is the only handle that touches the file; lookups go through `index`.
+    Zip(Mutex<zip::ZipArchive<LazyFile>>, Arc<ZipIndex>),
+    /// Path -> size.
+    Folder(PathBuf, HashMap<String, u64>),
 }
 
-/// Path -> (size, zip CRC-32).
-type FileIndex = HashMap<String, (u64, Option<u32>)>;
+/// Lookups answered from the zip's own central directory, which the archive keeps anyway,
+/// instead of separate copies of every name. Shared by the cache and every open session.
+struct ZipIndex {
+    /// Metadata only: never read through, so its file is never opened.
+    archive: zip::ZipArchive<LazyFile>,
+    /// Entries indexed (the rest are past MAX_ENTRIES).
+    scanned: usize,
+    /// Safe paths whose zip name is spelled differently (backslashes, `./`, CP437) -> index.
+    renamed: HashMap<Box<str>, usize>,
+}
+
+impl ZipIndex {
+    fn new(archive: zip::ZipArchive<LazyFile>) -> Self {
+        let scanned = archive.len().min(MAX_ENTRIES);
+        let mut renamed = HashMap::new();
+        for index in 0..scanned {
+            let Ok(entry) = archive.by_index_data(index) else { continue };
+            if entry.is_dir() {
+                continue;
+            }
+            let Ok(name) = entry.name() else { continue };
+            if let Some(safe) = safe_relative(&name).filter(|safe| safe.as_bytes() != entry.name_raw()) {
+                renamed.insert(safe.into_boxed_str(), index);
+            }
+        }
+        renamed.shrink_to_fit();
+        ZipIndex { archive, scanned, renamed }
+    }
+
+    /// Index of the file at a pack path. Entries that would escape the pack, folders and
+    /// entries past the cut-off are not found, so they can never be read.
+    fn lookup(&self, path: &str) -> Option<usize> {
+        if let Some(&index) = self.renamed.get(path) {
+            return Some(index);
+        }
+        let index = self.archive.index_for_name_raw(path.as_bytes())?;
+        let file = self.archive.by_index_data(index).ok()?;
+        (index < self.scanned && is_plain(path) && !file.is_dir()).then_some(index)
+    }
+
+    /// (path, size, CRC-32) of every indexed file, in zip order.
+    fn listing(&self) -> Vec<(String, u64, Option<u32>)> {
+        (0..self.scanned)
+            .filter_map(|index| {
+                let entry = self.archive.by_index_data(index).ok()?;
+                if entry.is_dir() {
+                    return None;
+                }
+                let path = safe_relative(&entry.name().ok()?)?;
+                Some((path, entry.size(), Some(entry.crc32())))
+            })
+            .collect()
+    }
+}
 
 pub struct OpenPack {
     source: Source,
-    files: Arc<FileIndex>,
     /// Key of this zip in ZIP_CACHE (folders are never cached).
     key: Option<PathBuf>,
 }
 
-/// Parsed zip packs (and client jars) keyed by path and checked against mtime and size, so
-/// opening the same pack or jar again skips the central directory parse and classification.
-/// In memory only; holds no file handles.
+/// Parsed zip directories (packs and client jars) keyed by path and checked against mtime and
+/// size, so a jar or pack that is already open elsewhere is not parsed twice. In memory only;
+/// holds no file handles, and nothing beyond what the open sessions share.
 struct CachedZip {
     stamp: (SystemTime, u64),
-    archive: zip::ZipArchive<LazyFile>,
-    names: Arc<HashMap<String, usize>>,
-    files: Arc<FileIndex>,
-    summary: PackSummary,
+    index: Arc<ZipIndex>,
     used: Instant,
 }
 const ZIP_CACHE_SIZE: usize = 8;
 static ZIP_CACHE: LazyLock<Mutex<HashMap<PathBuf, CachedZip>>> = LazyLock::new(Default::default);
 
 /// Drops every cached zip whose key is not in `keep` (the packs and jars still open), so a
-/// closed viewer leaves no parsed directories or summaries behind.
+/// closed viewer leaves no parsed directories behind.
 pub fn prune_zip_cache(keep: &[PathBuf]) {
     if let Ok(mut cache) = ZIP_CACHE.lock() {
         cache.retain(|key, _| keep.contains(key));
@@ -176,70 +226,72 @@ pub fn safe_relative(raw: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// `safe_relative(path) == Some(path)`, without allocating.
+fn is_plain(path: &str) -> bool {
+    !path.is_empty() && !path.contains(['\\', ':', '\0']) && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
 impl OpenPack {
+    /// Opens a pack and keeps its parsed directory cached while it is open.
     pub fn open(path: &Path) -> Result<(Self, PackSummary)> {
+        Self::open_with(path, true)
+    }
+
+    /// Opens a pack for a one-off look (the stack report): uses the cache, never fills it.
+    pub fn open_transient(path: &Path) -> Result<(Self, PackSummary)> {
+        Self::open_with(path, false)
+    }
+
+    fn open_with(path: &Path, cache: bool) -> Result<(Self, PackSummary)> {
         let meta = std::fs::metadata(path).with_context(|| format!("Pack not found: {}", path.display()))?;
         if meta.is_dir() {
             // Folder packs are walked every time: a folder's mtime does not cover nested changes.
             let listing = list_folder(path)?;
             let truncated = listing.len() >= MAX_ENTRIES;
-            let files: FileIndex = listing.iter().map(|(name, size)| (name.clone(), (*size, None))).collect();
-            let pack = OpenPack { source: Source::Folder(path.to_path_buf()), files: Arc::new(files), key: None };
+            let files = listing.iter().map(|(name, size)| (name.clone(), *size)).collect();
+            let pack = OpenPack { source: Source::Folder(path.to_path_buf(), files), key: None };
             let summary = pack.summarise("folder", listing.into_iter().map(|(n, s)| (n, s, None)).collect(), truncated);
             return Ok((pack, summary));
         }
         let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
         let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        if let Ok(mut cache) = ZIP_CACHE.lock() {
-            if let Some(hit) = cache.get_mut(&key).filter(|hit| hit.stamp == stamp) {
-                hit.used = Instant::now();
-                let pack = OpenPack { source: Source::Zip(Mutex::new(hit.archive.clone()), hit.names.clone()), files: hit.files.clone(), key: Some(key.clone()) };
-                let mut summary = hit.summary.clone();
-                summary.cached = true;
-                return Ok((pack, summary));
-            }
-        }
         let started = Instant::now();
-        let reader = LazyFile { path: Arc::new(path.to_path_buf()), file: None };
-        let mut archive = zip::ZipArchive::new(reader).map_err(|error| anyhow!("Not a readable zip: {error}"))?;
-        let mut names = HashMap::new();
-        let mut listing = Vec::new();
-        for index in 0..archive.len() {
-            if listing.len() >= MAX_ENTRIES {
-                break;
+        let hit = ZIP_CACHE.lock().ok().and_then(|mut cache| {
+            let hit = cache.get_mut(&key).filter(|hit| hit.stamp == stamp)?;
+            hit.used = Instant::now();
+            Some(hit.index.clone())
+        });
+        let cached = hit.is_some();
+        let index = match hit {
+            Some(index) => index,
+            None => {
+                let reader = LazyFile { path: Arc::new(path.to_path_buf()), file: None };
+                let archive = zip::ZipArchive::new(reader).map_err(|error| anyhow!("Not a readable zip: {error}"))?;
+                Arc::new(ZipIndex::new(archive))
             }
-            let Ok(entry) = archive.by_index_raw(index) else { continue };
-            if entry.is_dir() {
-                continue;
-            }
-            // Entries that would escape the pack are dropped from the index, so they can never be read.
-            let Ok(raw_name) = entry.name() else { continue };
-            let Some(name) = safe_relative(&raw_name) else { continue };
-            listing.push((name.clone(), entry.size(), Some(entry.crc32())));
-            names.insert(name, index);
-        }
+        };
         let parsed = started.elapsed();
-        let truncated = listing.len() >= MAX_ENTRIES;
-        let files: FileIndex = listing.iter().map(|(name, size, crc)| (name.clone(), (*size, *crc))).collect();
-        let names = Arc::new(names);
-        let pack = OpenPack { source: Source::Zip(Mutex::new(archive), names.clone()), files: Arc::new(files), key: Some(key.clone()) };
-        let summary = pack.summarise("zip", listing, truncated);
+        // The clone gets a closed LazyFile and shares the parsed directory.
+        let pack = OpenPack { source: Source::Zip(Mutex::new(index.archive.clone()), index.clone()), key: Some(key.clone()) };
+        let truncated = index.archive.len() > MAX_ENTRIES;
+        let mut summary = pack.summarise("zip", index.listing(), truncated);
+        summary.cached = cached;
         log::info!(
-            "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?})",
+            "pack viewer: indexed {} ({} files) in {:?} (zip directory {:?}, cached {cached})",
             path.display(),
             summary.entries.len(),
             started.elapsed(),
             parsed
         );
-        if let (Ok(mut cache), Source::Zip(archive, _)) = (ZIP_CACHE.lock(), &pack.source) {
-            if cache.len() >= ZIP_CACHE_SIZE {
-                if let Some(oldest) = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone()) {
-                    cache.remove(&oldest);
+        if cache && !cached {
+            if let Ok(mut cache) = ZIP_CACHE.lock() {
+                if cache.len() >= ZIP_CACHE_SIZE {
+                    if let Some(oldest) = cache.iter().min_by_key(|(_, c)| c.used).map(|(k, _)| k.clone()) {
+                        cache.remove(&oldest);
+                    }
                 }
+                cache.insert(key, CachedZip { stamp, index, used: Instant::now() });
             }
-            // The clone gets a closed LazyFile, so the cache never pins the pack file open.
-            let template = archive.lock().map_err(|_| anyhow!("Pack reader poisoned"))?.clone();
-            cache.insert(key, CachedZip { stamp, archive: template, names, files: pack.files.clone(), summary: summary.clone(), used: Instant::now() });
         }
         Ok((pack, summary))
     }
@@ -250,35 +302,63 @@ impl OpenPack {
     }
 
     pub fn contains(&self, path: &str) -> bool {
-        self.files.contains_key(path)
+        self.stat(path).is_some()
     }
 
     /// Every indexed path (unordered).
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.files.keys().map(String::as_str)
+    pub fn paths(&self) -> Box<dyn Iterator<Item = std::borrow::Cow<'_, str>> + '_> {
+        use std::borrow::Cow;
+        match &self.source {
+            Source::Zip(_, index) => Box::new(index.archive.file_names().take(index.scanned).filter_map(|name| {
+                let name = name.ok()?;
+                if name.ends_with('/') {
+                    return None;
+                }
+                if is_plain(&name) { Some(name) } else { safe_relative(&name).map(Cow::Owned) }
+            })),
+            Source::Folder(_, files) => Box::new(files.keys().map(|path| Cow::Borrowed(path.as_str()))),
+        }
     }
 
     /// (size, zip CRC-32) of an indexed file.
     pub fn stat(&self, path: &str) -> Option<(u64, Option<u32>)> {
-        self.files.get(path).copied()
+        match &self.source {
+            Source::Zip(_, index) => {
+                let entry = index.archive.by_index_data(index.lookup(path)?).ok()?;
+                Some((entry.size(), Some(entry.crc32())))
+            }
+            Source::Folder(_, files) => files.get(path).map(|size| (*size, None)),
+        }
+    }
+
+    /// Every indexed file, classified, sorted by path. Built on demand rather than kept.
+    pub fn entries(&self, overlays: &[String]) -> Vec<PackEntry> {
+        let listing = match &self.source {
+            Source::Zip(_, index) => index.listing(),
+            Source::Folder(_, files) => files.iter().map(|(path, size)| (path.clone(), *size, None)).collect(),
+        };
+        let mut entries: Vec<PackEntry> = listing.into_iter().map(|(path, size, crc)| classify(path, size, crc, overlays)).collect();
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        entries
     }
 
     /// Reads one indexed file. Paths outside the index (including traversal) are refused.
     pub fn read(&self, raw: &str, cap: u64) -> Result<Vec<u8>> {
         let path = safe_relative(raw).ok_or_else(|| anyhow!("Refused path: {raw}"))?;
-        let (size, _) = *self.files.get(&path).ok_or_else(|| anyhow!("No such file in pack: {path}"))?;
+        let (size, _) = self.stat(&path).ok_or_else(|| anyhow!("No such file in pack: {path}"))?;
         if size > cap {
             bail!("{path} is {size} bytes, over the {cap} byte limit");
         }
         let mut bytes = Vec::new();
         match &self.source {
-            Source::Zip(archive, names) => {
+            Source::Zip(archive, index) => {
+                let at = index.lookup(&path).ok_or_else(|| anyhow!("No such file in pack: {path}"))?;
                 let mut archive = archive.lock().map_err(|_| anyhow!("Pack reader poisoned"))?;
-                let entry = archive.by_index(names[&path])?;
+                let entry = archive.by_index(at)?;
                 // The header size can lie (zip bombs): never read more than cap + 1.
                 entry.take(cap + 1).read_to_end(&mut bytes)?;
             }
-            Source::Folder(root) => {
+            Source::Folder(root, _) => {
                 let full = root.join(Path::new(&path));
                 let root = root.canonicalize()?;
                 let real = full.canonicalize()?;
@@ -299,7 +379,7 @@ impl OpenPack {
         if truncated {
             warnings.push(format!("Only the first {MAX_ENTRIES} files are shown."));
         }
-        let has = |name: &str| self.files.contains_key(name);
+        let has = |name: &str| self.contains(name);
         let mut summary = PackSummary {
             source,
             description: None,

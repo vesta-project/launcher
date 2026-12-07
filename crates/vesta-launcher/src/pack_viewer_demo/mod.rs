@@ -19,8 +19,8 @@ use std::time::Instant;
 struct Session {
     pack: OpenPack,
     vanilla: Option<OpenPack>,
-    /// Entries as sent to the UI (with vanilla flags), kept for the reference check.
-    entries: Vec<PackEntry>,
+    /// Overlay folders from pack.mcmeta, to classify entries again for the reference check.
+    overlays: Vec<String>,
     instance_id: i32,
     path: std::path::PathBuf,
     /// The window that opened it; its sessions close with it.
@@ -69,7 +69,7 @@ pub async fn pack_demo_open(window: tauri::WebviewWindow, instance_id: i32, reso
         }
         let vanilla_version = vanilla.as_ref().map(|(version, _)| version.clone());
         let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone(), instance_id, path: resource.local_path.clone().into(), window };
+        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), overlays: summary.overlays.iter().map(|o| o.directory.clone()).collect(), instance_id, path: resource.local_path.clone().into(), window };
         SESSIONS.lock().map_err(|_| anyhow!("Pack sessions poisoned"))?.insert(session, Arc::new(state));
         let open_millis = started.elapsed().as_millis() as u64;
         Ok(PackOpened { session, name: resource.display_name, minecraft_version, vanilla_version, open_millis, summary })
@@ -184,7 +184,7 @@ fn thumbnail(pack: &OpenPack, path: &str, max: u32) -> anyhow::Result<(u32, u32,
 #[tauri::command]
 pub async fn pack_demo_check(session: u64) -> Result<check::RefReport> {
     let state = self::session(session)?;
-    let report = tokio::task::spawn_blocking(move || check::check(&state.pack, &state.entries, state.vanilla.as_ref()))
+    let report = tokio::task::spawn_blocking(move || check::check(&state.pack, &state.pack.entries(&state.overlays), state.vanilla.as_ref()))
         .await
         .map_err(|error| anyhow!(error))?;
     Ok(report)
@@ -287,3 +287,4 @@ pub async fn pack_demo_open_window(
     });
     Ok(())
 }
+

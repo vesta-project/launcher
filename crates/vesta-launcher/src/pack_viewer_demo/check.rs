@@ -60,7 +60,7 @@ fn atlas_generated(pack: &OpenPack, entries: &[PackEntry], vanilla: Option<&Open
     };
     let mut sources: Vec<(String, &OpenPack)> = entries.iter().filter(|e| is_atlas(e.inner())).map(|e| (e.path.clone(), pack)).collect();
     if let Some(jar) = vanilla {
-        sources.extend(jar.paths().filter(|p| is_atlas(p)).map(|p| (p.to_string(), jar)));
+        sources.extend(jar.paths().filter(|p| is_atlas(p)).map(|p| (p.into_owned(), jar)));
     }
     let full = |id: &str| if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
     for (path, source) in sources {

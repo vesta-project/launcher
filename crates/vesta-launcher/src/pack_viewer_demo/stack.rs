@@ -97,7 +97,7 @@ pub fn stack(game_dir: &Path, this_pack: &Path, vanilla: Option<&OpenPack>) -> S
         layer.name = file.to_string();
         let path: PathBuf = game_dir.join("resourcepacks").join(file);
         layer.this_pack = same_file(&path, this_pack);
-        match OpenPack::open(&path) {
+        match OpenPack::open_transient(&path) {
             Ok((pack, summary)) => {
                 layer.kind = "pack";
                 let files: Files = summary
