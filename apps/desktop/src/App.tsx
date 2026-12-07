@@ -18,10 +18,17 @@ import { useWindowEffects } from './features/settings/window-effects';
 import { onboarding, startOnboarding } from './features/onboarding';
 import { WelcomePage } from './pages/welcome/welcome-page';
 import { WelcomeWarp } from './pages/welcome/welcome-warp';
+import { PackViewerDemoWindow, packViewerWindowTarget } from './features/pack-viewer-demo/entry'; // DEMO (VES-241)
 
 if (import.meta.env.DEV) void import('./features/activity/activity-fixtures');
 
+// DEMO (VES-241): a dev-only resource pack viewer window renders only the viewer.
+const packViewer = import.meta.env.DEV ? packViewerWindowTarget() : undefined;
 export default function App() {
+  return <Show when={packViewer} fallback={<LauncherApp />}>{(target) => <PackViewerDemoWindow target={target()} />}</Show>;
+}
+
+function LauncherApp() {
   // Appearance and settings are app-wide: the welcome flow previews theme changes live too.
   usePreferences();
   const themeReady = useThemeRuntime();

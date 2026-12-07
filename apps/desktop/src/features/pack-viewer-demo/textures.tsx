@@ -4,7 +4,7 @@
 // side or slider) against the instance's client jar. The grid is virtualised by rows; static
 // textures use batched backend thumbnails, animated ones load in full so they can play.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
-import { Badge, SegmentedControl, Slider } from '@vesta/ui';
+import { SegmentedControl, Slider } from '@vesta/ui';
 import { VirtualList } from '../../components/virtual-list';
 import { innerPath, type PackEntry, type PackSession, type Thumb } from './api';
 import { useLoaded } from './use-loaded';
@@ -115,7 +115,7 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
       return () => cancelAnimationFrame(raf);
   }
   return (
-    <span class="pv-checker pv-texture" data-error={loaded.error() ? '' : undefined} title={loaded.error()}>
+    <span class="pv-texture" data-error={loaded.error() ? '' : undefined} title={loaded.error()}>
       <canvas ref={canvas} width={1} height={1} />
     </span>
   );
@@ -127,7 +127,7 @@ export function Texture(props: { session: PackSession; path: string; scale: numb
  * mounted for a moment, so a fast scroll neither floods the IPC nor builds state for rows that
  * are gone a frame later.
  */
-function ThumbTile(props: { session: PackSession; path: string; box: number; delay: number }) {
+export function ThumbTile(props: { session: PackSession; path: string; box: number; delay: number }) {
   let canvas!: HTMLCanvasElement;
   const [thumb, setThumb] = createSignal<Thumb>();
   onSettled(() => {
@@ -149,7 +149,7 @@ function ThumbTile(props: { session: PackSession; path: string; box: number; del
     },
   );
   return (
-    <span class="pv-checker pv-texture" data-error={thumb() && !thumb()!.data ? '' : undefined}>
+    <span class="pv-texture" data-error={thumb() && !thumb()!.data ? '' : undefined}>
       <canvas ref={canvas} width={1} height={1} />
     </span>
   );
@@ -175,8 +175,7 @@ function AnimatedTile(props: { session: PackSession; path: string; box: number; 
  * builds just the visible rows of plain tiles; overscan rows and thumbnail requests follow
  * once that first frame has painted.
  */
-export function TextureGrid(props: { session: PackSession; entries: PackEntry[]; onOpen: (path: string) => void }) {
-  const [box, setBox] = createSignal(64, { name: 'pack-grid:box' });
+export function TextureGrid(props: { session: PackSession; entries: PackEntry[]; box: number; selected?: string; onOpen: (path: string) => void }) {
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   const [width, setWidth] = createSignal<number>(0, { name: 'pack-grid:width' });
   const [painted, setPainted] = createSignal(false, { name: 'pack-grid:painted' });
@@ -192,8 +191,8 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
   });
   // First tiles ask right after the first paint; tiles mounted later (scrolling) wait a moment.
   const delay = () => (painted() ? 90 : 0);
-  // Tile = box + padding (16) + border (2); gap 8. Row = tile + name line.
-  const columns = () => Math.max(1, Math.floor(((width() || 800) + 8) / (box() + 26)));
+  // Tile = slot (box + 8 padding) + 8 gap; row = tile + name line. Grid padding is 16 each side.
+  const columns = () => Math.max(1, Math.floor(((width() || 800) - 32 + 8) / (props.box + 16)));
   const rows = createMemo(() => {
     const cols = columns();
     const out: PackEntry[][] = [];
@@ -201,30 +200,29 @@ export function TextureGrid(props: { session: PackSession; entries: PackEntry[];
     return out;
   });
   return (
-    <div class="pv-grid-wrap">
-      <div class="pv-toolbar">
-        <span class="pv-muted">{props.entries.length} textures</span>
-        <Slider class="pv-zoom" label="Tile size" value={[box()]} min={32} max={256} step={16} onChange={([v]) => setBox(v)} getValueLabel={([v]) => `${v}px`} size="sm" />
-      </div>
-      <div class="pv-grid" ref={attach} style={{ '--pv-box': `${box()}px`, '--pv-cols': columns() }}>
-        <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={box() + 48} scrollElement={scroller()} overscan={painted() ? 2 : 0}>
-          {(row) => (
-            <div class="pv-grid-row">
-              <For each={row()}>
-                {(entry) => (
-                  // Entries never change in place, so the tile body is built once, without reactive wrappers.
-                  <button type="button" class="pv-tile" title={entry.vanilla ? `${entry.path}\n${vanillaLabels[entry.vanilla]}` : entry.path} onClick={() => props.onOpen(entry.path)}>
+    <div class="pv-grid" ref={attach} style={{ '--pv-box': `${props.box}px`, '--pv-cols': columns() }}>
+      <VirtualList items={rows()} key={(row) => row[0].path} rowHeight={props.box + 36} scrollElement={scroller()} overscan={painted() ? 2 : 0}>
+        {(row) => (
+          <div class="pv-grid-row">
+            <For each={row()}>
+              {(entry) => (
+                // Entries never change in place, so the tile body is built once; only the selection is reactive.
+                <button type="button" class="pv-tile" title={entry.vanilla ? `${entry.path}
+${vanillaLabels[entry.vanilla]}` : entry.path}
+                  data-selected={props.selected === entry.path ? '' : undefined} onClick={() => props.onOpen(entry.path)}>
+                  <span class="pv-slot pv-tile-slot">
                     {props.session.has(`${entry.path}.mcmeta`)
-                      ? <AnimatedTile session={props.session} path={entry.path} box={box()} delay={untrack(delay)} />
-                      : <ThumbTile session={props.session} path={entry.path} box={box()} delay={untrack(delay)} />}
-                    <span class="pv-tile-name">{entry.vanilla ? <span class="pv-vdot" data-state={entry.vanilla} /> : null}{entry.path.split('/').at(-1)}</span>
-                  </button>
-                )}
-              </For>
-            </div>
-          )}
-        </VirtualList>
-      </div>
+                      ? <AnimatedTile session={props.session} path={entry.path} box={props.box} delay={untrack(delay)} />
+                      : <ThumbTile session={props.session} path={entry.path} box={props.box} delay={untrack(delay)} />}
+                    {entry.vanilla ? <span class="pv-vdot pv-tile-dot" data-state={entry.vanilla} /> : null}
+                  </span>
+                  <span class="pv-tile-name">{entry.path.split('/').at(-1)!.replace(/.png$/, '')}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        )}
+      </VirtualList>
     </div>
   );
 }
@@ -251,18 +249,7 @@ export function TextureDetail(props: { session: PackSession; path: string; entry
     setSplit(Math.min(100, Math.max(0, ((event.clientX - r.left) / r.width) * 100)));
   };
   return (
-    <div class="pv-detail">
-      <div class="pv-toolbar">
-        <span class="pv-muted">
-          {info()}
-          <Show when={vanilla()}>{(state) => <> · <Badge size="sm" tone={state() === 'changed' ? 'accent' : 'neutral'}>{vanillaLabels[state()]}</Badge></>}</Show>
-        </span>
-        <Show when={comparable()}>
-          <SegmentedControl size="sm" value={mode()} onChange={(v) => setMode(v as CompareMode)}
-            options={[{ value: 'pack', label: 'Pack' }, { value: 'side', label: 'Side by side' }, { value: 'slider', label: 'Slider' }]} />
-        </Show>
-        <Slider class="pv-zoom" label="Zoom" value={[scale()]} min={1} max={32} step={1} onChange={([v]) => setScale(v)} getValueLabel={([v]) => `${v}×`} size="sm" />
-      </div>
+    <div class="pv-detail pv-texture-detail">
       <div class="pv-stage" ref={stage} onPointerDown={(e) => { if (mode() === 'slider') drag(e); }} onPointerMove={(e) => { if (mode() === 'slider') drag(e); }}>
         <Show when={comparable() && mode() !== 'pack'} fallback={<Texture session={props.session} path={props.path} scale={scale()} onInfo={setInfo} />}>
           <Show when={mode() === 'side'} fallback={
@@ -280,6 +267,14 @@ export function TextureDetail(props: { session: PackSession; path: string; entry
             </div>
           </Show>
         </Show>
+      </div>
+      <div class="pv-stage-bar">
+        <span class="pv-muted">{info()}{info() ? ` · shown at ${scale()}×` : ''}</span>
+        <Show when={comparable()}>
+          <SegmentedControl size="sm" value={mode()} onChange={(v) => setMode(v as CompareMode)} aria-label="Compare with vanilla"
+            options={[{ value: 'pack', label: 'Pack' }, { value: 'side', label: 'Side by side' }, { value: 'slider', label: 'Wipe' }]} />
+        </Show>
+        <Slider class="pv-zoom" aria-label="Zoom" showValue={false} value={[scale()]} min={1} max={32} step={1} onChange={([v]) => setScale(v)} getValueLabel={([v]) => `${v}×`} size="sm" />
       </div>
       <Show when={meta.value()}>
         <pre class="pv-code">{meta.value()}</pre>

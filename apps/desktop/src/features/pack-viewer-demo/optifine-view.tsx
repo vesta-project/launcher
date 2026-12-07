@@ -331,7 +331,7 @@ function EmissiveTile(props: { session: PackSession; base: string; emissive: str
     },
   );
   return (
-    <span class="pv-checker pv-texture" title={images.value()?.[0] ? undefined : 'Base texture not found'}>
+    <span class="pv-slot pv-texture" title={images.value()?.[0] ? undefined : 'Base texture not found'}>
       <canvas ref={canvas} width={1} height={1} />
     </span>
   );
@@ -487,7 +487,7 @@ function EmfStage(props: { jem: Jem; jpms: Map<string, JemPart>; loadImage: (ref
     },
   );
   return (
-    <div class="pv-model-stage pv-checker" ref={stage}>
+    <div class="pv-model-stage" ref={stage}>
       <canvas ref={canvas} />
     </div>
   );

@@ -1,0 +1,49 @@
+/*
+ * DEMO (VES-241): the pack viewer window's chrome. A launcher-style titlebar over a framed board,
+ * in the frame and panel colours of the current theme. Tokens only.
+ */
+@layer launcher {
+  html, body { margin: 0; block-size: 100%; overflow: hidden; }
+  body { background: var(--vesta-color-titlebar, var(--vesta-color-chrome)); color: var(--vesta-color-text); font-family: var(--vesta-font-sans); }
+
+  .pv-window {
+    display: grid;
+    grid-template-rows: 40px minmax(0, 1fr);
+    block-size: 100vh;
+    container: app / inline-size;
+  }
+
+  .pv-titlebar {
+    display: flex;
+    align-items: center;
+    gap: var(--vesta-space-3);
+    padding-inline: var(--vesta-space-4) var(--vesta-space-2);
+    color: var(--vesta-color-frame-ink, var(--vesta-color-text-muted));
+    font-size: var(--vesta-text-sm);
+    user-select: none;
+  }
+  /* Room for the traffic lights. */
+  .pv-window[data-platform='macos'] .pv-titlebar { padding-inline-start: 80px; }
+
+  .pv-titlebar-trail { display: flex; align-items: center; gap: var(--vesta-space-2); min-inline-size: 0; flex: 1; }
+  .pv-titlebar-trail > [data-vesta='icon'] { color: var(--vesta-color-text-subtle); flex: none; }
+  .pv-titlebar-instance { color: var(--vesta-color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .pv-titlebar-pack { color: var(--vesta-color-text); font-weight: var(--vesta-weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pv-titlebar-note { color: var(--vesta-color-text-subtle); font-size: var(--vesta-text-xs); white-space: nowrap; }
+  .pv-window-controls { display: flex; gap: var(--vesta-space-1); }
+
+  .pv-board {
+    margin: 0 var(--vesta-space-2) var(--vesta-space-2);
+    min-block-size: 0;
+    overflow: hidden;
+    border: var(--vesta-border-width) solid var(--vesta-color-border);
+    border-radius: var(--vesta-radius-container);
+    background: var(--vesta-color-chrome);
+    display: flex;
+    flex-direction: column;
+  }
+
+  @container app (max-width: 640px) {
+    .pv-titlebar-note { display: none; }
+  }
+}

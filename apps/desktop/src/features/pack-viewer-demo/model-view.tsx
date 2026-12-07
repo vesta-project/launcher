@@ -75,7 +75,7 @@ function ModelStage(props: { session: PackSession; placed: PlacedModel[]; displa
     ({ view, display }) => { view?.setDisplay(display?.context, display?.transform); },
   );
   return (
-    <div class="pv-model-stage pv-checker" ref={stage}>
+    <div class="pv-model-stage" ref={stage}>
       <canvas ref={canvas} />
     </div>
   );
@@ -105,22 +105,21 @@ export function ModelView(props: { session: PackSession; path: string }) {
   };
   // A plain model shows itself until an override is picked.
   createEffect(() => ({ path: props.path, kind: kind() }), ({ kind: k }) => { if (k === 'model') setPlaced(self()); });
-  const notes = () => {
+  /** What the preview shows, as labelled facts: the parent chain, transform, textures, and problems. */
+  const notes = (): { label: string; value: string; tone?: 'danger' }[] => {
     const models = resolved();
-    if (json.error()) return `Could not read this file: ${json.error()}`;
-    if (!models.length) return placed().length ? 'Resolving model…' : 'Pick a state or case to preview it.';
-    const vanilla = props.session.pack.vanillaVersion ? `vanilla from ${props.session.pack.vanillaVersion} jar` : 'no client jar, so vanilla parents and textures show as missing';
-    return [
-      ...models.map((m, i) => {
-        const place = placed()[i];
-        const rotation = place && (place.x || place.y) ? ` (x ${place.x ?? 0}°, y ${place.y ?? 0}°${place.uvlock ? ', uvlock' : ''})` : '';
-        return `${m.chain.join(' → ')}${m.generated ? ' → builtin/generated' : ''}${m.builtin ? ` → ${m.builtin} (drawn by game code, not shown)` : ''}${rotation}`;
-      }),
-      displayText(),
-      models.length === 1 ? Object.entries(models[0].textures).map(([k, v]) => `#${k} = ${v}`).join(', ') : '',
-      vanilla,
-      ...new Set(models.flatMap((m) => m.problems)),
-    ].filter(Boolean).join('\n');
+    if (json.error()) return [{ label: 'Error', value: `Could not read this file: ${json.error()}`, tone: 'danger' }];
+    if (!models.length) return [{ label: 'Preview', value: placed().length ? 'Resolving model' : 'Pick a state or case to preview it' }];
+    const out: { label: string; value: string; tone?: 'danger' }[] = models.map((m, i) => {
+      const place = placed()[i];
+      const rotation = place && (place.x || place.y) ? `, turned x ${place.x ?? 0}° y ${place.y ?? 0}°${place.uvlock ? ' with uvlock' : ''}` : '';
+      return { label: models.length > 1 ? `Part ${i + 1}` : 'Chain', value: `${m.chain.join(' › ')}${m.generated ? ' › builtin/generated' : ''}${m.builtin ? ` › ${m.builtin}, drawn by game code and not shown` : ''}${rotation}` };
+    });
+    if (displayText()) out.push({ label: 'Held as', value: displayText() });
+    if (models.length === 1 && Object.keys(models[0].textures).length) out.push({ label: 'Textures', value: Object.entries(models[0].textures).map(([k, v]) => `#${k} ${v}`).join(', ') });
+    out.push({ label: 'Vanilla', value: props.session.pack.vanillaVersion ? `Parents and textures from the ${props.session.pack.vanillaVersion} game files` : 'No game files installed, so vanilla parents and textures show as missing' });
+    for (const problem of new Set(models.flatMap((m) => m.problems))) out.push({ label: 'Problem', value: problem, tone: 'danger' });
+    return out;
   };
   return (
     <div class="pv-detail">
@@ -144,7 +143,7 @@ export function ModelView(props: { session: PackSession; path: string }) {
               }))]} />
           </div>
         </Show>
-        <pre class="pv-model-notes">{notes()}</pre>
+        <dl class="pv-facts pv-model-notes"><For each={notes()}>{(n) => <div data-tone={n.tone}><dt>{n.label}</dt><dd>{n.value}</dd></div>}</For></dl>
       </div>
       <TextView session={props.session} path={props.path} size={0} class="pv-model-source" />
     </div>
