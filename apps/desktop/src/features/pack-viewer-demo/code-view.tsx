@@ -95,7 +95,7 @@ export function CodeBlock(props: { text: string; language: CodeLanguage; class?:
   const rows = createMemo(() => lines().map((_, i) => i));
   const gutter = () => `${String(lines().length).length + 1}ch`;
   return (
-    <div class={['pv-code pv-codeview', props.class]} ref={setScroller} style={{ '--pv-gutter': gutter() }}>
+    <div class={['pv-code pv-codeview', props.class]} ref={setScroller} style={{ '--pv-gutter-chars': gutter() }}>
       <VirtualList items={rows()} key={(i) => i} rowHeight={18} scrollElement={scroller()} overscan={20}>
         {(index) => (
           <div class="pv-code-line">

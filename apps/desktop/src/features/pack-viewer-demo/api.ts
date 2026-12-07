@@ -31,6 +31,11 @@ export interface RefReport {
   millis: number;
 }
 
+export interface StackLayer { id: string; name: string; kind: 'pack' | 'vanilla' | 'builtin' | 'missing'; files: number; thisPack: boolean; markedIncompatible: boolean; error?: string }
+/** A path two or more layers provide; layers are indexes into StackReport.layers, winner first. */
+export interface StackPath { path: string; layers: number[]; identical: boolean }
+export interface StackReport { optionsPath: string; optionsFound: boolean; layers: StackLayer[]; thisEnabled: boolean; shared: StackPath[]; sharedCount: number; millis: number }
+
 export interface Thumb { width: number; height: number; data?: ImageData }
 
 export interface PackOpened {
@@ -125,6 +130,7 @@ export function packSession(pack: PackOpened) {
     try { await image.decode(); return image; } finally { URL.revokeObjectURL(url); }
   };
   let report: Promise<RefReport> | undefined;
+  let stackReport: Promise<StackReport> | undefined;
   const mime = (path: string) => (path.endsWith('.png') ? 'image/png' : path.endsWith('.ogg') ? 'audio/ogg' : 'application/octet-stream');
   return {
     pack,
@@ -138,6 +144,8 @@ export function packSession(pack: PackOpened) {
     thumb,
     /** Reference check (missing textures, broken model refs), run once per session. */
     check: () => (report ??= invoke<RefReport>('pack_demo_check', { session: pack.session })),
+    /** The instance's enabled pack stack (options.txt), read once per session. */
+    stack: () => (stackReport ??= invoke<StackReport>('pack_demo_stack', { session: pack.session })),
     read,
     text: async (path: string) => new TextDecoder().decode(await read(path)).replace(/^﻿/, ''),
     json: async <T = unknown>(path: string): Promise<T> => JSON.parse(new TextDecoder().decode(await read(path)).replace(/^﻿/, '')) as T,

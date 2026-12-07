@@ -3,6 +3,7 @@
 
 mod check;
 mod reader;
+mod stack;
 pub(crate) use reader::safe_relative; // also used by the mod parser demo (VES-242)
 
 use anyhow::anyhow;
@@ -21,6 +22,10 @@ struct Session {
     vanilla: Option<OpenPack>,
     /// Entries as sent to the UI (with vanilla flags), kept for the reference check.
     entries: Vec<PackEntry>,
+    instance_id: i32,
+    path: std::path::PathBuf,
+    /// The window that opened it; its sessions close with it.
+    window: String,
 }
 
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<Session>>>> = LazyLock::new(Default::default);
@@ -43,7 +48,8 @@ pub struct PackOpened {
 
 /// Opens an instance's installed resource pack read-only. Dev builds only.
 #[tauri::command]
-pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOpened> {
+pub async fn pack_demo_open(window: tauri::WebviewWindow, instance_id: i32, resource_id: i32) -> Result<PackOpened> {
+    let window = window.label().to_string();
     if !cfg!(debug_assertions) {
         return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
     }
@@ -53,7 +59,7 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
             anyhow::bail!("Not a resource pack");
         }
         let minecraft_version = crate::commands::instances::get_instance(instance_id).ok().map(|i| i.minecraft_version);
-        open_session(std::path::Path::new(&resource.local_path), resource.display_name, minecraft_version)
+        open_session(std::path::Path::new(&resource.local_path), resource.display_name, minecraft_version, instance_id, window)
     })
     .await
     .map_err(|error| anyhow!(error))??;
@@ -62,7 +68,7 @@ pub async fn pack_demo_open(instance_id: i32, resource_id: i32) -> Result<PackOp
 
 /// Opens any zip or folder as a viewer session, with the instance's client jar as the vanilla
 /// layer. Also used by the mod parser demo (VES-242) to browse a mod jar's assets.
-pub(crate) fn open_session(path: &std::path::Path, name: String, minecraft_version: Option<String>) -> anyhow::Result<PackOpened> {
+pub(crate) fn open_session(path: &std::path::Path, name: String, minecraft_version: Option<String>, instance_id: i32, window: String) -> anyhow::Result<PackOpened> {
         let started = Instant::now();
         let (pack, mut summary) = OpenPack::open(path)?;
         let vanilla = minecraft_version
@@ -74,7 +80,7 @@ pub(crate) fn open_session(path: &std::path::Path, name: String, minecraft_versi
         }
         let vanilla_version = vanilla.as_ref().map(|(version, _)| version.clone());
         let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone() };
+        let state = Session { pack, vanilla: vanilla.map(|(_, open)| open), entries: summary.entries.clone(), instance_id, path: path.to_path_buf(), window };
         SESSIONS.lock().map_err(|_| anyhow!("Pack sessions poisoned"))?.insert(session, Arc::new(state));
         let open_millis = started.elapsed().as_millis() as u64;
         Ok(PackOpened { session, name, minecraft_version, vanilla_version, open_millis, summary })
@@ -108,7 +114,7 @@ pub(crate) fn vanilla_jar(version: &str) -> Option<(String, std::path::PathBuf)>
     std::fs::read_dir(&versions).ok()?.flatten().find_map(|entry| {
         let id = entry.file_name().to_string_lossy().to_string();
         let jar = entry.path().join(format!("{id}.jar"));
-        (id.ends_with(&format!("-{version}")) && jar.is_file()).then(|| (id, jar))
+        (id.ends_with(&format!("-{version}")) && jar.is_file()).then_some((id, jar))
     })
 }
 
@@ -191,9 +197,79 @@ pub async fn pack_demo_check(session: u64) -> Result<check::RefReport> {
     Ok(report)
 }
 
+/// The instance's enabled resource pack stack (options.txt order) and what each layer wins.
+#[tauri::command]
+pub async fn pack_demo_stack(session: u64) -> Result<stack::StackReport> {
+    let state = self::session(session)?;
+    let report = tokio::task::spawn_blocking(move || -> anyhow::Result<stack::StackReport> {
+        let instance = crate::commands::instances::get_instance(state.instance_id).map_err(|e| anyhow!(e))?;
+        let game_dir = crate::commands::game_options::directory(&instance).map_err(|e| anyhow!(e))?;
+        Ok(stack::stack(&game_dir, &state.path, state.vanilla.as_ref()))
+    })
+    .await
+    .map_err(|error| anyhow!(error))??;
+    Ok(report)
+}
+
 #[tauri::command]
 pub fn pack_demo_close(session: u64) {
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions.remove(&session);
     }
+}
+
+/// Opens the viewer in its own window (one per pack; a second open focuses it). The page reads
+/// `window.__VESTA_PACK_VIEWER__` and renders only the viewer. `page-viewer-` labels get the
+/// mini-window capabilities and are skipped by the window-state plugin.
+#[tauri::command]
+pub async fn pack_demo_open_window(
+    app: tauri::AppHandle,
+    instance_id: i32,
+    resource_id: i32,
+    instance_name: String,
+) -> Result<()> {
+    use tauri::Manager;
+    if !cfg!(debug_assertions) {
+        return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
+    }
+    let label = format!("page-viewer-pack-{instance_id}-{resource_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        window.show().map_err(|error| anyhow!(error))?;
+        window.set_focus().map_err(|error| anyhow!(error))?;
+        return Ok(());
+    }
+    let os = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "windows") { "windows" } else { "linux" };
+    let config = crate::utils::config::get_app_config().unwrap_or_default();
+    let appearance = crate::commands::author_themes::startup_appearance().ok();
+    let bootstrap = serde_json::json!({ "os": os, "config": config, "appearance": appearance });
+    let target = serde_json::json!({ "instanceId": instance_id, "resourceId": resource_id, "instanceName": instance_name });
+    let script = format!(
+        "window.__VESTA_OS__ = {}; window.__VESTA_BOOTSTRAP__ = {}; window.__VESTA_PACK_VIEWER__ = {};",
+        serde_json::to_string(os).map_err(|error| anyhow!(error))?,
+        bootstrap,
+        target,
+    );
+    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+        .initialization_script(&script)
+        .title("Resource pack")
+        .inner_size(1180_f64, 780_f64)
+        .min_inner_size(640_f64, 480_f64)
+        .disable_drag_drop_handler()
+        .visible(false)
+        .decorations(false);
+    #[cfg(not(target_os = "windows"))]
+    let builder = builder.background_color(tauri::webview::Color(20, 20, 20, 255));
+    #[cfg(target_os = "macos")]
+    let builder = builder.decorations(true).hidden_title(true).title_bar_style(tauri::TitleBarStyle::Overlay);
+    let window = builder.build().map_err(|error| anyhow!(error))?;
+    // A closed window can't run its page's cleanup, so its sessions are dropped here.
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Ok(mut sessions) = SESSIONS.lock() {
+                sessions.retain(|_, session| session.window != label);
+            }
+        }
+    });
+    Ok(())
 }

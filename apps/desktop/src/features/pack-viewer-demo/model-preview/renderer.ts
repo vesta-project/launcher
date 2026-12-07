@@ -1,15 +1,15 @@
 // DEMO (VES-241): renders resolved models with three.js and orbit controls. No launcher
 // imports, so it can move to a shared component later. Blockstate parts are rotated (x, y)
-// about the block centre; uvlock is ignored. Approximations: no ambient occlusion, one fixed
+// about the block centre; uvlock keeps textures world-aligned (see uvLocked). Approximations: no ambient occlusion, one fixed
 // tint colour, `shade: false` ignored, animated textures show their first frame, and
 // `builtin/generated` items are flat sprites (not extruded).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { faceTexture, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
+import { faceTexture, type DisplayContext, type DisplayTransform, type ModelElement, type ModelFace, type ResolvedModel } from './resolve';
 
 export type TextureLoader = (resourceId: string) => Promise<HTMLImageElement | undefined>;
 /** One model placed by a blockstate: rotated about the block centre, x then y, in 90° steps. */
-export interface ModelPart { model: ResolvedModel; x?: number; y?: number }
+export interface ModelPart { model: ResolvedModel; x?: number; y?: number; uvlock?: boolean }
 type FaceName = keyof ModelElement['faces'];
 type V3 = [number, number, number];
 
@@ -35,6 +35,36 @@ function defaultUv(face: FaceName, [x1, y1, z1]: V3, [x2, y2, z2]: V3): [number,
     case 'up': return [x1, z1, x2, z2];
     case 'down': return [x1, 16 - z2, x2, 16 - z1];
   }
+}
+
+const faceNormals: Record<FaceName, V3> = { north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
+
+/** Blockstate rotation as the game applies it: rotateYXZ(-y, -x, 0) about the block centre. */
+function blockRotation(x: number, y: number) {
+  return new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((-x * Math.PI) / 180, (-y * Math.PI) / 180, 0, 'YXZ'));
+}
+
+/**
+ * uvlock: the game keeps the texture fixed to the world while the element turns. For a box
+ * element turned in 90° steps, that is the same as authoring the turned box directly: every
+ * face lands on a world direction and takes that direction's default UVs. Matches vanilla
+ * whenever a face's UV is its default (true for stairs, walls, fences and most vanilla
+ * models); faces with hand-picked UVs lose their offset.
+ */
+function uvLocked(element: ModelElement, x: number, y: number): { face: FaceName; source: ModelFace; from: V3; to: V3 }[] {
+  const m = blockRotation(x, y);
+  const turn = (p: V3): V3 => { const v = new THREE.Vector3(p[0] - 8, p[1] - 8, p[2] - 8).applyMatrix4(m); return [v.x + 8, v.y + 8, v.z + 8].map((n) => Math.round(n * 1e4) / 1e4) as V3; };
+  const a = turn(element.from), b = turn(element.to);
+  const from: V3 = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
+  const to: V3 = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+  const out: { face: FaceName; source: ModelFace; from: V3; to: V3 }[] = [];
+  for (const [name, source] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
+    if (!source) continue;
+    const n = new THREE.Vector3(...faceNormals[name]).applyMatrix4(m);
+    const face = (Object.keys(faceNormals) as FaceName[]).find((k) => faceNormals[k].every((c, i) => Math.round([n.x, n.y, n.z][i]) === c))!;
+    out.push({ face, source, from, to });
+  }
+  return out;
 }
 
 function rotatePoint(p: V3, rotation: NonNullable<ModelElement['rotation']>): V3 {
@@ -78,9 +108,25 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(0.4, 1, 0.7);
   scene.add(sun);
+  // xf holds a display transform (gui, ground, ...); root centres the 16px model space on it.
+  const xf = new THREE.Group();
+  scene.add(xf);
   const root = new THREE.Group();
   root.position.set(-8, -8, -8);
-  scene.add(root);
+  xf.add(root);
+  // The untransformed 16px model space, drawn while a display context is shown.
+  const cube = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(16, 16, 16)), new THREE.LineBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.45 }));
+  cube.visible = false;
+  scene.add(cube);
+  let context: DisplayContext | undefined;
+  let lastParts: ModelPart[] = [];
+  /** Approximate cameras: what each context is usually seen from. */
+  const cameras: Record<DisplayContext, [number, number, number]> = {
+    gui: [0, 0, 64], fixed: [0, 0, 64], ground: [34, 30, 34], head: [12, 8, 60],
+    thirdperson_righthand: [60, 12, 10], thirdperson_lefthand: [-60, 12, 10],
+    firstperson_righthand: [-14, 10, 44], firstperson_lefthand: [14, 10, 44],
+  };
+  const defaultCamera = () => (lastParts.length && lastParts.every((p) => p.model.generated) ? [4, 3, 40] : [30, 26, 30]) as [number, number, number];
   const render = () => renderer.render(scene, camera);
   controls.addEventListener('change', render);
   let generation = 0;
@@ -126,8 +172,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
       target.add(new THREE.Mesh(geometry, material));
     };
     const jobs: Promise<void>[] = [];
-    for (const { model, x = 0, y = 0 } of parts) {
-      // Blockstate rotation as the game applies it: rotateYXZ(-y, -x, 0) about the block centre.
+    for (const { model, x = 0, y = 0, uvlock } of parts) {
       const pivot = new THREE.Group();
       pivot.position.set(8, 8, 8);
       pivot.rotation.set((-x * Math.PI) / 180, (-y * Math.PI) / 180, 0, 'YXZ');
@@ -142,7 +187,16 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
           jobs.push(addQuad(inner, [[0, 16, z], [16, 16, z], [16, 0, z], [0, 0, z]], [0, 0, 16, 16], { texture: `#layer${i}` }, model.textures[`layer${i}`], true));
         }
       }
+      // uvlocked faces are built already turned, so they go in an unrotated group.
+      const locked = new THREE.Group();
+      groups.push(locked);
       for (const element of model.elements) {
+        if (uvlock && (x || y) && !element.rotation?.angle) {
+          for (const { face, source, from, to } of uvLocked(element, x, y)) {
+            jobs.push(addQuad(locked, corners(face, from, to), defaultUv(face, from, to), source, faceTexture(model, source.texture)));
+          }
+          continue;
+        }
         for (const [name, face] of Object.entries(element.faces) as [FaceName, ModelFace][]) {
           if (!face) continue;
           let points = corners(name, element.from, element.to);
@@ -156,8 +210,30 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     if (mine !== generation) { groups.forEach(dispose); return; }
     clear();
     if (groups.length) root.add(...groups);
+    lastParts = parts;
     // Flat item sprites read best face-on; blocks from the usual three-quarter view.
-    if (parts.every((p) => p.model.generated)) camera.position.set(4, 3, 40); else camera.position.set(30, 26, 30);
+    camera.position.set(...(context ? cameras[context] : defaultCamera()));
+    controls.update();
+    render();
+  }
+
+  /** Shows a prebuilt object (entity models), centred on its bounds. Takes ownership of it. */
+  function showObject(object: THREE.Object3D, bounds: THREE.Box3) {
+    generation++;
+    clear();
+    lastParts = [];
+    context = undefined;
+    cube.visible = false;
+    xf.position.set(0, 0, 0); xf.rotation.set(0, 0, 0); xf.scale.set(1, 1, 1);
+    const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
+    const size = bounds.isEmpty() ? 16 : Math.max(...bounds.getSize(new THREE.Vector3()).toArray(), 8);
+    const holder = new THREE.Group();
+    holder.position.set(8 - center.x, 8 - center.y, 8 - center.z);
+    holder.add(object);
+    root.add(holder);
+    // Entities face north (-z): look at the front three-quarter.
+    camera.position.set(-size * 1.1, size * 0.8, -size * 1.7);
+    controls.target.set(0, 0, 0);
     controls.update();
     render();
   }
@@ -175,8 +251,31 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     }
   }
 
+  /**
+   * Applies a model's display transform the way the game does (ItemTransform.apply): translate,
+   * rotate X then Y then Z, scale; left hands mirror x translation and y/z rotation.
+   */
+  function setDisplay(next: DisplayContext | undefined, transform: DisplayTransform | undefined) {
+    context = next;
+    const left = !!next?.endsWith('lefthand');
+    const [rx, ry, rz] = transform?.rotation ?? [0, 0, 0];
+    const [tx, ty, tz] = (transform?.translation ?? [0, 0, 0]).map((v) => Math.max(-80, Math.min(80, v)));
+    const [sx, sy, sz] = (transform?.scale ?? [1, 1, 1]).map((v) => Math.max(-4, Math.min(4, v)));
+    const rad = Math.PI / 180;
+    xf.position.set(left ? -tx : tx, ty, tz);
+    xf.rotation.set(rx * rad, (left ? -ry : ry) * rad, (left ? -rz : rz) * rad, 'XYZ');
+    xf.scale.set(sx, sy, sz);
+    cube.visible = !!next;
+    camera.position.set(...(next ? cameras[next] : defaultCamera()));
+    controls.target.set(0, 0, 0);
+    controls.update();
+    render();
+  }
+
   return {
     show,
+    showObject,
+    setDisplay,
     resize(width: number, height: number, ratio = window.devicePixelRatio) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(width, height, false);

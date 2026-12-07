@@ -9,7 +9,7 @@
     "build": "vite build",
     "serve": "vite preview",
     "workbench": "vite --config workbench/vite.config.ts",
-    "lint": "oxlint src ui workbench",
+    "lint": "bun --bun oxlint src ui workbench",
     "typecheck": "tsc",
     "check": "bun run typecheck && bun run lint",
     "i18n:check": "bun scripts/validate-locales.ts",

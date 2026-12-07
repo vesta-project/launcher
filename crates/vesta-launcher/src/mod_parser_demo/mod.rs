@@ -168,8 +168,9 @@ pub struct ModOpened {
 }
 
 #[tauri::command]
-pub async fn mod_demo_open(instance_id: i32, resource_id: i32) -> Result<ModOpened> {
+pub async fn mod_demo_open(window: tauri::WebviewWindow, instance_id: i32, resource_id: i32) -> Result<ModOpened> {
     dev_only()?;
+    let window_label = window.label().to_string();
     let opened = tokio::task::spawn_blocking(move || -> anyhow::Result<ModOpened> {
         let started = Instant::now();
         let resource = crate::resources::ledger::get_resource(instance_id, resource_id)?;
@@ -179,7 +180,7 @@ pub async fn mod_demo_open(instance_id: i32, resource_id: i32) -> Result<ModOpen
         let path = PathBuf::from(&resource.local_path);
         let (info, _) = instance_info(instance_id)?;
         let indexed = index_file(&path)?;
-        let pack = crate::pack_viewer_demo::open_session(&path, resource.display_name.clone(), Some(info.minecraft_version.clone()))?;
+        let pack = crate::pack_viewer_demo::open_session(&path, resource.display_name.clone(), Some(info.minecraft_version.clone()), instance_id, window_label.clone())?;
         let vanilla = vanilla_for(&info.minecraft_version);
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let report = indexed.report.clone();

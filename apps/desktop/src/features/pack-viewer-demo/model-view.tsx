@@ -2,14 +2,15 @@
 // beside a picker: blockstate variants, multipart state, 1.21.4+ item definition cases, or
 // pre-1.21.4 item overrides. Parents and textures resolve from the pack, then the client jar.
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
-import { Badge, Select, TextField } from '@vesta/ui';
+import { Badge, SegmentedControl, Select, Slider, Switch, TextField } from '@vesta/ui';
 import { VirtualList } from '../../components/virtual-list';
 import type { PackSession } from './api';
 import { TextView } from './code-view';
 import { useLoaded } from './use-loaded';
 import {
-  itemCases, modelIdFromPath, modelOverrides, parseBlockstate, resolveModel, texturePath, whenMatches,
-  type Blockstate, type ItemCase, type PlacedModel, type ResolvedModel,
+  SELECT_FALLBACK, evaluateItem, evaluateOverrides, itemCases, itemInputs, modelIdFromPath, modelOverrides, overrideInputs, parseBlockstate,
+  displayContexts, resolveModel, texturePath, whenMatches,
+  type Blockstate, type DisplayContext, type DisplayTransform, type ItemCase, type ItemInput, type ItemInputValues, type PlacedModel, type ResolvedModel,
 } from './model-preview/resolve';
 import { createModelPreview, type ModelPart } from './model-preview/renderer';
 
@@ -24,10 +25,26 @@ function resolveCached(session: PackSession, id: string) {
 }
 
 type Kind = 'model' | 'blockstate' | 'item';
+
+interface ShownDisplay { context: DisplayContext; transform?: DisplayTransform; from?: string }
+const contextLabels: Record<DisplayContext, string> = {
+  gui: 'Inventory (gui)', ground: 'On the ground', fixed: 'Item frame (fixed)', head: 'On the head',
+  thirdperson_righthand: 'Third person, right hand', thirdperson_lefthand: 'Third person, left hand',
+  firstperson_righthand: 'First person, right hand', firstperson_lefthand: 'First person, left hand',
+};
+/** The transform the game uses for a context: left hands fall back to the right hand's (mirrored when drawn). */
+function displayFor(model: ResolvedModel, context: DisplayContext): ShownDisplay {
+  const own = model.display[context];
+  if (own) return { context, transform: own, from: own.from };
+  const right = context.endsWith('lefthand') ? model.display[context.replace('left', 'right') as DisplayContext] : undefined;
+  if (right) return { context, transform: right, from: `${right.from}, mirrored from the right hand` };
+  return { context };
+}
+const fmt = (v?: number[]) => (v ? v.map((n) => Math.round(n * 1000) / 1000).join(', ') : undefined);
 const kindOf = (path: string): Kind => (/\/blockstates\//.test(path) ? 'blockstate' : /\/items\//.test(path) ? 'item' : 'model');
 
 /** The 3D stage: draws whatever placed models it is given. */
-function ModelStage(props: { session: PackSession; placed: PlacedModel[]; onResolved: (models: ResolvedModel[]) => void }) {
+function ModelStage(props: { session: PackSession; placed: PlacedModel[]; display?: ShownDisplay; onResolved: (models: ResolvedModel[]) => void }) {
   let canvas!: HTMLCanvasElement;
   let stage!: HTMLDivElement;
   const [preview, setPreview] = createSignal<ReturnType<typeof createModelPreview>>();
@@ -45,7 +62,7 @@ function ModelStage(props: { session: PackSession; placed: PlacedModel[]; onReso
     ({ view, placed, session }) => {
       if (!view) return;
       let alive = true;
-      void Promise.all(placed.map(async (p): Promise<ModelPart> => ({ model: await resolveCached(session, p.model), x: p.x, y: p.y }))).then((parts) => {
+      void Promise.all(placed.map(async (p): Promise<ModelPart> => ({ model: await resolveCached(session, p.model), x: p.x, y: p.y, uvlock: p.uvlock }))).then((parts) => {
         if (!alive) return;
         props.onResolved(parts.map((p) => p.model));
         return view.show(parts, (id) => session.assetImage(texturePath(id)));
@@ -53,8 +70,12 @@ function ModelStage(props: { session: PackSession; placed: PlacedModel[]; onReso
       return () => { alive = false; };
     },
   );
+  createEffect(
+    () => ({ view: preview(), display: props.display }),
+    ({ view, display }) => { view?.setDisplay(display?.context, display?.transform); },
+  );
   return (
-    <div class="pv-model-stage pv-checker" ref={stage}>
+    <div class="pv-model-stage" ref={stage}>
       <canvas ref={canvas} />
     </div>
   );
@@ -68,39 +89,61 @@ export function ModelView(props: { session: PackSession; path: string }) {
   const [placed, setPlaced] = createSignal<PlacedModel[]>([], { name: 'pack-model:placed' });
   const [resolved, setResolved] = createSignal<ResolvedModel[]>([], { name: 'pack-model:resolved' });
   const self = () => { const id = modelIdFromPath(props.path); return id ? [{ model: id }] : []; };
+  const [context, setContext] = createSignal<DisplayContext | 'none'>('none', { name: 'pack-model:display-context' });
+  // Display transforms belong to item models; a block's placed state has none.
+  const display = createMemo(() => {
+    const c = context();
+    const first = resolved()[0];
+    return c === 'none' || kind() === 'blockstate' || !first ? undefined : displayFor(first, c);
+  });
+  const displayText = () => {
+    const d = display();
+    if (!d) return '';
+    if (!d.transform) return `${contextLabels[d.context]}: no transform in the parent chain, drawn as is`;
+    const t = d.transform;
+    return `${contextLabels[d.context]} from ${d.from}: ${[t.rotation && `rotation ${fmt(t.rotation)}`, t.translation && `translation ${fmt(t.translation)}`, t.scale && `scale ${fmt(t.scale)}`].filter(Boolean).join('; ') || 'identity'}${resolved().length > 1 ? ' (first model only)' : ''}. The grey cube is the untransformed 16px model space.`;
+  };
   // A plain model shows itself until an override is picked.
   createEffect(() => ({ path: props.path, kind: kind() }), ({ kind: k }) => { if (k === 'model') setPlaced(self()); });
-  const notes = () => {
+  /** What the preview shows, as labelled facts: the parent chain, transform, textures, and problems. */
+  const notes = (): { label: string; value: string; tone?: 'danger' }[] => {
     const models = resolved();
-    if (json.error()) return `Could not read this file: ${json.error()}`;
-    if (!models.length) return placed().length ? 'Resolving model…' : 'Pick a state or case to preview it.';
-    const vanilla = props.session.pack.vanillaVersion ? `vanilla from ${props.session.pack.vanillaVersion} jar` : 'no client jar, so vanilla parents and textures show as missing';
-    return [
-      ...models.map((m, i) => {
-        const place = placed()[i];
-        const rotation = place && (place.x || place.y) ? ` (x ${place.x ?? 0}°, y ${place.y ?? 0}°${place.uvlock ? ', uvlock ignored' : ''})` : '';
-        return `${m.chain.join(' → ')}${m.generated ? ' → builtin/generated' : ''}${m.builtin ? ` → ${m.builtin} (drawn by game code, not shown)` : ''}${rotation}`;
-      }),
-      models.length === 1 ? Object.entries(models[0].textures).map(([k, v]) => `#${k} = ${v}`).join(', ') : '',
-      vanilla,
-      ...new Set(models.flatMap((m) => m.problems)),
-    ].filter(Boolean).join('\n');
+    if (json.error()) return [{ label: 'Error', value: `Could not read this file: ${json.error()}`, tone: 'danger' }];
+    if (!models.length) return [{ label: 'Preview', value: placed().length ? 'Resolving model' : 'Pick a state or case to preview it' }];
+    const out: { label: string; value: string; tone?: 'danger' }[] = models.map((m, i) => {
+      const place = placed()[i];
+      const rotation = place && (place.x || place.y) ? `, turned x ${place.x ?? 0}° y ${place.y ?? 0}°${place.uvlock ? ' with uvlock' : ''}` : '';
+      return { label: models.length > 1 ? `Part ${i + 1}` : 'Chain', value: `${m.chain.join(' › ')}${m.generated ? ' › builtin/generated' : ''}${m.builtin ? ` › ${m.builtin}, drawn by game code and not shown` : ''}${rotation}` };
+    });
+    if (displayText()) out.push({ label: 'Held as', value: displayText() });
+    if (models.length === 1 && Object.keys(models[0].textures).length) out.push({ label: 'Textures', value: Object.entries(models[0].textures).map(([k, v]) => `#${k} ${v}`).join(', ') });
+    out.push({ label: 'Vanilla', value: props.session.pack.vanillaVersion ? `Parents and textures from the ${props.session.pack.vanillaVersion} game files` : 'No game files installed, so vanilla parents and textures show as missing' });
+    for (const problem of new Set(models.flatMap((m) => m.problems))) out.push({ label: 'Problem', value: problem, tone: 'danger' });
+    return out;
   };
   return (
     <div class="pv-detail">
       <div class="pv-model">
         <div class="pv-model-top">
-          <ModelStage session={props.session} placed={placed()} onResolved={setResolved} />
+          <ModelStage session={props.session} placed={placed()} display={display()} onResolved={setResolved} />
           <Show when={blockstate() || cases().length}>
             <aside class="pv-model-picker">
               <Show when={blockstate()}>{(state) => <BlockstatePicker state={state()} onPlace={setPlaced} />}</Show>
               <Show when={cases().length}>
-                <CasePicker cases={cases()} title={kind() === 'item' ? 'Item model cases' : 'Overrides'} self={kind() === 'model' ? self() : undefined} onPlace={setPlaced} />
+                <ItemPicker json={json.value()} kind={kind() === 'item' ? 'item' : 'model'} cases={cases()} self={kind() === 'model' ? self() : undefined} onPlace={setPlaced} />
               </Show>
             </aside>
           </Show>
         </div>
-        <pre class="pv-model-notes">{notes()}</pre>
+        <Show when={kind() !== 'blockstate' && resolved().length}>
+          <div class="pv-toolbar pv-model-display">
+            <Select size="sm" aria-label="Display transform" value={context()} onChange={(v) => setContext(v as DisplayContext | 'none')}
+              options={[{ value: 'none', label: 'Model space (no transform)' }, ...displayContexts.map((c) => ({
+                value: c, label: `${contextLabels[c]}${resolved()[0] && !displayFor(resolved()[0], c).transform ? ' · none' : ''}`,
+              }))]} />
+          </div>
+        </Show>
+        <dl class="pv-facts pv-model-notes"><For each={notes()}>{(n) => <div data-tone={n.tone}><dt>{n.label}</dt><dd>{n.value}</dd></div>}</For></dl>
       </div>
       <TextView session={props.session} path={props.path} size={0} class="pv-model-source" />
     </div>
@@ -156,6 +199,73 @@ function BlockstatePicker(props: { state: Blockstate; onPlace: (placed: PlacedMo
         </div>
       </div>
     </Show>
+  );
+}
+
+function defaultValue(input: ItemInput): string | number | boolean {
+  if (input.kind === 'condition') return false;
+  if (input.kind === 'select') return input.hasFallback || !input.options?.length ? SELECT_FALLBACK : input.options[0];
+  return 0;
+}
+
+/** One control per input the definition reads; the preview shows what those inputs pick. */
+function ItemPicker(props: { json: unknown; kind: 'item' | 'model'; cases: ItemCase[]; self?: PlacedModel[]; onPlace: (placed: PlacedModel[]) => void }) {
+  const [mode, setMode] = createSignal<'evaluate' | 'cases'>('evaluate', { name: 'pack-item:mode' });
+  const [values, setValues] = createSignal<ItemInputValues>({}, { name: 'pack-item:inputs' });
+  const inputs = createMemo(() => (props.kind === 'item' ? itemInputs(props.json) : overrideInputs(props.json)));
+  const valueOf = (input: ItemInput) => values()[input.key] ?? defaultValue(input);
+  const all = () => Object.fromEntries(inputs().map((i) => [i.key, valueOf(i)]));
+  const result = createMemo(() => {
+    if (props.kind === 'item') return evaluateItem(props.json, all());
+    const hit = evaluateOverrides(props.json, all());
+    return hit.model
+      ? { models: [hit.model], path: [`override ${hit.index + 1} matches`], notes: [] }
+      : { models: (props.self ?? []).map((p) => p.model), path: ['no override matches: the model itself'], notes: [] };
+  });
+  const set = (key: string, value: string | number | boolean) => setValues((prev) => ({ ...prev, [key]: value }));
+  createEffect(
+    () => (mode() === 'evaluate' ? result().models : undefined),
+    (models) => { if (models) props.onPlace(models.map((model) => ({ model }))); },
+  );
+  return (
+    <div class="pv-picker-body">
+      <SegmentedControl size="sm" value={mode()} onChange={(v) => setMode(v as 'evaluate' | 'cases')}
+        options={[{ value: 'evaluate', label: 'Inputs' }, { value: 'cases', label: `All cases (${props.cases.length})` }]} />
+      <Show when={mode() === 'evaluate'} fallback={<CasePicker cases={props.cases} title={props.kind === 'item' ? 'Item model cases' : 'Overrides'} self={props.self} onPlace={props.onPlace} />}>
+        <div class="pv-scroll-y pv-picker-list pv-item-inputs">
+          <Show when={inputs().length} fallback={<p class="pv-muted">This definition reads no inputs.</p>}>
+            <For each={inputs()}>
+              {(input) => (
+                <Show when={input.kind === 'condition'} fallback={
+                  <Show when={input.kind === 'select'} fallback={<RangeInput input={input} value={Number(valueOf(input))} onChange={(v) => set(input.key, v)} />}>
+                    <Select size="sm" label={input.label} value={String(valueOf(input))} onChange={(v) => set(input.key, v)}
+                      options={[...(input.options ?? []), ...(input.hasFallback ? [SELECT_FALLBACK] : [])].map((o) => ({ value: o, label: o }))} />
+                  </Show>
+                }>
+                  <Switch size="sm" label={input.label} checked={valueOf(input) === true} onChange={(v) => set(input.key, v)} />
+                </Show>
+              )}
+            </For>
+          </Show>
+          <div class="pv-item-result">
+            <p class="pv-heading">Shows</p>
+            <code>{result().models.join(' + ') || 'nothing'}</code>
+            <For each={result().path}>{(step) => <span class="pv-muted">› {step}</span>}</For>
+            <For each={result().notes}>{(note) => <span class="pv-muted">{note}</span>}</For>
+          </div>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/** Range inputs slide from 0 to a little past the highest threshold, snapping near thresholds. */
+function RangeInput(props: { input: ItemInput; value: number; onChange: (value: number) => void }) {
+  const top = () => Math.max(1, (props.input.thresholds?.at(-1) ?? 1) * 1.25);
+  const step = () => (top() <= 2 ? 0.01 : top() <= 20 ? 0.1 : 1);
+  return (
+    <Slider class="pv-item-range" size="sm" label={props.input.label} value={[props.value]} min={0} max={top()} step={step()} onChange={([v]) => props.onChange(v)}
+      getValueLabel={([v]) => `${Math.round(v * 100) / 100}${props.input.thresholds?.length ? ` (steps at ${props.input.thresholds.map((t) => Math.round(t * 1000) / 1000).join(', ')})` : ''}`} />
   );
 }
 

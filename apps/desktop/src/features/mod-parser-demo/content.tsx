@@ -60,7 +60,7 @@ export function ContentView(props: { session: ModSession; onItem: (id: string) =
         <Show when={file()} keyed fallback={
           <>
             <Show when={section() === 'summary'}><Summary session={props.session} onSection={pick} /></Show>
-            <Show when={section() === 'textures'}><TextureGrid session={props.session.pack} entries={assets().textures} onOpen={setFile} /></Show>
+            <Show when={section() === 'textures'}><TextureGrid session={props.session.pack} entries={assets().textures} box={64} onOpen={setFile} /></Show>
             <Show when={section() === 'lang'}><LangPicker session={props.session} entries={assets().lang} /></Show>
             <Show when={section() === 'sounds'}><SoundsView session={props.session.pack} entries={assets().sounds} /></Show>
             <Show when={['models', 'tags', 'loot', 'advancements', 'worldgen'].includes(section())}>

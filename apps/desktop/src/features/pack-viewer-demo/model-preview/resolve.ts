@@ -11,7 +11,10 @@ export interface ModelElement {
   faces: Partial<Record<'north' | 'south' | 'east' | 'west' | 'up' | 'down', ModelFace>>;
   shade?: boolean;
 }
-interface ModelJson { parent?: string; textures?: Record<string, string | { sprite: string }>; elements?: ModelElement[] }
+export type DisplayContext = 'gui' | 'ground' | 'fixed' | 'head' | 'thirdperson_righthand' | 'thirdperson_lefthand' | 'firstperson_righthand' | 'firstperson_lefthand';
+export const displayContexts: DisplayContext[] = ['gui', 'ground', 'fixed', 'head', 'thirdperson_righthand', 'thirdperson_lefthand', 'firstperson_righthand', 'firstperson_lefthand'];
+export interface DisplayTransform { rotation?: [number, number, number]; translation?: [number, number, number]; scale?: [number, number, number] }
+interface ModelJson { parent?: string; textures?: Record<string, string | { sprite: string }>; elements?: ModelElement[]; display?: Partial<Record<DisplayContext, DisplayTransform>> }
 
 export interface ResolvedModel {
   id: string;
@@ -24,6 +27,8 @@ export interface ResolvedModel {
   generated: boolean;
   /** `builtin/entity` and friends: rendered by game code, not model JSON. */
   builtin?: string;
+  /** Display transforms per context; the nearest model in the chain that defines one wins. */
+  display: Partial<Record<DisplayContext, DisplayTransform & { from: string }>>;
   problems: string[];
 }
 
@@ -59,7 +64,7 @@ export function firstModelId(json: unknown): string | undefined {
 }
 
 export async function resolveModel(id: string, load: JsonLoader): Promise<ResolvedModel> {
-  const out: ResolvedModel = { id, chain: [], elements: [], textures: {}, generated: false, problems: [] };
+  const out: ResolvedModel = { id, chain: [], elements: [], textures: {}, generated: false, display: {}, problems: [] };
   const raw: Record<string, string> = {};
   let elements: ModelElement[] | undefined;
   let current: string | undefined = id;
@@ -75,6 +80,9 @@ export async function resolveModel(id: string, load: JsonLoader): Promise<Resolv
       if (!(key in raw)) raw[key] = typeof value === 'string' ? value : value.sprite;
     }
     if (!elements && json.elements) elements = json.elements;
+    for (const [context, transform] of Object.entries(json.display ?? {}) as [DisplayContext, DisplayTransform][]) {
+      if (!(context in out.display) && transform) out.display[context] = { ...transform, from: current };
+    }
     current = json.parent;
   }
   if (out.chain.length >= 16) out.problems.push('Parent chain is too deep (loop?)');
@@ -223,4 +231,171 @@ export function modelOverrides(json: unknown): ItemCase[] {
     label: Object.entries(o.predicate ?? {}).map(([k, v]) => `${k} ≥ ${String(v)}`).join(', ') || 'override',
     models: [o.model!],
   }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Item model evaluation: the inputs an item definition (or legacy overrides) reads, and the
+// models it shows for a given set of input values.
+
+export type ItemInputKind = 'condition' | 'select' | 'range';
+export interface ItemInput {
+  /** Stable id: kind + property + whichever extra field narrows it (index, component, ...). */
+  key: string;
+  kind: ItemInputKind;
+  label: string;
+  /** select: every `when` value seen (strings, or JSON for structured values). */
+  options?: string[];
+  hasFallback?: boolean;
+  /** range: thresholds seen (already divided by `scale`, so they are in input units). */
+  thresholds?: number[];
+}
+export type ItemInputValues = Record<string, string | number | boolean>;
+export const SELECT_FALLBACK = '(none of these)';
+
+const short = (id: unknown) => String(id ?? '?').replace(/^minecraft:/, '');
+const whenText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+
+/** The field that tells two nodes with the same property apart. */
+function qualifier(n: Record<string, unknown>): string {
+  if (n.index !== undefined) return `[${String(n.index)}]`;
+  if (n.component !== undefined) return ` ${short(n.component)}`;
+  if (n.block_state_property !== undefined) return ` ${String(n.block_state_property)}`;
+  if (n.predicate !== undefined) return ` ${short(n.predicate)}`;
+  if (n.pattern !== undefined) return ` "${String(n.pattern)}"`;
+  return '';
+}
+
+function inputOf(kind: ItemInputKind, n: Record<string, unknown>) {
+  const label = `${short(n.property)}${qualifier(n)}`;
+  return { key: `${kind}:${label}`, label };
+}
+
+/** Every input a 1.21.4+ item definition reads, in tree order. */
+export function itemInputs(json: unknown): ItemInput[] {
+  const found = new Map<string, ItemInput>();
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    const n = node as Record<string, unknown>;
+    const type = short(n.type);
+    if (type === 'condition') {
+      const { key, label } = inputOf('condition', n);
+      if (!found.has(key)) found.set(key, { key, kind: 'condition', label });
+      walk(n.on_true); walk(n.on_false);
+    } else if (type === 'select') {
+      const { key, label } = inputOf('select', n);
+      const input = found.get(key) ?? { key, kind: 'select' as const, label, options: [] };
+      found.set(key, input);
+      for (const c of Array.isArray(n.cases) ? (n.cases as { when?: unknown; model?: unknown }[]) : []) {
+        for (const w of Array.isArray(c.when) ? c.when : [c.when]) if (!input.options!.includes(whenText(w))) input.options!.push(whenText(w));
+        walk(c.model);
+      }
+      if (n.fallback) { input.hasFallback = true; walk(n.fallback); }
+    } else if (type === 'range_dispatch') {
+      const { key, label } = inputOf('range', n);
+      const input = found.get(key) ?? { key, kind: 'range' as const, label, thresholds: [] };
+      found.set(key, input);
+      const scale = typeof n.scale === 'number' && n.scale ? n.scale : 1;
+      for (const e of Array.isArray(n.entries) ? (n.entries as { threshold?: number; model?: unknown }[]) : []) {
+        if (typeof e.threshold === 'number') input.thresholds!.push(e.threshold / scale);
+        walk(e.model);
+      }
+      input.thresholds!.sort((a, b) => a - b);
+      walk(n.fallback);
+    } else if (type === 'composite') {
+      (Array.isArray(n.models) ? n.models : []).forEach(walk);
+    }
+  };
+  walk((json as { model?: unknown } | undefined)?.model);
+  return [...found.values()];
+}
+
+/** What an item definition shows for one set of inputs: models plus the branch taken. */
+export interface ItemResult { models: string[]; path: string[]; notes: string[] }
+
+export function evaluateItem(json: unknown, values: ItemInputValues): ItemResult {
+  const out: ItemResult = { models: [], path: [], notes: [] };
+  const walk = (node: unknown, depth: number) => {
+    if (!node || typeof node !== 'object' || depth > 64) return;
+    const n = node as Record<string, unknown>;
+    const type = short(n.type);
+    switch (type) {
+      case 'model':
+        if (typeof n.model === 'string') out.models.push(n.model);
+        break;
+      case 'composite':
+        (Array.isArray(n.models) ? n.models : []).forEach((m) => walk(m, depth + 1));
+        break;
+      case 'condition': {
+        const { key, label } = inputOf('condition', n);
+        const on = values[key] === true;
+        out.path.push(`${label} is ${on}`);
+        walk(on ? n.on_true : n.on_false, depth + 1);
+        break;
+      }
+      case 'select': {
+        const { key, label } = inputOf('select', n);
+        const value = String(values[key] ?? SELECT_FALLBACK);
+        const hit = (Array.isArray(n.cases) ? (n.cases as { when?: unknown; model?: unknown }[]) : [])
+          .find((c) => (Array.isArray(c.when) ? c.when : [c.when]).some((w) => whenText(w) === value));
+        out.path.push(hit ? `${label} = ${value}` : `${label}: fallback`);
+        if (hit) walk(hit.model, depth + 1);
+        else if (n.fallback) walk(n.fallback, depth + 1);
+        else out.notes.push(`${label} has no matching case and no fallback: the game shows the missing model`);
+        break;
+      }
+      case 'range_dispatch': {
+        const { key, label } = inputOf('range', n);
+        const scale = typeof n.scale === 'number' && n.scale ? n.scale : 1;
+        const value = Number(values[key] ?? 0) * scale;
+        // The highest threshold at or below the value wins.
+        const entries = (Array.isArray(n.entries) ? (n.entries as { threshold?: number; model?: unknown }[]) : [])
+          .filter((e) => typeof e.threshold === 'number').sort((a, b) => a.threshold! - b.threshold!);
+        const hit = entries.filter((e) => e.threshold! <= value).at(-1);
+        out.path.push(hit ? `${label} ${Number(values[key] ?? 0)} ≥ ${hit.threshold! / scale}` : `${label} ${Number(values[key] ?? 0)}: fallback`);
+        walk(hit ? hit.model : n.fallback, depth + 1);
+        break;
+      }
+      case 'special':
+        if (typeof n.base === 'string') out.models.push(n.base);
+        out.notes.push(`special model ${short((n.model as { type?: string } | undefined)?.type)} is drawn by game code; its base model is shown`);
+        break;
+      case 'bundle/selected_item':
+        out.notes.push('shows the bundle\'s selected item (game state, not shown)');
+        break;
+      case 'empty':
+        out.notes.push('empty: draws nothing');
+        break;
+      default:
+        out.notes.push(`unknown model type ${type || '(none)'}`);
+    }
+  };
+  walk((json as { model?: unknown } | undefined)?.model, 0);
+  return out;
+}
+
+/** Pre-1.21.4 overrides: one range input per predicate key; the last override whose
+ *  predicates are all at or below the inputs wins, else the model itself. */
+export function overrideInputs(json: unknown): ItemInput[] {
+  const overrides = (json as { overrides?: { predicate?: Record<string, unknown> }[] } | undefined)?.overrides;
+  const found = new Map<string, ItemInput>();
+  for (const o of Array.isArray(overrides) ? overrides : []) {
+    for (const [k, v] of Object.entries(o.predicate ?? {})) {
+      const key = `predicate:${k}`;
+      const input = found.get(key) ?? { key, kind: 'range' as const, label: short(k), thresholds: [] };
+      found.set(key, input);
+      if (typeof v === 'number' && !input.thresholds!.includes(v)) input.thresholds!.push(v);
+    }
+  }
+  for (const input of found.values()) input.thresholds!.sort((a, b) => a - b);
+  return [...found.values()];
+}
+
+export function evaluateOverrides(json: unknown, values: ItemInputValues): { model?: string; index: number } {
+  const overrides = (json as { overrides?: { predicate?: Record<string, unknown>; model?: string }[] } | undefined)?.overrides;
+  const list = Array.isArray(overrides) ? overrides : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const o = list[i];
+    if (typeof o.model === 'string' && Object.entries(o.predicate ?? {}).every(([k, v]) => Number(values[`predicate:${k}`] ?? 0) >= Number(v))) return { model: o.model, index: i };
+  }
+  return { index: -1 };
 }
