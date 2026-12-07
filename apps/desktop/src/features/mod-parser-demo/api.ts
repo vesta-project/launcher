@@ -66,13 +66,14 @@ export interface InstanceInfo { id: number; name: string; minecraftVersion: stri
 export interface ModOpened { handle: number; pack: PackOpened; report: JarReport; instance: InstanceInfo; disabled: boolean; openMillis: number }
 
 export interface Warning { kind: string; severity: 'error' | 'warning' | 'info'; message: string; file?: string | null; reference?: string | null }
-export interface Warnings { list: Warning[]; counts: Record<string, number>; unverified: number; vanillaChecked: boolean; millis: number }
+export interface Warnings { list: Warning[]; counts: Record<string, number>; unverified: number; unused: number; vanillaChecked: boolean; millis: number }
 
 export const warningLabels: Record<string, string> = {
   'unmet-dependency': 'Unmet dependencies',
   incompatible: 'Incompatible mods',
   'version-mismatch': 'Wrong Minecraft version',
   'wrong-loader': 'Wrong loader',
+  'duplicate-mod': 'Installed twice',
   'missing-texture': 'Missing textures',
   'missing-model': 'Missing models',
   'no-model': 'Items or blocks without models',

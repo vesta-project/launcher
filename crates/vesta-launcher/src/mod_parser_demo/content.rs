@@ -114,6 +114,10 @@ pub struct AssetRef {
     /// "model" or "texture".
     pub target: &'static str,
     pub id: String,
+    /// For a texture: the model's texture variable. For a model's parent: every texture
+    /// variable the model sets (what it overrides in its parent).
+    #[serde(skip)]
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -390,24 +394,25 @@ pub fn index(jar: &Jar) -> ContentIndex {
         let folder = path.split('/').nth(2).unwrap_or("");
         if folder == "models" {
             if let Some(parent) = json.get("parent").and_then(Value::as_str) {
-                out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(parent) });
+                let keys = json.get("textures").and_then(Value::as_object).map(|m| m.keys().cloned().collect()).unwrap_or_default();
+                out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(parent), keys });
             }
-            for value in json.get("textures").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
+            for (key, value) in json.get("textures").and_then(Value::as_object).into_iter().flatten() {
                 let id = value.as_str().or_else(|| value.get("sprite").and_then(Value::as_str));
                 if let Some(id) = id.filter(|id| !id.starts_with('#')) {
-                    out.asset_refs.push(AssetRef { file: path.clone(), target: "texture", id: full_id(id) });
+                    out.asset_refs.push(AssetRef { file: path.clone(), target: "texture", id: full_id(id), keys: vec![key.clone()] });
                 }
             }
             for o in json.get("overrides").and_then(Value::as_array).into_iter().flatten() {
                 if let Some(id) = o.get("model").and_then(Value::as_str) {
-                    out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(id) });
+                    out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(id), keys: vec![] });
                 }
             }
         } else {
             let mut ids = Vec::new();
             model_ids(&json, &mut ids);
             for id in ids {
-                out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(&id) });
+                out.asset_refs.push(AssetRef { file: path.clone(), target: "model", id: full_id(&id), keys: vec![] });
             }
         }
     }

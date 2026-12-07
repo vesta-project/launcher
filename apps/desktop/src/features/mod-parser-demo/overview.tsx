@@ -72,7 +72,8 @@ export function OverviewView(props: {
                   <For each={groups()}>{(g) => <WarningGroup label={warningLabels[g.kind] ?? g.kind} count={g.count} items={g.items} onItem={props.onItem} onOpen={props.onOpen} />}</For>
                   <p class="pv-muted">
                     Checked in {w().millis} ms against this jar{w().vanillaChecked ? ' and the game files' : ', without game files'}.
-                    <Show when={w().unverified}> {w().unverified.toLocaleString()} references point at other mods and weren't checked.</Show>
+                    <Show when={w().unverified}> {w().unverified.toLocaleString()} {w().unverified === 1 ? 'reference points' : 'references point'} at other mods and {w().unverified === 1 ? "wasn't" : "weren't"} checked.</Show>
+                    <Show when={w().unused}> {w().unused.toLocaleString()} {w().unused === 1 ? 'reference sits' : 'references sit'} in leftover files the game never loads, so {w().unused === 1 ? "it isn't" : "they aren't"} listed.</Show>
                   </p>
                 </>
               )}

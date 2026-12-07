@@ -228,12 +228,22 @@ pub struct Warnings {
     pub counts: BTreeMap<&'static str, usize>,
     /// References into other mods' namespaces or the loader's jar, which this view does not open.
     pub unverified: usize,
+    /// Missing references inside files the game never loads (a blockstate or item model for
+    /// something the mod no longer registers), not flagged.
+    pub unused: usize,
     pub vanilla_checked: bool,
     pub millis: u64,
+    /// (kind, file, reference) already reported: a blockstate naming one model in 12 variants
+    /// is one problem.
+    #[serde(skip)]
+    seen: HashSet<(&'static str, Option<String>, Option<String>)>,
 }
 
 impl Warnings {
-    fn push(&mut self, kind: &'static str, severity: &'static str, message: String, file: Option<&str>, reference: Option<&str>) {
+    pub fn push(&mut self, kind: &'static str, severity: &'static str, message: String, file: Option<&str>, reference: Option<&str>) {
+        if !self.seen.insert((kind, file.map(str::to_string), reference.map(str::to_string))) {
+            return;
+        }
         *self.counts.entry(kind).or_default() += 1;
         if self.list.len() < LIST_CAP {
             self.list.push(Warning { kind, severity, message, file: file.map(str::to_string), reference: reference.map(str::to_string) });
@@ -323,6 +333,55 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
     let mut reports = Vec::new();
     walk_reports(report, None, &mut reports);
     let own_assets = |path: &str| indexed.has_asset(path) || vanilla_has(path);
+    // What the game actually loads: blockstates of registered blocks and models of registered
+    // items. Registration lives in code, so use the data as evidence: a block has a loot table
+    // or is in a block tag; an item is in a recipe, a tag or a loot table. Leftover files (a
+    // blockstate for a block that became an item, an item model for a removed item) have none.
+    let mut blocks_in_use: HashSet<&str> = HashSet::new();
+    let mut items_in_use: HashSet<&str> = HashSet::new();
+    for (r, _) in &reports {
+        for t in &r.content.things {
+            if t.loot.is_some() {
+                blocks_in_use.insert(&t.id);
+            }
+            if t.seen.iter().any(|s| matches!(*s, "recipe" | "tag" | "loot")) {
+                items_in_use.insert(&t.id);
+            }
+        }
+        for tag in r.content.tags.iter().filter(|t| t.registry == "block") {
+            blocks_in_use.extend(tag.values.iter().map(|v| v.trim_end_matches('?')).filter(|v| !v.starts_with('#')));
+        }
+    }
+    let unused_file = |file: &str| {
+        let parts: Vec<&str> = file.split('/').collect();
+        let id = |stem: &str| format!("{}:{}", parts[1], stem.trim_end_matches(".json"));
+        match parts.as_slice() {
+            ["assets", _, "blockstates", stem] => !blocks_in_use.contains(id(stem).as_str()),
+            ["assets", _, "models", "item", stem] | ["assets", _, "items", stem] => !items_in_use.contains(id(stem).as_str()),
+            _ => false,
+        }
+    };
+    let mut unused_refs: HashSet<(&str, &str)> = HashSet::new();
+    // Template models: a parent's placeholder texture never shows when every model built on it
+    // sets that variable itself (Vinery's drawer.json names drawer_side; each drawer replaces it).
+    let mut children: HashMap<String, Vec<&[String]>> = HashMap::new();
+    for (r, _) in &reports {
+        for a in r.content.asset_refs.iter().filter(|a| a.target == "model" && a.file.contains("/models/")) {
+            let (ns, p) = split_id(&a.id);
+            children.entry(format!("assets/{ns}/models/{p}.json")).or_default().push(&a.keys);
+        }
+    }
+    // Model files anything in the jar names (blockstate, item definition, parent, override).
+    let named_models: HashSet<String> = reports
+        .iter()
+        .flat_map(|(r, _)| r.content.asset_refs.iter())
+        .filter(|a| a.target == "model")
+        .map(|a| {
+            let (ns, p) = split_id(&a.id);
+            format!("assets/{ns}/models/{p}.json")
+        })
+        .collect();
+    let overridden = |file: &str, key: &str| children.get(file).is_some_and(|kids| kids.iter().all(|k| k.iter().any(|x| x == key)));
     for (r, _) in &reports {
         for (file, error) in &r.content.invalid {
             w.push("invalid-file", "warning", format!("Not valid: {error}"), Some(file), None);
@@ -344,8 +403,19 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
             if asset.target == "texture" && p.starts_with("trims/") {
                 continue;
             }
+            if unused_file(&asset.file) || (asset.target == "texture" && asset.keys.first().is_some_and(|k| overridden(&asset.file, k))) {
+                unused_refs.insert((&asset.file, &asset.id));
+                continue;
+            }
             let kind = if asset.target == "model" { "missing-model" } else { "missing-texture" };
-            w.push(kind, "warning", format!("{} {} not found", if kind == "missing-model" { "Model" } else { "Texture" }, asset.id), Some(&asset.file), Some(&asset.id));
+            let what = if kind == "missing-model" { "Model" } else { "Texture" };
+            // A block model no file in the jar points at is either a leftover or loaded from
+            // code (Create's partial models): can't tell which, so it's a note, not a warning.
+            if asset.file.contains("/models/block/") && !named_models.contains(asset.file.as_str()) {
+                w.push(kind, "info", format!("{what} {} not found, in a model no file points at (a leftover, or loaded from code)", asset.id), Some(&asset.file), Some(&asset.id));
+                continue;
+            }
+            w.push(kind, "warning", format!("{what} {} not found", asset.id), Some(&asset.file), Some(&asset.id));
         }
         for t in &r.content.things {
             let real = t.seen.iter().any(|s| matches!(*s, "recipe" | "tag" | "loot"));
@@ -402,6 +472,47 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
             }
         }
     }
+    w.unused = unused_refs.len();
     w.millis = started.elapsed().as_millis() as u64;
     w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{index_jar, Indexed, Jar};
+    use std::io::Write;
+    use std::sync::Arc;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    /// Repro: Vinery 1.5.6 reported 47 missing models. All came from leftover files the game
+    /// never loads (wine_bottle's blockstate from when it was a block; it is an item now), and
+    /// one blockstate repeated the same models across its variants.
+    #[test]
+    fn leftover_blockstates_are_not_flagged_and_repeats_count_once() {
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let files = [
+            ("fabric.mod.json", r#"{"schemaVersion":1,"id":"vinery","version":"1.5.6"}"#),
+            // An item now (recipe, item model); its old blockstate names a model that's gone.
+            ("assets/vinery/blockstates/wine_bottle.json", r#"{"variants":{"":{"model":"vinery:block/wine_bottle"}}}"#),
+            ("assets/vinery/models/item/wine_bottle.json", r#"{"parent":"minecraft:item/generated","textures":{"layer0":"vinery:item/wine_bottle"}}"#),
+            ("assets/vinery/textures/item/wine_bottle.png", ""),
+            ("data/vinery/recipe/wine_bottle.json", r#"{"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:glass"}],"result":{"id":"vinery:wine_bottle"}}"#),
+            // A real block (it has a loot table) whose model is missing, named in two variants.
+            ("assets/vinery/blockstates/press.json", r#"{"variants":{"facing=north":{"model":"vinery:block/press"},"facing=south":{"model":"vinery:block/press","y":180}}}"#),
+            ("data/vinery/loot_table/blocks/press.json", r#"{"pools":[]}"#),
+        ];
+        for (path, body) in files {
+            zip.start_file(path, SimpleFileOptions::default()).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        let jar = Arc::new(Jar::from_bytes(zip.finish().unwrap().into_inner()).unwrap());
+        let mut nested = Vec::new();
+        let report = index_jar(&jar, "vinery.jar".into(), 0, &[], &mut nested);
+        let indexed = Indexed { report, jar, nested };
+        let w = super::warnings_for(&indexed, &Some("fabric".into()), "1.21.1", None);
+        let missing: Vec<_> = w.list.iter().filter(|x| x.kind == "missing-model").map(|x| x.reference.clone().unwrap()).collect();
+        assert_eq!(missing, ["vinery:block/press"], "{:#?}", w.list);
+        assert_eq!(w.counts.get("missing-model"), Some(&1));
+        assert_eq!(w.unused, 1);
+    }
 }

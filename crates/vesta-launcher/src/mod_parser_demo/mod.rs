@@ -146,6 +146,8 @@ struct ModSession {
     instance_id: i32,
     /// The window that opened it; its sessions close with it.
     window: String,
+    /// The jar on disk, for the duplicate check against its folder.
+    path: PathBuf,
     indexed: Arc<Indexed>,
     vanilla: Option<Arc<Jar>>,
     minecraft: String,
@@ -219,7 +221,7 @@ pub async fn mod_demo_open(window: tauri::WebviewWindow, instance_id: i32, resou
         let vanilla = vanilla_for(&info.minecraft_version);
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let report = indexed.report.clone();
-        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), indexed, vanilla, minecraft: info.minecraft_version.clone(), vanilla_world: Mutex::new(None) }));
+        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), path: path.clone(), indexed, vanilla, minecraft: info.minecraft_version.clone(), vanilla_world: Mutex::new(None) }));
         Ok(ModOpened { handle, pack, report, instance: info, disabled: resource.local_path.ends_with(".disabled"), open_millis: started.elapsed().as_millis() as u64 })
     })
     .await
@@ -316,6 +318,32 @@ pub async fn mod_demo_read_nested(handle: u64, chain: Vec<String>, path: String)
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Other enabled jars in this jar's folder that carry one of its mod ids (the loader refuses to
+/// start with two). Only jars whose file name mentions the id or name are opened, and only for
+/// their metadata, so the folder is never indexed. A renamed copy is missed.
+fn duplicates(path: &Path, indexed: &Indexed, loader: &Option<String>) -> Vec<(String, String, Option<String>)> {
+    let Some(dir) = path.parent() else { return vec![] };
+    let own_file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let norm = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let own = instance::active(&indexed.report.metas, loader);
+    let keys: Vec<String> = own.iter().flat_map(|m| [norm(&m.id), m.name.as_deref().map(norm).unwrap_or_default()]).filter(|k| k.len() >= 4).collect();
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = entry.file_name().to_string_lossy().to_string();
+        if file == own_file || !file.to_ascii_lowercase().ends_with(".jar") || !keys.iter().any(|k| norm(&file).contains(k.as_str())) {
+            continue;
+        }
+        let Ok(jar) = Jar::open(&entry.path()) else { continue };
+        let metas = meta::read_all(&mut jar.reader(), &|p| jar.contains(p));
+        for other in instance::active(&metas, loader) {
+            if own.iter().any(|m| m.id == other.id) {
+                out.push((file.clone(), other.id.clone(), other.version.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// Per-mod warnings. References to other mods are counted as unverified.
 #[tauri::command]
 pub async fn mod_demo_warnings(handle: u64) -> Result<instance::Warnings> {
@@ -326,7 +354,12 @@ pub async fn mod_demo_warnings(handle: u64) -> Result<instance::Warnings> {
             let mut slot = state.vanilla_world.lock().unwrap_or_else(|e| e.into_inner());
             slot.get_or_insert_with(|| instance::vanilla_world(&state.minecraft, jar)).clone()
         });
-        Ok(instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, world.as_deref()))
+        let mut warnings = instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, world.as_deref());
+        for (file, id, version) in duplicates(&state.path, &state.indexed, &info.loader) {
+            let version = version.map(|v| format!(" {v}")).unwrap_or_default();
+            warnings.push("duplicate-mod", "error", format!("Another copy of {id} is in the mods folder: {file}{version}. The game won't start with both."), None, Some(&file));
+        }
+        Ok(warnings)
     })
     .await
     .map_err(|error| anyhow!(error))??;
