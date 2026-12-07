@@ -97,7 +97,8 @@ fn index_jar(jar: &Jar, file: String, size: u64, chain: &[String], keep: &mut Ve
     let started = Instant::now();
     let mut session = jar.reader();
     let metas = meta::read_all(&mut session, &|p| jar.contains(p));
-    let content = content::index(jar);
+    let ids: Vec<&str> = metas.iter().map(|m| m.id.as_str()).filter(|id| !id.is_empty()).collect();
+    let content = content::index(jar, &ids);
     let mut nested = Vec::new();
     if depth < MAX_NESTING {
         for path in nested_paths(jar, &metas, &mut session) {

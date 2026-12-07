@@ -83,7 +83,8 @@ pub struct Recipe {
     pub path: String,
     /// The `type` as written.
     pub kind: String,
-    /// shaped, shapeless, cooking, stonecutting, smithing, special or other (unknown/modded).
+    /// shaped, shapeless, cooking, stonecutting, smithing, special, machine (a modded type read
+    /// from its field names: inputs -> outputs) or other (couldn't read it).
     pub family: &'static str,
     pub width: u8,
     pub height: u8,
@@ -96,6 +97,31 @@ pub struct Recipe {
     /// Has load conditions (forge:conditions, fabric:load_conditions, neoforge:conditions).
     pub conditional: bool,
     pub error: Option<String>,
+    /// Machine: chance on the first result (0-1).
+    pub chance: Option<f32>,
+    /// Machine: outputs after the first item (byproducts, chance drops, fluids).
+    pub extras: Vec<Product>,
+    /// Machine: fluid inputs.
+    pub fluids: Vec<Product>,
+    /// Machine: held or placed items that aren't used up (Farmer's Delight's knife, ...).
+    pub tools: Vec<Ingredient>,
+    /// Machine: other fields worth showing (time, heat, energy, loops, ...), already worded.
+    pub notes: Vec<String>,
+    /// The wrapper type when this recipe sat inside one (`porting_lib:conditional`, ...).
+    pub wrapper: Option<String>,
+    /// Modded types: a block of the type's mod that probably makes it (a name guess).
+    pub station: Option<String>,
+}
+
+/// A recipe output or fluid. `amount` is in mB for fluids.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Product {
+    pub id: String,
+    pub count: u32,
+    pub chance: Option<f32>,
+    pub fluid: bool,
+    pub amount: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -162,7 +188,14 @@ fn norm_registry(raw: &str) -> String {
     }
 }
 
-pub fn index(jar: &Jar) -> ContentIndex {
+/// Whether a namespace is the jar's own: one of its mod ids, or (no ids, or a second namespace)
+/// one with a real set of assets. A handful of files under another mod's namespace (a lang file,
+/// a compat texture) and data alone (compat recipes) don't count.
+pub fn owns(ns: &Namespace, mod_ids: &[&str]) -> bool {
+    mod_ids.contains(&ns.name.as_str()) || ns.assets >= if mod_ids.is_empty() { 1 } else { 16 }
+}
+
+pub fn index(jar: &Jar, mod_ids: &[&str]) -> ContentIndex {
     let mut out = ContentIndex::default();
     let mut namespaces: BTreeMap<String, Namespace> = BTreeMap::new();
     let mut things: BTreeMap<String, Thing> = BTreeMap::new();
@@ -419,7 +452,9 @@ pub fn index(jar: &Jar) -> ContentIndex {
 
     out.namespaces = namespaces.into_values().collect();
     // Things only count for namespaces this jar owns (lang keys can name other mods' items).
-    let owned: HashSet<&str> = out.namespaces.iter().map(|n| n.name.as_str()).collect();
+    // Data-only namespaces are usually compat recipes for another mod (Create's data/quark/), so
+    // their results aren't this jar's items. See `owns`.
+    let owned: HashSet<&str> = out.namespaces.iter().filter(|n| owns(n, mod_ids)).map(|n| n.name.as_str()).collect();
     // Shared namespaces (minecraft, c, ...) only count when the jar ships a model or blockstate for
     // the id: a mod's data/minecraft recipes and tags don't make vanilla items its own.
     let shared = |ns: &str| matches!(ns, "minecraft" | "c" | "forge" | "neoforge" | "fabric" | "common");
@@ -430,6 +465,9 @@ pub fn index(jar: &Jar) -> ContentIndex {
             owned.contains(ns) && (!shared(ns) || t.seen.iter().any(|s| matches!(*s, "model" | "blockstate" | "items")))
         })
         .collect();
+    for recipe in out.recipes.iter_mut().filter(|r| r.kind.contains(':') && !r.kind.starts_with("minecraft:")) {
+        recipe.station = guess_station(&recipe.kind, &out.things);
+    }
     counts.insert("items", out.things.iter().filter(|t| t.item).count());
     counts.insert("blocks", out.things.iter().filter(|t| t.block).count());
     out.counts = counts;
@@ -526,7 +564,25 @@ fn stack(value: &Value) -> Option<Stack> {
     }
 }
 
+/// Wrappers that hold one ordinary recipe: `{"type": ..., "recipe": {...}}` (Meadow,
+/// Forge-style `conditional`) or `{"recipes": [{"conditions": ..., "recipe": {...}}]}` (Porting Lib).
+fn unwrap_recipe(json: &Value) -> Option<&Value> {
+    let typed = |v: &Value| v.get("type").and_then(Value::as_str).is_some();
+    if let Some(inner) = json.get("recipe").filter(|v| typed(v)) {
+        return Some(inner);
+    }
+    let first = json.get("recipes")?.as_array()?.first()?;
+    first.get("recipe").filter(|v| typed(v)).or(Some(first).filter(|v| typed(v)))
+}
+
 pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
+    if let Some(inner) = unwrap_recipe(json) {
+        let wrapper = json.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut r = parse_recipe(id, path, inner);
+        r.wrapper = Some(wrapper);
+        r.conditional = true;
+        return r;
+    }
     let kind = json.get("type").and_then(Value::as_str).unwrap_or("").to_string();
     let short = kind.trim_start_matches("minecraft:");
     let mut r = Recipe {
@@ -540,34 +596,7 @@ pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
     };
     let is_vanilla = !kind.contains(':') || kind.starts_with("minecraft:");
     match short {
-        "crafting_shaped" if is_vanilla => {
-            r.family = "shaped";
-            let pattern: Vec<String> = json.get("pattern").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).collect();
-            let key = json.get("key").and_then(Value::as_object);
-            r.height = pattern.len().min(3) as u8;
-            r.width = pattern.iter().map(|p| p.chars().count()).max().unwrap_or(0).min(3) as u8;
-            if pattern.is_empty() || key.is_none() {
-                r.error = Some("Shaped recipe without a pattern or key".into());
-            }
-            for row in pattern.iter().take(3) {
-                let chars: Vec<char> = row.chars().collect();
-                for x in 0..r.width as usize {
-                    let c = chars.get(x).copied().unwrap_or(' ');
-                    if c == ' ' {
-                        r.slots.push(None);
-                    } else {
-                        match key.and_then(|k| k.get(&c.to_string())) {
-                            Some(v) => r.slots.push(Some(ingredient(v))),
-                            None => {
-                                r.error.get_or_insert_with(|| format!("Pattern symbol '{c}' is not in the key"));
-                                r.slots.push(Some(vec![]));
-                            }
-                        }
-                    }
-                }
-            }
-            r.result = json.get("result").and_then(stack);
-        }
+        "crafting_shaped" if is_vanilla => shaped(&mut r, json, 3),
         "crafting_shapeless" if is_vanilla => {
             r.family = "shapeless";
             r.slots = json.get("ingredients").and_then(Value::as_array).into_iter().flatten().map(|i| Some(ingredient(i))).collect();
@@ -603,14 +632,13 @@ pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
         s if is_vanilla && (s.starts_with("crafting_special_") || s == "crafting_decorated_pot") => {
             r.family = "special";
         }
-        _ => {
-            r.family = "other";
-            // Best effort for the item index: many modded types still use result/output.
-            r.result = json.get("result").or_else(|| json.get("output")).and_then(|v| match v {
-                Value::Array(items) => items.first().and_then(stack),
-                other => stack(other),
-            });
+        _ if !is_vanilla && json.get("pattern").is_some() && json.get("key").is_some() => {
+            // Modded grids (Create's mechanical crafter goes up to 9x9).
+            shaped(&mut r, json, 9);
+            r.notes.extend(json.get("acceptMirrored").and_then(Value::as_bool).filter(|m| *m).map(|_| "Can be mirrored".to_string()));
         }
+        _ if !is_vanilla => machine(&mut r, json),
+        _ => {}
     }
     if short == "crafting_transmute" && is_vanilla {
         // 1.21.2+: input + material -> result (keeps components).
@@ -621,7 +649,317 @@ pub fn parse_recipe(id: String, path: String, json: &Value) -> Recipe {
     r
 }
 
+fn shaped(r: &mut Recipe, json: &Value, max: usize) {
+    r.family = "shaped";
+    let pattern: Vec<String> = json.get("pattern").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).collect();
+    let key = json.get("key").and_then(Value::as_object);
+    r.height = pattern.len().min(max) as u8;
+    r.width = pattern.iter().map(|p| p.chars().count()).max().unwrap_or(0).min(max) as u8;
+    if pattern.is_empty() || key.is_none() {
+        r.error = Some("Shaped recipe without a pattern or key".into());
+    }
+    for row in pattern.iter().take(max) {
+        let chars: Vec<char> = row.chars().collect();
+        for x in 0..r.width as usize {
+            let c = chars.get(x).copied().unwrap_or(' ');
+            if c == ' ' {
+                r.slots.push(None);
+            } else {
+                match key.and_then(|k| k.get(&c.to_string())) {
+                    Some(v) => r.slots.push(Some(ingredient(v))),
+                    None => {
+                        r.error.get_or_insert_with(|| format!("Pattern symbol '{c}' is not in the key"));
+                        r.slots.push(Some(vec![]));
+                    }
+                }
+            }
+        }
+    }
+    r.result = json.get("result").and_then(stack);
+}
+
+fn as_list(value: &Value) -> Vec<&Value> {
+    match value {
+        Value::Array(items) => items.iter().collect(),
+        other => vec![other],
+    }
+}
+
+/// Fluid amounts: Fabric mods count droplets (81000 per bucket), Forge counts mB. Anything over a
+/// bucket or a multiple of 81 is read as droplets.
+fn millibuckets(amount: u64) -> u64 {
+    if amount > 1000 || (amount >= 81 && amount % 81 == 0) {
+        (amount as f64 / 81.0).round() as u64
+    } else {
+        amount
+    }
+}
+
+fn fluid(value: &Value) -> Option<Product> {
+    let id = value.get("fluid").and_then(Value::as_str).map(full_id).or_else(|| value.get("fluidTag").and_then(Value::as_str).map(|t| format!("#{}", full_id(t))))?;
+    Some(Product { id, count: 1, fluid: true, amount: value.get("amount").and_then(Value::as_u64).map(millibuckets), ..Default::default() })
+}
+
+/// One output in the shapes mods use: `"id"`, `{item|id, count, chance}`, Immersive
+/// Engineering's `{output: {...}, chance}` and `{base_ingredient: {...}}`, or a fluid.
+fn products(value: &Value, out: &mut Vec<Product>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| products(v, out)),
+        Value::String(s) => out.push(Product { id: full_id(s), count: 1, ..Default::default() }),
+        Value::Object(map) => {
+            if let Some(f) = fluid(value) {
+                out.push(f);
+                return;
+            }
+            let chance = map.get("chance").and_then(Value::as_f64).map(|c| c as f32);
+            let count = map.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let id = map.get("item").or_else(|| map.get("id")).and_then(Value::as_str).map(full_id);
+            let id = id.or_else(|| map.get("base_ingredient").or_else(|| map.get("tag").map(|_| value)).and_then(|v| ingredient(v).into_iter().next()));
+            if let Some(id) = id {
+                out.push(Product { id, count, chance, ..Default::default() });
+            } else if let Some(inner) = map.get("output").or_else(|| map.get("result")) {
+                let at = out.len();
+                products(inner, out);
+                if let (Some(c), Some(p)) = (chance, out.get_mut(at)) {
+                    p.chance = Some(c);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn ticks(value: Option<&Value>) -> Option<u32> {
+    value.and_then(Value::as_u64).map(|t| t as u32)
+}
+
+/// A modded recipe type read from common field names. Covers Create, Farmer's Delight, the Let's
+/// Do mods, Immersive Engineering and most others; anything without both inputs and outputs is
+/// left as `other` (the card shows its JSON).
+fn machine(r: &mut Recipe, json: &Value) {
+    for key in ["center", "ingredients", "ingredient", "input", "inputs", "inputItem", "offerings"] {
+        for item in json.get(key).map(as_list).unwrap_or_default() {
+            if let Some(f) = fluid(item) {
+                r.fluids.push(f);
+                continue;
+            }
+            let ing = ingredient(item);
+            if !ing.is_empty() {
+                r.slots.push(Some(ing));
+            }
+        }
+    }
+    // Farm & Charm: a bowl or jar the meal goes into.
+    if let Some(container) = json.get("container").and_then(|c| c.get("item")).map(ingredient).filter(|c| !c.is_empty()) {
+        r.slots.push(Some(container));
+    }
+    for key in ["tool", "catalyst"] {
+        if let Some(tool) = json.get(key) {
+            let ing = ingredient(tool);
+            if !ing.is_empty() {
+                r.tools.push(ing);
+            } else if let Some(action) = tool.get("action").and_then(Value::as_str) {
+                r.notes.push(format!("Tool: {}", action.split('_').next().unwrap_or(action)));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for key in ["results", "result", "output", "outputs", "outputItem"] {
+        if let Some(v) = json.get(key) {
+            products(v, &mut out);
+        }
+    }
+    if let (Some(first), Some(n)) = (out.first_mut(), json.get("outputAmount").or_else(|| json.get("count")).and_then(Value::as_u64)) {
+        if first.count == 1 {
+            first.count = n as u32;
+        }
+    }
+    if let Some(v) = json.get("secondaries") {
+        products(v, &mut out);
+    }
+    // Create's sequenced assembly weighs its outcomes instead of giving chances.
+    let total: f32 = out.iter().filter_map(|p| p.chance).sum();
+    if out.iter().any(|p| p.chance.is_some_and(|c| c > 1.0)) && total > 0.0 {
+        out.iter_mut().for_each(|p| p.chance = p.chance.map(|c| c / total));
+    }
+    out.iter_mut().filter(|p| p.chance.is_some_and(|c| c >= 1.0)).for_each(|p| p.chance = None);
+    if r.slots.is_empty() && r.fluids.is_empty() || out.is_empty() {
+        // Not an item recipe we can read; keep the result for the item index.
+        r.slots.clear();
+        r.fluids.clear();
+        r.tools.clear();
+        r.notes.clear();
+        r.result = out.into_iter().find(|p| !p.fluid).map(|p| Stack { id: p.id, count: p.count });
+        return;
+    }
+    r.family = "machine";
+    if let Some(i) = out.iter().position(|p| !p.fluid) {
+        let first = out.remove(i);
+        r.chance = first.chance;
+        r.result = Some(Stack { id: first.id, count: first.count });
+    }
+    r.extras = out;
+    r.cooking_time = ["processingTime", "processing_time", "cookingtime", "cookingTime", "crafting_duration", "duration", "time"].iter().find_map(|k| ticks(json.get(*k)));
+    r.experience = json.get("experience").and_then(Value::as_f64).filter(|x| *x > 0.0);
+    match json.get("heatRequirement").and_then(Value::as_str) {
+        Some("heated") => r.notes.push("Heated".into()),
+        Some("superheated") => r.notes.push("Superheated".into()),
+        _ => {}
+    }
+    if let Some(heat) = json.get("heat_needed").map(as_list).and_then(|h| h.first().and_then(|v| v.get("amount")).and_then(Value::as_u64)) {
+        r.notes.push(format!("Heat {heat}"));
+    }
+    if let Some(loops) = json.get("loops").and_then(Value::as_u64).filter(|l| *l > 1) {
+        r.notes.push(format!("{loops} loops"));
+    }
+    let steps: Vec<&str> = json.get("sequence").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("type").and_then(Value::as_str)).map(|t| split_id(t).1).collect();
+    if !steps.is_empty() {
+        r.notes.push(format!("Steps: {}", steps.join(", ").replace('_', " ")));
+    }
+    if let Some(juice) = json.get("juice") {
+        if let Some(kind) = juice.get("type").and_then(Value::as_str) {
+            let amount = juice.get("amount").and_then(Value::as_u64).map(|a| format!("{a} × ")).unwrap_or_default();
+            r.notes.push(format!("{amount}{} juice", kind.replace('_', " ")));
+        }
+    }
+    if json.get("wine_bottle").and_then(|w| w.get("required")).and_then(Value::as_bool) == Some(true) {
+        r.notes.push("Needs a wine bottle".into());
+    }
+    if let Some(material) = json.get("material").and_then(Value::as_str) {
+        r.notes.push(format!("{} or better", material.to_lowercase()));
+    }
+    if let Some(energy) = json.get("energy").or_else(|| json.get("energy_cost")).and_then(Value::as_u64) {
+        r.notes.push(format!("{energy} energy"));
+    }
+    if let Some(n) = json.get("ingredient_count").and_then(Value::as_u64).filter(|n| *n > 1) {
+        r.notes.push(format!("Takes {n} of the input"));
+    }
+    if json.get("keepHeldItem").and_then(Value::as_bool) == Some(true) {
+        r.notes.push("Keeps the held item".into());
+    }
+    if json.get("requiresLearning").and_then(Value::as_bool) == Some(true) {
+        r.notes.push("Must be learned first".into());
+    }
+}
+
+/// Recipe types whose block name doesn't follow from the type.
+const STATIONS: &[(&str, &str)] = &[
+    ("create:mixing", "create:mechanical_mixer"),
+    ("create:compacting", "create:mechanical_press"),
+    ("create:pressing", "create:mechanical_press"),
+    ("create:crushing", "create:crushing_wheel"),
+    ("create:milling", "create:millstone"),
+    ("create:cutting", "create:mechanical_saw"),
+    ("create:deploying", "create:deployer"),
+    ("create:item_application", "create:deployer"),
+    ("create:filling", "create:spout"),
+    ("create:emptying", "create:item_drain"),
+    ("create:splashing", "create:encased_fan"),
+    ("create:haunting", "create:encased_fan"),
+    ("create:mechanical_crafting", "create:mechanical_crafter"),
+    ("create:sandpaper_polishing", "create:sand_paper"),
+    ("farmersdelight:cooking", "farmersdelight:cooking_pot"),
+    ("farmersdelight:cutting", "farmersdelight:cutting_board"),
+    ("vinery:wine_fermentation", "vinery:fermentation_barrel"),
+];
+
+const STATION_WORDS: &[&str] = &[
+    "table", "bench", "station", "pot", "board", "barrel", "press", "mixer", "kettle", "stove", "oven", "mill", "kiln", "cauldron", "mortar", "roaster", "crafter", "cutter", "saw", "furnace", "basin", "bowl", "altar", "pedestal", "machine", "keg", "grill", "pan", "skillet", "crusher", "mincer", "anvil", "workbench",
+];
+
+/// Guesses the block that runs a modded recipe type from the blocks the type's mod adds: an id
+/// that is or contains the type name, else one sharing a word stem ("cooking" -> "cook"),
+/// preferring blocks and names that sound like a station. None when nothing scores.
+pub fn guess_station(kind: &str, things: &[Thing]) -> Option<String> {
+    if let Some((_, id)) = STATIONS.iter().find(|(k, _)| *k == kind) {
+        return Some(id.to_string());
+    }
+    let (ns, path) = split_id(kind);
+    if path.is_empty() || ns == "minecraft" {
+        return None;
+    }
+    let mut stems: Vec<String> = Vec::new();
+    for word in path.split(['_', '/']).filter(|w| w.len() >= 3) {
+        stems.push(word.to_string());
+        for suffix in ["ation", "ing", "er"] {
+            if let Some(stem) = word.strip_suffix(suffix).filter(|s| s.len() >= 3) {
+                stems.push(stem.to_string());
+            }
+        }
+    }
+    let prefix = format!("{ns}:");
+    let mut best: Option<(i32, &str)> = None;
+    for t in things.iter().filter(|t| t.block && t.id.starts_with(&prefix)) {
+        let id = &t.id[prefix.len()..];
+        let stationy = id.split('_').any(|w| STATION_WORDS.iter().any(|s| w == *s || (s.len() >= 4 && w.contains(s))));
+        let mut score = if id == path {
+            100
+        } else if stationy && id.contains(path) {
+            80
+        } else if stationy && stems.iter().any(|s| id.split('_').any(|w| w.starts_with(s.as_str()))) {
+            // A shared stem alone is too loose (item_copying -> item_drain), so it needs a name
+            // that sounds like a workstation.
+            50
+        } else {
+            continue;
+        };
+        if stationy {
+            score += 20;
+        }
+        let better = match best {
+            None => true,
+            Some((s, b)) => score > s || (score == s && id.len() < b.len()),
+        };
+        if better {
+            best = Some((score, id));
+        }
+    }
+    best.map(|(_, id)| format!("{prefix}{id}"))
+}
+
 /// Every item and tag a recipe names (inputs and result).
 pub fn recipe_refs(recipe: &Recipe) -> impl Iterator<Item = &str> {
-    recipe.slots.iter().flatten().flatten().map(String::as_str).chain(recipe.result.iter().map(|s| s.id.as_str()))
+    let extras = recipe.extras.iter().filter(|p| !p.fluid).map(|p| p.id.as_str());
+    recipe.slots.iter().flatten().chain(recipe.tools.iter()).flatten().map(String::as_str).chain(recipe.result.iter().map(|s| s.id.as_str())).chain(extras)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Real recipe files from Homestead (Create Fabric, Porting Lib, Farmer's Delight, Immersive
+    /// Engineering compat) that used to show only "not a vanilla recipe type".
+    #[test]
+    fn modded_recipe_types_are_read_from_their_fields() {
+        let parse = |j: Value| parse_recipe("t:r".into(), "data/t/recipes/r.json".into(), &j);
+
+        let filling = parse(json!({"type": "create:filling", "ingredients": [{"item": "minecraft:glass_bottle"}, {"amount": 27000, "fluid": "create:tea", "nbt": {}}], "results": [{"item": "create:builders_tea"}]}));
+        assert_eq!(filling.family, "machine");
+        assert_eq!(filling.slots, vec![Some(vec!["minecraft:glass_bottle".to_string()])]);
+        assert_eq!((filling.fluids[0].id.as_str(), filling.fluids[0].amount), ("create:tea", Some(333)), "Fabric droplets in mB");
+        assert_eq!(filling.result.unwrap().id, "create:builders_tea");
+
+        // Sequenced assembly weighs outcomes; the card shows chances.
+        let seq = parse(json!({"type": "create:sequenced_assembly", "ingredient": {"tag": "c:gold_plates"}, "loops": 5, "results": [{"chance": 120.0, "item": "create:precision_mechanism"}, {"chance": 8.0, "item": "create:golden_sheet"}, {"chance": 8.0, "item": "create:andesite_alloy"}, {"chance": 5.0, "item": "create:cogwheel"}, {"chance": 3.0, "item": "minecraft:gold_nugget"}, {"chance": 2.0, "item": "create:shaft"}, {"chance": 2.0, "item": "create:crushed_raw_gold"}, {"chance": 1.0, "item": "minecraft:iron_ingot"}, {"chance": 1.0, "item": "minecraft:clock"}], "sequence": [{"type": "create:deploying"}, {"type": "create:deploying"}, {"type": "create:deploying"}]}));
+        assert!((seq.chance.unwrap() - 0.8).abs() < 0.01);
+        assert_eq!(seq.extras.len(), 8);
+        assert!(seq.notes.contains(&"5 loops".to_string()) && seq.notes.contains(&"Steps: deploying, deploying, deploying".to_string()));
+
+        let wrapped = parse(json!({"type": "porting_lib:conditional", "recipes": [{"fabric:load_conditions": [{"condition": "copycats:feature_enabled"}], "recipe": {"type": "minecraft:stonecutting", "count": 4, "ingredient": {"tag": "c:zinc_ingots"}, "result": "copycats:copycat_beam"}}]}));
+        assert_eq!((wrapped.family, wrapped.wrapper.as_deref(), wrapped.conditional), ("stonecutting", Some("porting_lib:conditional"), true));
+        assert_eq!(wrapped.result.unwrap().count, 4);
+
+        let cutting = parse(json!({"type": "farmersdelight:cutting", "ingredients": [{"item": "minecraft:cake"}], "result": [{"item": "farmersdelight:cake_slice", "count": 7}], "tool": {"tag": "c:tools/knives"}}));
+        assert_eq!(cutting.tools, vec![vec!["#c:tools/knives".to_string()]]);
+        assert_eq!(cutting.result.unwrap().count, 7);
+
+        let crusher = parse(json!({"type": "immersiveengineering:crusher", "secondaries": [{"chance": 0.5, "output": {"item": "minecraft:red_dye"}}], "result": {"base_ingredient": {"item": "minecraft:beetroot_seeds"}}, "input": {"item": "farmersdelight:wild_beetroots"}, "energy": 3200}));
+        assert_eq!(crusher.result.unwrap().id, "minecraft:beetroot_seeds");
+        assert_eq!((crusher.extras[0].id.as_str(), crusher.extras[0].chance), ("minecraft:red_dye", Some(0.5)));
+
+        let station = |kind: &str, ids: &[&str]| guess_station(kind, &ids.iter().map(|id| Thing { id: id.to_string(), block: true, ..Default::default() }).collect::<Vec<_>>());
+        assert_eq!(station("vinery:apple_mashing", &["vinery:apple_press", "vinery:apple_juice"]).as_deref(), Some("vinery:apple_press"));
+        assert_eq!(station("create:item_copying", &["create:item_drain", "create:item_vault"]), None, "a shared word alone isn't a station");
+    }
 }

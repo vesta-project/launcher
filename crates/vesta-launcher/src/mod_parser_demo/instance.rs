@@ -72,7 +72,7 @@ pub fn vanilla_world(version: &str, jar: &Arc<Jar>) -> Arc<VanillaWorld> {
     if let Some(hit) = CACHE.lock().ok().and_then(|c| c.get(version).and_then(Weak::upgrade)).filter(|w| Arc::ptr_eq(&w.jar, jar)) {
         return hit;
     }
-    let content = super::content::index(jar);
+    let content = super::content::index(jar, &["minecraft"]);
     let world = Arc::new(VanillaWorld {
         jar: jar.clone(),
         items: content.things.iter().filter(|t| t.item).map(|t| t.id.clone()).collect(),
@@ -265,7 +265,9 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
     let world = &World::build(&indexed.report.file, indexed, vanilla, loader);
     let vanilla_has = |path: &str| vanilla.is_some_and(|v| v.jar.contains(path));
     let mut w = Warnings { vanilla_checked: vanilla.is_some(), ..Default::default() };
-    let own_ns: HashSet<&str> = indexed.report.content.namespaces.iter().map(|n| n.name.as_str()).collect();
+    // Compat recipes under data/<other mod>/ name that mod's items; see `content::owns`.
+    let ids: Vec<&str> = indexed.report.metas.iter().map(|m| m.id.as_str()).filter(|id| !id.is_empty()).collect();
+    let own_ns: HashSet<&str> = indexed.report.content.namespaces.iter().filter(|n| super::content::owns(n, &ids)).map(|n| n.name.as_str()).chain(ids.iter().copied()).collect();
     // Something we can't see might provide it: another mod or the loader.
     let unknowable = |ns: &str| loader_namespace(ns, loader) || (ns == "minecraft" && vanilla.is_none()) || (ns != "minecraft" && !own_ns.contains(ns));
     let report = &indexed.report;

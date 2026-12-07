@@ -36,7 +36,7 @@ export interface Recipe {
   id: string;
   path: string;
   kind: string;
-  family: 'shaped' | 'shapeless' | 'cooking' | 'stonecutting' | 'smithing' | 'special' | 'other';
+  family: 'shaped' | 'shapeless' | 'cooking' | 'stonecutting' | 'smithing' | 'special' | 'machine' | 'other';
   width: number;
   height: number;
   slots: (Ingredient | null)[];
@@ -46,7 +46,22 @@ export interface Recipe {
   group?: string | null;
   conditional: boolean;
   error?: string | null;
+  /** Machine: chance on the first result (0-1). */
+  chance?: number | null;
+  /** Machine: outputs after the first item (byproducts, chance drops, fluids). */
+  extras: Product[];
+  /** Machine: fluid inputs. */
+  fluids: Product[];
+  /** Machine: held or placed items that aren't used up. */
+  tools: Ingredient[];
+  notes: string[];
+  /** The wrapper type when the recipe sat inside one (porting_lib:conditional, ...). */
+  wrapper?: string | null;
+  /** Modded types: the block that probably makes it (a name guess). */
+  station?: string | null;
 }
+/** A recipe output or fluid; `amount` is mB for fluids. */
+export interface Product { id: string; count: number; chance?: number | null; fluid: boolean; amount?: number | null }
 export interface ContentIndex {
   namespaces: { name: string; assets: number; data: number }[];
   counts: Record<string, number>;
