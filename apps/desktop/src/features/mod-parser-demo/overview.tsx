@@ -1,93 +1,154 @@
-// DEMO (VES-242): per-mod overview: what it adds, and what looks broken. Missing textures and
-// models, broken recipe references and unmet dependencies are checked against this jar, the
-// client jar; references into other mods are counted, not checked.
+// DEMO (VES-242): the mod's overview, in the pack viewer's card layout: what it adds, its
+// problems, what it needs, and a peek at its items. Problems are checked against this jar and
+// the client jar; references into other mods are counted, not checked.
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import { Badge, Button } from '@vesta/ui';
-import { Notice } from '../../components/notice';
-import { useLoaded } from '../pack-viewer-demo/use-loaded';
-import { warningLabels, type ModSession, type Warning } from './api';
-import { CountBadges, ItemIcon, fileSize, severityTone } from './parts';
-import { activeMetas, flatten } from './viewer';
+import { Icon } from '../../components/icon';
+import { warningLabels, type Dependency, type ModSession, type Warning, type Warnings } from './api';
+import { ItemIcon, severityLevel } from './parts';
+import { activeMetas, flatten, primaryMeta } from './viewer';
 
-const order = ['wrong-loader', 'version-mismatch', 'unmet-dependency', 'incompatible', 'broken-recipe', 'missing-model', 'missing-texture', 'no-model', 'invalid-file'];
+const order = ['wrong-loader', 'duplicate-mod', 'version-mismatch', 'unmet-dependency', 'incompatible', 'broken-recipe', 'missing-model', 'missing-texture', 'no-model', 'invalid-file'];
 
-export function OverviewView(props: { session: ModSession; onTab: (tab: string) => void; onItem: (id: string) => void }) {
+export function OverviewView(props: {
+  session: ModSession; warnings?: Warnings; error?: string; onRecheck: () => void;
+  onSection: (id: string) => void; onItem: (id: string) => void; onOpen: (path: string) => void;
+}) {
   const report = () => props.session.report;
-  // "Check again" re-runs the check (the jar may have changed on disk).
-  const [run, setRun] = createSignal(0);
-  const warnings = useLoaded(() => String(run()), () => props.session.warnings(), 'mod-overview:warnings');
+  const counts = () => report().content.counts;
+  const meta = () => primaryMeta(props.session);
+  const rows = createMemo(() => {
+    const all: { id: string; label: string; count: number }[] = [
+      { id: 'textures', label: 'Textures', count: counts().textures ?? 0 },
+      { id: 'models', label: 'Models and blockstates', count: (counts().models ?? 0) + (counts().blockstates ?? 0) },
+      { id: 'tags', label: 'Tags', count: counts().tags ?? 0 },
+      { id: 'loot', label: 'Loot tables', count: counts()['loot tables'] ?? 0 },
+      { id: 'advancements', label: 'Advancements', count: counts().advancements ?? 0 },
+      { id: 'worldgen', label: 'Worldgen', count: counts().worldgen ?? 0 },
+      { id: 'lang', label: 'Lang entries', count: counts()['lang entries'] ?? 0 },
+      { id: 'sounds', label: 'Sound events', count: counts()['sound events'] ?? 0 },
+    ];
+    return all.filter((r) => r.count).sort((a, b) => b.count - a.count);
+  });
+  const most = () => Math.max(1, ...rows().map((r) => r.count));
+  const items = () => report().content.things.filter((t) => t.item);
   const groups = createMemo(() => {
-    const w = warnings.value();
+    const w = props.warnings;
     if (!w) return [];
     return order.filter((k) => w.counts[k]).map((k) => ({ kind: k, count: w.counts[k], items: w.list.filter((x) => x.kind === k) }));
   });
-  const meta = () => activeMetas(report().metas, props.session.instance.loader)[0] ?? report().metas[0];
-  const jars = () => flatten(report());
-  const adds = ['items', 'blocks', 'recipes', 'tags', 'loot tables', 'advancements', 'worldgen', 'textures', 'models', 'sound events', 'lang entries'];
+  const deps = (kinds: Dependency['kind'][]) => meta()?.dependencies.filter((d) => kinds.includes(d.kind)) ?? [];
   return (
-    <div class="md-scroll">
-      <div class="pv-overview">
-        <section class="pv-ov-section">
-          <h3 class="pv-heading">What it adds</h3>
-          <Show when={Object.values(report().content.counts).some(Boolean)} fallback={<p class="pv-muted">No assets or data: code only (a library, a performance mod, or content registered without data files).</p>}>
-            <CountBadges counts={report().content.counts} keys={adds} />
-          </Show>
-          <dl class="pv-ov-list md-section">
-            <dt>Namespaces</dt><dd class="pv-ov-inline"><For each={report().content.namespaces}>{(n) => <code>{n.name}</code>}</For></dd>
-            <dt>Jar</dt><dd>{fileSize(report().size)} · parsed in {report().millis} ms</dd>
-            <Show when={jars().length > 1}><dt>Nested jars</dt><dd>{jars().length - 1} <button type="button" class="md-link md-inline-link" onClick={() => props.onTab('metadata')}>Show</button></dd></Show>
-            <dt>Requires</dt>
-            <dd class="pv-ov-inline">
-              <For each={meta()?.dependencies.filter((d) => d.kind === 'required') ?? []} fallback={<span class="pv-muted">Nothing</span>}>{(d) => <Badge size="sm">{d.id}{d.range && d.range !== '*' ? ` ${d.range}` : ''}</Badge>}</For>
-            </dd>
-          </dl>
-          <Show when={report().content.things.length}>
-            <h3 class="pv-heading md-section">A few of its items</h3>
-            <div class="pv-ov-inline">
-              <For each={report().content.things.filter((t) => t.item).slice(0, 18)}>
-                {(t) => <button type="button" class="md-slot" title={t.name ?? t.id} onClick={() => props.onItem(t.id)}><ItemIcon session={props.session} id={t.id} /></button>}
+    <div class="pv-overview">
+      <div class="pv-ov-grid">
+        <section class="pv-card">
+          <h2 class="pv-card-title">What it adds</h2>
+          <Show when={Object.values(counts()).some(Boolean)} fallback={<p class="pv-muted">No assets or data files: code only (a library, a performance mod, or content registered without data files).</p>}>
+            <div class="pv-figures">
+              <button type="button" class="pv-figure" onClick={() => props.onSection('items')}><span class="pv-figure-value" data-tone="accent">{(counts().items ?? 0).toLocaleString()}</span><span>Items</span></button>
+              <button type="button" class="pv-figure" onClick={() => props.onSection('items')}><span class="pv-figure-value">{(counts().blocks ?? 0).toLocaleString()}</span><span>Blocks</span></button>
+              <button type="button" class="pv-figure" onClick={() => props.onSection('recipes')}><span class="pv-figure-value">{(counts().recipes ?? 0).toLocaleString()}</span><span>Recipes</span></button>
+            </div>
+            <div class="pv-ranked">
+              <For each={rows()}>
+                {(row) => (
+                  <button type="button" class="pv-ranked-row" onClick={() => props.onSection(row.id)}>
+                    <span class="pv-ranked-label">{row.label}</span>
+                    <span class="pv-ranked-count">{row.count.toLocaleString()}</span>
+                    <span class="pv-ranked-bar"><span style={{ width: `${(row.count / most()) * 100}%` }} /></span>
+                  </button>
+                )}
               </For>
             </div>
           </Show>
         </section>
 
-        <section class="pv-ov-section">
-          <h3 class="pv-heading">Problems</h3>
-          <Show when={warnings.value()} fallback={<p class="pv-muted">{warnings.error() ? `Check failed: ${warnings.error()}` : 'Checking references…'}</p>}>
-            {(w) => (
-              <div class="pv-ov-stack">
-                <p class="pv-muted">
-                  Checked in {w().millis} ms against this jar{w().vanillaChecked ? ', the client jar' : ''}.
-                  <Show when={w().unverified}> {w().unverified} references point at other mods and were not checked.</Show>
-                </p>
-                <Show when={!groups().length}><Notice tone="neutral" variant="inline">Nothing looks broken.</Notice></Show>
-                <For each={groups()}>{(g) => <WarningGroup label={warningLabels[g.kind] ?? g.kind} count={g.count} items={g.items} onItem={props.onItem} />}</For>
-                <Button size="sm" variant="ghost" onClick={() => setRun(run() + 1)}>Check again</Button>
-              </div>
-            )}
-          </Show>
+        <section class="pv-card">
+          <h2 class="pv-card-title">Problems<Show when={props.warnings}><button type="button" class="pv-link" onClick={() => props.onRecheck()}>Check again</button></Show></h2>
+          <div class="pv-health">
+            <Show when={props.warnings} fallback={<p class="pv-muted">{props.error ? `Check failed: ${props.error}` : 'Checking references'}</p>}>
+              {(w) => (
+                <>
+                  <Show when={!groups().length}><p class="pv-health-ok"><Icon name="icons/controls/check" />Every reference this jar can check resolves</p></Show>
+                  <For each={groups()}>{(g) => <WarningGroup label={warningLabels[g.kind] ?? g.kind} count={g.count} items={g.items} onItem={props.onItem} onOpen={props.onOpen} />}</For>
+                  <p class="pv-muted">
+                    Checked in {w().millis} ms against this jar{w().vanillaChecked ? ' and the game files' : ', without game files'}.
+                    <Show when={w().unverified}> {w().unverified.toLocaleString()} references point at other mods and weren't checked.</Show>
+                  </p>
+                </>
+              )}
+            </Show>
+          </div>
+        </section>
+      </div>
+
+      <Show when={items().length}>
+        <section class="pv-card">
+          <h2 class="pv-card-title">Its items<span class="pv-count">{items().length.toLocaleString()}</span><button type="button" class="pv-link" onClick={() => props.onSection('items')}>See all</button></h2>
+          <div class="pv-peek">
+            <For each={items().slice(0, 32)}>
+              {(t) => <button type="button" class="pv-slot pv-peek-slot md-peek-slot" title={t.name ?? t.id} onClick={() => props.onItem(t.id)}><ItemIcon session={props.session} id={t.id} /></button>}
+            </For>
+          </div>
+        </section>
+      </Show>
+
+      <div class="pv-ov-grid">
+        <section class="pv-card">
+          <h2 class="pv-card-title">What it needs<button type="button" class="pv-link" onClick={() => props.onSection('metadata')}>Metadata</button></h2>
+          <dl class="pv-facts">
+            <div><dt>Minecraft</dt><dd><code>{meta()?.minecraft ?? 'any'}</code> <span class="pv-muted">instance is {props.session.instance.minecraftVersion}</span></dd></div>
+            <div><dt>Loader</dt><dd>{meta()?.loader ?? 'none'} <code>{meta()?.loaderVersion ?? ''}</code></dd></div>
+            <div><dt>Requires</dt><dd><DepList deps={deps(['required'])} /></dd></div>
+            <Show when={deps(['optional', 'recommends', 'suggests']).length}><div><dt>Works with</dt><dd><DepList deps={deps(['optional', 'recommends', 'suggests'])} /></dd></div></Show>
+            <Show when={deps(['incompatible', 'discouraged']).length}><div data-tone="danger"><dt>Breaks with</dt><dd><DepList deps={deps(['incompatible', 'discouraged'])} /></dd></div></Show>
+          </dl>
+        </section>
+        <section class="pv-card">
+          <h2 class="pv-card-title">The jar</h2>
+          <dl class="pv-facts">
+            <div><dt>File</dt><dd>{report().file}</dd></div>
+            <div><dt>Metadata</dt><dd>{report().metas.map((m) => m.source).join(', ') || 'none'}{report().metas.length && !activeMetas(report().metas, props.session.instance.loader).length ? ' (none for this loader)' : ''}</dd></div>
+            <div><dt>Namespaces</dt><dd>{report().content.namespaces.map((n) => n.name).join(', ') || 'none'}</dd></div>
+            <div><dt>Nested jars</dt><dd>{flatten(report()).length - 1}</dd></div>
+            <div><dt>Parsed in</dt><dd>{report().millis} ms</dd></div>
+          </dl>
         </section>
       </div>
     </div>
   );
 }
 
-function WarningGroup(props: { label: string; count: number; items: Warning[]; onItem: (id: string) => void }) {
-  const [open, setOpen] = createSignal<boolean>();
+function DepList(props: { deps: Dependency[] }) {
+  return (
+    <Show when={props.deps.length} fallback={<span class="pv-muted">Nothing</span>}>
+      <span class="md-deps">
+        <For each={props.deps}>{(d) => <code title={`${d.kind}${d.side ? `, ${d.side}` : ''}`}>{d.id}{d.range && d.range !== '*' ? ` ${d.range}` : ''}</code>}</For>
+      </span>
+    </Show>
+  );
+}
+
+/** Collapsed past 12 items; rows are only built while the group is open. */
+function WarningGroup(props: { label: string; count: number; items: Warning[]; onItem: (id: string) => void; onOpen: (path: string) => void }) {
+  const [open, setOpen] = createSignal<boolean | undefined>(undefined, { name: 'mod-overview:group-open' });
   const isOpen = () => open() ?? props.count <= 12;
   const worst = () => (props.items.some((i) => i.severity === 'error') ? 'error' : props.items.some((i) => i.severity === 'warning') ? 'warning' : 'info');
   return (
-    <details class="pv-ov-refs" open={isOpen()} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary><Badge size="sm" tone={severityTone(worst())}>{props.count}</Badge> {props.label}{props.count > props.items.length ? ` (first ${props.items.length} listed)` : ''}</summary>
+    <details class="pv-refs" open={isOpen()} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary><span class="pv-level-dot" data-level={severityLevel(worst())} />{props.label}<span class="pv-count">{props.count.toLocaleString()}{props.count > props.items.length ? `, first ${props.items.length} listed` : ''}</span></summary>
       <Show when={isOpen()}>
         <For each={props.items}>
-          {(item) => (
-            <div class="md-warn-item">
-              <span>{item.message}</span>
-              <Show when={item.file}><code class="pv-muted">{item.file}</code></Show>
-              <Show when={item.reference && item.kind === 'no-model'}><button type="button" class="md-link md-inline-link" onClick={() => props.onItem(item.reference!)}>Open item</button></Show>
-            </div>
-          )}
+          {(item) => {
+            const itemId = item.kind === 'no-model' ? item.reference ?? undefined : undefined;
+            const file = item.file?.includes('/') ? item.file : undefined;
+            return (
+              <button type="button" class="md-warn" title={item.file ?? item.message} disabled={!itemId && !file}
+                onClick={() => { if (itemId) props.onItem(itemId); else if (file) props.onOpen(file); }}>
+                <span>{item.message}</span>
+                <Show when={item.file}><code>{item.file}</code></Show>
+              </button>
+            );
+          }}
         </For>
       </Show>
     </details>

@@ -1,26 +1,28 @@
-// DEMO (VES-242): recipes as crafting-book style cards. Vanilla types (shaped, shapeless,
-// smelting family, stonecutting, smithing) are drawn; modded and unknown types are listed with
-// their raw JSON in the pack viewer's code view.
-import { For, Show, createMemo, createSignal } from 'solid-js';
-import { Badge, Button, IconButton, Select, TextField } from '@vesta/ui';
+// DEMO (VES-242): recipes as crafting-book cards in the pack viewer's browse layout. Vanilla types
+// (shaped, shapeless, the smelting family, stonecutting, smithing) are drawn with item slots;
+// modded and unknown types say so, and every card opens its raw JSON in the detail panel.
+import { For, Show, createMemo, createSignal, untrack } from 'solid-js';
+import { Button, Select, TextField } from '@vesta/ui';
 import { Icon } from '../../components/icon';
+import { createSearchQuery } from '../../components/search-query';
 import { TextView } from '../pack-viewer-demo/code-view';
+import { DetailPanel } from '../pack-viewer-demo/viewer';
 import { namesOf, shortId, type ModSession, type Recipe, type Tag } from './api';
 import { Slot } from './parts';
 
 const families: { value: string; label: string }[] = [
-  { value: 'all', label: 'All types' },
+  { value: 'all', label: 'All recipes' },
   { value: 'shaped', label: 'Shaped crafting' },
   { value: 'shapeless', label: 'Shapeless crafting' },
-  { value: 'cooking', label: 'Smelting, blasting, smoking, campfire' },
+  { value: 'cooking', label: 'Smelting and cooking' },
   { value: 'stonecutting', label: 'Stonecutting' },
   { value: 'smithing', label: 'Smithing' },
   { value: 'special', label: 'Special (game code)' },
-  { value: 'other', label: 'Modded or unknown types' },
+  { value: 'other', label: 'Modded types' },
 ];
 const PAGE = 120;
 
-/** Recipe helpers shared with the items tab. */
+/** Recipe helpers shared with the items section. */
 export function recipeContext(session: ModSession) {
   const tags = new Map<string, Tag>();
   for (const t of session.report.content.tags) if (t.registry === 'item') tags.set(t.id, t);
@@ -29,12 +31,12 @@ export function recipeContext(session: ModSession) {
 
 export function RecipesView(props: { session: ModSession; onItem: (id: string) => void }) {
   const recipes = () => props.session.report.content.recipes;
-  const ctx = recipeContext(props.session);
+  const ctx = untrack(() => recipeContext(props.session));
   const [family, setFamily] = createSignal('all', { name: 'mod-recipes:family' });
-  const [type, setType] = createSignal<string>();
-  const [query, setQuery] = createSignal('');
-  const [limit, setLimit] = createSignal(PAGE);
-  const [open, setOpen] = createSignal<Recipe>();
+  const [type, setType] = createSignal('all', { name: 'mod-recipes:type' });
+  const search = createSearchQuery('mod-recipes:query');
+  const [limit, setLimit] = createSignal(PAGE, { name: 'mod-recipes:limit' });
+  const [open, setOpen] = createSignal<Recipe | undefined>(undefined, { name: 'mod-recipes:open' });
   const counts = createMemo(() => {
     const c: Record<string, number> = {};
     for (const r of recipes()) c[r.family] = (c[r.family] ?? 0) + 1;
@@ -45,54 +47,50 @@ export function RecipesView(props: { session: ModSession; onItem: (id: string) =
     for (const r of recipes()) if (r.family === 'other') c.set(r.kind || '(no type)', (c.get(r.kind || '(no type)') ?? 0) + 1);
     return [...c.entries()].sort((a, b) => b[1] - a[1]);
   });
-  const filtered = createMemo(() => {
-    const q = query().toLowerCase();
+  const shown = createMemo(() => {
+    const q = search.applied().toLowerCase();
     return recipes().filter((r) => {
       if (family() !== 'all' && r.family !== family()) return false;
-      if (type() && (r.kind || '(no type)') !== type()) return false;
+      if (family() === 'other' && type() !== 'all' && (r.kind || '(no type)') !== type()) return false;
       if (!q) return true;
       const name = r.result ? ctx.names.get(r.result.id) ?? '' : '';
       return r.id.includes(q) || r.kind.includes(q) || name.toLowerCase().includes(q) || r.result?.id.includes(q) || r.slots.some((s) => s?.some((c) => c.includes(q)));
     });
   });
   return (
-    <div class="md-content md-recipes-split" data-open={open() ? '' : undefined}>
-      <div class="md-content-main">
-        <div class="md-toolbar">
-          <TextField size="sm" placeholder="Search recipes, items or ingredients" value={query()} onChange={(v) => { setQuery(v); setLimit(PAGE); }} icon={<Icon name="icons/content/search" />} aria-label="Search recipes" />
-          <Select size="sm" aria-label="Recipe type" value={family()} onChange={(v) => { setFamily(v); setType(undefined); setLimit(PAGE); }}
-            options={families.filter((f) => f.value === 'all' || counts()[f.value]).map((f) => ({ value: f.value, label: `${f.label} (${f.value === 'all' ? recipes().length : counts()[f.value]})` }))} />
-          <span class="pv-muted">{filtered().length.toLocaleString()} shown</span>
+    <div class="pv-browse" data-kind="list" data-open={open() ? '' : undefined}>
+      <div class="pv-browse-main">
+        <div class="pv-bar">
+          <Select size="sm" class="pv-bar-filter" aria-label="Recipe type" value={family()} onChange={(v) => { setFamily(v); setType('all'); setLimit(PAGE); }}
+            options={families.filter((f) => f.value === 'all' || counts()[f.value]).map((f) => ({ value: f.value, label: `${f.label} · ${f.value === 'all' ? recipes().length : counts()[f.value]}` }))} />
+          <Show when={family() === 'other' && otherTypes().length > 1}>
+            <Select size="sm" class="pv-bar-filter" aria-label="Modded type" value={type()} onChange={(v) => { setType(v); setLimit(PAGE); }}
+              options={[{ value: 'all', label: 'Every type' }, ...otherTypes().map(([kind, n]) => ({ value: kind, label: `${kind} · ${n}` }))]} />
+          </Show>
+          <span class="pv-bar-gap" />
+          <TextField size="sm" class="pv-bar-search" placeholder="Search" value={search.text()} onChange={(v) => { search.set(v); setLimit(PAGE); }} icon={<Icon name="icons/content/search" />} aria-label="Search recipes, items or ingredients" />
+          <span class="pv-count">{shown().length.toLocaleString()}</span>
         </div>
-        <Show when={family() === 'other' && otherTypes().length}>
-          <div class="pv-ov-inline md-types">
-            <For each={otherTypes()}>
-              {([kind, n]) => <button type="button" class="md-typechip" data-selected={type() === kind ? '' : undefined} onClick={() => setType(type() === kind ? undefined : kind)}><code>{kind}</code> <span class="pv-muted">{n}</span></button>}
-            </For>
-          </div>
-        </Show>
-        <div class="md-scroll">
-          <Show when={filtered().length} fallback={<p class="pv-muted pv-pad">{recipes().length ? 'No recipes match.' : 'This mod has no recipe files.'}</p>}>
-            <div class="md-recipes">
-              <For each={filtered().slice(0, limit())}>
-                {(r) => <RecipeCard session={props.session} recipe={r} ctx={ctx} selected={open() === r} onItem={props.onItem} onOpen={() => setOpen(open() === r ? undefined : r)} />}
-              </For>
+        <div class="pv-browse-body">
+          <Show when={shown().length} fallback={<p class="pv-empty">{recipes().length ? 'Nothing here matches.' : 'This mod has no recipe files.'}</p>}>
+            <div class="pv-scroll md-recipe-scroll">
+              <div class="md-recipes">
+                <For each={shown().slice(0, limit())}>
+                  {(r) => <RecipeCard session={props.session} recipe={r} ctx={ctx} selected={open() === r} onItem={props.onItem} onOpen={() => setOpen(open() === r ? undefined : r)} />}
+                </For>
+              </div>
+              <Show when={shown().length > limit()}>
+                <div class="md-more"><Button size="sm" variant="ghost" onClick={() => setLimit(limit() + PAGE * 2)}>Show more ({(shown().length - limit()).toLocaleString()} left)</Button></div>
+              </Show>
             </div>
-            <Show when={filtered().length > limit()}>
-              <div class="pv-pad"><Button size="sm" variant="ghost" onClick={() => setLimit(limit() + PAGE * 2)}>Show more ({(filtered().length - limit()).toLocaleString()} left)</Button></div>
-            </Show>
           </Show>
         </div>
       </div>
       <Show when={open()} keyed>
         {(r) => (
-          <aside class="md-recipe-json">
-            <div class="pv-crumb">
-              <IconButton size="sm" variant="ghost" label="Close" icon={<Icon name="icons/navigation/close" />} onClick={() => setOpen(undefined)} />
-              <code title={r.path}>{r.id}</code>
-            </div>
-            <TextView session={props.session.pack} path={r.path} size={0} />
-          </aside>
+          <DetailPanel title={r.id} subtitle={r.path} subtitleTip={r.path} facts={<span>{r.kind || 'No type'}</span>} onClose={() => setOpen(undefined)}>
+            <div class="md-code md-code-fill"><TextView session={props.session.pack} path={r.path} size={0} /></div>
+          </DetailPanel>
         )}
       </Show>
     </div>
@@ -106,36 +104,38 @@ export function RecipeCard(props: { session: ModSession; recipe: Recipe; ctx: Re
   const label = () => familyLabel[r().family] || shortId(r().kind).replace(/_/g, ' ') || 'No type';
   const columns = () => (r().family === 'shaped' ? Math.max(1, r().width) : r().family === 'shapeless' ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(r().slots.length)))) : r().slots.length || 1);
   const drawn = () => r().family !== 'other' && r().family !== 'special';
+  const result = () => r().result;
   return (
-    <div class="md-recipe" data-selected={props.selected ? '' : undefined}>
+    <div class="md-recipe" data-selected={props.selected ? '' : undefined} data-drawn={drawn() ? '' : undefined}>
       <div class="md-recipe-head">
-        <Badge size="sm" tone={drawn() ? 'neutral' : 'warning'}>{label()}</Badge>
-        <code title={r().path}>{r().id}</code>
-        <Show when={props.onOpen}><button type="button" class="md-link" onClick={() => props.onOpen?.()}>JSON</button></Show>
+        <span class="md-recipe-kind">{label()}</span>
+        <span class="md-recipe-id" title={r().path}>{r().id}</span>
+        <Show when={props.onOpen}><button type="button" class="pv-link" onClick={() => props.onOpen?.()}>JSON</button></Show>
       </div>
-      <Show when={drawn()} fallback={
-        <div class="md-recipe-body">
-          <span class="pv-muted md-wrap">{r().family === 'special' ? 'Drawn by game code (no ingredients in the file).' : `Type ${r().kind || '(none)'} is not a vanilla recipe; open its JSON to read it.`}</span>
-          <Show when={r().result}>{(res) => <><span class="md-arrow">→</span><Slot session={props.session} ingredient={[res().id]} count={res().count} tags={props.ctx.tags} names={props.ctx.names} onItem={props.onItem} /></>}</Show>
-        </div>
-      }>
-        <div class="md-recipe-body">
-          <div class="md-grid" style={{ 'grid-template-columns': `repeat(${columns()}, 40px)` }}>
+      <div class="md-recipe-body">
+        <Show when={drawn()} fallback={<span class="pv-muted md-recipe-note">{r().family === 'special' ? 'Made by game code; the file has no ingredients.' : `${r().kind || 'No type'} is not a vanilla recipe type.`}</span>}>
+          <div class="md-grid" style={{ 'grid-template-columns': `repeat(${columns()}, 36px)` }}>
             <For each={r().slots}>{(slot) => <Slot session={props.session} ingredient={slot} tags={props.ctx.tags} names={props.ctx.names} onItem={props.onItem} />}</For>
           </div>
-          <span class="md-arrow" title={r().cookingTime ? `${r().cookingTime! / 20} s` : undefined}>→</span>
-          <Show when={r().result} fallback={<span class="pv-error">No result</span>}>
-            {(res) => <Slot session={props.session} ingredient={[res().id]} count={res().count} tags={props.ctx.tags} names={props.ctx.names} onItem={props.onItem} />}
-          </Show>
-          <span class="md-recipe-name" title={r().result?.id}>{r().result ? props.ctx.names.get(r().result!.id) ?? shortId(r().result!.id) : ''}</span>
+        </Show>
+        <Show when={result()} fallback={<Show when={drawn()}><span class="pv-error">No result</span></Show>}>
+          {(res) => (
+            <>
+              <span class="md-arrow" title={r().cookingTime ? `${r().cookingTime! / 20} s` : undefined}><Icon name="icons/navigation/arrow-forward" size={16} /></span>
+              <Slot session={props.session} ingredient={[res().id]} count={res().count} tags={props.ctx.tags} names={props.ctx.names} onItem={props.onItem} />
+              <span class="md-recipe-name" title={res().id}>{props.ctx.names.get(res().id) ?? shortId(res().id)}</span>
+            </>
+          )}
+        </Show>
+      </div>
+      <Show when={r().family === 'cooking' || r().group || r().conditional || r().error}>
+        <div class="md-recipe-foot">
+          <Show when={r().family === 'cooking'}><span>{shortId(r().kind).replace(/_/g, ' ')} · {(r().cookingTime ?? 200) / 20} s{r().experience ? ` · ${r().experience} xp` : ''}</span></Show>
+          <Show when={r().group}><span>Group {r().group}</span></Show>
+          <Show when={r().conditional}><span title="Only loads when its conditions pass, usually when another mod is installed">Conditional</span></Show>
+          <Show when={r().error}><span class="pv-error">{r().error}</span></Show>
         </div>
       </Show>
-      <div class="md-recipe-foot">
-        <Show when={r().family === 'cooking'}><span class="pv-muted">{shortId(r().kind)} · {(r().cookingTime ?? 200) / 20} s{r().experience ? ` · ${r().experience} xp` : ''}</span></Show>
-        <Show when={r().group}><Badge size="sm">group {r().group}</Badge></Show>
-        <Show when={r().conditional}><Badge size="sm" tone="accent" title="Only loads when its conditions pass (usually: another mod is installed)">conditional</Badge></Show>
-        <Show when={r().error}><span class="pv-error">{r().error}</span></Show>
-      </div>
     </div>
   );
 }

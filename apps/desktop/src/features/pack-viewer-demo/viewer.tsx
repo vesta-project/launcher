@@ -32,7 +32,7 @@ import './viewer.css';
 export type SectionId = 'overview' | 'stack' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'optifine' | 'other' | 'all';
 /** How a section shows its files. */
 type Kind = 'page' | 'gallery' | 'list' | 'tree' | 'lang' | 'fonts' | 'sounds' | 'optifine';
-interface Section { id: SectionId; label: string; icon: JSX.Element; kind: Kind; categories?: PackCategory[]; match?: (entry: PackEntry) => boolean }
+export interface Section { id: SectionId; label: string; icon: JSX.Element; kind: Kind; categories?: PackCategory[]; match?: (entry: PackEntry) => boolean }
 
 /** Glyphs the bundled icon set lacks, drawn like its Lucide outlines. */
 const glyph = (paths: JSX.Element) => (
@@ -56,7 +56,8 @@ const sections: Section[] = [
   { id: 'other', label: 'Other', icon: <Icon name="icons/content/file" />, kind: 'list', categories: ['other', 'meta', 'texture-meta'] },
   { id: 'all', label: 'All files', icon: <Icon name="icons/content/folder" />, kind: 'tree' },
 ];
-const sectionOf = (id: SectionId) => sections.find((s) => s.id === id)!;
+/** A section's definition (label, icon, how it shows files); also used by the mod inspector (VES-242). */
+export const sectionOf = (id: SectionId) => sections.find((s) => s.id === id)!;
 export const sectionForCategory = (category: PackCategory): SectionId => sections.find((s) => s.categories?.includes(category))?.id ?? 'all';
 const sectionForEntry = (entry: PackEntry): SectionId => (isOptifineEntry(entry) && optifineDetailKind(entry) ? 'optifine' : sectionForCategory(entry.category));
 
@@ -104,17 +105,8 @@ function PackBody(props: { session: PackSession; icon?: string }) {
     return out;
   });
   const visible = () => sections.filter((s) => s.kind === 'page' || s.kind === 'tree' || bySection().get(s.id)!.length);
-  // Sections built so far, in build order; each stays mounted. `seen` are the ones shown at least once.
-  const [mounted, setMounted] = createSignal<SectionId[]>(['overview'], { name: 'pack-viewer:mounted' });
-  const [seen, setSeen] = createSignal<ReadonlySet<SectionId>>(new Set(['overview']), { name: 'pack-viewer:seen' });
-  const mount = (id: SectionId) => { if (!untrack(mounted).includes(id)) setMounted((m) => [...m, id]); };
-  const show = (next: SectionId) => {
-    mount(next);
-    if (!untrack(seen).has(next)) setSeen((s) => new Set([...s, next]));
-    setSection(next);
-  };
-  /** Active; parked (seen, now skipped by layout and paint); or warming (built ahead, laid out but invisible). */
-  const deckState = (id: SectionId) => (section() === id ? 'active' : seen().has(id) ? 'parked' : 'warming');
+  const { mounted, mount, show: showDeck, state: deckState } = createDeck<SectionId>(section, 'overview', 'pack-viewer');
+  const show = (next: SectionId) => { showDeck(next); setSection(next); };
   const go = (next: SectionId) => { show(next); setSelected(undefined); };
   /** Opens a file from anywhere (overview links, stack rows): its section, then the file. */
   const openFile = (path: string) => {
@@ -135,30 +127,19 @@ function PackBody(props: { session: PackSession; icon?: string }) {
     <div class="pv-page" data-section={section()}>
       <PackBanner session={props.session} icon={props.icon} verdict={verdict()} compact={section() !== 'overview'} onVerdict={() => go('overview')} />
       <div class="pv-layout">
-        <nav class="pv-nav" aria-label="Pack sections">
-          <Tabs size="sm" orientation="vertical" value={section()} onChange={(v) => go(v as SectionId)} class="pv-nav-tabs">
-            <TabList aria-label="Pack sections">
-              <For each={visible()}>
-                {(s) => (
-                  <>
-                    <Show when={s.id === 'textures' || (s.id === 'models' && !visible().some((v) => v.id === 'textures'))}><span class="pv-nav-label" role="presentation">Contents</span></Show>
-                    <Show when={s.id === 'all'}><span class="pv-nav-rule" role="presentation" /></Show>
-                    <Tab value={s.id} icon={s.icon}
-                      badge={s.kind === 'page' ? undefined : <span class="pv-count">{(s.kind === 'tree' ? pack().entries.length : bySection().get(s.id)!.length).toLocaleString()}</span>}>
-                      {s.label}
-                    </Tab>
-                  </>
-                )}
-              </For>
-            </TabList>
-          </Tabs>
-          <dl class="pv-nav-facts">
-            <div><dt>Format</dt><dd>{range() ? (range()!.min === range()!.max ? range()!.min : `${range()!.min}–${range()!.max}`) : 'none'}</dd></div>
-            <div><dt>Kind</dt><dd>{pack().source === 'zip' ? 'Zip' : 'Folder'}</dd></div>
-            <div><dt>Size</dt><dd>{formatSize(totalBytes())}</dd></div>
-            <div><dt>Opened in</dt><dd>{pack().openMillis} ms{pack().cached ? ', cached' : ''}</dd></div>
-          </dl>
-        </nav>
+        <SectionNav label="Pack sections" value={section()} onChange={(v) => go(v as SectionId)}
+          items={visible().map((s) => ({
+            id: s.id, label: s.label, icon: s.icon,
+            count: s.kind === 'page' ? undefined : s.kind === 'tree' ? pack().entries.length : bySection().get(s.id)!.length,
+            group: s.id === 'textures' || (s.id === 'models' && !visible().some((v) => v.id === 'textures')) ? 'Contents' : undefined,
+            rule: s.id === 'all',
+          }))}
+          facts={[
+            ['Format', range() ? (range()!.min === range()!.max ? range()!.min : `${range()!.min}–${range()!.max}`) : 'none'],
+            ['Kind', pack().source === 'zip' ? 'Zip' : 'Folder'],
+            ['Size', formatSize(totalBytes())],
+            ['Opened in', `${pack().openMillis} ms${pack().cached ? ', cached' : ''}`],
+          ]} />
         <section class="pv-pane">
           {/* A section stays mounted once built, so coming back keeps its folder, filter, zoom and
               scroll and costs nothing to rebuild. */}
@@ -181,6 +162,48 @@ function PackBody(props: { session: PackSession; icon?: string }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/**
+ * Sections that stay mounted once built, so coming back keeps their scroll and state. `mounted`
+ * lists them in build order; `state` is active, parked (seen, skipped by layout and paint) or
+ * warming (built ahead, laid out but invisible). Shared with the mod inspector (VES-242).
+ */
+export function createDeck<T extends string>(current: () => T, first: T, name: string) {
+  const [mounted, setMounted] = createSignal<T[]>([first], { name: `${name}:mounted` });
+  const [seen, setSeen] = createSignal<ReadonlySet<T>>(new Set([first]), { name: `${name}:seen` });
+  const mount = (id: T) => { if (!untrack(mounted).includes(id)) setMounted((m) => [...m, id]); };
+  const show = (id: T) => { mount(id); if (!untrack(seen).has(id)) setSeen((s) => new Set([...s, id])); };
+  const state = (id: T) => (current() === id ? 'active' : seen().has(id) ? 'parked' : 'warming');
+  return { mounted, mount, show, state };
+}
+
+export interface NavItem { id: string; label: string; icon: JSX.Element; count?: number; group?: string; rule?: boolean }
+
+/** The section sidebar: vertical tabs with counts, optional group labels and a facts list below. */
+export function SectionNav(props: { label: string; items: NavItem[]; value: string; onChange: (id: string) => void; facts: [string, string][] }) {
+  return (
+    <nav class="pv-nav" aria-label={props.label}>
+      <Tabs size="sm" orientation="vertical" value={props.value} onChange={(v) => props.onChange(v)} class="pv-nav-tabs">
+        <TabList aria-label={props.label}>
+          <For each={props.items}>
+            {(s) => (
+              <>
+                <Show when={s.group}><span class="pv-nav-label" role="presentation">{s.group}</span></Show>
+                <Show when={s.rule}><span class="pv-nav-rule" role="presentation" /></Show>
+                <Tab value={s.id} icon={s.icon} badge={s.count === undefined ? undefined : <span class="pv-count">{s.count.toLocaleString()}</span>}>
+                  {s.label}
+                </Tab>
+              </>
+            )}
+          </For>
+        </TabList>
+      </Tabs>
+      <dl class="pv-nav-facts">
+        <For each={props.facts}>{([term, value]) => <div><dt>{term}</dt><dd>{value}</dd></div>}</For>
+      </dl>
+    </nav>
   );
 }
 
@@ -224,42 +247,70 @@ function PackBanner(props: { session: PackSession; icon?: string; verdict: Verdi
   onCleanup(() => { const url = art.value(); if (url) URL.revokeObjectURL(url); });
   const description = () => pack().description ?? (pack().legacyTexturePack ? 'Texture pack from before 1.6' : '');
   return (
-    <header data-vesta="instance-header" class="pv-banner" data-compact={props.compact ? '' : undefined}
-      style={{ '--header-image': art.value() ? `url("${art.value()}")` : (props.icon ? `url("${props.icon}")` : 'none') } as never}
-      data-art={art.value() ? 'weave' : props.icon ? 'icon' : 'none'}>
-      <div data-vesta="instance-header-art" aria-hidden="true" />
-      <div data-vesta="instance-header-main">
-        <span class="pv-slot pv-banner-icon">
-          <Show when={props.icon} fallback={<Icon name="icons/content/resource-pack" size={24} />}>{(src) => <img src={src()} alt="" />}</Show>
-        </span>
-        <div data-vesta="instance-header-copy">
-          <h1 data-vesta="instance-header-title" title={pack().name}>{pack().name.replace(/\.zip$/i, '')}</h1>
-          <Show when={description()}>
-            <p data-vesta="instance-header-meta" class="pv-motd" title={plain(description())}><span><FormattedText text={description()} /></span></p>
-          </Show>
-        </div>
-        <div data-vesta="instance-header-actions">
-          <button type="button" data-vesta="instance-header-status" class="pv-verdict-pill" data-level={props.verdict.level} onClick={() => props.onVerdict()}
-            title={props.verdict.reasons.join('\n')}>
-            <span data-vesta="instance-header-dot" />
-            <span>{verdictWords[props.verdict.level](pack().minecraftVersion ?? 'this version')}</span>
-          </button>
-        </div>
-      </div>
+    <ViewerBanner art={art.value()} icon={props.icon} fallbackIcon="icons/content/resource-pack" compact={props.compact}
+      title={pack().name.replace(/\.zip$/i, '')} titleTip={pack().name}
+      description={description() ? <FormattedText text={description()} /> : undefined} descriptionTip={plain(description())}
+      status={{ level: props.verdict.level, text: verdictWords[props.verdict.level](pack().minecraftVersion ?? 'this version'), tip: props.verdict.reasons.join('\n'), onClick: props.onVerdict }}>
       <Show when={pack().mcmetaError}>
         <div data-vesta="instance-notice" data-tone="danger"><Icon name="icons/status/error" /><p>pack.mcmeta is broken, so Minecraft will refuse this pack. <span>Files are still shown.</span></p></div>
       </Show>
       <Show when={!pack().vanillaVersion && !props.compact}>
         <div data-vesta="instance-notice" data-tone="neutral"><Icon name="icons/status/info" /><p>No {pack().minecraftVersion ?? ''} game files installed yet, so nothing is compared with vanilla. <span>Launch the instance once to get them.</span></p></div>
       </Show>
+    </ViewerBanner>
+  );
+}
+
+/**
+ * The instance-page header: art behind, the slot icon, title and one line of description, a
+ * status pill on the right and notices below. Shared with the mod inspector (VES-242).
+ * `status.level` is compatible, partial, incompatible or unknown (the pill's colour).
+ */
+export function ViewerBanner(props: {
+  art?: string; icon?: string; fallbackIcon: string; compact: boolean;
+  title: string; titleTip?: string; description?: JSX.Element; descriptionTip?: string;
+  status?: { level: string; text: string; tip?: string; onClick?: () => void };
+  children?: JSX.Element;
+}) {
+  return (
+    <header data-vesta="instance-header" class="pv-banner" data-compact={props.compact ? '' : undefined}
+      style={{ '--header-image': props.art ? `url("${props.art}")` : (props.icon ? `url("${props.icon}")` : 'none') } as never}
+      data-art={props.art ? 'weave' : props.icon ? 'icon' : 'none'}>
+      <div data-vesta="instance-header-art" aria-hidden="true" />
+      <div data-vesta="instance-header-main">
+        <span class="pv-slot pv-banner-icon">
+          <Show when={props.icon} fallback={<Icon name={props.fallbackIcon} size={24} />}>{(src) => <img src={src()} alt="" />}</Show>
+        </span>
+        <div data-vesta="instance-header-copy">
+          <h1 data-vesta="instance-header-title" title={props.titleTip ?? props.title}>{props.title}</h1>
+          <Show when={props.description}>
+            <p data-vesta="instance-header-meta" class="pv-motd" title={props.descriptionTip}><span>{props.description}</span></p>
+          </Show>
+        </div>
+        <Show when={props.status}>
+          {(status) => (
+            <div data-vesta="instance-header-actions">
+              <button type="button" data-vesta="instance-header-status" class="pv-verdict-pill" data-level={status().level} onClick={() => status().onClick?.()} title={status().tip}>
+                <span data-vesta="instance-header-dot" />
+                <span>{status().text}</span>
+              </button>
+            </div>
+          )}
+        </Show>
+      </div>
+      {props.children}
     </header>
   );
 }
 
 const vanillaWords: Record<VanillaState, string> = { changed: 'Replaces vanilla', new: 'Not in vanilla', same: 'Same as vanilla' };
 
-/** Gallery, list, tree or a section page, with the inspector beside it when a file is open. */
-function Browser(props: { session: PackSession; section: Section; entries: PackEntry[]; selected?: string; onSelect: (path?: string) => void; byPath: Map<string, PackEntry> }) {
+/**
+ * Gallery, list, tree or a section page, with the inspector beside it when a file is open.
+ * Shared with the mod inspector (VES-242), which passes `stack={false}` (a mod jar is not in the
+ * resource pack stack).
+ */
+export function Browser(props: { session: PackSession; section: Section; entries: PackEntry[]; selected?: string; onSelect: (path?: string) => void; byPath: Map<string, PackEntry>; stack?: boolean }) {
   const kind = () => props.section.kind;
   const filterable = () => ['gallery', 'list', 'tree'].includes(kind());
   const [folder, setFolder] = createSignal('', { name: 'pack-browse:folder' });
@@ -345,7 +396,7 @@ function Browser(props: { session: PackSession; section: Section; entries: PackE
         </div>
       </div>
       <Show when={entry()}>
-        {(e) => <Inspector session={props.session} entry={e()} onClose={() => props.onSelect(undefined)} />}
+        {(e) => <Inspector session={props.session} entry={e()} stack={props.stack ?? true} onClose={() => props.onSelect(undefined)} />}
       </Show>
     </div>
   );
@@ -447,27 +498,33 @@ function FileList(props: { entries: PackEntry[]; folder: string; selected?: stri
 }
 
 /** One open file: its name and where it sits, what the game does with it, then the preview. */
-function Inspector(props: { session: PackSession; entry: PackEntry; onClose: () => void }) {
-  const name = () => props.entry.path.split('/').at(-1)!;
-  const where = () => props.entry.path.split('/').slice(0, -1).join('/');
+function Inspector(props: { session: PackSession; entry: PackEntry; stack: boolean; onClose: () => void }) {
   return (
-    <aside class="pv-inspector" aria-label={name()}>
-      <header class="pv-inspector-head">
-        <div class="pv-inspector-title">
-          <h2>{name()}</h2>
-          <span class="pv-path-text" title={props.entry.path}>{where()}</span>
-        </div>
-        <IconButton size="sm" variant="ghost" label="Close" icon={<Icon name="icons/actions/close" />} onClick={() => props.onClose()} />
-      </header>
-      <div class="pv-inspector-facts">
+    <DetailPanel title={props.entry.path.split('/').at(-1)!} subtitle={props.entry.path.split('/').slice(0, -1).join('/')} subtitleTip={props.entry.path} onClose={props.onClose}
+      facts={<>
         <Show when={props.entry.vanilla}>{(state) => <span><span class="pv-vdot" data-state={state()} />{vanillaWords[state()]}</span>}</Show>
         <Show when={props.entry.overlay}><span>Overlay {props.entry.overlay}</span></Show>
         <span>{formatSize(props.entry.size)}</span>
-        <StackLine session={props.session} entry={props.entry} />
-      </div>
-      <div class="pv-inspector-body">
-        <Show when={props.entry.path} keyed>{(_path) => <FileDetail session={props.session} entry={props.entry} />}</Show>
-      </div>
+        <Show when={props.stack}><StackLine session={props.session} entry={props.entry} /></Show>
+      </>}>
+      <Show when={props.entry.path} keyed>{(_path) => <FileDetail session={props.session} entry={props.entry} />}</Show>
+    </DetailPanel>
+  );
+}
+
+/** The panel beside a list: title, where it lives, a facts line, then the body. Shared with the mod inspector (VES-242). */
+export function DetailPanel(props: { title: JSX.Element; subtitle?: JSX.Element; subtitleTip?: string; facts?: JSX.Element; onClose: () => void; children: JSX.Element }) {
+  return (
+    <aside class="pv-inspector" aria-label={typeof props.title === 'string' ? props.title : undefined}>
+      <header class="pv-inspector-head">
+        <div class="pv-inspector-title">
+          <h2>{props.title}</h2>
+          <Show when={props.subtitle}><span class="pv-path-text" title={props.subtitleTip}>{props.subtitle}</span></Show>
+        </div>
+        <IconButton size="sm" variant="ghost" label="Close" icon={<Icon name="icons/actions/close" />} onClick={() => props.onClose()} />
+      </header>
+      <Show when={props.facts}><div class="pv-inspector-facts">{props.facts}</div></Show>
+      <div class="pv-inspector-body">{props.children}</div>
     </aside>
   );
 }

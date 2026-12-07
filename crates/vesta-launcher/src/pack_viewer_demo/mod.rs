@@ -228,31 +228,50 @@ pub async fn pack_demo_open_window(
     resource_id: i32,
     instance_name: String,
 ) -> Result<()> {
-    use tauri::Manager;
     if !cfg!(debug_assertions) {
         return Err(anyhow!("The resource pack viewer demo is only available in dev builds").into());
     }
     let label = format!("page-viewer-pack-{instance_id}-{resource_id}");
-    if let Some(window) = app.get_webview_window(&label) {
+    let target = serde_json::json!({ "instanceId": instance_id, "resourceId": resource_id, "instanceName": instance_name });
+    if let Some(window) = open_viewer_window(&app, &label, "Resource pack", "__VESTA_PACK_VIEWER__", &target)? {
+        // A closed window can't run its page's cleanup, so its sessions are dropped here.
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Ok(mut sessions) = SESSIONS.lock() {
+                    sessions.retain(|_, session| session.window != label);
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Drops every pack session opened by a window (it closed). Used by the mod inspector (VES-242).
+pub(crate) fn close_window_sessions(label: &str) {
+    if let Ok(mut sessions) = SESSIONS.lock() {
+        sessions.retain(|_, session| session.window != label);
+    }
+}
+
+/// Builds a hidden, undecorated viewer window whose page reads `window[global]` as its target,
+/// or focuses the one already open with that label (then returns None). Shared with the mod
+/// inspector (VES-242).
+pub(crate) fn open_viewer_window(app: &tauri::AppHandle, label: &str, title: &str, global: &str, target: &serde_json::Value) -> anyhow::Result<Option<tauri::WebviewWindow>> {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window(label) {
         let _ = window.unminimize();
-        window.show().map_err(|error| anyhow!(error))?;
-        window.set_focus().map_err(|error| anyhow!(error))?;
-        return Ok(());
+        window.show()?;
+        window.set_focus()?;
+        return Ok(None);
     }
     let os = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "windows") { "windows" } else { "linux" };
     let config = crate::utils::config::get_app_config().unwrap_or_default();
     let appearance = crate::commands::author_themes::startup_appearance().ok();
     let bootstrap = serde_json::json!({ "os": os, "config": config, "appearance": appearance });
-    let target = serde_json::json!({ "instanceId": instance_id, "resourceId": resource_id, "instanceName": instance_name });
-    let script = format!(
-        "window.__VESTA_OS__ = {}; window.__VESTA_BOOTSTRAP__ = {}; window.__VESTA_PACK_VIEWER__ = {};",
-        serde_json::to_string(os).map_err(|error| anyhow!(error))?,
-        bootstrap,
-        target,
-    );
-    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+    let script = format!("window.__VESTA_OS__ = {}; window.__VESTA_BOOTSTRAP__ = {}; window.{global} = {};", serde_json::to_string(os)?, bootstrap, target);
+    let builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html".into()))
         .initialization_script(&script)
-        .title("Resource pack")
+        .title(title)
         .inner_size(1180_f64, 780_f64)
         .min_inner_size(640_f64, 480_f64)
         .disable_drag_drop_handler()
@@ -262,14 +281,5 @@ pub async fn pack_demo_open_window(
     let builder = builder.background_color(tauri::webview::Color(20, 20, 20, 255));
     #[cfg(target_os = "macos")]
     let builder = builder.decorations(true).hidden_title(true).title_bar_style(tauri::TitleBarStyle::Overlay);
-    let window = builder.build().map_err(|error| anyhow!(error))?;
-    // A closed window can't run its page's cleanup, so its sessions are dropped here.
-    window.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Destroyed) {
-            if let Ok(mut sessions) = SESSIONS.lock() {
-                sessions.retain(|_, session| session.window != label);
-            }
-        }
-    });
-    Ok(())
+    Ok(Some(builder.build()?))
 }

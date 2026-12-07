@@ -1,13 +1,13 @@
-// DEMO (VES-242): small shared pieces: item icons, recipe slots, lists of data files.
-import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
-import { Badge } from '@vesta/ui';
+// DEMO (VES-242): small shared pieces: item icons and recipe slots. Both sit in the pack
+// viewer's inventory slot (.pv-slot), the one signature both viewers share.
+import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import type { Thumb } from '../pack-viewer-demo/api';
 import { shortId, type Ingredient, type ModSession, type Tag } from './api';
 
-/** A 32px item icon (nearest-neighbour), or the first letters of the id when none resolves. */
+/** An item icon (nearest-neighbour), or the first letters of the id when none resolves. */
 export function ItemIcon(props: { session: ModSession; id: string; size?: number }) {
   let canvas!: HTMLCanvasElement;
-  const [thumb, setThumb] = createSignal<Thumb>();
+  const [thumb, setThumb] = createSignal<Thumb | undefined>(undefined, { name: 'mod-icon:thumb' });
   onSettled(() => {
     let alive = true;
     // Short delay so fast scrolling doesn't queue icons for rows that are gone a frame later.
@@ -21,7 +21,7 @@ export function ItemIcon(props: { session: ModSession; id: string; size?: number
   });
   const size = () => props.size ?? 32;
   return (
-    <span class="md-icon" style={{ 'inline-size': `${size()}px`, 'block-size': `${size()}px` }} title={props.id}>
+    <span class="md-icon" style={{ 'inline-size': `${size()}px`, 'block-size': `${size()}px` }}>
       <Show when={thumb()?.data} fallback={<span class="md-icon-text">{shortId(props.id).split(':').at(-1)!.slice(0, 2)}</span>}>
         <canvas ref={canvas} />
       </Show>
@@ -45,8 +45,12 @@ export function Slot(props: { session: ModSession; ingredient: Ingredient | null
     }
     return out;
   });
-  const [tick, setTick] = createSignal(0);
-  onSettled(() => { const t = setInterval(() => setTick((n) => n + 1), 1000); return () => clearInterval(t); });
+  const [tick, setTick] = createSignal(0, { name: 'mod-slot:tick' });
+  onSettled(() => {
+    if (choices().length < 2) return;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  });
   const current = () => { const c = choices(); return c.length ? c[tick() % c.length] : undefined; };
   const tagLabel = () => props.ingredient?.find((c) => c.startsWith('#'));
   const title = () => {
@@ -56,39 +60,17 @@ export function Slot(props: { session: ModSession; ingredient: Ingredient | null
     return ing.map((c) => `${c}${props.names.get(c) ? ` (${props.names.get(c)})` : ''}`).join('\n');
   };
   return (
-    <button type="button" class="md-slot" data-empty={!props.ingredient ? '' : undefined} data-unknown={props.ingredient && !props.ingredient.length ? '' : undefined}
+    <button type="button" class="pv-slot md-slot" data-empty={!props.ingredient ? '' : undefined} data-unknown={props.ingredient && !props.ingredient.length ? '' : undefined}
       title={title()} disabled={!current()} onClick={() => { const c = current(); if (c) props.onItem?.(c); }}>
-      <Show when={current()} keyed fallback={<Show when={tagLabel()}><span class="md-slot-tag">#</span></Show>}>
+      <Show when={current()} keyed fallback={<Show when={tagLabel()}><span class="md-slot-mark">#</span></Show>}>
         {(id) => <ItemIcon session={props.session} id={id} />}
       </Show>
-      <Show when={tagLabel()}><span class="md-slot-tagmark">#</span></Show>
+      <Show when={tagLabel() && current()}><span class="md-slot-tagmark">#</span></Show>
       <Show when={(props.count ?? 1) > 1}><span class="md-slot-count">{props.count}</span></Show>
     </button>
   );
 }
 
-/** A plain clickable list of ids with an optional note on the right. */
-export function IdList(props: { items: { id: string; note?: string; path?: string }[]; onOpen?: (path: string) => void; empty?: string }) {
-  return (
-    <Show when={props.items.length} fallback={<p class="pv-muted">{props.empty ?? 'None.'}</p>}>
-      <div class="pv-ov-stack">
-        <For each={props.items}>
-          {(item) => (
-            <button type="button" class="pv-ov-row" disabled={!item.path || !props.onOpen} title={item.path} onClick={() => item.path && props.onOpen?.(item.path)}>
-              <code>{item.id}</code><Show when={item.note}><span class="pv-muted">{item.note}</span></Show>
-            </button>
-          )}
-        </For>
-      </div>
-    </Show>
-  );
-}
-
-export const severityTone = (s: string) => (s === 'error' ? 'danger' : s === 'warning' ? 'warning' : 'neutral') as 'danger' | 'warning' | 'neutral';
-
-export function CountBadges(props: { counts: Record<string, number>; keys?: string[] }) {
-  const entries = () => (props.keys ?? Object.keys(props.counts)).map((k) => [k, props.counts[k] ?? 0] as const).filter(([, n]) => n > 0);
-  return <span class="pv-ov-inline"><For each={entries()}>{([k, n]) => <Badge size="sm">{n.toLocaleString()} {k}</Badge>}</For></span>;
-}
+export const severityLevel = (s: string) => (s === 'error' ? 'incompatible' : s === 'warning' ? 'partial' : 'unknown');
 
 export const fileSize = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

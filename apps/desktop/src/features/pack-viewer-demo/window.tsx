@@ -1,6 +1,8 @@
 // DEMO (VES-241): the root of a pack viewer window. The launcher's theme, scheme, motion and
 // language apply here too; nothing else from the shell runs (no tray, tasks or onboarding).
 // The window starts hidden and is shown once the theme has painted, like the main window.
+// `ViewerWindow` and `ViewerTitlebar` are shared with the mod inspector window (VES-242).
+import type { JSX } from '@solidjs/web';
 import { Show, createEffect, onSettled, untrack } from 'solid-js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { IconButton, ToastRegion } from '@vesta/ui';
@@ -22,6 +24,20 @@ const afterPaint = () => new Promise<void>((resolve) => {
 });
 
 export function PackViewerWindow(props: { target: PackViewerTarget }) {
+  return (
+    <ViewerWindow>
+      <PackViewer instanceId={props.target.instanceId} resourceId={props.target.resourceId}
+        titlebar={(title) => <PackTitlebar title={title()} instanceName={props.target.instanceName} />} />
+    </ViewerWindow>
+  );
+}
+
+function PackTitlebar(props: { title: PackTitle; instanceName: string }) {
+  return <ViewerTitlebar name={props.title.name} icon={props.title.icon} fallbackIcon="icons/content/resource-pack" instanceName={props.instanceName} kind="Resource pack" />;
+}
+
+/** A viewer window's page: the launcher's appearance and language, toasts, and the window frame. */
+export function ViewerWindow(props: { children: JSX.Element }) {
   usePreferences();
   const themeReady = useThemeRuntime();
   useConfigSync(() => {});
@@ -34,31 +50,29 @@ export function PackViewerWindow(props: { target: PackViewerTarget }) {
       const win = getCurrentWindow();
       await win.show();
       await win.setFocus();
-    }).catch((error: unknown) => console.error('Could not show the pack viewer window', error));
+    }).catch((error: unknown) => console.error('Could not show the viewer window', error));
     return () => { disposed = true; };
   });
   return (
     <>
       <ToastRegion />
-      <div class="pv-window" data-platform={detectPlatform()}>
-        <PackViewer instanceId={props.target.instanceId} resourceId={props.target.resourceId}
-          titlebar={(title) => <Titlebar title={title()} instanceName={props.target.instanceName} />} />
-      </div>
+      <div class="pv-window" data-platform={detectPlatform()}>{props.children}</div>
     </>
   );
 }
 
-function Titlebar(props: { title: PackTitle; instanceName: string }) {
-  createEffect(() => props.title.name, (name) => { document.title = `${name} - Resource pack`; });
+/** Launcher-style titlebar: instance › item, a dev note, and the window buttons. */
+export function ViewerTitlebar(props: { name: string; icon?: string; fallbackIcon: string; instanceName: string; kind: string }) {
+  createEffect(() => props.name, (name) => { document.title = `${name} - ${props.kind}`; });
   return (
     <header class="pv-titlebar" data-tauri-drag-region="deep">
       <span class="pv-titlebar-trail">
         <span class="pv-slot pv-slot-xs">
-          <Show when={props.title.icon} fallback={<Icon name="icons/content/resource-pack" size={12} />}>{(src) => <img src={src()} alt="" />}</Show>
+          <Show when={props.icon} fallback={<Icon name={props.fallbackIcon} size={12} />}>{(src) => <img src={src()} alt="" />}</Show>
         </span>
         <span class="pv-titlebar-instance">{props.instanceName}</span>
         <Icon name="icons/controls/chevron-right" size={12} />
-        <span class="pv-titlebar-pack">{props.title.name}</span>
+        <span class="pv-titlebar-pack">{props.name}</span>
       </span>
       <span class="pv-titlebar-note">Preview, dev builds only</span>
       <Show when={detectPlatform() !== 'macos'}><WindowControls /></Show>

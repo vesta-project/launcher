@@ -114,6 +114,8 @@ fn nested_paths(jar: &Jar, metas: &[ModMeta], session: &mut jar::JarSession) -> 
 
 struct ModSession {
     instance_id: i32,
+    /// The window that opened it; its sessions close with it.
+    window: String,
     indexed: Arc<Indexed>,
     vanilla: Option<Arc<Jar>>,
 }
@@ -184,12 +186,36 @@ pub async fn mod_demo_open(window: tauri::WebviewWindow, instance_id: i32, resou
         let vanilla = vanilla_for(&info.minecraft_version);
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let report = indexed.report.clone();
-        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, indexed, vanilla }));
+        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), indexed, vanilla }));
         Ok(ModOpened { handle, pack, report, instance: info, disabled: resource.local_path.ends_with(".disabled"), open_millis: started.elapsed().as_millis() as u64 })
     })
     .await
     .map_err(|error| anyhow!(error))??;
     Ok(opened)
+}
+
+/// Opens the inspector in its own window (one per mod; a second open focuses it), like the pack
+/// viewer. The page reads `window.__VESTA_MOD_VIEWER__`. Closing the window drops its sessions.
+#[tauri::command]
+pub async fn mod_demo_open_window(app: tauri::AppHandle, instance_id: i32, resource_id: i32, instance_name: String) -> Result<()> {
+    dev_only()?;
+    let label = format!("page-viewer-mod-{instance_id}-{resource_id}");
+    let target = serde_json::json!({ "instanceId": instance_id, "resourceId": resource_id, "instanceName": instance_name });
+    if let Some(window) = crate::pack_viewer_demo::open_viewer_window(&app, &label, "Mod", "__VESTA_MOD_VIEWER__", &target)? {
+        window.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                close_window(&label);
+            }
+        });
+    }
+    Ok(())
+}
+
+fn close_window(label: &str) {
+    if let Ok(mut sessions) = SESSIONS.lock() {
+        sessions.retain(|_, session| session.window != label);
+    }
+    crate::pack_viewer_demo::close_window_sessions(label);
 }
 
 #[tauri::command]

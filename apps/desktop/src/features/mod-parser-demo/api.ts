@@ -119,8 +119,6 @@ export async function openMod(instanceId: number, resourceId: number) {
     ...opened,
     pack,
     icon,
-    /** Forget cached icons (after the instance index makes other mods' textures resolvable). */
-    resetIcons: () => icons.clear(),
     warnings: () => invoke<Warnings>('mod_demo_warnings', { handle: opened.handle }),
     readNested: (chain: string[], path: string) => invoke<ArrayBuffer>('mod_demo_read_nested', { handle: opened.handle, chain, path }),
     close: () => { pack.close(); void invoke('mod_demo_close', { handle: opened.handle }).catch(() => {}); },

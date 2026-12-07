@@ -19,13 +19,20 @@ import { onboarding, startOnboarding } from './features/onboarding';
 import { WelcomePage } from './pages/welcome/welcome-page';
 import { WelcomeWarp } from './pages/welcome/welcome-warp';
 import { PackViewerDemoWindow, packViewerWindowTarget } from './features/pack-viewer-demo/entry'; // DEMO (VES-241)
+import { ModViewerDemoWindow, modViewerWindowTarget } from './features/mod-parser-demo/entry'; // DEMO (VES-242)
 
 if (import.meta.env.DEV) void import('./features/activity/activity-fixtures');
 
 // DEMO (VES-241): a dev-only resource pack viewer window renders only the viewer.
 const packViewer = import.meta.env.DEV ? packViewerWindowTarget() : undefined;
+// DEMO (VES-242): likewise for the dev-only mod inspector window.
+const modViewer = import.meta.env.DEV ? modViewerWindowTarget() : undefined;
 export default function App() {
-  return <Show when={packViewer} fallback={<LauncherApp />}>{(target) => <PackViewerDemoWindow target={target()} />}</Show>;
+  return (
+    <Show when={packViewer} fallback={<Show when={modViewer} fallback={<LauncherApp />}>{(target) => <ModViewerDemoWindow target={target()} />}</Show>}>
+      {(target) => <PackViewerDemoWindow target={target()} />}
+    </Show>
+  );
 }
 
 function LauncherApp() {
