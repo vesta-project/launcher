@@ -172,3 +172,98 @@ export function describeCit(path: string, props: Map<string, string>): CitInfo {
 
 /** First candidate the pack (or vanilla) has; the first one otherwise. */
 export const pickPath = (candidates: string[], has: (path: string) => boolean) => candidates.find(has) ?? candidates[0];
+
+// --- Random / conditional entity textures (OptiFine, also read by Entity Texture Features)
+
+/** Keys OptiFine documents for random entities; anything else is an ETF (or other mod) extension. */
+const optifineRandomKeys = new Set(['textures', 'skins', 'weights', 'biomes', 'heights', 'minHeight', 'maxHeight', 'name', 'professions', 'collarColors', 'baby', 'health', 'moonPhase', 'dayTime', 'weather', 'sizes', 'colors', 'nbt', 'blocks']);
+
+export interface RandomEntity {
+  /** e.g. entity/cow/cow: the texture under textures/ the variants replace. */
+  key: string;
+  namespace: string;
+  base: string;
+  properties?: string;
+  /** Variant index -> png; 1 is the original texture unless the pack replaces it here. */
+  variants: Map<number, string>;
+  /** Variant index -> emissive overlay png. */
+  emissive: Map<number, string>;
+  legacyFolder: boolean;
+}
+
+export interface RandomRule { index: number; textures: number[]; weights: number[]; conditions: (Rule & { etf: boolean })[] }
+
+const numberList = (value: string) => value.split(/[\s,]+/).filter(Boolean).flatMap((token) => {
+  const range = /^(\d+)-(\d+)$/.exec(token);
+  if (!range) return Number.isFinite(Number(token)) ? [Number(token)] : [];
+  const out: number[] = [];
+  for (let i = Number(range[1]); i <= Number(range[2]) && out.length < 256; i++) out.push(i);
+  return out;
+});
+
+/** Numbered rules (`textures.2=...`, `biomes.2=...`), in index order: the first that matches wins. */
+export function randomRules(props: Map<string, string>): RandomRule[] {
+  const rules = new Map<number, RandomRule>();
+  const rule = (index: number) => { let r = rules.get(index); if (!r) rules.set(index, (r = { index, textures: [], weights: [], conditions: [] })); return r; };
+  for (const [key, value] of props) {
+    const m = /^([A-Za-z_]+)\.(\d+)(?:\.(.+))?$/.exec(key);
+    if (!m) continue;
+    const [, name, n, sub] = m;
+    const r = rule(Number(n));
+    if (name === 'textures' || name === 'skins') r.textures = numberList(value);
+    else if (name === 'weights') r.weights = numberList(value);
+    else r.conditions.push({ key: sub ? `${name}.${sub}` : name, value, etf: !optifineRandomKeys.has(name) });
+  }
+  return [...rules.values()].sort((a, b) => a.index - b.index);
+}
+
+/** Groups optifine/random (and legacy optifine/mob) files by the texture they vary. */
+export function randomEntities(paths: string[], has: (path: string) => boolean, suffix: string): RandomEntity[] {
+  const byKey = new Map<string, RandomEntity>();
+  const entity = (namespace: string, key: string, legacy: boolean) => {
+    const id = `${namespace}:${key}`;
+    let e = byKey.get(id);
+    if (!e) byKey.set(id, (e = { key, namespace, base: `assets/${namespace}/textures/${key}.png`, variants: new Map(), emissive: new Map(), legacyFolder: legacy }));
+    return e;
+  };
+  for (const path of paths) {
+    const m = /^assets\/([^/]+)\/optifine\/(random|mob)\/(.+)\.(png|properties)$/.exec(path);
+    if (!m) continue;
+    const [, namespace, folder, rest, ext] = m;
+    const legacy = folder === 'mob';
+    // optifine/mob mirrors textures/entity.
+    const name = legacy ? `entity/${rest}` : rest;
+    if (ext === 'properties') { entity(namespace, name, legacy).properties = path; continue; }
+    const glow = name.endsWith(suffix);
+    const plain = glow ? name.slice(0, -suffix.length) : name;
+    const numbered = /^(.*?)(\d+)$/.exec(plain);
+    const e = entity(namespace, numbered ? numbered[1] : plain, legacy);
+    (glow ? e.emissive : e.variants).set(numbered ? Number(numbered[2]) : 1, path);
+  }
+  // Variants can also sit next to the original texture (textures/entity/cow/cow2.png).
+  for (const e of byKey.values()) {
+    for (let n = 2; n <= 64; n++) {
+      const beside = `assets/${e.namespace}/textures/${e.key}${n}.png`;
+      if (!e.variants.has(n) && has(beside)) e.variants.set(n, beside);
+      const glow = `assets/${e.namespace}/textures/${e.key}${n}${suffix}.png`;
+      if (!e.emissive.has(n) && has(glow)) e.emissive.set(n, glow);
+    }
+    if (!e.variants.has(1)) e.variants.set(1, e.base);
+    if (!e.emissive.has(1) && has(e.base.replace(/\.png$/, `${suffix}.png`))) e.emissive.set(1, e.base.replace(/\.png$/, `${suffix}.png`));
+  }
+  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+// --- Emissive textures (OptiFine emissive.properties; ETF reads the same, default suffix _e)
+
+export interface EmissivePair { base: string; emissive: string }
+
+/** The emissive suffix: optifine/emissive.properties `suffix=`, else the usual `_e`. */
+export const emissiveSuffix = (values: Map<string, string> | undefined) => values?.get('suffix') || '_e';
+
+export function emissivePairs(paths: string[], suffix: string): EmissivePair[] {
+  const tail = `${suffix}.png`;
+  return paths
+    .filter((p) => p.endsWith(tail) && /^assets\/[^/]+\/(textures|optifine)\//.test(p))
+    .map((emissive) => ({ emissive, base: emissive.slice(0, -tail.length) + '.png' }));
+}

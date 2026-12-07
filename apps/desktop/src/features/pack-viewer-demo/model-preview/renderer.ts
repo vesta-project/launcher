@@ -217,6 +217,27 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
     render();
   }
 
+  /** Shows a prebuilt object (entity models), centred on its bounds. Takes ownership of it. */
+  function showObject(object: THREE.Object3D, bounds: THREE.Box3) {
+    generation++;
+    clear();
+    lastParts = [];
+    context = undefined;
+    cube.visible = false;
+    xf.position.set(0, 0, 0); xf.rotation.set(0, 0, 0); xf.scale.set(1, 1, 1);
+    const center = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
+    const size = bounds.isEmpty() ? 16 : Math.max(...bounds.getSize(new THREE.Vector3()).toArray(), 8);
+    const holder = new THREE.Group();
+    holder.position.set(8 - center.x, 8 - center.y, 8 - center.z);
+    holder.add(object);
+    root.add(holder);
+    // Entities face north (-z): look at the front three-quarter.
+    camera.position.set(-size * 1.1, size * 0.8, -size * 1.7);
+    controls.target.set(0, 0, 0);
+    controls.update();
+    render();
+  }
+
   function clear() {
     for (const child of root.children.slice()) {
       child.traverse((object) => {
@@ -253,6 +274,7 @@ export function createModelPreview(canvas: HTMLCanvasElement) {
 
   return {
     show,
+    showObject,
     setDisplay,
     resize(width: number, height: number, ratio = window.devicePixelRatio) {
       renderer.setPixelRatio(ratio);

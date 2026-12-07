@@ -240,3 +240,8 @@
 .pv-of-detail { flex: 3 1 0; }
 .pv-of-source { flex: 1 1 0; min-block-size: 100px; }
 .pv-detail > .pv-code.pv-of-source { max-block-size: 35%; }
+.pv-of-entity { display: flex; flex-direction: column; gap: var(--vesta-space-2); padding-block: var(--vesta-space-2); border-block-end: 1px solid var(--vesta-color-border); }
+.pv-of-entity-head { display: flex; align-items: baseline; gap: var(--vesta-space-2); flex-wrap: wrap; font-size: var(--vesta-text-sm); }
+.pv-of-random-rules { list-style: none; padding: 0; font-size: var(--vesta-text-sm); display: flex; flex-direction: column; gap: 2px; }
+.pv-of-parts { overflow-y: auto; font-size: var(--vesta-text-xs); }
+.pv-of-part { display: flex; gap: var(--vesta-space-2); align-items: center; white-space: nowrap; }
