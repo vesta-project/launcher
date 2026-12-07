@@ -1,6 +1,6 @@
 // DEMO (VES-241): the only hooks into existing screens. Dev builds only.
 // The resources tab renders <PackViewerDemoMenuItem> in a resource pack's row menu (it opens the
-// viewer in its own window) and <PackViewerDemoHost> once (now empty). App.tsx renders
+// viewer in its own window). App.tsx renders
 // <PackViewerDemoWindow> instead of the launcher when the page is a viewer window.
 import { Show, createSignal, untrack } from 'solid-js';
 import { invoke } from '@tauri-apps/api/core';
@@ -36,10 +36,6 @@ export function PackViewerDemoMenuItem(props: { instanceId: string; resourceId: 
   );
 }
 
-/** The viewer used to be a dialog here; it now has its own window. Kept so the resources tab is untouched. */
-export function PackViewerDemoHost() {
-  return null;
-}
 
 /** The whole page of a viewer window. The viewer loads on demand, so production bundles never pull it in. */
 export function PackViewerDemoWindow(props: { target: PackViewerTarget }) {

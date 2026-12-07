@@ -44,7 +44,7 @@ import { packUpdateTarget, refreshNativePack, versionStore, type PackRelease } f
 import { PackUpdateDialog } from "./pack-update-dialog";
 import { serverUpdateTarget, useModrinthServer } from "./server-link";
 import { t } from "../../../localization";
-import { PackViewerDemoHost, PackViewerDemoMenuItem } from "../../../features/pack-viewer-demo/entry"; // DEMO (VES-241)
+import { PackViewerDemoMenuItem } from "../../../features/pack-viewer-demo/entry"; // DEMO (VES-241)
 import "./resources-tab.css";
 
 type Filter = "all" | ResourceKind;
@@ -743,7 +743,6 @@ function ResourceList(props: {
           <PackUpdateDialog instanceId={props.entry.instance.id} release={release()} busy={busy()} onClose={() => setReviewing(undefined)} />
         )}
       </Show>
-      <PackViewerDemoHost />
       <Dialog
         closeLabel={t('nav.close')}
         title={t(
