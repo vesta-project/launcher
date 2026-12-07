@@ -16,11 +16,14 @@ import { FontView } from './fonts';
 import { TextView } from './code-view';
 import { PackOverview } from './overview';
 import { StackLine, StackView } from './stack';
+import { isOptifineEntry } from './optifine';
+import { OptifineDetail, OptifineOverview, optifineDetailKind } from './optifine-view';
 import { useLoaded } from './use-loaded';
 import './viewer.css';
 
-type TabId = 'overview' | 'stack' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'other' | 'all';
-const tabs: { id: TabId; label: string; categories: PackCategory[] }[] = [
+type TabId = 'overview' | 'stack' | 'textures' | 'models' | 'fonts' | 'lang' | 'sounds' | 'shaders' | 'optifine' | 'other' | 'all';
+/** `match` tabs cut across categories (by path) instead of owning them. */
+const tabs: { id: TabId; label: string; categories: PackCategory[]; match?: (entry: PackEntry) => boolean }[] = [
   { id: 'overview', label: 'Overview', categories: [] },
   { id: 'stack', label: 'Pack stack', categories: [] },
   { id: 'textures', label: 'Textures', categories: ['textures'] },
@@ -29,6 +32,7 @@ const tabs: { id: TabId; label: string; categories: PackCategory[] }[] = [
   { id: 'lang', label: 'Languages', categories: ['lang'] },
   { id: 'sounds', label: 'Sounds', categories: ['sounds'] },
   { id: 'shaders', label: 'Shaders', categories: ['shaders'] },
+  { id: 'optifine', label: 'OptiFine', categories: [], match: isOptifineEntry },
   { id: 'other', label: 'Other', categories: ['other', 'meta', 'texture-meta'] },
   { id: 'all', label: 'All files', categories: [] },
 ];
@@ -63,7 +67,7 @@ function PackBody(props: { session: PackSession }) {
   const [vanilla, setVanilla] = createSignal<VanillaFilter>('all', { name: 'pack-viewer:vanilla-filter' });
   const byTab = createMemo(() => {
     const out = new Map<TabId, PackEntry[]>();
-    for (const t of tabs) out.set(t.id, t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)) : pack().entries);
+    for (const t of tabs) out.set(t.id, t.match ? pack().entries.filter(t.match) : t.categories.length ? pack().entries.filter((e) => t.categories.includes(e.category)) : pack().entries);
     return out;
   });
   const visibleTabs = () => tabs.filter((t) => fullPageTabs.includes(t.id) || t.id === 'all' || byTab().get(t.id)!.length);
@@ -314,6 +318,7 @@ function TabOverview(props: { session: PackSession; tab: TabId; entries: PackEnt
       <Show when={props.tab === 'lang' && defaultLang()}>{(path) => <LangTable session={props.session} path={path()} />}</Show>
       <Show when={props.tab === 'sounds'}><SoundsView session={props.session} entries={inFolder()} /></Show>
       <Show when={props.tab === 'fonts' && defaultFont()}>{(path) => <FontView session={props.session} path={path()} />}</Show>
+      <Show when={props.tab === 'optifine'}><OptifineOverview session={props.session} entries={inFolder()} onOpen={props.onOpen} /></Show>
       <Show when={['models', 'shaders', 'other', 'all'].includes(props.tab)}>
         <p class="pv-muted pv-pad">Pick a file on the left to preview it.</p>
       </Show>
@@ -325,6 +330,7 @@ function FileDetail(props: { session: PackSession; entry: PackEntry }) {
   const path = () => props.entry.path;
   const category = () => props.entry.category;
   const view = () => {
+    if (optifineDetailKind(props.entry)) return 'optifine';
     if (category() === 'textures' || path().endsWith('.png')) return 'texture';
     if (category() === 'lang') return 'lang';
     if (path().endsWith('.ogg')) return 'sound';
@@ -339,6 +345,7 @@ function FileDetail(props: { session: PackSession; entry: PackEntry }) {
       <Show when={view() === 'sound'}><div class="pv-pad pv-sound-row"><PlayButton session={props.session} path={path()} /> {path().split('/').at(-1)}</div></Show>
       <Show when={view() === 'model'}><ModelView session={props.session} path={path()} /></Show>
       <Show when={view() === 'font'}><FontView session={props.session} path={path()} /></Show>
+      <Show when={view() === 'optifine'}><OptifineDetail session={props.session} entry={props.entry} /></Show>
       <Show when={view() === 'text'}><TextView session={props.session} path={path()} size={props.entry.size} /></Show>
     </>
   );

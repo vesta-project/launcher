@@ -225,3 +225,18 @@
 /* Phase 3: version verdict */
 .pv-ov-verdict { grid-column: 1 / -1; }
 .pv-ov-reasons { margin: var(--vesta-space-1) 0 0; padding-inline-start: 1.2em; display: flex; flex-direction: column; gap: 2px; }
+
+/* OptiFine tab (CTM, CIT) */
+.pv-of { display: flex; flex-direction: column; gap: var(--vesta-space-3); }
+.pv-of-rows { display: flex; flex-direction: column; }
+.pv-of-row { display: grid; grid-template-columns: minmax(12rem, 1.2fr) 2fr minmax(6rem, 1fr) auto; gap: var(--vesta-space-3); align-items: center; padding: var(--vesta-space-1) var(--vesta-space-2); border: 0; border-radius: var(--vesta-radius-sm); background: none; color: inherit; font: inherit; font-size: var(--vesta-text-sm); text-align: start; cursor: default; }
+.pv-of-row:hover { background: var(--vesta-color-fill-hover); }
+.pv-of-row > * { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-of-tiles { display: grid; gap: var(--vesta-space-2); }
+.pv-of-tile { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: var(--vesta-text-xs); color: var(--vesta-color-text-muted); }
+.pv-of-special { display: grid; place-items: center; inline-size: 48px; block-size: 48px; border: 1px dashed var(--vesta-color-border); border-radius: var(--vesta-radius-sm); font-size: var(--vesta-text-xs); }
+.pv-of-special[data-missing] { color: var(--vesta-color-danger-text); border-color: currentColor; }
+.pv-of-rules { margin: 0; padding-inline-start: 1rem; }
+.pv-of-detail { flex: 3 1 0; }
+.pv-of-source { flex: 1 1 0; min-block-size: 100px; }
+.pv-detail > .pv-code.pv-of-source { max-block-size: 35%; }
