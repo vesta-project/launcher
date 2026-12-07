@@ -149,6 +149,9 @@
      it skips layout and paint entirely but keeps its state and scroll. */
   .pv-deck[data-state='warming'] { visibility: hidden; }
   .pv-deck[data-state='parked'] { content-visibility: hidden; }
+  /* A parked deck's own box still takes clicks (only its contents are skipped), and it may sit
+     above the active one in the shared cell. */
+  .pv-deck:not([data-state='active']) { pointer-events: none; }
 
   /* Narrow windows: the sidebar keeps only its icons. */
   @container page (max-width: 860px) {
