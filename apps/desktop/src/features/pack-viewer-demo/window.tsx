@@ -11,7 +11,7 @@ import { useConfigSync } from '../settings/config';
 import { useReducedMotion } from '../settings/reduced-motion';
 import { useThemeRuntime } from '../settings/theme-runtime';
 import { initializeLocalization, t } from '../../localization';
-import type { PackViewerTarget } from './entry';
+import type { PackViewerTarget } from './target';
 import { PackViewer, type PackTitle } from './viewer';
 import './window.css';
 
@@ -26,8 +26,11 @@ export function PackViewerWindow(props: { target: PackViewerTarget }) {
   // session) run before the webview goes away, instead of being left to the process teardown.
   const [open, setOpen] = createSignal(true, { name: 'pack-window:open' });
   onSettled(() => {
-    const unlisten = getCurrentWindow().onCloseRequested(() => { setOpen(false); flush(); });
-    return () => { void unlisten.then((stop) => stop()); };
+    const close = () => { setOpen(false); flush(); };
+    const unlisten = getCurrentWindow().onCloseRequested(close);
+    // A reload (dev) replaces the page without closing the window: let go of its session too.
+    window.addEventListener('pagehide', close);
+    return () => { window.removeEventListener('pagehide', close); void unlisten.then((stop) => stop()); };
   });
   usePreferences();
   const themeReady = useThemeRuntime();

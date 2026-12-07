@@ -229,7 +229,8 @@ fn release_unused() {
     reader::prune_zip_cache(&keep);
 }
 
-/// Opens the viewer in its own window (one per pack; a second open focuses it). The page reads
+/// Opens the viewer in its own window (one per pack; a second open focuses it). The page
+/// (`pack-viewer-demo.html`, only the dev server has it) reads
 /// `window.__VESTA_PACK_VIEWER__` and renders only the viewer. `page-viewer-` labels get the
 /// mini-window capabilities and are skipped by the window-state plugin.
 #[tauri::command]
@@ -261,7 +262,8 @@ pub async fn pack_demo_open_window(
         bootstrap,
         target,
     );
-    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+    // The viewer's own dev page (vite.config.ts serves it): no launcher modules or stylesheets.
+    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("pack-viewer-demo.html".into()))
         .initialization_script(&script)
         .title("Resource pack")
         .inner_size(1180_f64, 780_f64)

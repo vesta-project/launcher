@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- DEMO (VES-241): dev-only page for a pack viewer window. It loads the viewer and the launcher's
+     theme, not the launcher itself, so the window carries none of the launcher's other modules
+     or stylesheets. pack_demo_open_window points the window here in dev builds. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Resource pack</title>
+    <style data-vesta-theme-cascade>@layer reset, ui, launcher, theme, preferences; @layer theme.generated, theme.pack, theme.author;</style>
+  </head>
+  <body>
+    <script type="module" src="/src/features/pack-viewer-demo/window-main.tsx"></script>
+  </body>
+</html>
