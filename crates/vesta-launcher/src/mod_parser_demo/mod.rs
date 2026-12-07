@@ -16,10 +16,10 @@ use content::ContentIndex;
 use jar::{Jar, MAX_ENTRY_BYTES};
 use meta::ModMeta;
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Instant;
 
 /// How deep jar-in-jar is followed (Fabric API: mod -> fabric-api -> modules).
@@ -38,33 +38,62 @@ pub struct JarReport {
     pub millis: u64,
 }
 
-/// A parsed jar plus the jars whose assets it carries (itself first, then nested jars that
-/// have assets/ or data/), for icon and reference lookups.
+/// A parsed jar: its report, the jar itself (central directory only, no bytes, no open file),
+/// and the asset paths of nested jars that carry assets. Nested jars are not kept in memory;
+/// lookups that land in one reopen it out of its parent for the duration of the call.
 pub struct Indexed {
     pub report: JarReport,
-    pub jars: Vec<Arc<Jar>>,
+    pub jar: Arc<Jar>,
+    pub nested: Vec<NestedAssets>,
 }
 
-static INDEXED: LazyLock<Mutex<HashMap<PathBuf, ((std::time::SystemTime, u64), Arc<Indexed>)>>> = LazyLock::new(Default::default);
+/// A nested jar's `assets/` paths and how to reach it (entry paths from the top-level jar down).
+pub struct NestedAssets {
+    pub chain: Vec<String>,
+    pub assets: HashSet<String>,
+}
 
-/// Parses a jar on disk (cached by path, mtime and size).
+impl Indexed {
+    /// An asset path this jar or one of its nested jars ships.
+    pub fn has_asset(&self, path: &str) -> bool {
+        self.jar.contains(path) || self.nested.iter().any(|n| n.assets.contains(path))
+    }
+}
+
+/// Parsed jars, alive only while an open session holds them: a second window on the same mod
+/// (or a reopen while one is still open) reuses the parse; closing the last one frees it.
+static INDEXED: LazyLock<Mutex<HashMap<PathBuf, ((std::time::SystemTime, u64), Weak<Indexed>)>>> = LazyLock::new(Default::default);
+
+/// Parses a jar on disk (shared by path, mtime and size while in use).
 pub fn index_file(path: &Path) -> anyhow::Result<Arc<Indexed>> {
     let stamp = jar::stamp(path)?;
-    if let Some((_, hit)) = INDEXED.lock().ok().and_then(|c| c.get(path).filter(|(s, _)| *s == stamp).cloned()) {
+    if let Some(hit) = INDEXED.lock().ok().and_then(|c| c.get(path).filter(|(s, _)| *s == stamp).and_then(|(_, w)| w.upgrade())) {
         return Ok(hit);
     }
     let jar = Jar::open(path)?;
     let file = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let mut jars = vec![jar.clone()];
-    let report = index_jar(&jar, file, stamp.1, 0, &mut jars);
-    let indexed = Arc::new(Indexed { report, jars });
+    let mut nested = Vec::new();
+    let report = index_jar(&jar, file, stamp.1, &[], &mut nested);
+    let indexed = Arc::new(Indexed { report, jar, nested });
     if let Ok(mut cache) = INDEXED.lock() {
-        cache.insert(path.to_path_buf(), (stamp, indexed.clone()));
+        cache.retain(|_, (_, w)| w.strong_count() > 0);
+        cache.insert(path.to_path_buf(), (stamp, Arc::downgrade(&indexed)));
     }
     Ok(indexed)
 }
 
-fn index_jar(jar: &Arc<Jar>, file: String, size: u64, depth: usize, keep: &mut Vec<Arc<Jar>>) -> JarReport {
+/// Opens a nested jar by its entry chain, reading each level out of its parent (bytes live
+/// only as long as the returned jar).
+pub fn open_nested(top: &Arc<Jar>, chain: &[String]) -> anyhow::Result<Arc<Jar>> {
+    let mut jar = top.clone();
+    for link in chain.iter().take(MAX_NESTING) {
+        jar = Arc::new(Jar::from_bytes(jar.read(link, MAX_ENTRY_BYTES)?)?);
+    }
+    Ok(jar)
+}
+
+fn index_jar(jar: &Jar, file: String, size: u64, chain: &[String], keep: &mut Vec<NestedAssets>) -> JarReport {
+    let depth = chain.len();
     let started = Instant::now();
     let mut session = jar.reader();
     let metas = meta::read_all(&mut session, &|p| jar.contains(p));
@@ -74,12 +103,13 @@ fn index_jar(jar: &Arc<Jar>, file: String, size: u64, depth: usize, keep: &mut V
         for path in nested_paths(jar, &metas, &mut session) {
             let report = match session.read(&path, MAX_ENTRY_BYTES).and_then(Jar::from_bytes) {
                 Ok(inner) => {
-                    let inner = Arc::new(inner);
-                    let has_content = inner.paths().any(|p| p.starts_with("assets/") || p.starts_with("data/"));
-                    if has_content {
-                        keep.push(inner.clone());
+                    let chain: Vec<String> = chain.iter().cloned().chain(std::iter::once(path.clone())).collect();
+                    let assets: HashSet<String> = inner.paths().filter(|p| p.starts_with("assets/")).map(str::to_string).collect();
+                    if !assets.is_empty() {
+                        keep.push(NestedAssets { chain: chain.clone(), assets });
                     }
-                    index_jar(&inner, path.clone(), jar.files.get(&path).map(|f| f.1).unwrap_or(0), depth + 1, keep)
+                    // The inner jar's bytes are dropped when this arm ends.
+                    index_jar(&inner, path.clone(), jar.files.get(&path).map(|f| f.1).unwrap_or(0), &chain, keep)
                 }
                 Err(error) => JarReport { file: path.clone(), size: 0, metas: vec![], nested: vec![], content: ContentIndex::default(), error: Some(format!("{error:#}")), millis: 0 },
             };
@@ -118,6 +148,9 @@ struct ModSession {
     window: String,
     indexed: Arc<Indexed>,
     vanilla: Option<Arc<Jar>>,
+    minecraft: String,
+    /// Vanilla ids for the problems check, built on first use and shared while in use.
+    vanilla_world: Mutex<Option<Arc<instance::VanillaWorld>>>,
 }
 
 static SESSIONS: LazyLock<Mutex<HashMap<u64, Arc<ModSession>>>> = LazyLock::new(Default::default);
@@ -186,7 +219,7 @@ pub async fn mod_demo_open(window: tauri::WebviewWindow, instance_id: i32, resou
         let vanilla = vanilla_for(&info.minecraft_version);
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let report = indexed.report.clone();
-        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), indexed, vanilla }));
+        SESSIONS.lock().map_err(|_| anyhow!("poisoned"))?.insert(handle, Arc::new(ModSession { instance_id, window: window_label.clone(), indexed, vanilla, minecraft: info.minecraft_version.clone(), vanilla_world: Mutex::new(None) }));
         Ok(ModOpened { handle, pack, report, instance: info, disabled: resource.local_path.ends_with(".disabled"), open_millis: started.elapsed().as_millis() as u64 })
     })
     .await
@@ -234,7 +267,7 @@ pub async fn mod_demo_icons(handle: u64, ids: Vec<String>, max: u32) -> Result<t
     let state = session(handle)?;
     let max = max.clamp(16, 128);
     let bytes = tokio::task::spawn_blocking(move || {
-        let resolver = instance::Resolver::new(&state.indexed.jars, state.vanilla.clone());
+        let resolver = instance::Resolver::new(&state.indexed, state.vanilla.clone());
         let mut out = Vec::new();
         for id in ids.iter().take(256) {
             match resolver.icon(id).and_then(|(jar, path)| thumbnail(&jar, &path, max).ok()) {
@@ -276,11 +309,7 @@ fn thumbnail(jar: &Jar, path: &str, max: u32) -> anyhow::Result<(u32, u32, Vec<u
 pub async fn mod_demo_read_nested(handle: u64, chain: Vec<String>, path: String) -> Result<tauri::ipc::Response> {
     let state = session(handle)?;
     let bytes = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
-        let mut jar = state.indexed.jars[0].clone();
-        for link in chain.iter().take(MAX_NESTING) {
-            jar = Arc::new(Jar::from_bytes(jar.read(link, MAX_ENTRY_BYTES)?)?);
-        }
-        jar.read(&path, jar::MAX_TEXT_BYTES)
+        open_nested(&state.indexed.jar, &chain)?.read(&path, jar::MAX_TEXT_BYTES)
     })
     .await
     .map_err(|error| anyhow!(error))??;
@@ -293,7 +322,11 @@ pub async fn mod_demo_warnings(handle: u64) -> Result<instance::Warnings> {
     let state = session(handle)?;
     let warnings = tokio::task::spawn_blocking(move || -> anyhow::Result<instance::Warnings> {
         let (info, _) = instance_info(state.instance_id)?;
-        Ok(instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, state.vanilla.as_ref()))
+        let world = state.vanilla.as_ref().map(|jar| {
+            let mut slot = state.vanilla_world.lock().unwrap_or_else(|e| e.into_inner());
+            slot.get_or_insert_with(|| instance::vanilla_world(&state.minecraft, jar)).clone()
+        });
+        Ok(instance::warnings_for(&state.indexed, &info.loader, &info.minecraft_version, world.as_deref()))
     })
     .await
     .map_err(|error| anyhow!(error))??;

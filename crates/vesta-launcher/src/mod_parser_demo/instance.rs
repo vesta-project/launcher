@@ -9,7 +9,8 @@ use super::{versions, Indexed, JarReport};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::cell::RefCell;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Instant;
 
 const LIST_CAP: usize = 400;
@@ -24,7 +25,6 @@ pub struct Provider {
 }
 
 pub struct World {
-    pub assets: HashSet<String>,
     pub items: HashSet<String>,
     pub blocks: HashSet<String>,
     /// `registry|ns:id`.
@@ -58,9 +58,37 @@ fn walk_reports<'a>(report: &'a JarReport, parent: Option<&'a str>, out: &mut Ve
     }
 }
 
+/// What the client jar provides, for the problems check: its ids only (the full content index
+/// it is built from is dropped). Shared between sessions on the same version while any is open.
+pub struct VanillaWorld {
+    pub jar: Arc<Jar>,
+    pub items: HashSet<String>,
+    pub blocks: HashSet<String>,
+    pub tags: HashSet<String>,
+}
+
+pub fn vanilla_world(version: &str, jar: &Arc<Jar>) -> Arc<VanillaWorld> {
+    static CACHE: LazyLock<Mutex<HashMap<String, Weak<VanillaWorld>>>> = LazyLock::new(Default::default);
+    if let Some(hit) = CACHE.lock().ok().and_then(|c| c.get(version).and_then(Weak::upgrade)).filter(|w| Arc::ptr_eq(&w.jar, jar)) {
+        return hit;
+    }
+    let content = super::content::index(jar);
+    let world = Arc::new(VanillaWorld {
+        jar: jar.clone(),
+        items: content.things.iter().filter(|t| t.item).map(|t| t.id.clone()).collect(),
+        blocks: content.things.iter().filter(|t| t.block).map(|t| t.id.clone()).collect(),
+        tags: content.tags.iter().map(|t| format!("{}|{}", t.registry, t.id)).collect(),
+    });
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.retain(|_, w| w.strong_count() > 0);
+        cache.insert(version.to_string(), Arc::downgrade(&world));
+    }
+    world
+}
+
 impl World {
-    pub fn build(mods: &[(String, &Indexed)], vanilla: Option<&Indexed>, loader: &Option<String>) -> World {
-        let mut world = World { assets: HashSet::new(), items: HashSet::new(), blocks: HashSet::new(), tags: HashSet::new(), provided: HashMap::new() };
+    pub fn build(file: &str, indexed: &Indexed, vanilla: Option<&VanillaWorld>, loader: &Option<String>) -> World {
+        let mut world = World { items: HashSet::new(), blocks: HashSet::new(), tags: HashSet::new(), provided: HashMap::new() };
         let add_content = |world: &mut World, report: &JarReport| {
             for t in &report.content.things {
                 if t.item { world.items.insert(t.id.clone()); }
@@ -71,19 +99,17 @@ impl World {
             }
         };
         if let Some(v) = vanilla {
-            world.assets.extend(v.jars[0].paths().filter(|p| p.starts_with("assets/")).map(str::to_string));
-            add_content(&mut world, &v.report);
+            world.items.extend(v.items.iter().cloned());
+            world.blocks.extend(v.blocks.iter().cloned());
+            world.tags.extend(v.tags.iter().cloned());
         }
-        for (file, indexed) in mods {
-            for jar in &indexed.jars {
-                world.assets.extend(jar.paths().filter(|p| p.starts_with("assets/")).map(str::to_string));
-            }
+        {
             let mut reports = Vec::new();
             walk_reports(&indexed.report, None, &mut reports);
             for (report, nested) in reports {
                 add_content(&mut world, report);
                 for meta in active(&report.metas, loader) {
-                    let provider = Provider { file: file.clone(), version: meta.version.clone(), nested: nested.map(str::to_string) };
+                    let provider = Provider { file: file.to_string(), version: meta.version.clone(), nested: nested.map(str::to_string) };
                     for id in std::iter::once(&meta.id).chain(meta.provides.iter()) {
                         world.provided.entry(id.clone()).or_default().push(provider.clone());
                     }
@@ -94,20 +120,30 @@ impl World {
     }
 }
 
-/// Finds assets across this jar (and its nested jars) and the client jar.
+/// Finds assets across this jar (and its nested jars) and the client jar. A nested jar that
+/// a lookup lands in is opened once and kept only for this resolver's lifetime (one call).
 pub struct Resolver<'a> {
-    own: &'a [Arc<Jar>],
+    own: &'a Indexed,
     vanilla: Option<Arc<Jar>>,
+    opened: RefCell<HashMap<usize, Arc<Jar>>>,
 }
 
 impl<'a> Resolver<'a> {
-    pub fn new(own: &'a [Arc<Jar>], vanilla: Option<Arc<Jar>>) -> Self {
-        Resolver { own, vanilla }
+    pub fn new(own: &'a Indexed, vanilla: Option<Arc<Jar>>) -> Self {
+        Resolver { own, vanilla, opened: RefCell::default() }
     }
 
     pub fn find(&self, path: &str) -> Option<Arc<Jar>> {
-        if let Some(jar) = self.own.iter().find(|j| j.contains(path)) {
-            return Some(jar.clone());
+        if self.own.jar.contains(path) {
+            return Some(self.own.jar.clone());
+        }
+        if let Some(index) = self.own.nested.iter().position(|n| n.assets.contains(path)) {
+            if let Some(jar) = self.opened.borrow().get(&index) {
+                return Some(jar.clone());
+            }
+            let jar = super::open_nested(&self.own.jar, &self.own.nested[index].chain).ok()?;
+            self.opened.borrow_mut().insert(index, jar.clone());
+            return Some(jar);
         }
         self.vanilla.as_ref().filter(|v| v.contains(path)).cloned()
     }
@@ -214,10 +250,10 @@ fn loader_namespace(ns: &str, loader: &Option<String>) -> bool {
     }
 }
 
-pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str, vanilla: Option<&Arc<Jar>>) -> Warnings {
+pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str, vanilla: Option<&VanillaWorld>) -> Warnings {
     let started = Instant::now();
-    let vanilla_indexed = vanilla_index(vanilla);
-    let world = &World::build(&[(indexed.report.file.clone(), indexed)], vanilla_indexed.as_deref(), loader);
+    let world = &World::build(&indexed.report.file, indexed, vanilla, loader);
+    let vanilla_has = |path: &str| vanilla.is_some_and(|v| v.jar.contains(path));
     let mut w = Warnings { vanilla_checked: vanilla.is_some(), ..Default::default() };
     let own_ns: HashSet<&str> = indexed.report.content.namespaces.iter().map(|n| n.name.as_str()).collect();
     // Something we can't see might provide it: another mod or the loader.
@@ -286,7 +322,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
     // Assets.
     let mut reports = Vec::new();
     walk_reports(report, None, &mut reports);
-    let own_assets = |path: &str| indexed.jars.iter().any(|j| j.contains(path));
+    let own_assets = |path: &str| indexed.has_asset(path) || vanilla_has(path);
     for (r, _) in &reports {
         for (file, error) in &r.content.invalid {
             w.push("invalid-file", "warning", format!("Not valid: {error}"), Some(file), None);
@@ -297,7 +333,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
                 continue;
             }
             let path = if asset.target == "model" { format!("assets/{ns}/models/{p}.json") } else { format!("assets/{ns}/textures/{p}.png") };
-            if own_assets(&path) || world.assets.contains(&path) {
+            if own_assets(&path) {
                 continue;
             }
             if unknowable(ns) {
@@ -316,7 +352,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
             if t.item && t.item_model.is_none() && real && !t.block {
                 let (ns, p) = split_id(&t.id);
                 let paths = [format!("assets/{ns}/models/item/{p}.json"), format!("assets/{ns}/items/{p}.json")];
-                if paths.iter().any(|path| own_assets(path) || world.assets.contains(path)) {
+                if paths.iter().any(|path| own_assets(path)) {
                     continue;
                 }
                 if unknowable(ns) {
@@ -328,7 +364,7 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
             if t.block && t.blockstate.is_none() && t.loot.is_some() {
                 let (ns, p) = split_id(&t.id);
                 let path = format!("assets/{ns}/blockstates/{p}.json");
-                if own_assets(&path) || world.assets.contains(&path) {
+                if own_assets(&path) {
                     continue;
                 }
                 if unknowable(ns) {
@@ -368,18 +404,4 @@ pub fn warnings_for(indexed: &Indexed, loader: &Option<String>, minecraft: &str,
     }
     w.millis = started.elapsed().as_millis() as u64;
     w
-}
-
-/// The client jar as an index (vanilla items, blocks, tags), cached like any jar.
-fn vanilla_index(vanilla: Option<&Arc<Jar>>) -> Option<Arc<Indexed>> {
-    let jar = vanilla?;
-    static VANILLA: LazyLock<Mutex<Vec<(usize, Arc<Indexed>)>>> = LazyLock::new(Default::default);
-    let key = Arc::as_ptr(jar) as usize;
-    if let Some((_, hit)) = VANILLA.lock().ok()?.iter().find(|(k, _)| *k == key) {
-        return Some(hit.clone());
-    }
-    let report = JarReport { file: "client jar".into(), size: 0, metas: vec![], nested: vec![], content: super::content::index(jar), error: None, millis: 0 };
-    let indexed = Arc::new(Indexed { report, jars: vec![jar.clone()] });
-    VANILLA.lock().ok()?.push((key, indexed.clone()));
-    Some(indexed)
 }

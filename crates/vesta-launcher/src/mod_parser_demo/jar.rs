@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::SystemTime;
 
 /// Largest single entry the parser reads (JSON, TOML, images, nested jars).
@@ -70,10 +70,9 @@ pub struct Jar {
     pub files: HashMap<String, (usize, u64)>,
 }
 
-/// Parsed jars on disk keyed by path, checked against mtime and size. Instance scans reopen
-/// the same few hundred jars; the client jar is shared by every view of an instance.
-static JAR_CACHE: LazyLock<Mutex<HashMap<PathBuf, ((SystemTime, u64), Arc<Jar>)>>> = LazyLock::new(Default::default);
-const JAR_CACHE_SIZE: usize = 1024;
+/// Parsed jars on disk keyed by path, checked against mtime and size. Weak: the client jar is
+/// shared by every open inspector of an instance, and freed once none is open.
+static JAR_CACHE: LazyLock<Mutex<HashMap<PathBuf, ((SystemTime, u64), Weak<Jar>)>>> = LazyLock::new(Default::default);
 
 pub fn stamp(path: &Path) -> Result<(SystemTime, u64)> {
     let meta = std::fs::metadata(path)?;
@@ -83,15 +82,13 @@ pub fn stamp(path: &Path) -> Result<(SystemTime, u64)> {
 impl Jar {
     pub fn open(path: &Path) -> Result<Arc<Jar>> {
         let stamp = stamp(path)?;
-        if let Some((_, jar)) = JAR_CACHE.lock().ok().and_then(|c| c.get(path).filter(|(s, _)| *s == stamp).cloned()) {
+        if let Some(jar) = JAR_CACHE.lock().ok().and_then(|c| c.get(path).filter(|(s, _)| *s == stamp).and_then(|(_, w)| w.upgrade())) {
             return Ok(jar);
         }
         let jar = Arc::new(Self::from_reader(JarReader::File(Arc::new(path.to_path_buf()), None))?);
         if let Ok(mut cache) = JAR_CACHE.lock() {
-            if cache.len() >= JAR_CACHE_SIZE {
-                cache.clear();
-            }
-            cache.insert(path.to_path_buf(), (stamp, jar.clone()));
+            cache.retain(|_, (_, w)| w.strong_count() > 0);
+            cache.insert(path.to_path_buf(), (stamp, Arc::downgrade(&jar)));
         }
         Ok(jar)
     }
