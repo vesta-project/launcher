@@ -113,8 +113,15 @@ pub async fn host_sign_in(app: AppHandle, manager: Manager<'_>, host_id: String)
     manager.host_info(&app, &host_id).await
 }
 #[tauri::command]
-pub async fn host_servers(app: AppHandle, manager: Manager<'_>, host_id: String) -> Result<Value> {
-    manager.host_servers(&app, &host_id).await
+pub async fn host_servers(
+    app: AppHandle,
+    manager: Manager<'_>,
+    host_id: String,
+    background: Option<bool>,
+) -> Result<Value> {
+    manager
+        .host_servers(&app, &host_id, background.unwrap_or(false))
+        .await
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

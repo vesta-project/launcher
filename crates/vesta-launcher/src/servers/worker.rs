@@ -101,7 +101,7 @@ impl ServerManager {
                 worker_console::run(manager, console_app, console_id).await;
             }),
         };
-        let _ = self.refresh(&app, &id, false).await;
+        let initial_status = self.refresh(&app, &id, false).await;
         self.resume_operations(&app, &id).await;
         let (send, mut recv) = mpsc::channel(128);
         let (latest, mut metrics) = watch::channel::<Option<Value>>(None);
@@ -116,10 +116,19 @@ impl ServerManager {
         let mut players_count: Option<u32> = None;
         let mut players_revision: Option<String> = None;
         let mut players_retry = Instant::now();
-        let mut last_status = Instant::now() - Duration::from_secs(60);
+        let mut last_status = if initial_status.is_ok() {
+            Instant::now()
+        } else {
+            Instant::now() - Duration::from_secs(60)
+        };
         let mut last_metrics_poll = Instant::now() - Duration::from_secs(60);
         let mut last_operation_poll = Instant::now() - Duration::from_secs(60);
         let mut last_stream_status: Option<Instant> = None;
+        let mut auth_revision = self
+            .record(&id)
+            .await
+            .ok()
+            .and_then(|record| record.snapshot.connection.auth_revision);
         let mut idle_since = None;
         let mut status_blocked = false;
         let mut client_failures = 0u32;
@@ -175,6 +184,13 @@ impl ServerManager {
                 Ok(r) => r.snapshot,
                 Err(_) => break,
             };
+            if want_status && snapshot.connection.auth_revision != auth_revision {
+                auth_revision.clone_from(&snapshot.connection.auth_revision);
+                telemetry = None;
+                last_stream_status = None;
+                status_blocked = false;
+                last_status = Instant::now() - Duration::from_secs(10);
+            }
             if snapshot
                 .state
                 .rate_limited_until_ms

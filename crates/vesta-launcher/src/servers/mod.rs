@@ -99,6 +99,8 @@ fn account_snapshot(record: &Record) -> ServerSnapshot {
         snapshot.info = None;
         snapshot.status = None;
         snapshot.pack = None;
+        snapshot.card = None;
+        snapshot.public_lifecycle = None;
         snapshot.join_address = None;
         snapshot.backups_configured = None;
         snapshot.status_observed_at_ms = None;
@@ -129,6 +131,7 @@ pub struct ServerManager {
     host_store: Mutex<vesta_server_client::host::HostStore>,
     host_sessions: Mutex<HashMap<String, Arc<vesta_server_client::host::HostSession>>>,
     host_gate: Mutex<()>,
+    host_card_reads: Mutex<HashMap<String, Instant>>,
     host_links: Mutex<HashMap<String, hosts::PendingLink>>,
     host_verified: Mutex<Option<hosts::VerifiedCode>>,
     pack_previews: Mutex<HashMap<String, pack_sync::Prepared>>,
@@ -201,6 +204,7 @@ impl ServerManager {
             host_store: Mutex::new(host_store),
             host_sessions: Default::default(),
             host_gate: Default::default(),
+            host_card_reads: Default::default(),
             host_links: Default::default(),
             host_verified: Default::default(),
             pack_previews: Default::default(),
@@ -275,12 +279,15 @@ impl ServerManager {
         if let Some(e) = &self.initialization_error {
             return Err(e.clone());
         }
-        Ok(self
-            .store
-            .lock()
-            .await
+        let store = self.store.lock().await;
+        Ok(store
             .connections
             .iter()
+            .filter(|record| {
+                !store
+                    .hidden_host_connections
+                    .contains(&record.snapshot.connection.id)
+            })
             .map(account_snapshot)
             .collect())
     }
@@ -288,9 +295,11 @@ impl ServerManager {
         if let Some(e) = &self.initialization_error {
             return Err(e.clone());
         }
-        self.store
-            .lock()
-            .await
+        let store = self.store.lock().await;
+        if store.hidden_host_connections.contains(id) {
+            return Err(Error::new(ErrorCode::NotFound));
+        }
+        store
             .connections
             .iter()
             .find(|r| r.snapshot.connection.id == id)
@@ -726,6 +735,7 @@ impl ServerManager {
             join_address: None,
             backups_configured: None,
             public_lifecycle: discovery.public_lifecycle.clone(),
+            card: None,
         };
         protect_transport(&transport, account_uuid, scope)?;
         let client = Client::new(transport, discovery.server_id, device.clone(), signer);
@@ -1009,6 +1019,83 @@ impl ServerManager {
             return Ok(());
         }
         let result = async {
+            let summary = if interactive || self.demanded(id, ServerTopic::Status) {
+                client.workspace_summary(interactive).await?
+            } else {
+                None
+            };
+            if let Some(summary) = summary {
+                let observed = vesta_server_client::now_ms();
+                let status = summary.status.map(|status| ServerStatus {
+                    state: status.state,
+                    lifecycle: summary.lifecycle.clone(),
+                    generation: status.generation,
+                    player_count: summary.players.online,
+                    player_max: summary.players.max,
+                    player_count_known: summary.players.online.is_some(),
+                    player_count_observed_at_ms: status.player_count_observed_at_ms,
+                    player_roster_revision: status.player_roster_revision,
+                    sleep_blocker: status.sleep_blocker,
+                    sleep_available: status.sleep_available,
+                    on_agent_start: status.on_agent_start,
+                    uptime_seconds: status.uptime_seconds,
+                    readiness: status.readiness,
+                    readiness_reason: status.readiness_reason,
+                    readiness_evidence: status.readiness_evidence,
+                    supervision: status.supervision,
+                    supervisor: status.supervisor,
+                });
+                if let Some(status) = &status {
+                    status.validate()?;
+                }
+                snapshot.capabilities = CapabilityView {
+                    source: "session".into(),
+                    roles: Some(vec![match summary.role.as_str() {
+                        "primary_owner" => "owner".into(),
+                        "admin" => "administrator".into(),
+                        _ => summary.role,
+                    }]),
+                    granted: summary.capabilities,
+                    refused: vec![],
+                };
+                snapshot.join_address = summary.join_address.or_else(|| {
+                    let endpoint = Endpoint::parse(&snapshot.connection.endpoint).ok()?;
+                    Some(format!("{}:{}", endpoint.url().host()?, summary.game_port?))
+                });
+                if snapshot.connection.name == snapshot.connection.endpoint {
+                    snapshot.connection.name = summary.name.clone();
+                }
+                snapshot.backups_configured = summary.backups_configured;
+                snapshot.info = summary.agent_version.map(|agent_version| ServerInfo {
+                    server_id: summary.server_id,
+                    name: summary.name,
+                    agent_version,
+                    minecraft_version: summary.minecraft_version.unwrap_or_default(),
+                    pack_version: summary.pack_version.unwrap_or_default(),
+                    game_port: summary.game_port,
+                    backups_configured: summary.backups_configured,
+                    join_address: snapshot.join_address.clone(),
+                });
+                snapshot.pack = summary.pack.map(|pack| PackStatus {
+                    status: if pack.available {
+                        "published"
+                    } else {
+                        "unpublished"
+                    }
+                    .into(),
+                    hosted_revision: None,
+                    minimum_revision: None,
+                    mode: pack.mode,
+                });
+                snapshot.public_lifecycle = summary.lifecycle;
+                snapshot.status = status;
+                snapshot.status_observed_at_ms = Some(observed);
+                slot.capabilities_loaded
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                slot.info_loaded
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                return Ok(());
+            }
             // Learn effective access before requesting any privileged metadata.
             // Minecraft enrollment can be player-only, with no management grants.
             if refresh_host_access
@@ -1031,6 +1118,8 @@ impl ServerManager {
                 snapshot.info = None;
                 snapshot.status = None;
                 snapshot.pack = None;
+                snapshot.join_address = None;
+                snapshot.backups_configured = None;
                 snapshot.public_lifecycle = Some(client.public_lifecycle().await?);
                 snapshot.status_observed_at_ms = Some(vesta_server_client::now_ms());
                 return Ok::<(), Error>(());
@@ -1305,6 +1394,9 @@ impl ServerManager {
             let Ok(store) = self.store.try_lock() else {
                 return;
             };
+            if store.hidden_host_connections.contains(id) {
+                return;
+            }
             let Some(record) = store
                 .connections
                 .iter()
