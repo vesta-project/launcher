@@ -30,6 +30,12 @@ fn request_priority(method: &Method, path: &str, interactive: bool) -> RequestPr
         )
     {
         RequestPriority::Urgent
+    } else if *method == Method::POST
+        && crate::endpoint::native_path(path)
+        && path.ends_with("/power")
+    {
+        // Every v1 power action shares one route; none waits behind reads.
+        RequestPriority::Urgent
     } else if interactive {
         RequestPriority::Foreground
     } else {
@@ -427,7 +433,7 @@ impl Transport {
         let priority = request_priority(&method, path, interactive);
         if method != Method::GET {
             return self
-                .execute(method, path, token, body, key, &priority.into())
+                .execute(method, path, token, body, key, None, &priority.into())
                 .await;
         }
         // Include credential identity without keeping a plaintext token in cache keys.
@@ -473,7 +479,7 @@ impl Transport {
                 // A full deduplication cache does not reject independent reads.
                 drop(reads);
                 return self
-                    .execute(method, path, token, body, key, &priority.into())
+                    .execute(method, path, token, body, key, None, &priority.into())
                     .await;
             }
             let owner = self.clone();
@@ -488,6 +494,7 @@ impl Transport {
                         Method::GET,
                         &path,
                         token.as_ref().map(|v| v.as_str()),
+                        None,
                         None,
                         None,
                         &active_class,
@@ -512,6 +519,33 @@ impl Transport {
         self.check_access()?;
         result
     }
+    /// A conditional mutation: `If-Match` carries the validator it was built from.
+    pub async fn request_if_match(
+        self: &Arc<Self>,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+        if_match: &str,
+    ) -> Result<Value> {
+        self.check_access()?;
+        if method == Method::GET {
+            return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        let priority = request_priority(&method, path, true);
+        self.execute(
+            method,
+            path,
+            token,
+            body,
+            None,
+            Some(if_match),
+            &priority.into(),
+        )
+        .await
+    }
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute(
         &self,
         method: Method,
@@ -519,9 +553,20 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         class: &RequestClass,
     ) -> Result<Value> {
-        let send = || self.execute_once(method.clone(), path, token, body.clone(), key, class);
+        let send = || {
+            self.execute_once(
+                method.clone(),
+                path,
+                token,
+                body.clone(),
+                key,
+                if_match,
+                class,
+            )
+        };
         // Pack upload receipts are durable and cover lost replies as well as overload.
         let upload_receipt = method == Method::POST
             && key.is_some()
@@ -538,6 +583,8 @@ impl Transport {
         .await
     }
 
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute_once(
         &self,
         method: Method,
@@ -545,6 +592,7 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         class: &RequestClass,
     ) -> Result<Value> {
         let permit = self
@@ -552,7 +600,7 @@ impl Transport {
             .admit_class(class.clone(), token.is_some())
             .await?;
         let result = self
-            .execute_admitted(method, path, token, body, key, &permit)
+            .execute_admitted(method, path, token, body, key, if_match, &permit)
             .await;
         if let Err(error) = &result {
             if error.code == ErrorCode::Timeout {
@@ -562,6 +610,8 @@ impl Transport {
         result
     }
 
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute_admitted(
         &self,
         method: Method,
@@ -569,6 +619,7 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         permit: &Admission,
     ) -> Result<Value> {
         if self.expected.is_none()
@@ -616,6 +667,9 @@ impl Transport {
         }
         if let Some(validator) = &validator {
             request = request.header("If-None-Match", &validator.tag);
+        }
+        if let Some(tag) = if_match {
+            request = request.header("If-Match", tag);
         }
         let sent_at = tokio::time::Instant::now();
         let mut response = self.send_fallback(request, path).await?;
@@ -755,13 +809,15 @@ impl Transport {
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
         if !auth
             && !setup
-            && !crate::endpoint::workspace_path(path)
+            && !crate::endpoint::native_path(path)
             && value.get("api_version").and_then(Value::as_str) != Some("3")
         {
             return Err(Error::new(ErrorCode::Unsupported));
         }
         let data = value.get("data").cloned().unwrap_or(value);
-        if mutation && (path.starts_with("/api/v3/manage/") || setup) {
+        if mutation
+            && (path.starts_with("/api/v3/manage/") || setup || crate::endpoint::native_path(path))
+        {
             // New reads must not reuse a pre-mutation projection. In-flight old
             // readers may complete, but their epoch cannot repopulate the new cache.
             self.read_epoch

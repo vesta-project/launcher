@@ -65,8 +65,14 @@ dto!(StartupSettings { version: String, on_agent_start: OnAgentStart, start_dela
 dto!(StartupPatch { on_agent_start: Option<OnAgentStart>, start_delay_seconds: Option<u32> });
 
 impl Client {
+    /// On a Host with `server-settings-v1` the values and version come from
+    /// the settings view; the last startup report still comes from this route.
     pub async fn startup(&self) -> Result<StartupSettings> {
-        from_wire(self.get("startup", true, "status.view").await?)
+        let view: StartupSettings = from_wire(self.get("startup", true, "status.view").await?)?;
+        match self.native_settings().await? {
+            Some(settings) => with_startup(view, &settings),
+            None => Ok(view),
+        }
     }
 
     pub async fn update_startup(
@@ -75,6 +81,26 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<StartupSettings> {
+        if self.native("server-settings-v1").await {
+            if patch.on_agent_start.is_none() && patch.start_delay_seconds.is_none() {
+                return self.startup().await;
+            }
+            // Read the report first: once the write lands, a failed read
+            // must not report the saved change as failed.
+            let before: StartupSettings =
+                from_wire(self.get("startup", true, "status.view").await?)?;
+            let mut startup = serde_json::Map::new();
+            if let Some(action) = patch.on_agent_start {
+                startup.insert("onAgentStart".into(), json!(native_action(action)));
+            }
+            if let Some(delay) = patch.start_delay_seconds {
+                startup.insert("startDelaySeconds".into(), json!(delay));
+            }
+            let after = self
+                .patch_settings(json!({"startup": startup}), expected)
+                .await?;
+            return with_startup(before, &after);
+        }
         let mut body = json!({"expected_version":expected});
         if let Some(action) = patch.on_agent_start {
             body["on_agent_start"] = json!(action);
@@ -366,4 +392,39 @@ impl Client {
             .await?;
         MotdPreview::from_agent(value)
     }
+}
+fn native_action(action: OnAgentStart) -> &'static str {
+    match action {
+        OnAgentStart::RestorePrevious => "restorePrevious",
+        OnAgentStart::StayStopped => "stayStopped",
+        OnAgentStart::Sleep => "sleep",
+        OnAgentStart::Start => "start",
+    }
+}
+/// Put the settings view's startup values, `enabled` and revision over a route reply.
+fn with_startup(mut view: StartupSettings, settings: &Value) -> Result<StartupSettings> {
+    let unsupported = || Error::new(ErrorCode::Unsupported);
+    let startup = settings
+        .get("startup")
+        .filter(|startup| startup.is_object())
+        .ok_or_else(unsupported)?;
+    view.on_agent_start = match startup["onAgentStart"].as_str() {
+        Some("restorePrevious") => OnAgentStart::RestorePrevious,
+        Some("stayStopped") => OnAgentStart::StayStopped,
+        Some("sleep") => OnAgentStart::Sleep,
+        Some("start") => OnAgentStart::Start,
+        _ => return Err(unsupported()),
+    };
+    view.start_delay_seconds = startup["startDelaySeconds"]
+        .as_u64()
+        .and_then(|delay| u32::try_from(delay).ok())
+        .ok_or_else(unsupported)?;
+    if view.enabled.is_some() {
+        view.enabled = settings["enabled"].as_bool();
+    }
+    view.version = settings["revision"]
+        .as_str()
+        .ok_or_else(unsupported)?
+        .to_owned();
+    Ok(view)
 }

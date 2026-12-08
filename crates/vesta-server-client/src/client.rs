@@ -406,6 +406,49 @@ impl Client {
         }
         result
     }
+    /// The caller's settings view from the workspace summary, with its
+    /// `revision`, when the Host takes `PATCH /v1/servers/{id}`. Values and
+    /// revision come from one read, so a write never pairs one with the other
+    /// of a different moment.
+    pub(crate) async fn native_settings(&self) -> Result<Option<Value>> {
+        if !self.native("server-settings-v1").await {
+            return Ok(None);
+        }
+        let summary = self
+            .request(Method::GET, &self.native_route(""), None, None, true, "")
+            .await?;
+        let settings = summary
+            .get("settings")
+            .filter(|s| s["revision"].is_string())
+            .cloned()
+            .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
+        Ok(Some(settings))
+    }
+    /// `PATCH /v1/servers/{id}` with `If-Match: expected`; answers the new view.
+    pub(crate) async fn patch_settings(&self, body: Value, expected: &str) -> Result<Value> {
+        if expected.is_empty() || expected.len() > 128 || !expected.is_ascii() {
+            return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        let path = self.native_route("");
+        let send = |token: zeroize::Zeroizing<String>| {
+            let body = body.clone();
+            let path = path.clone();
+            async move {
+                self.transport
+                    .request_if_match(Method::PATCH, &path, Some(&token), Some(body), expected)
+                    .await
+            }
+        };
+        let token = self.token(None).await?;
+        let result = within_budget(request_budget(&path), send(token.clone())).await;
+        match result {
+            Err(e) if e.session_needs_renewal() => {
+                let fresh = self.token(Some(&token)).await?;
+                within_budget(request_budget(&path), send(fresh)).await
+            }
+            other => other,
+        }
+    }
     pub async fn get(&self, route: &str, interactive: bool, capability: &str) -> Result<Value> {
         self.request(
             Method::GET,
@@ -583,6 +626,57 @@ impl Client {
         }
         result
     }
+    /// Whether the Host serving this client advertises `capability`. A direct
+    /// (legacy) server connection never does.
+    pub(crate) async fn native(&self, capability: &str) -> bool {
+        match &self.host {
+            Some(host) => host.supports(capability).await,
+            None => false,
+        }
+    }
+    pub(crate) fn native_route(&self, suffix: &str) -> String {
+        format!("/v1/servers/{}{suffix}", self.server_id)
+    }
+    /// `POST /v1/servers/{id}/power`. Every action shares the route, so one
+    /// intent key cannot be reused for another action.
+    async fn power(
+        &self,
+        action: &str,
+        expected: Option<&str>,
+        intent: &str,
+        capability: &str,
+    ) -> Result<ServerOperation> {
+        let mut body = json!({"action": action});
+        if let Some(g) = expected {
+            generation(g)?;
+            body["expectedGeneration"] = json!(g);
+        }
+        let label = match action {
+            "forceStop" => "lifecycle.kill".to_owned(),
+            other => format!("lifecycle.{other}"),
+        };
+        self.submit_at(
+            "power",
+            &self.native_route("/power"),
+            &label,
+            body,
+            intent,
+            capability,
+        )
+        .await?
+        .operation()
+    }
+    /// Force stop in one request, bound to the running game generation. Only
+    /// Hosts that advertise `server-power-v1` take it; older ones use
+    /// `kill_prepare` and `confirm`.
+    pub async fn force_stop(&self, expected: &str, intent: &str) -> Result<ServerOperation> {
+        generation(expected)?;
+        if !self.native("server-power-v1").await {
+            return Err(Error::new(ErrorCode::Unsupported));
+        }
+        self.power("forceStop", Some(expected), intent, "lifecycle.force_kill")
+            .await
+    }
     pub async fn lifecycle(
         &self,
         action: &str,
@@ -592,6 +686,19 @@ impl Client {
         if !["start", "stop", "restart", "sleep", "wake"].contains(&action) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
+        let capability = match action {
+            "sleep" | "stop" => "lifecycle.stop",
+            "wake" | "start" => "lifecycle.start",
+            _ => "lifecycle.restart",
+        };
+        if self.native("server-power-v1").await {
+            let expected = match action {
+                "start" | "wake" => None,
+                "stop" => expected,
+                _ => Some(expected.ok_or_else(|| Error::new(ErrorCode::InvalidInput))?),
+            };
+            return self.power(action, expected, intent, capability).await;
+        }
         let body =
             if action == "start" || action == "wake" || (action == "stop" && expected.is_none()) {
                 json!({})
@@ -600,25 +707,34 @@ impl Client {
                 generation(g)?;
                 json!({"expected_generation":g})
             };
-        self.submit(
-            &format!("lifecycle/{action}"),
-            body,
-            intent,
-            match action {
-                "sleep" => "lifecycle.stop",
-                "wake" => "lifecycle.start",
-                "start" => "lifecycle.start",
-                "stop" => "lifecycle.stop",
-                "restart" => "lifecycle.restart",
-                _ => unreachable!(),
-            },
-        )
-        .await?
-        .operation()
+        self.submit(&format!("lifecycle/{action}"), body, intent, capability)
+            .await?
+            .operation()
     }
     async fn submit(
         &self,
         path: &str,
+        body: Value,
+        intent: &str,
+        capability: &str,
+    ) -> Result<Submission> {
+        self.submit_at(
+            path,
+            &format!("/api/v3/manage/{path}"),
+            &path.replace('/', "."),
+            body,
+            intent,
+            capability,
+        )
+        .await
+    }
+    /// `path` names the intent for retry identity; `url` is where it is sent
+    /// and `label` is the intent the UI sees on the accepted operation.
+    async fn submit_at(
+        &self,
+        path: &str,
+        url: &str,
+        label: &str,
         body: Value,
         intent: &str,
         capability: &str,
@@ -689,7 +805,7 @@ impl Client {
         let value = self
             .request(
                 Method::POST,
-                &format!("/api/v3/manage/{path}"),
+                url,
                 Some(body.clone()),
                 Some(&key),
                 true,
@@ -752,7 +868,7 @@ impl Client {
             .decode_operation(value)
             .await
             .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))?;
-        operation.intent = Some(path.replace('/', "."));
+        operation.intent = Some(label.to_owned());
         self.intents.lock().await.insert(
             key,
             Intent::Accepted {
@@ -882,11 +998,21 @@ impl Client {
         {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        self.decode_operation(
+        let value = if self.native("server-operations-v1").await {
+            self.request(
+                Method::GET,
+                &self.native_route(&format!("/operations/{id}")),
+                None,
+                None,
+                false,
+                "tasks.view",
+            )
+            .await?
+        } else {
             self.get(&format!("operations/{id}"), false, "tasks.view")
-                .await?,
-        )
-        .await
+                .await?
+        };
+        self.decode_operation(value).await
     }
     pub async fn operations(&self, cursor: Option<&str>) -> Result<Page<ServerOperation>> {
         self.operations_with_priority(cursor, true).await
@@ -905,6 +1031,23 @@ impl Client {
             || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != ids.len()
         {
             return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        if self.native("server-operations-v1").await {
+            // The collection has no ID filter: read each one. An operation the
+            // caller cannot see, or that retention removed, is left out.
+            let reads = futures_util::future::join_all(ids.iter().map(|id| self.operation(id)));
+            let mut items = Vec::with_capacity(ids.len());
+            for result in reads.await {
+                match result {
+                    Ok(operation) => items.push(operation),
+                    Err(error) if error.code == ErrorCode::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            return Ok(Page {
+                items,
+                next_cursor: None,
+            });
         }
         let value = self
             .get(
@@ -944,18 +1087,30 @@ impl Client {
         cursor: Option<&str>,
         interactive: bool,
     ) -> Result<Page<ServerOperation>> {
-        let value = self
-            .get(
+        #[derive(serde::Deserialize)]
+        struct WirePage {
+            items: Vec<Value>,
+            #[serde(alias = "next")]
+            next_cursor: Option<String>,
+        }
+        let value = if self.native("server-operations-v1").await {
+            self.request(
+                Method::GET,
+                &self.native_route(&format!("/{}", page_route("operations", cursor, 100)?)),
+                None,
+                None,
+                interactive,
+                "tasks.view",
+            )
+            .await?
+        } else {
+            self.get(
                 &page_route("operations", cursor, 100)?,
                 interactive,
                 "tasks.view",
             )
-            .await?;
-        #[derive(serde::Deserialize)]
-        struct WirePage {
-            items: Vec<Value>,
-            next_cursor: Option<String>,
-        }
+            .await?
+        };
         let page: WirePage =
             serde_json::from_value(value).map_err(|_| Error::new(ErrorCode::Unsupported))?;
         let mut items = Vec::with_capacity(page.items.len());
@@ -973,7 +1128,11 @@ impl Client {
         // Standalone/reconstructed clients resolve it lazily, once per connection.
         if value
             .get("actor")
-            .and_then(|actor| actor.get("principal_id"))
+            .and_then(|actor| {
+                actor
+                    .get("principal_id")
+                    .or_else(|| actor.get("principalId"))
+            })
             .is_some()
         {
             let mut attempted = self.principal_lookup.lock().await;

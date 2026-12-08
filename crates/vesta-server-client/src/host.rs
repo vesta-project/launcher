@@ -304,6 +304,8 @@ pub struct HostSession {
     endpoints: std::sync::RwLock<Vec<String>>,
     /// Set during a planned Host update cutover so brief disconnects retry silently.
     restarting_until: StdMutex<Option<std::time::Instant>>,
+    /// Capabilities from the last `GET /v1/host`, with when they were read.
+    capabilities: StdMutex<Option<(std::time::Instant, Arc<Vec<String>>)>>,
 }
 impl HostSession {
     pub fn new(host: VestaHost, signer: Arc<dyn DeviceSigner>, endpoint: Endpoint) -> Arc<Self> {
@@ -315,7 +317,49 @@ impl HostSession {
             cards: Mutex::new(None),
             endpoint,
             restarting_until: StdMutex::new(None),
+            capabilities: StdMutex::new(None),
         })
+    }
+    /// Keep the capability list of a `GET /v1/host` reply.
+    pub fn remember_capabilities(&self, info: &Value) {
+        let list = info["capabilities"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if let Ok(mut slot) = self.capabilities.lock() {
+            *slot = Some((std::time::Instant::now(), Arc::new(list)));
+        }
+    }
+    /// Whether the Host advertises `capability`. A Host update can change the
+    /// list, so it is read again after a minute. A failed read answers false,
+    /// which keeps callers on routes every Host has.
+    pub async fn supports(&self, capability: &str) -> bool {
+        let cached = self
+            .capabilities
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .filter(|(at, _)| at.elapsed() < Duration::from_secs(60) && !self.is_restarting());
+        let list = match cached {
+            Some((_, list)) => list,
+            None => match self.call("GET", "/v1/host", None, None, None).await {
+                Ok(info) => {
+                    self.remember_capabilities(&info);
+                    match self.capabilities.lock().ok().and_then(|slot| slot.clone()) {
+                        Some((_, list)) => list,
+                        None => return false,
+                    }
+                }
+                Err(_) => return false,
+            },
+        };
+        list.iter().any(|item| item == capability)
     }
     /// Share recent background observations across launcher windows.
     pub async fn server_cards(

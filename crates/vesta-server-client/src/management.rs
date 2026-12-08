@@ -770,16 +770,35 @@ impl Client {
         )
     }
     /// GET enabled: whether the server is on, and whether this caller may switch it.
+    /// On a Host with `server-settings-v1` the version is the settings revision.
     pub async fn server_enabled(&self) -> Result<ServerEnabled> {
-        decode(self.get("enabled", true, "").await?)
+        let mut view: ServerEnabled = decode(self.get("enabled", true, "").await?)?;
+        if let Some(settings) = self.native_settings().await? {
+            view.enabled = settings["enabled"]
+                .as_bool()
+                .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
+            view.version = field(&settings, "revision")?;
+        }
+        Ok(view)
     }
-    /// PATCH enabled. Turning off stops a running game; the server keeps everything.
+    /// Turn the server on or off. Turning off stops a running game; the server keeps everything.
     pub async fn set_server_enabled(
         &self,
         enabled: bool,
         expected: &str,
         intent: &str,
     ) -> Result<ServerEnabledOutcome> {
+        if self.native("server-settings-v1").await {
+            let settings = self
+                .patch_settings(json!({"enabled": enabled}), expected)
+                .await?;
+            return Ok(ServerEnabledOutcome {
+                version: field(&settings, "revision")?,
+                enabled: settings["enabled"]
+                    .as_bool()
+                    .ok_or_else(|| Error::new(ErrorCode::Unsupported))?,
+            });
+        }
         decode(
             self.management_mutate(
                 Method::PATCH,
@@ -991,11 +1010,17 @@ impl Client {
                 .await?,
         )
     }
+    /// On a Host with `server-settings-v1` the values and version come from
+    /// the settings view; the eligible roles still come from this route.
     pub async fn default_access(&self) -> Result<DefaultAccess> {
-        decode(
+        let view: DefaultAccess = decode(
             self.get("default-access", true, "access-sources.manage")
                 .await?,
-        )
+        )?;
+        match self.native_settings().await? {
+            Some(settings) => with_default_access(view, &settings),
+            None => Ok(view),
+        }
     }
     pub async fn set_default_access(
         &self,
@@ -1003,6 +1028,24 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<DefaultAccess> {
+        if self.native("server-settings-v1").await {
+            // Read the roles first: once the write lands, a failed read
+            // must not report the saved change as failed.
+            let before: DefaultAccess = decode(
+                self.get("default-access", true, "access-sources.manage")
+                    .await?,
+            )?;
+            let after = self
+                .patch_settings(
+                    json!({"defaultAccess": {
+                        "defaultRoleId": settings.default_role_id,
+                        "visibility": settings.visibility,
+                    }}),
+                    expected,
+                )
+                .await?;
+            return with_default_access(before, &after);
+        }
         decode(
             self.management_mutate(
                 Method::PUT,
@@ -1160,4 +1203,21 @@ mod backup_history_tests {
         }
         assert!(serde_json::from_str::<BackupPointUpdate>(r#"{"future":true}"#).is_err());
     }
+}
+/// Put the settings view's default access and revision over a route reply.
+fn with_default_access(mut view: DefaultAccess, settings: &Value) -> Result<DefaultAccess> {
+    let unsupported = || Error::new(ErrorCode::Unsupported);
+    let access = settings
+        .get("defaultAccess")
+        .filter(|access| access.is_object())
+        .ok_or_else(unsupported)?;
+    view.default_role_id = match &access["defaultRoleId"] {
+        Value::Null => None,
+        Value::String(id) => Some(id.clone()),
+        _ => return Err(unsupported()),
+    };
+    view.visibility =
+        serde_json::from_value(access["visibility"].clone()).map_err(|_| unsupported())?;
+    view.version = field(settings, "revision")?;
+    Ok(view)
 }

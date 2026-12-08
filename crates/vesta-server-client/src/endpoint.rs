@@ -15,6 +15,37 @@ pub struct Address {
 }
 
 #[cfg(test)]
+mod native_route_tests {
+    use super::Endpoint;
+    const ID: &str = "0f9c2a6e-58b1-4f43-9d0e-3c9a1f6b2d7e";
+    #[test]
+    fn only_this_servers_native_routes_reach_the_host() {
+        let endpoint = Endpoint::host("127.0.0.1").unwrap().for_server(ID).unwrap();
+        for ok in [
+            format!("/v1/servers/{ID}"),
+            format!("/v1/servers/{ID}/power"),
+            format!("/v1/servers/{ID}/operations?limit=100&cursor={ID}.v1-operations.7"),
+            format!("/v1/servers/{ID}/operations/op_1-a"),
+            format!("/v1/servers/{ID}/operations/op_1-a/cancel"),
+        ] {
+            let url = endpoint.route(&ok).unwrap();
+            assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
+        }
+        let other = "6a1d1b7e-0c55-4c43-8a4b-1f2e3d4c5b6a";
+        for bad in [
+            format!("/v1/servers/{other}/power"),
+            format!("/v1/servers/{ID}/power?x=1"),
+            format!("/v1/servers/{ID}/operations/../power"),
+            format!("/v1/servers/{ID}/operations/a%2F..%2Fx"),
+            format!("/v1/servers/{ID}/operations?cursor=a/../b"),
+            format!("/v1/servers/{ID}/power/extra"),
+        ] {
+            // Anything else goes through the legacy mapping, which only takes /api/v3/.
+            assert!(endpoint.route(&bad).is_err(), "{bad}");
+        }
+    }
+}
+#[cfg(test)]
 mod game_address_tests {
     use super::Endpoint;
     #[test]
@@ -117,8 +148,12 @@ impl Endpoint {
         )
     }
     pub(crate) fn route(&self, path: &str) -> Result<Url> {
-        if workspace_path(path) {
-            let target = path.trim_start_matches("/v1/servers/");
+        if native_path(path) {
+            let target = path
+                .trim_start_matches("/v1/servers/")
+                .split(['/', '?'])
+                .next()
+                .unwrap_or_default();
             if self.server.as_deref() != Some(target) {
                 return Err(Error::new(ErrorCode::InvalidInput));
             }
@@ -154,6 +189,44 @@ impl Endpoint {
 pub(crate) fn workspace_path(path: &str) -> bool {
     path.strip_prefix("/v1/servers/")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
+}
+/// Native v1 routes of one server: the summary and settings, power, and
+/// operations. Only the operations list takes a query.
+pub(crate) fn native_path(path: &str) -> bool {
+    let (path, query) = match path.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (path, None),
+    };
+    let Some(rest) = path.strip_prefix("/v1/servers/") else {
+        return false;
+    };
+    let mut parts = rest.split('/');
+    if !parts
+        .next()
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
+    {
+        return false;
+    }
+    let operation = |id: &str| {
+        !id.is_empty()
+            && id.len() <= 256
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    };
+    let tail = parts.collect::<Vec<_>>();
+    let known = match tail.as_slice() {
+        [] | ["power"] | ["operations"] => true,
+        ["operations", id] | ["operations", id, "cancel"] => operation(id),
+        _ => false,
+    };
+    known
+        && query.is_none_or(|query| {
+            tail == ["operations"]
+                && query.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')
+                })
+        })
 }
 pub fn fingerprint(value: &str) -> Result<String> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
