@@ -7,7 +7,7 @@ import { t } from '../../localization';
 import { initials, serverArt } from '../../features/servers/art';
 import { cardMinecraftFact, lifecycleControls, quickAction, statusDot } from '../../features/servers/model';
 import { pinnedServers, serverIcon, updateServer } from '../../features/servers/store';
-import { KillDialog } from './kill';
+import { KillDialog, killMenuLabel, runKillFromMenu } from './kill';
 import { hostListsOff } from '../../features/servers/power';
 import { hostIdOf } from '../../features/servers/host-model';
 import { hostReach } from '../../features/servers/hosts-store';
@@ -87,7 +87,7 @@ ${t(cardMinecraftFact(snapshot()).message)}`;
                   <ContextMenuItem icon={<Icon name="icons/actions/stop" />} disabled={busy()} onSelect={() => void lifecycle.submit('stop')}>{t('servers.lifecycle.stop')}</ContextMenuItem>
                 </Show>
                 <Show when={lifecycleControls(snapshot()).primary === 'kill'}>
-                  <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
+                  <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => runKillFromMenu(snapshot(), () => setKilling(true))}>{killMenuLabel(snapshot())}</ContextMenuItem>
                 </Show>
                 <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={() => transitionTo(href())}>{t('servers.open')}</ContextMenuItem>
                 <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>

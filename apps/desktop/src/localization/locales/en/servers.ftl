@@ -174,6 +174,7 @@ servers-kill-confirm = Force kill now ({ $count } s)
 servers-kill-no-longer-needed = Minecraft has already stopped. No force kill is needed.
 servers-kill-description-starting = Minecraft is still starting. Force kill ends the process immediately.
 servers-kill-already-up = Minecraft finished starting. Use Stop instead.
+servers-kill-now = Force kill
 
 # Operations
 servers-operation-accepted = Accepted by server

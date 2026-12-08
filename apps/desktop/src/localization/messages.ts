@@ -2591,6 +2591,7 @@ export const messageIds = [
   "servers.kill.target",
   "servers.kill.title",
   "servers.kill.warning",
+  "servers.kill.now",
   "servers.lifecycle.kill",
   "servers.lifecycle.needs-attention",
   "servers.lifecycle.no-access",

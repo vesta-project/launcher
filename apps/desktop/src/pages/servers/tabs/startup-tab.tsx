@@ -8,7 +8,8 @@ import type { MessageId } from '../../../localization/messages';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { newIntentId } from '../../../features/servers/model';
-import { seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { defaultAccessResource, serverEnabledResource } from '../../../features/servers/access-resources';
 import { sleepPolicyResource, startupResource } from '../../../features/servers/server-resources';
 import { DELAY_PRESETS, ON_AGENT_START, STARTUP_DELAY_MAX, delayText, delayValid, isPresetDelay, onAgentStartLabels, startupReportCopy } from '../../../features/servers/startup-model';
 import { age } from '../../../features/servers/model';
@@ -97,6 +98,8 @@ export function StartupSection(props: { snapshot: ServerSnapshot }) {
       try {
         const next = await serverCommand((client) => client.updateStartup(id(), patch, startupSaved.version, newIntentId()));
         seedServerResource(id(), startupResource, next);
+        // Settings share one revision on newer Hosts: the other settings read it again.
+        invalidateServerResources(id(), [defaultAccessResource.name, serverEnabledResource.name]);
         void serverCommand((client) => client.snapshot(id(), true)).then(putSnapshot).catch(() => {});
         setStartupDraft(null); setCustomDelay(false);
         saved++;

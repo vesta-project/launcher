@@ -16,7 +16,7 @@ import { serverRefreshing, updateServer } from '../../features/servers/store';
 import { refreshServerWithFeedback } from './refresh-button';
 import type { ServerSnapshot } from '../../features/servers/native';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
-import { KillDialog, StartKillQuick } from './kill';
+import { KillDialog, StartKillQuick, killMenuLabel, runKillFromMenu } from './kill';
 import { RemoveServerDialog } from './remove-dialog';
 import { hostListsOff } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
@@ -148,7 +148,7 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
           <ContextMenuItem icon={<Icon name="icons/actions/stop" />} disabled={busy()} onSelect={() => void lifecycle.submit('stop')}>{t('servers.lifecycle.stop')}</ContextMenuItem>
         </Show>
         <Show when={controls().primary === 'kill'}>
-          <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
+          <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => runKillFromMenu(props.snapshot, () => setKilling(true))}>{killMenuLabel(props.snapshot)}</ContextMenuItem>
         </Show>
         <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={open}>{t('servers.open')}</ContextMenuItem>
         <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>

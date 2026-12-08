@@ -91,6 +91,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
   const capabilities = () => (options.remove === 'old' ? CAPABILITIES
     : options.remove === 'basic' ? [...CAPABILITIES, 'server-remove']
     : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement',
+      'server-power-v1', 'server-operations-v1', 'server-settings-v1',
       ...(options.defaultAccess === 'old' ? [] : ['public-access'])]);
   const retention = new Map<string, number>();
   const restores = new Map<string, ServerRestored>();

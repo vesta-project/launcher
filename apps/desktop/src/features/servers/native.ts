@@ -409,6 +409,9 @@ export const serversNative = {
 
   lifecycle: (connectionId: ConnectionId, action: 'start' | 'stop' | 'restart' | 'sleep' | 'wake', expectedGeneration: string | null, intentId: string) =>
     call<ServerOperation>('server_lifecycle', { connectionId, action, expectedGeneration, intentId }),
+  /** Force kill in one request, bound to the run it names. Hosts with `server-power-v1` only. */
+  forceStop: (connectionId: ConnectionId, expectedGeneration: string, intentId: string) =>
+    call<ServerOperation>('server_force_stop', { connectionId, expectedGeneration, intentId }),
   /** Prepare a force kill. Native code keeps the confirmation token. */
   killPrepare: (connectionId: ConnectionId, expectedGeneration: string, intentId: string) =>
     call<{ operationId: string; expiresAtMs: number }>('server_kill_prepare', { connectionId, expectedGeneration, intentId }),
