@@ -167,6 +167,13 @@ pub enum HostAction {
     ServerPurge,
     Storage,
     StorageMeasure,
+    // API v1 (`removed-servers-v1`, `storage-cleanup-v1`): full paths, revisions as If-Match.
+    ServerRemoveV1,
+    ServersRemovedV1,
+    ServerRestoreV1,
+    ServerPurgeV1,
+    StoragePlan,
+    StoragePlanApply,
     UpdateStatus,
     UpdateCheck,
     UpdateApply,
@@ -260,6 +267,77 @@ fn cursor_query(body: Option<&Value>) -> Result<String> {
         Some(_) => Err(Error::new(ErrorCode::InvalidInput)),
     }
 }
+/// A removal revision or plan digest the machine handed out, as a strong `If-Match` value.
+fn etag(revision: Option<&str>) -> Result<String> {
+    let value = revision
+        .map(|value| value.trim_matches('"'))
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))?;
+    Ok(format!("\"{value}\""))
+}
+/// `DELETE /v1/removed-servers/{id}`: backups are kept unless the page said otherwise.
+fn purge_query(body: Option<&Value>) -> &'static str {
+    if flag(body, "keepBackups") == Some(false) {
+        "?keepBackups=false"
+    } else {
+        ""
+    }
+}
+/// `POST /v1/host/storage/plans`: rebuilt target by target, so only the shapes the machine
+/// knows travel. A server is a UUID or `all`.
+fn plan_body(body: Option<&Value>) -> Result<Value> {
+    let invalid = || Error::new(ErrorCode::InvalidInput);
+    let targets = body
+        .and_then(|body| body.get("targets"))
+        .and_then(Value::as_array)
+        .filter(|targets| (1..=100).contains(&targets.len()))
+        .ok_or_else(invalid)?;
+    let server = |target: &Value| -> Result<Value> {
+        let id = target
+            .get("serverId")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        if id != "all" {
+            uuid::Uuid::parse_str(id).map_err(|_| invalid())?;
+        }
+        Ok(json!(id))
+    };
+    let mut out = Vec::with_capacity(targets.len());
+    for target in targets {
+        let kind = target
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        out.push(match kind {
+            "removed" | "trash" => json!({ "kind": kind, "serverId": server(target)? }),
+            "logs" => {
+                let days = target
+                    .get("olderThanDays")
+                    .and_then(Value::as_u64)
+                    .filter(|days| (1..=3650).contains(days))
+                    .ok_or_else(invalid)?;
+                json!({ "kind": "logs", "serverId": server(target)?, "olderThanDays": days })
+            }
+            "cache" => {
+                let cache = target
+                    .get("cache")
+                    .and_then(Value::as_str)
+                    .filter(|cache| {
+                        matches!(
+                            *cache,
+                            "java" | "softwareDownloads" | "catalogue" | "packStaging" | "temp"
+                        )
+                    })
+                    .ok_or_else(invalid)?;
+                json!({ "kind": "cache", "cache": cache })
+            }
+            _ => return Err(invalid()),
+        });
+    }
+    Ok(json!({ "targets": out }))
+}
 #[cfg(test)]
 mod remove_tests {
     use super::*;
@@ -294,6 +372,47 @@ mod remove_tests {
         assert!(cursor_query(Some(&json!({ "cursor": "a&b=c" }))).is_err());
         assert!(remove_body(Some(&json!({ "confirmName": "" })), "k").is_err());
         assert!(remove_body(None, "k").is_err());
+    }
+    #[test]
+    fn v1_removal_and_cleanup_send_revisions_and_rebuilt_targets() {
+        assert_eq!(etag(Some("0a1b")).unwrap(), "\"0a1b\"");
+        assert_eq!(etag(Some("\"0a1b\"")).unwrap(), "\"0a1b\"");
+        assert!(etag(None).is_err());
+        assert!(etag(Some("")).is_err());
+        assert!(etag(Some("abc\r\nX: y")).is_err());
+        assert!(etag(Some(&"a".repeat(129))).is_err());
+        assert_eq!(purge_query(None), "");
+        assert_eq!(purge_query(Some(&json!({ "keepBackups": true }))), "");
+        assert_eq!(
+            purge_query(Some(&json!({ "keepBackups": false }))),
+            "?keepBackups=false"
+        );
+        let id = "11111111-1111-4111-8111-111111111111";
+        let body = json!({ "targets": [
+            { "kind": "trash", "serverId": "all", "x": 1 },
+            { "kind": "logs", "serverId": id, "olderThanDays": 30 },
+            { "kind": "removed", "serverId": "all" },
+            { "kind": "cache", "cache": "temp" },
+        ], "confirmName": "ignored" });
+        assert_eq!(
+            plan_body(Some(&body)).unwrap(),
+            json!({ "targets": [
+                { "kind": "trash", "serverId": "all" },
+                { "kind": "logs", "serverId": id, "olderThanDays": 30 },
+                { "kind": "removed", "serverId": "all" },
+                { "kind": "cache", "cache": "temp" },
+            ] })
+        );
+        for bad in [
+            json!({ "targets": [] }),
+            json!({ "targets": [{ "kind": "trash", "serverId": "../x" }] }),
+            json!({ "targets": [{ "kind": "logs", "serverId": "all", "olderThanDays": 0 }] }),
+            json!({ "targets": [{ "kind": "cache", "cache": "worlds" }] }),
+            json!({ "targets": [{ "kind": "worlds", "serverId": "all" }] }),
+        ] {
+            assert!(plan_body(Some(&bad)).is_err(), "{bad}");
+        }
+        assert!(plan_body(None).is_err());
     }
 }
 /// Closed route selection: frontend cannot provide arbitrary URLs or authorization.
@@ -384,6 +503,63 @@ async fn dispatch(
                 &path,
                 Some(body),
                 Some(&revision),
+                Some(&idempotency_key),
+            )
+            .await;
+    }
+    if matches!(
+        action,
+        ServerRemoveV1
+            | ServersRemovedV1
+            | ServerRestoreV1
+            | ServerPurgeV1
+            | StoragePlan
+            | StoragePlanApply
+    ) {
+        let (method, path, body, revision) = match action {
+            // Always soft: no body, no typed name. Undo is the restore below.
+            ServerRemoveV1 => ("DELETE", format!("/v1/servers/{}", id()?), None, None),
+            ServersRemovedV1 => (
+                "GET",
+                format!("/v1/removed-servers{}", cursor_query(body.as_ref())?),
+                None,
+                None,
+            ),
+            ServerRestoreV1 => (
+                "POST",
+                format!("/v1/removed-servers/{}/restore", id()?),
+                Some(restore_body(body.as_ref())?),
+                revision.as_deref().map(|r| etag(Some(r))).transpose()?,
+            ),
+            ServerPurgeV1 => (
+                "DELETE",
+                format!(
+                    "/v1/removed-servers/{}{}",
+                    id()?,
+                    purge_query(body.as_ref())
+                ),
+                None,
+                Some(etag(revision.as_deref())?),
+            ),
+            StoragePlan => (
+                "POST",
+                "/v1/host/storage/plans".into(),
+                Some(plan_body(body.as_ref())?),
+                None,
+            ),
+            _ => (
+                "POST",
+                format!("/v1/host/storage/plans/{}/apply", id()?),
+                None,
+                Some(etag(revision.as_deref())?),
+            ),
+        };
+        return session
+            .call(
+                method,
+                &path,
+                body,
+                revision.as_deref(),
                 Some(&idempotency_key),
             )
             .await;
