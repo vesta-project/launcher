@@ -345,6 +345,7 @@ pub fn run(context: tauri::Context) {
             commands::server_files::server_file_delete_batch,
             commands::server_files::server_trash_list,
             commands::server_files::server_trash_restore,
+            commands::server_files::server_trash_delete,
             commands::server_files::server_file_upload_pick,
             commands::server_files::server_file_upload_dropped,
             commands::server_files::server_file_upload_begin,

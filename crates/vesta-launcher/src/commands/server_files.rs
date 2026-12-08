@@ -157,6 +157,19 @@ pub async fn server_trash_restore(
         .trash_restore(&trash_id, &intent_id)
         .await
 }
+/// Remove one trashed copy for good. Hosts with `server-files-v1` only.
+#[tauri::command]
+pub async fn server_trash_delete(
+    manager: Manager<'_>,
+    connection_id: String,
+    trash_id: String,
+) -> Result<()> {
+    manager
+        .files_client(&connection_id)
+        .await?
+        .trash_delete(&trash_id)
+        .await
+}
 #[tauri::command]
 pub async fn server_file_upload_pick(
     app: AppHandle,

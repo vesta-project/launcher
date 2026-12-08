@@ -628,6 +628,9 @@ function serversFilesNative() {
     /** POST /trash/{id}/restore `{}` — back to the original path, never replacing (`stale_target`). */
     trashRestore: (connectionId: ConnectionId, trashId: string, intentId: string) =>
       call<FileChange>('server_trash_restore', { connectionId, trashId, intentId }),
+    /** DELETE /trash/{id} — removes the copy for good. Hosts with `server-files-v1` only. */
+    trashDelete: (connectionId: ConnectionId, trashId: string) =>
+      call<void>('server_trash_delete', { connectionId, trashId }),
     /** Native open dialog (multi-select); empty when cancelled. No network work. */
     uploadPick: () => call<UploadCandidate[]>('server_file_upload_pick'),
     /**
