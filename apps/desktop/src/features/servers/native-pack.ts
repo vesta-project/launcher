@@ -63,6 +63,7 @@ export interface PackInstallOutcome {decisions?: string[];serverModpack?: Server
 const call = <T>(command: string, args: Record<string, unknown>) => invoke<T>(command, args);
 export interface PublishedRevision { revision: string; publishedAt: number; publishedBy: string | null; requiredUpdate: boolean; entryCount: number | null; overrideCount: number | null; providerVersion: string | null }
 export const serversPackNative = {
+  serverModpackLink: (connectionId: ConnectionId) => call<ServerModpackLink | null>('server_modpack_link', { connectionId }),
   serverModpackUpdate: (connectionId:ConnectionId) => call<ServerModpackUpdate>('server_modpack_update',{connectionId}),
   clientPackMode: (connectionId:ConnectionId,request:ClientPackConfig,intentId:string) => call<ClientPackConfig>('server_client_pack_mode',{connectionId,request,intentId}),
   serverModpackUnlink: (connectionId:ConnectionId,removeOwnedFiles:boolean,intentId:string) => call<PackInstallOutcome>('server_modpack_unlink',{connectionId,request:{removeOwnedFiles},intentId}),

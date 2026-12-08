@@ -1,6 +1,7 @@
 import { invokeServerRead } from './native-read';
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
 import { invoke } from '@tauri-apps/api/core';
+import type { Lifecycle } from "./native";
 import type { OnAgentStart } from './native-presence';
 import type { RoleCapabilityInfo, RoleSummary } from './native-manage';
 export interface ServerRef { hostId: string; serverId: string }
@@ -20,7 +21,7 @@ export interface HostUpdateOutcome extends HostUpdate { hostId: string; name: st
 /** `software`, `minecraftVersion` and `iconEtag` are absent on older machines; null means unknown or no icon. */
 export interface HostServer { serverId: string; name: string; gamePort: number; state: string; role: string; software?: { kind: string; version: string | null } | null; minecraftVersion?: string | null; iconEtag?: string | null;
   /** False for a server that is turned off; its card then reads `state: "disabled"`. Absent on older machines. */
-  enabled?: boolean }
+  enabled?: boolean; lifecycle?: Lifecycle | null; players?: { online: number | null; max: number | null } }
 export interface HostDevice { deviceId: string; name: string; accountId: string; revoked: boolean; createdAt: string }
 export interface LinkResult { linkId: string; state: string; requestHash: string; deviceId?: string }
 /** A code the machine accepted. Pass the id to claim or link so the same exchange is reused. */
@@ -206,7 +207,7 @@ export const hostsNative = {
   signInWithAccount: (address: string, hostId: string | null, accountUuid: string, deviceName: string) => invoke<VestaHost>('host_sign_in_with_account', { address, hostId, accountUuid, deviceName }),
   linkStart: (address: string, code: string, accountUuid: string, deviceName: string, verificationId: string | null = null) => invoke<LinkResult>('host_link_start', { address, code, accountUuid, deviceName, verificationId }),
   linkPoll: (linkId: string) => invoke<LinkResult>('host_link_poll', { linkId }),
-  servers: (hostId: string) => invoke<{ servers: HostServer[]; nextCursor: string | null }>('host_servers', { hostId }),
+  servers: (hostId: string, background = false) => invoke<{ servers: HostServer[]; nextCursor: string | null; legacy?: boolean }>('host_servers', { hostId, background }),
   info: (hostId: string) => request<HostInfo>(hostId, 'info'),
   /** Owners only: rename the machine or change how new devices get in. */
   update: (hostId: string, body: HostUpdate) => request<HostUpdateOutcome>(hostId, 'update', { body }),

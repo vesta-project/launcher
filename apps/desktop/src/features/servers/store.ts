@@ -10,6 +10,8 @@ import { applyResourceChanges, invalidateServerResources, releaseServerResources
 import { serversApi, type ServersApi } from './service';
 import { forgetServerContact, withContact } from './contact';
 import { activeAccount } from '../accounts/accounts';
+import { legacyHostCards, loadHostServers } from './hosts-store';
+import { hostIdOf } from './host-model';
 import type { ConnectionId, MetricsSample, ServerCommandError, ServerOperation, ServerSnapshot, ServerTopic } from './native';
 
 /** One lazily created signal per connection id. */
@@ -76,10 +78,10 @@ const refreshes = new Map<ConnectionId, Promise<void>>();
 export const serverRefreshing = (id: ConnectionId) => refreshing.get(id);
 
 /** One explicit observation per server, even when several views request it. */
-export function refreshServer(id: ConnectionId, background = false): Promise<void> {
+export function refreshServer(id: ConnectionId, background = false, prefetch = false): Promise<void> {
   const pending = refreshes.get(id);
   if (pending) {
-    if (!background) refreshing.update(id, () => true);
+    if (!background && !prefetch) refreshing.update(id, () => true);
     return pending;
   }
   const previous = untrack(() => snapshots.get(id));
@@ -88,7 +90,7 @@ export function refreshServer(id: ConnectionId, background = false): Promise<voi
       const current = untrack(() => snapshots.get(id));
       if (refreshes.get(id) !== request || !current) return;
       if (current === previous) putSnapshot(snapshot);
-      if (!background && untrack(() => icons.get(id)) !== undefined) {
+      if (!background && !prefetch && untrack(() => icons.get(id)) !== undefined) {
         await loadServerIcon(id, false);
       }
     })
@@ -99,7 +101,7 @@ export function refreshServer(id: ConnectionId, background = false): Promise<voi
       }
     });
   refreshes.set(id, request);
-  if (!background) refreshing.update(id, () => true);
+  if (!background && !prefetch) refreshing.update(id, () => true);
   return request;
 }
 const METRIC_HISTORY = 90;
@@ -231,6 +233,12 @@ export async function refreshServers() {
 
 const CARD_STATUS_INTERVAL_MS = 10_000;
 const CARD_STATUS_CONCURRENCY = 4;
+
+export function warmServerWorkspace(id: ConnectionId) {
+  const snapshot = untrack(() => snapshots.get(id));
+  if (!snapshot?.card || Date.now() - (snapshot.statusObservedAtMs ?? 0) < CARD_STATUS_INTERVAL_MS) return;
+  void refreshServer(id, false, true).catch(() => {});
+}
 const sameIds = (a: readonly ConnectionId[], b: readonly ConnectionId[]) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 /** Keep card and rail snapshots current using bounded reads. An open workspace owns the live stream. */
@@ -241,35 +249,58 @@ export function useServerStatusSync(showList: () => boolean, workspace: () => Co
       .map((snapshot) => snapshot.connection.id)
       .filter((id) => id !== selected);
   }, { name: 'server-card-status:demand', equals: sameIds });
-  const nextReads = new Map<ConnectionId, number>();
+  const nextReads = new Map<string, number>();
   let inFlight = 0;
   let closed = false;
+  let account = untrack(activeAccount)?.uuid;
+  const active = new Set<string>();
+  function targets(ids: readonly ConnectionId[]) {
+    const reads = new Map<string, () => Promise<unknown>>();
+    for (const id of ids) {
+      const snapshot = untrack(() => snapshots.get(id));
+      if (!snapshot || snapshot.state.access === 'fingerprint_changed' || snapshot.state.access === 'credentials_rejected') continue;
+      const host = hostIdOf(snapshot);
+      if (host && !legacyHostCards(host)) {
+        reads.set(host, () => loadHostServers(host, true));
+      } else {
+        reads.set(id, () => refreshServer(id, true));
+      }
+    }
+    return reads;
+  }
   function poll(ids: readonly ConnectionId[]) {
     if (closed || inFlight >= CARD_STATUS_CONCURRENCY) return;
     const now = Date.now();
-    const queued = [...ids].sort((a, b) => (nextReads.get(a) ?? 0) - (nextReads.get(b) ?? 0));
-    for (const id of queued) {
+    const reads = targets(ids);
+    const queued = [...reads].sort(([a], [b]) => (nextReads.get(a) ?? 0) - (nextReads.get(b) ?? 0));
+    for (const [key, read] of queued) {
       if (inFlight >= CARD_STATUS_CONCURRENCY) break;
-      if (refreshes.has(id) || (nextReads.get(id) ?? 0) > now) continue;
-      const snapshot = untrack(() => snapshots.get(id));
-      if (!snapshot || snapshot.state.access === 'fingerprint_changed' || snapshot.state.access === 'credentials_rejected') continue;
-      const { rateLimitedUntilMs, retryAtMs } = snapshot.state;
-      if (Math.max(rateLimitedUntilMs ?? 0, retryAtMs ?? 0) > now) continue;
+      if (active.has(key) || (nextReads.get(key) ?? 0) > now) continue;
+      const state = untrack(() => snapshots.get(key))?.state;
+      if (refreshes.has(key) || Math.max(state?.rateLimitedUntilMs ?? 0, state?.retryAtMs ?? 0) > now) continue;
       const next = now + CARD_STATUS_INTERVAL_MS;
-      nextReads.set(id, next);
+      nextReads.set(key, next);
       inFlight++;
-      void refreshServer(id, true).catch((error: ServerCommandError) => {
-        if (nextReads.get(id) === next && error.retryAfterMs) {
-          nextReads.set(id, Math.max(next, Date.now() + error.retryAfterMs));
+      active.add(key);
+      const owner = account;
+      void read().catch((error: ServerCommandError) => {
+        if (owner === account && nextReads.get(key) === next && error.retryAfterMs) {
+          nextReads.set(key, Math.max(next, Date.now() + error.retryAfterMs));
         }
       }).finally(() => {
         inFlight--;
+        active.delete(key);
         poll(untrack(demand));
       });
     }
   }
-  createEffect(demand, (ids) => {
-    for (const id of nextReads.keys()) if (!ids.includes(id)) nextReads.delete(id);
+  createEffect(() => [activeAccount()?.uuid, demand()] as const, ([selected, ids]) => {
+    if (account !== selected) {
+      account = selected;
+      nextReads.clear();
+    }
+    const reads = targets(ids);
+    for (const key of nextReads.keys()) if (!reads.has(key)) nextReads.delete(key);
     poll(ids);
     if (ids.length === 0) return;
     const timer = setInterval(() => poll(untrack(demand)), 1000);

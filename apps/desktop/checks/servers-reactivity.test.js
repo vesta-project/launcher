@@ -189,6 +189,17 @@ async function buildHarness() {
         const api = { list: async () => listReplies.shift()?.() ?? [], onChanged: () => () => {}, subscribe: async () => { counts.opened++; return () => counts.closed++; }, snapshot: (id, refresh, background) => { refreshCalls.push({ id, refresh, ...(background ? { background } : {}) }); return new Promise((resolve, reject) => replies.push({ resolve, reject })); }, icon: () => new Promise(resolve => iconReplies.push(resolve)), remove: async () => {} };
         export const serversApi = async () => api;
       ` }));
+      build.onLoad({ filter: /features[\\/]servers[\\/]hosts-store\.ts$/ }, () => ({ loader: 'js', contents: `
+        export const hostReads = [];
+        export const hostReplies = [];
+        const legacy = new Set();
+        export const legacyHostCards = host => legacy.has(host);
+        export async function loadHostServers(host, background) {
+          hostReads.push({ host, background });
+          const result = await new Promise(resolve => hostReplies.push(resolve));
+          if (result === 'legacy') legacy.add(host);
+        }
+      ` }));
       build.onResolve({ filter: /^vesta-server-reactivity-check$/ }, () => ({ path: 'check', namespace: 'server-check' }));
       build.onLoad({ filter: /.*/, namespace: 'server-check' }, () => ({ loader: 'js', resolveDir: fileURLToPath(new URL('..', import.meta.url)), contents: `
         import { createEffect, createMemo, createRoot, createSignal, flush, untrack } from 'solid-js';
@@ -205,6 +216,7 @@ async function buildHarness() {
         export { serverResource, readServerResource, useServerResource, applyResourceChanges, resourceEditor } from ${JSON.stringify(fileURLToPath(new URL('../src/features/servers/resources.ts', import.meta.url)))};
         import { counts } from ${JSON.stringify(servicePath)};
         export { counts, replies, refreshCalls, listReplies, iconReplies } from ${JSON.stringify(servicePath)};
+        export { hostReads, hostReplies } from './src/features/servers/hosts-store';
         export { captureArtifact, expectNoDiagnostics };
         export function scenario(assert) {
           const owner = createRoot(dispose => {
@@ -317,6 +329,37 @@ test('grid status refreshes before opening a server and leaves the open workspac
     }
   }, { scenario: 'bounded-card-status-before-navigation' });
   check.expectNoDiagnostics(artifact);
+});
+
+test('twenty demanded cards on one Host share one read, and old Hosts fall back to bounded status reads', async () => {
+  const check = await harness();
+  const hosts = ['cards-v1', 'cards-legacy'];
+  for (const host of hosts) {
+    const ids = Array.from({ length: 20 }, (_, i) => host + ':' + i);
+    for (const id of ids) check.putSnapshot({ connection: { id, signInMethod: 'host' }, state: { phase: 'disconnected', access: 'paired' } });
+    check.flush();
+    const start = check.refreshCalls.length;
+    const hostStart = check.hostReads.length;
+    const root = check.createRoot(dispose => { check.useServerStatusSync(() => true, () => undefined); return dispose; });
+    try {
+      await waitForReactive(check, () => check.hostReplies.length === 1, 'one Host card read');
+      expect(check.hostReads.slice(hostStart)).toEqual([{ host, background: true }]);
+      expect(check.refreshCalls).toHaveLength(start);
+      check.hostReplies.shift()(host === 'cards-legacy' ? 'legacy' : 'v1');
+      if (host === 'cards-legacy') {
+        await waitForReactive(check, () => check.replies.length === 4, 'bounded legacy card reads');
+        expect(check.refreshCalls.slice(start)).toEqual(ids.slice(0, 4).map(id => ({ id, refresh: true, background: true })));
+      } else {
+        await settleReactive(check);
+        expect(check.refreshCalls).toHaveLength(start);
+      }
+    } finally {
+      root();
+      for (const id of ids) await check.removeServer(id);
+      while (check.replies.length) check.replies.shift().reject({ code: 'not_found' });
+      check.flush();
+    }
+  }
 });
 
 test('card polling observes later game changes and respects the status retry deadline', async () => {
