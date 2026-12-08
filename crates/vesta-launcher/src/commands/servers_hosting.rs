@@ -396,3 +396,33 @@ pub async fn server_world_new(
         )
         .await
 }
+
+/// Make a kept world active again: the Undo of a new world. `server-worlds-v1` Hosts only.
+#[tauri::command]
+pub async fn server_world_select(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    world_id: String,
+    expected_revision: String,
+    intent_id: String,
+) -> Result<ServerWorld> {
+    let journal = intent_id.clone();
+    let payload = json!({"worldId":world_id,"expectedRevision":expected_revision});
+    manager
+        .management_write(
+            &app,
+            &connection_id,
+            &journal,
+            "worlds/active",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .world_select(&world_id, &expected_revision, &intent_id)
+                    .await?;
+                client.world().await
+            },
+        )
+        .await
+}
