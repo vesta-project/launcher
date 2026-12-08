@@ -179,6 +179,8 @@ export const serversHostingNative = {
   eulaUpdate: (connectionId: ConnectionId, accepted: boolean, intentId: string) => call<EulaState>('server_eula_update', { connectionId, accepted, intentId }),
   /** GET world. */
   newWorld: (connectionId: ConnectionId, expectedRevision: string, confirmWorld: string, intentId: string) => call<ServerWorld>('server_world_new', { connectionId, expectedRevision, confirmWorld, intentId }),
+  /** PUT worlds/active: a kept world becomes active again (Undo of a new world). `server-worlds-v1` Hosts only. */
+  worldSelect: (connectionId: ConnectionId, worldId: string, expectedRevision: string, intentId: string) => call<ServerWorld>('server_world_select', { connectionId, worldId, expectedRevision, intentId }),
   world: (connectionId: ConnectionId) => call<ServerWorld>('server_world', { connectionId }),
   worldDatapackOffline: (connectionId: ConnectionId, packId: string, enabled: boolean, expectedRevision: string, intentId: string) =>
     call<ServerWorld>('server_world_datapack_offline', { connectionId, packId, enabled, expectedRevision, intentId }),

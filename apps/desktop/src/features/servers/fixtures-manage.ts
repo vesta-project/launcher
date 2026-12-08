@@ -433,6 +433,40 @@ export function createManageFixtures(host: ManageHost, defaultAccessScenario?: s
       if (request.kept !== undefined) line.kept = request.kept;
       return (await this.backupHistory(connectionId)).points.find((point) => point.id === pointId) ?? fail('not_found');
     },
+    /** One-step restore in place, as `server-backups-v1` Hosts take it: safety snapshot, then restore. */
+    async backupRestoreNow(connectionId: ConnectionId, snapshot: string, _paths: string[], _intentId: string): Promise<BackupJob> {
+      await host.wait();
+      const target = host.server(connectionId);
+      host.requireOnline(target);
+      host.requireCapability(target, 'backups.restore');
+      if (target.snapshot.status?.state !== 'stopped') fail('stale_target');
+      const current = state(connectionId);
+      const point = [...Object.entries(current.snapshots).flatMap(([profile, list]) => list.map((entry) => ({ ...entry, profile }))), ...current.safetyPoints]
+        .find((entry) => entry.id === snapshot) ?? fail('not_found');
+      const created = job(connectionId, point.profile, 'restore_in_place');
+      created.snapshotId = snapshot;
+      const safetyId = hex(32);
+      progress(created, () => {
+        created.result = { safetySnapshotId: safetyId, filesWritten: 3_204, filesRemoved: 18 };
+        current.safetyPoints.unshift({ id: safetyId, time: new Date().toISOString(), safety: true, profile: point.profile });
+        current.lineage.set(safetyId, { parentId: current.head, label: null, kept: false });
+        current.head = snapshot;
+      });
+      return clone(created);
+    },
+    async backupDelete(connectionId: ConnectionId, snapshot: string, _intentId: string): Promise<void> {
+      await host.wait(200);
+      const target = host.server(connectionId);
+      host.requireOnline(target);
+      host.requireCapability(target, 'backups.configure');
+      const current = state(connectionId);
+      if (current.lineage.get(snapshot)?.kept) fail('conflict');
+      const before = current.safetyPoints.length + Object.values(current.snapshots).flat().length;
+      current.safetyPoints = current.safetyPoints.filter((entry) => entry.id !== snapshot);
+      for (const profile of Object.keys(current.snapshots)) current.snapshots[profile] = current.snapshots[profile]!.filter((entry) => entry.id !== snapshot);
+      if (current.safetyPoints.length + Object.values(current.snapshots).flat().length === before) fail('not_found');
+      current.lineage.delete(snapshot);
+    },
     async backupResolveRecovery(connectionId: ConnectionId, jobId: string): Promise<BackupJob> {
       await host.wait();
       host.requireCapability(host.server(connectionId), 'backups.restore');

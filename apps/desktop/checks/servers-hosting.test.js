@@ -195,4 +195,9 @@ test('fresh-world selection is stopped, owner-only, revision-bound and idempoten
  expect(changed.exists).toBe(false);
  expect(changed.name).not.toBe(world.name);
  expect(await api.newWorld('fixture-survival',world.revision,world.name,'world-new')).toEqual(changed);
+ // Undo: the kept world becomes active again, bound to the fresh world's revision.
+ await expect(api.worldSelect('fixture-survival',world.name,world.revision,'world-back-stale')).rejects.toMatchObject({code:'conflict'});
+ const back=await api.worldSelect('fixture-survival',world.name,changed.revision,'world-back');
+ expect(back.name).toBe(world.name);
+ expect((await api.world('fixture-survival')).name).toBe(world.name);
 });

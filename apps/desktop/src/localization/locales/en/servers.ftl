@@ -493,6 +493,15 @@ servers-backups-confirm-restore = Continue from here
 servers-backups-restore-started = Restore started
 servers-backups-recovery = A restore was interrupted, so Minecraft can't start until you decide. Keep the files as they are now, or run a full restore again.
 servers-backups-resolve = Keep current files
+servers-backups-restoring = Going back to { $time }…
+servers-backups-restored = Your world is back to { $time }.
+servers-backups-restore-undone = Undone. Your world is as it was.
+servers-backups-delete = Delete
+servers-backups-delete-title = Delete this backup?
+servers-backups-delete-description = It's gone for good. Your other backups stay.
+servers-backups-deleted = Backup deleted
+servers-world-fresh-started = Started a fresh world. The old one is kept.
+servers-world-switched-back = Back to { $name }.
 
 servers-activity-pages = Activity pages
 servers-activity-newer = Newer

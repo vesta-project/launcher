@@ -1,5 +1,9 @@
 import type { BackupJob } from './native-manage';
 
+/** The safety snapshot that undoes a finished in-place restore, if it took one. */
+export const restoreUndoPoint = (job: Pick<BackupJob, 'kind' | 'state' | 'result'>): string | null =>
+  job.kind === 'restore_in_place' && job.state === 'succeeded' ? job.result?.safetySnapshotId ?? null : null;
+
 export const backupJobTerminal = (job: Pick<BackupJob, 'state'>) =>
   ['succeeded', 'failed', 'uncertain', 'recovery_required'].includes(job.state);
 
