@@ -36,6 +36,11 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/trash/t_1/restore"),
             format!("/v1/servers/{ID}/uploads"),
             format!("/v1/servers/{ID}/uploads/0123abc"),
+            format!("/v1/servers/{ID}/operations/backup-0b7c4c1e/resolve"),
+            format!("/v1/servers/{ID}/backups"),
+            format!("/v1/servers/{ID}/backups/0123456789abcdef0123456789abcdef/restore"),
+            format!("/v1/servers/{ID}/worlds/active"),
+            format!("/v1/servers/{ID}/worlds/active/datapacks/file%2Fextra%20pack.zip"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -53,6 +58,11 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/trash?x=a/b"),
             format!("/v1/servers/{ID}/uploads/a%2F..%2Fx"),
             format!("/v1/servers/{other}/files?path=a"),
+            format!("/v1/servers/{ID}/backups?kind=safety"),
+            format!("/v1/servers/{ID}/backups/a%2F..%2Fx"),
+            format!("/v1/servers/{ID}/worlds/other"),
+            format!("/v1/servers/{ID}/worlds/active/datapacks/%2E%2e"),
+            format!("/v1/servers/{ID}/worlds/active/datapacks/a/b"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -205,7 +215,8 @@ pub(crate) fn workspace_path(path: &str) -> bool {
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
 }
 /// Native v1 routes of one server: the summary and settings, power, and
-/// operations. Only the operations list takes a query.
+/// operations, files, backups and worlds. Only the operations and file
+/// reads take a query.
 pub(crate) fn native_path(path: &str) -> bool {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path, Some(query)),
@@ -228,12 +239,28 @@ pub(crate) fn native_path(path: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     };
+    // One percent-encoded segment that is never a dot segment once decoded.
+    let datapack = |id: &str| {
+        let dots = id.to_ascii_lowercase().replace("%2e", ".");
+        !id.is_empty()
+            && id.len() <= 768
+            && dots != "."
+            && dots != ".."
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'%'))
+    };
     let tail = parts.collect::<Vec<_>>();
     let known = match tail.as_slice() {
         [] | ["power"] | ["operations"] => true,
         ["operations", id] | ["operations", id, "cancel"] => operation(id),
         ["files"] | ["files", "content" | "preview"] | ["trash"] | ["uploads"] => true,
         ["trash", id] | ["trash", id, "restore"] | ["uploads", id] => operation(id),
+        ["operations", id, "resolve"] => operation(id),
+        ["backups"] | ["backups", "settings" | "storage" | "export"] => true,
+        ["backups", id] | ["backups", id, "verify" | "restore"] => operation(id),
+        ["worlds"] | ["worlds", "active"] | ["worlds", "active", "datapacks"] => true,
+        ["worlds", "active", "datapacks", id] => datapack(id),
         _ => false,
     };
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.

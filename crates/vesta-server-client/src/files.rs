@@ -152,7 +152,7 @@ pub(super) fn route(name: &str, pairs: &[(&str, &str)]) -> String {
         query
     )
 }
-pub(super) fn request(
+pub(crate) fn request(
     method: Method,
     path: String,
     intent: Option<&str>,
@@ -179,7 +179,7 @@ pub(super) fn conditional(input: &mut Request, expected: Option<&str>) -> Result
         .insert(name, HeaderValue::from_str(value).map_err(|_| invalid())?);
     Ok(())
 }
-pub(super) fn json_body(input: &mut Request, value: Value) -> Result<()> {
+pub(crate) fn json_body(input: &mut Request, value: Value) -> Result<()> {
     input.body = serde_json::to_vec(&value).map_err(|_| invalid())?;
     if input.body.len() > 65536 {
         return Err(invalid());

@@ -547,6 +547,10 @@ impl Client {
             "restore" => "backups.restore",
             _ => return Err(Error::new(ErrorCode::InvalidInput)),
         };
+        if let Some(job) = self.backup_submit_v1(action, &body, intent).await? {
+            self.names().await;
+            return Ok(job);
+        }
         let value = self
             .management_mutate(
                 Method::POST,
@@ -669,6 +673,16 @@ impl Client {
     pub async fn backup_resolve_recovery(&self, id: &str) -> Result<BackupJob> {
         segment(id)?;
         // This IPC has no intentId. A job-scoped key represents its single resolution intent.
+        // Native Hosts settle it on the operation: keep the current files, as before.
+        if self
+            .backup_keep_current_v1(id, &format!("backup-recovery:{id}"))
+            .await?
+        {
+            return self
+                .backup_job(id)
+                .await
+                .map_err(|_| Error::new(ErrorCode::OutcomeUnknown));
+        }
         self.management_mutate(
             Method::POST,
             &format!("backups/jobs/{id}/resolve-recovery"),

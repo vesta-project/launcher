@@ -366,6 +366,13 @@ impl Client {
         confirm_world: String,
         intent: &str,
     ) -> Result<ServerWorld> {
+        if self
+            .new_world_v1(&expected_revision, intent)
+            .await?
+            .is_some()
+        {
+            return self.world().await;
+        }
         let value = self.management_mutate(Method::POST, "world/new", Some(json!({"seed":"", "expected_revision":expected_revision,"confirm_world":confirm_world})), intent, "config.edit").await?;
         from_wire(value.get("world").cloned().ok_or_else(invalid)?)
     }
@@ -828,6 +835,13 @@ impl Client {
             || !expected_revision.bytes().all(|b| b.is_ascii_hexdigit())
         {
             return Err(invalid());
+        }
+        if self
+            .datapack_offline_v1(&pack_id, enabled, &expected_revision, intent)
+            .await?
+            .is_some()
+        {
+            return self.world().await;
         }
         self.management_mutate(
             Method::POST,

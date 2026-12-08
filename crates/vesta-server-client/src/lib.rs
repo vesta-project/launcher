@@ -1,5 +1,6 @@
 //! Framework-independent, pinned-TLS Vesta v3 management client.
 pub mod auth;
+mod backups_v1;
 mod client;
 pub mod endpoint;
 mod file_transport;
