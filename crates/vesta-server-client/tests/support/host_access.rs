@@ -30,6 +30,8 @@ async fn server_default_access_round_trips_and_reports_conflicts() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;
     let session = host_session(&a).await;
+    // A Host without server-settings-v1 keeps the per-route default-access reads.
+    a.set("GET", "/v1/host", json!({"capabilities":[]}));
     let server_id = "11111111-1111-4111-8111-111111111111";
     let endpoint = Endpoint::host(&a.address)
         .unwrap()
