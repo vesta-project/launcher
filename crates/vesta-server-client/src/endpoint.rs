@@ -117,6 +117,16 @@ impl Endpoint {
         )
     }
     pub(crate) fn route(&self, path: &str) -> Result<Url> {
+        if workspace_path(path) {
+            let target = path.trim_start_matches("/v1/servers/");
+            if self.server.as_deref() != Some(target) {
+                return Err(Error::new(ErrorCode::InvalidInput));
+            }
+            return self
+                .url
+                .join(path)
+                .map_err(|_| Error::new(ErrorCode::InvalidInput));
+        }
         if !path.starts_with("/api/v3/")
             || path.contains('#')
             || path.split('?').next().unwrap_or(path).contains("..")
@@ -140,6 +150,10 @@ impl Endpoint {
             .join(path)
             .map_err(|_| Error::new(ErrorCode::InvalidInput))
     }
+}
+pub(crate) fn workspace_path(path: &str) -> bool {
+    path.strip_prefix("/v1/servers/")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
 }
 pub fn fingerprint(value: &str) -> Result<String> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {

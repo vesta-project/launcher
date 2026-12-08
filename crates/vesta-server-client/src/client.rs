@@ -58,6 +58,7 @@ pub struct Client {
     legacy_intents: StdMutex<HashSet<String>>,
     principal_id: StdMutex<Option<String>>,
     principal_lookup: Mutex<bool>,
+    workspace_retry_at: std::sync::atomic::AtomicI64,
     completed_reads: StdMutex<VecDeque<String>>,
     pub(crate) file_validators: Mutex<HashMap<String, (String, String)>>,
     management: management::State,
@@ -167,6 +168,7 @@ impl Client {
             legacy_intents: Default::default(),
             principal_id: Default::default(),
             principal_lookup: Default::default(),
+            workspace_retry_at: Default::default(),
             completed_reads: Default::default(),
             file_validators: Default::default(),
             management: Default::default(),
@@ -415,6 +417,36 @@ impl Client {
         )
         .await
     }
+    pub async fn workspace_summary(
+        &self,
+        interactive: bool,
+    ) -> Result<Option<crate::model::WorkspaceSummary>> {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.host.is_none() || self.workspace_retry_at.load(Relaxed) > crate::now_ms() {
+            return Ok(None);
+        }
+        let path = format!("/v1/servers/{}", self.server_id);
+        let value = match self
+            .request(Method::GET, &path, None, None, interactive, "")
+            .await
+        {
+            Ok(value) => value,
+            Err(error) if error.legacy_route_missing() => {
+                self.workspace_retry_at
+                    .store(crate::now_ms() + 300_000, Relaxed);
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let summary: crate::model::WorkspaceSummary = from_wire(value)?;
+        auth::check_identity(&self.server_id, &summary.server_id)?;
+        *self
+            .principal_id
+            .lock()
+            .map_err(|_| Error::new(ErrorCode::Internal))? = Some(summary.principal_id.clone());
+        Ok(Some(summary))
+    }
+
     pub async fn status(&self, interactive: bool) -> Result<ServerStatus> {
         let status: ServerStatus = from_wire(
             self.get("server/status", interactive, "status.view")

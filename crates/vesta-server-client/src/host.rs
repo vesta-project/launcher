@@ -268,14 +268,7 @@ impl Connection {
                 if let Some(error) = overload(&v) {
                     return Err(error);
                 }
-                let error = Error::wire(
-                    status,
-                    v.pointer("/error/code")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                    retry,
-                )
-                .with_wire_reason(v.pointer("/error/reason").unwrap_or(&Value::Null));
+                let error = Error::from_response(status, &v, retry, path);
                 if let Some(scheduler) = self.scheduler.as_ref() {
                     observe_error(scheduler, &error);
                 }
@@ -296,10 +289,17 @@ struct Session {
     token: Zeroizing<String>,
     expires: i64,
 }
+struct CardRead {
+    scope: u64,
+    at: std::time::Instant,
+    observed: i64,
+    value: Value,
+}
 pub struct HostSession {
     pub host: VestaHost,
     pub signer: Arc<dyn DeviceSigner>,
     session: Mutex<Option<Session>>,
+    cards: Mutex<Option<CardRead>>,
     pub endpoint: Endpoint,
     endpoints: std::sync::RwLock<Vec<String>>,
     /// Set during a planned Host update cutover so brief disconnects retry silently.
@@ -312,10 +312,49 @@ impl HostSession {
             host,
             signer,
             session: Mutex::new(None),
+            cards: Mutex::new(None),
             endpoint,
             restarting_until: StdMutex::new(None),
         })
     }
+    /// Share recent background observations across launcher windows.
+    pub async fn server_cards(
+        &self,
+        background: bool,
+        scope: u64,
+    ) -> Result<(std::time::Instant, i64, Value)> {
+        let mut cache = self.cards.lock().await;
+        if let Some(recent) = cache.as_ref().filter(|read| {
+            background && read.scope == scope && read.at.elapsed() < Duration::from_secs(8)
+        }) {
+            return Ok((recent.at, recent.observed, recent.value.clone()));
+        }
+        let value = match self.call("GET", "/v1/servers", None, None, None).await {
+            Ok(value)
+                if value["items"].is_array() && value.get("next").is_some_and(Value::is_null) =>
+            {
+                json!({"servers": value["items"], "nextCursor": null, "legacy": false})
+            }
+            Ok(_) => return Err(Error::new(ErrorCode::Unsupported)),
+            Err(error) if error.legacy_route_missing() => {
+                let value = self
+                    .call("GET", "/v1/host/servers", None, None, None)
+                    .await?;
+                json!({"servers": value["servers"], "nextCursor": value["nextCursor"], "legacy": true})
+            }
+            Err(error) => return Err(error),
+        };
+        let observed = crate::now_ms();
+        let at = std::time::Instant::now();
+        *cache = Some(CardRead {
+            scope,
+            at,
+            observed,
+            value: value.clone(),
+        });
+        Ok((at, observed, value))
+    }
+
     pub fn mark_restarting(&self, duration: Duration) {
         if let Ok(mut slot) = self.restarting_until.lock() {
             *slot = Some(std::time::Instant::now() + duration);

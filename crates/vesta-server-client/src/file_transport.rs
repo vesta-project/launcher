@@ -166,16 +166,7 @@ impl Transport {
             {
                 return Err(error);
             }
-            let error = Error::wire(
-                status.as_u16(),
-                value
-                    .pointer("/error/code")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                retry,
-            )
-            .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
-            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
+            let error = Error::from_response(status.as_u16(), &value, retry, &input.path);
             observe_error(&self.scheduler, &error);
             return Err(error);
         }

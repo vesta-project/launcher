@@ -133,6 +133,50 @@ impl Error {
         }).map(Box::new);
         self
     }
+    pub(crate) fn legacy_route_missing(&self) -> bool {
+        match self.code {
+            ErrorCode::NotFound => matches!(self.reason.as_deref(), None | Some("not_found")),
+            // The legacy Host's owner-gated catch-all answers 403 for linked non-owners.
+            ErrorCode::Forbidden => self.reason.as_deref() == Some("forbidden"),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn response_code(body: &serde_json::Value) -> &str {
+        body.get("code")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| {
+                body.pointer("/error/code")
+                    .and_then(serde_json::Value::as_str)
+            })
+            .or_else(|| body.get("error").and_then(serde_json::Value::as_str))
+            .unwrap_or("")
+    }
+
+    pub(crate) fn from_response(
+        status: u16,
+        body: &serde_json::Value,
+        retry: Option<u64>,
+        path: &str,
+    ) -> Self {
+        let field = |name: &str| {
+            body.get("error")
+                .and_then(|error| error.get(name))
+                .or_else(|| body.get(name))
+                .unwrap_or(&serde_json::Value::Null)
+        };
+        let mut error = Self::wire_for_route(status, Self::response_code(body), retry, path)
+            .with_wire_reason(field("reason"))
+            .with_provider_details(field("details"))
+            .with_pack_issue(field("issue"));
+        if error.code == ErrorCode::Conflict {
+            error.current = field("current")
+                .as_object()
+                .map(|_| field("current").clone());
+        }
+        error
+    }
+
     pub fn wire_for_route(status: u16, code: &str, retry: Option<u64>, path: &str) -> Self {
         let mut error = Self::wire(status, code, retry);
         // Pre-inventory permission adapters recognized these paths but rejected
@@ -306,7 +350,7 @@ dto!(SupervisorStatus {
 });
 dto!(ServerStatus {
     state: String, lifecycle: Option<String>, generation: Option<String>,
-    player_count: Option<u32>, player_count_known: bool, player_count_observed_at_ms: Option<i64>,
+    player_count: Option<u32>, player_max: Option<u32>, player_count_known: bool, player_count_observed_at_ms: Option<i64>,
     player_roster_revision: Option<String>,
     sleep_blocker: Option<crate::presence::SleepBlocker>,
     sleep_available: Option<bool>, on_agent_start: Option<String>,
@@ -321,14 +365,33 @@ dto!(ServerInfo {
     pack_version: String,
     game_port: Option<u16>, backups_configured: Option<bool>, join_address: Option<String>
 });
-dto!(PackStatus { hosted_revision: Option<String>, minimum_revision: Option<String>, status: String });
+dto!(PackStatus { hosted_revision: Option<String>, minimum_revision: Option<String>, status: String, mode: Option<String> });
 dto!(CapabilityView { source: String, granted: Vec<String>, refused: Vec<String>, roles: Option<Vec<String>> });
+dto!(PlayerCounts { online: Option<u32>, max: Option<u32> });
+dto!(ServerCardObservation {
+    lifecycle: Option<String>, players: PlayerCounts, minecraft_version: Option<String>, observed_at_ms: i64,
+});
+dto!(WorkspacePack { available: bool, mode: Option<String> });
+dto!(WorkspaceSummary {
+    server_id: String, name: String, role: String, principal_id: String,
+    capabilities: Vec<String>, lifecycle: Option<String>, game_port: Option<u16>,
+    join_address: Option<String>, players: PlayerCounts, status: Option<WorkspaceStatus>,
+    minecraft_version: Option<String>, agent_version: Option<String>, pack_version: Option<String>, backups_configured: Option<bool>,
+    pack: Option<WorkspacePack>,
+});
+dto!(WorkspaceStatus {
+    state: String, readiness: String, readiness_reason: Option<String>, readiness_evidence: String,
+    generation: Option<String>, uptime_seconds: Option<String>, sleep_available: Option<bool>,
+    supervision: String, supervisor: Option<SupervisorStatus>,
+    on_agent_start: Option<String>, sleep_blocker: Option<crate::presence::SleepBlocker>,
+    player_roster_revision: Option<String>, player_count_observed_at_ms: Option<i64>,
+});
 dto!(ServerSnapshot {
     connection: ServerConnection, state: ConnectionState, info: Option<ServerInfo>,
     status: Option<ServerStatus>, status_observed_at_ms: Option<i64>, pack: Option<PackStatus>,
     capabilities: CapabilityView, restart_required: bool,
     join_address: Option<String>, backups_configured: Option<bool>,
-    public_lifecycle: Option<String>,
+    public_lifecycle: Option<String>, card: Option<ServerCardObservation>,
 });
 dto!(Discovery {
     discovery_id: String, endpoint: String, server_id: String, fingerprint: String,
@@ -653,6 +716,28 @@ pub fn from_wire<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Re
 mod provider_error_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn problem_and_legacy_refusals_share_the_closed_error_model() {
+        for body in [
+            json!({"type":"urn:vesta:problem:server_not_found","title":"Not Found","status":404,"code":"server_not_found","requestId":"request"}),
+            json!({"api_version":"3","error":{"code":"server_not_found"},"request_id":"request"}),
+            json!({"error":"server_not_found"}),
+        ] {
+            let error = Error::from_response(404, &body, None, "/v1/servers/example");
+            assert_eq!(error.code, ErrorCode::NotFound);
+            assert_eq!(error.reason.as_deref(), Some("server_not_found"));
+            assert!(!error.legacy_route_missing());
+        }
+        assert!(Error::wire(404, "not_found", None).legacy_route_missing());
+        assert!(Error::wire(403, "forbidden", None).legacy_route_missing());
+        assert!(!Error::wire(403, "management_forbidden", None).legacy_route_missing());
+        let problem = json!({"status":409,"code":"conflict","reason":"game_port_in_use","current":{"revision":"2"}});
+        let error = Error::from_response(409, &problem, None, "/v1/servers/example");
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(error.reason.as_deref(), Some("game_port_in_use"));
+        assert_eq!(error.current, Some(json!({"revision":"2"})));
+    }
     #[test]
     fn session_renewal_covers_session_failures_without_retrying_permission_denials() {
         for reason in [

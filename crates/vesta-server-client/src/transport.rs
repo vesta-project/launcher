@@ -122,26 +122,30 @@ pub(crate) fn response_overload(
         return None;
     }
     // Some older Hosts use these statuses for typed domain refusals.
-    let typed_refusal = [body.pointer("/error/code"), body.pointer("/error/reason")]
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|reason| {
-            matches!(
-                reason,
-                "worker_unavailable"
-                    | "management_unavailable"
-                    | "players_file_malformed"
-                    | "players_file_too_large"
-                    | "players_file_unavailable"
-                    | "minecraft_busy"
-                    | "minecraft_unavailable"
-                    | "minecraft_rate_limited"
-                    | "software_runtime_unavailable"
-                    | "pack_storage_low"
-                    | "host_updating"
-            )
-        });
+    let typed_refusal = [
+        Error::response_code(body),
+        body.pointer("/error/reason")
+            .or_else(|| body.get("reason"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    ]
+    .into_iter()
+    .any(|reason| {
+        matches!(
+            reason,
+            "worker_unavailable"
+                | "management_unavailable"
+                | "players_file_malformed"
+                | "players_file_too_large"
+                | "players_file_unavailable"
+                | "minecraft_busy"
+                | "minecraft_unavailable"
+                | "minecraft_rate_limited"
+                | "software_runtime_unavailable"
+                | "pack_storage_low"
+                | "host_updating"
+        )
+    });
     if typed_refusal {
         return None;
     }
@@ -576,13 +580,14 @@ impl Transport {
         }
         let mutation = method != Method::GET;
         let conditional = method == Method::GET
-            && matches!(
-                path,
-                "/api/v3/manage/server/status"
-                    | "/api/v3/manage/metrics/current"
-                    | "/api/v3/manage/roles"
-                    | "/api/v3/manage/roles/capabilities"
-            );
+            && (crate::endpoint::workspace_path(path)
+                || matches!(
+                    path,
+                    "/api/v3/manage/server/status"
+                        | "/api/v3/manage/metrics/current"
+                        | "/api/v3/manage/roles"
+                        | "/api/v3/manage/roles/capabilities"
+                ));
         let credential = if conditional {
             token.map(|value| trust::leaf_fingerprint(value.as_bytes()))
         } else {
@@ -711,13 +716,11 @@ impl Transport {
         if uncertain_gateway
             && !(value["api_version"] == "3"
                 && matches!(
-                    value.pointer("/error/code").and_then(Value::as_str),
-                    Some(
-                        "content_pack_metadata_invalid"
-                            | "content_pack_download_failed"
-                            | "content_pack_hash_mismatch"
-                            | "content_pack_source_unsafe"
-                    )
+                    Error::response_code(&value),
+                    "content_pack_metadata_invalid"
+                        | "content_pack_download_failed"
+                        | "content_pack_hash_mismatch"
+                        | "content_pack_source_unsafe"
                 ))
         {
             return Err(Error::new(ErrorCode::OutcomeUnknown));
@@ -726,25 +729,7 @@ impl Transport {
             if let Some(error) = overload(&value) {
                 return Err(error);
             }
-            let mut error = Error::wire_for_route(
-                status.as_u16(),
-                value
-                    .pointer("/error/code")
-                    .or_else(|| value.get("error"))
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                retry,
-                path,
-            )
-            .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
-            .with_provider_details(value.pointer("/error/details").unwrap_or(&Value::Null))
-            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
-            if error.code == ErrorCode::Conflict {
-                error.current = value
-                    .pointer("/error/current")
-                    .filter(|v| v.is_object())
-                    .cloned();
-            }
+            let error = Error::from_response(status.as_u16(), &value, retry, path);
             // Some policy adapters signal revision conflicts by wire code with
             // another status. Apply the same rule after closed-code decoding.
             if mutation
@@ -768,7 +753,11 @@ impl Transport {
         ) || path
             .strip_prefix("/api/v3/setup/jobs/")
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
-        if !auth && !setup && value.get("api_version").and_then(Value::as_str) != Some("3") {
+        if !auth
+            && !setup
+            && !crate::endpoint::workspace_path(path)
+            && value.get("api_version").and_then(Value::as_str) != Some("3")
+        {
             return Err(Error::new(ErrorCode::Unsupported));
         }
         let data = value.get("data").cloned().unwrap_or(value);
