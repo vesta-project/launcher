@@ -1535,6 +1535,34 @@ impl ServerManager {
         self.track(app, id, intent, &operation).await?;
         Ok(operation)
     }
+    /// One-request force stop on Hosts with `server-power-v1`.
+    pub async fn force_stop(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        id: &str,
+        expected: &str,
+        intent: &str,
+    ) -> Result<ServerOperation> {
+        let label = "lifecycle.forceStop";
+        let shape = json!({"generation":expected});
+        if let Some(op) = self.existing_operation(id, intent, label, &shape).await? {
+            return Ok(op);
+        }
+        let client = self.client(id).await?;
+        let operation = self
+            .mutate(
+                app,
+                id,
+                intent,
+                label,
+                &shape,
+                None,
+                client.force_stop(expected, intent),
+            )
+            .await?;
+        self.track(app, id, intent, &operation).await?;
+        Ok(operation)
+    }
     pub async fn kill_prepare(
         &self,
         id: &str,

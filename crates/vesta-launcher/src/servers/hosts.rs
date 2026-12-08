@@ -962,6 +962,7 @@ impl ServerManager {
         if info["hostId"] != id || info["fingerprint"] != session.host.fingerprint {
             return Err(Error::new(ErrorCode::FingerprintMismatch));
         }
+        session.remember_capabilities(&info);
         let mut store = self.host_store.lock().await;
         let mut next = store.clone();
         if let Some(host) = next.hosts.iter_mut().find(|h| h.id == id) {
