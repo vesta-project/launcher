@@ -236,6 +236,8 @@ impl Error {
             "software_busy" | "pack_storage_low" => ServerBusy,
             "software_plan_expired" | "software_confirmation_invalid" => ConfirmationExpired,
             "software_revision_conflict" | "world_state_conflict" => StaleTarget,
+            // v1 files: something now occupies the path a trashed copy came from.
+            "restore_target_exists" => StaleTarget,
             "recovery_required" if status == 409 => OutcomeUnknown,
             "backup_busy" => ServerBusy,
             "backups_not_configured" => BackupsNotConfigured,

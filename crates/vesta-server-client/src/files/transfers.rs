@@ -53,6 +53,11 @@ struct Upload {
     intent: String,
     created: Instant,
     aborted: bool,
+    /// Destination and replaced version, for the native commit.
+    path: String,
+    expected: Option<String>,
+    /// Staged through `/v1/servers/{id}/uploads`; decided once, at begin.
+    native: bool,
 }
 pub struct FileTransfers {
     candidates: Mutex<HashMap<String, Arc<Candidate>>>,
@@ -233,6 +238,8 @@ impl FileTransfers {
     ) -> Result<UploadProgress> {
         validate_path(path, false)?;
         intent_key(intent)?;
+        // Asked before any lock: it may read the Host's capabilities.
+        let native = client.files_v1().await;
         if let Some(hash) = expected {
             validate_sha256(hash)?;
         }
@@ -293,6 +300,9 @@ impl FileTransfers {
                     intent: intent.into(),
                     created: Instant::now(),
                     aborted: false,
+                    path: path.into(),
+                    expected: expected.map(str::to_owned),
+                    native,
                 }));
                 uploads.insert(key, upload.clone());
                 upload
@@ -301,6 +311,30 @@ impl FileTransfers {
         let mut upload = state.lock().await;
         if upload.binding != binding || upload.aborted {
             return Err(Error::new(ErrorCode::Conflict));
+        }
+        if upload.id.is_none() && upload.native {
+            // Reserve a staged upload for this file; the commit names it.
+            let mut body =
+                json!({"purpose":"file","path":path,"size":upload.size,"sha256":upload.hash});
+            if let Some(hash) = expected {
+                body["expectedSha256"] = json!(hash);
+            }
+            let mut input = request(
+                Method::POST,
+                client.files_route("uploads", &[]),
+                Some(intent),
+                true,
+            )?;
+            json_body(&mut input, body)?;
+            let value = client.file_request(input).await?.json(CHUNK_BYTES).await?;
+            let id = field(&value, "uploadId")?;
+            opaque(&id)?;
+            let offset = value["received"].as_u64().ok_or_else(unsupported)?;
+            if offset > upload.size || value["size"].as_u64() != Some(upload.size) {
+                return Err(unsupported());
+            }
+            upload.id = Some(id);
+            upload.offset = offset;
         }
         if upload.id.is_none() {
             let mut input = request(
@@ -385,19 +419,45 @@ impl FileTransfers {
         file.read_exact(&mut bytes).await.map_err(io_error)?;
         let offset = upload.offset.to_string();
         let key = chunk_intent(&upload.intent, upload.offset);
-        let mut input = request(
-            Method::PUT,
-            route(&format!("files/uploads/{id}"), &[("offset", &offset)]),
-            Some(&key),
-            true,
-        )?;
+        let mut input = if upload.native {
+            // The same bytes at the same offset are the same chunk; the key
+            // only marks the request as safe to retry.
+            let mut input = request(
+                Method::PUT,
+                client.files_route(&format!("uploads/{id}"), &[]),
+                Some(&key),
+                true,
+            )?;
+            let range = format!(
+                "bytes {}-{}/{}",
+                upload.offset,
+                upload.offset + count as u64 - 1,
+                upload.size
+            );
+            input.headers.insert(
+                "content-range",
+                HeaderValue::from_str(&range).map_err(|_| invalid())?,
+            );
+            input
+        } else {
+            request(
+                Method::PUT,
+                route(&format!("files/uploads/{id}"), &[("offset", &offset)]),
+                Some(&key),
+                true,
+            )?
+        };
         input.body = bytes;
         input.headers.insert(
             "content-type",
             HeaderValue::from_static("application/octet-stream"),
         );
         let value = client.file_request(input).await?.json(CHUNK_BYTES).await?;
-        let actual = decimal(&field(&value, "offset")?)?;
+        let actual = if upload.native {
+            value["received"].as_u64().ok_or_else(unsupported)?
+        } else {
+            decimal(&field(&value, "offset")?)?
+        };
         // A replay can report more than this chunk: the agent owns staged length.
         if actual < upload.offset + count as u64 || actual > upload.size {
             return Err(unsupported());
@@ -420,15 +480,28 @@ impl FileTransfers {
         if upload.aborted || upload.offset != upload.size {
             return Err(invalid());
         }
-        let mut input = request(
-            Method::POST,
-            route(&format!("files/uploads/{id}/finish"), &[]),
-            Some(&upload.intent),
-            true,
-        )?;
-        json_body(&mut input, json!({}))?;
-        let change: FileChange =
-            decode(client.file_request(input).await?.json(CHUNK_BYTES).await?)?;
+        let change: FileChange = if upload.native {
+            // The write names the finished upload, with the precondition the
+            // upload was reserved under.
+            let target = upload.path.clone();
+            let mut input = request(
+                Method::PUT,
+                client.files_route("files/content", &[("path", &target), ("uploadId", id)]),
+                Some(&upload.intent),
+                true,
+            )?;
+            conditional(&mut input, upload.expected.as_deref())?;
+            native::change(&client.file_request(input).await?.json(CHUNK_BYTES).await?)?
+        } else {
+            let mut input = request(
+                Method::POST,
+                route(&format!("files/uploads/{id}/finish"), &[]),
+                Some(&upload.intent),
+                true,
+            )?;
+            json_body(&mut input, json!({}))?;
+            decode(client.file_request(input).await?.json(CHUNK_BYTES).await?)?
+        };
         if change.sha256 != upload.hash || decimal(&change.size)? != upload.size {
             return Err(unsupported());
         }
@@ -453,11 +526,19 @@ impl FileTransfers {
         }
         let input = request(
             Method::DELETE,
-            route(&format!("files/uploads/{id}"), &[]),
+            if upload.native {
+                client.files_route(&format!("uploads/{id}"), &[])
+            } else {
+                route(&format!("files/uploads/{id}"), &[])
+            },
             Some(&upload.intent),
             true,
         )?;
-        client.file_request(input).await?.json(CHUNK_BYTES).await?;
+        let response = client.file_request(input).await?;
+        // Native cancel answers 204 with no body.
+        if !upload.native {
+            response.json(CHUNK_BYTES).await?;
+        }
         upload.aborted = true;
         self.release_candidate(&mut upload).await;
         Ok(())
@@ -545,13 +626,20 @@ impl Client {
         let mut offset = 0u64;
         let mut total = None;
         let mut etag = None::<String>;
+        let native = self.files_v1().await;
         let mut attempts = 0;
         loop {
             let mut pairs = vec![("path", path)];
             if decompress {
                 pairs.push(("decompress", "1"));
             }
-            let mut input = request(Method::GET, route("files/download", &pairs), None, true)?;
+            // Native: the same streamed read, resumable with `Range: bytes=N-`.
+            let route = if native {
+                self.files_route("files/content", &pairs)
+            } else {
+                route("files/download", &pairs)
+            };
+            let mut input = request(Method::GET, route, None, true)?;
             if offset > 0 {
                 input.headers.insert(
                     "range",
@@ -800,6 +888,9 @@ mod staging_tests {
             intent: "intent".into(),
             created: Instant::now(),
             aborted: true,
+            path: "a.txt".into(),
+            expected: None,
+            native: false,
         };
         transfers.release_candidate(&mut upload).await;
         assert!(transfers.candidates.lock().await.is_empty());

@@ -27,6 +27,15 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/operations?limit=100&cursor={ID}.v1-operations.7"),
             format!("/v1/servers/{ID}/operations/op_1-a"),
             format!("/v1/servers/{ID}/operations/op_1-a/cancel"),
+            format!("/v1/servers/{ID}/files?path=config%2Fops.json"),
+            format!(
+                "/v1/servers/{ID}/files/content?path=logs%2Flatest.log&lines=10&direction=back"
+            ),
+            format!("/v1/servers/{ID}/files/preview?path=icon.png"),
+            format!("/v1/servers/{ID}/trash?limit=50"),
+            format!("/v1/servers/{ID}/trash/t_1/restore"),
+            format!("/v1/servers/{ID}/uploads"),
+            format!("/v1/servers/{ID}/uploads/0123abc"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -39,6 +48,11 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/operations/a%2F..%2Fx"),
             format!("/v1/servers/{ID}/operations?cursor=a/../b"),
             format!("/v1/servers/{ID}/power/extra"),
+            format!("/v1/servers/{ID}/files/other"),
+            format!("/v1/servers/{ID}/files?path=a/../b"),
+            format!("/v1/servers/{ID}/trash?x=a/b"),
+            format!("/v1/servers/{ID}/uploads/a%2F..%2Fx"),
+            format!("/v1/servers/{other}/files?path=a"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -218,13 +232,19 @@ pub(crate) fn native_path(path: &str) -> bool {
     let known = match tail.as_slice() {
         [] | ["power"] | ["operations"] => true,
         ["operations", id] | ["operations", id, "cancel"] => operation(id),
+        ["files"] | ["files", "content" | "preview"] | ["trash"] | ["uploads"] => true,
+        ["trash", id] | ["trash", id, "restore"] | ["uploads", id] => operation(id),
         _ => false,
     };
+    // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
+    let files = matches!(tail.as_slice(), ["files", ..] | ["trash"]);
     known
         && query.is_none_or(|query| {
-            tail == ["operations"]
+            (tail == ["operations"] || files)
                 && query.bytes().all(|b| {
-                    b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')
+                        || (files && matches!(b, b'%' | b'+' | b'*'))
                 })
         })
 }

@@ -1,5 +1,6 @@
 //! Game-root files, logs and structured properties. No native paths in IPC DTOs.
 mod cancellation;
+mod native;
 mod transfers;
 use crate::{
     file_transport::{Request, Response},
@@ -326,6 +327,23 @@ impl Client {
         validate_path(path, true)?;
         let mut pairs = vec![("path", path)];
         add_cursor(&mut pairs, cursor)?;
+        if self.files_v1().await {
+            let value = self
+                .file_request(request(
+                    Method::GET,
+                    self.files_route("files", &pairs),
+                    None,
+                    false,
+                )?)
+                .await?
+                .json(CHUNK_BYTES)
+                .await?;
+            // A file's metadata comes back for a file path; the browser lists folders.
+            if value["type"] != "folder" {
+                return Err(invalid());
+            }
+            return native::page(&value, native::entry);
+        }
         let value = self
             .file_request(request(Method::GET, route("files", &pairs), None, false)?)
             .await?
@@ -340,13 +358,13 @@ impl Client {
     /// Read a supported image into memory for the Files preview.
     pub async fn file_image_preview(&self, path: &str) -> Result<String> {
         validate_path(path, false)?;
+        let route = if self.files_v1().await {
+            self.files_route("files/preview", &[("path", path)])
+        } else {
+            route("files/image-preview", &[("path", path)])
+        };
         let response = self
-            .file_request(request(
-                Method::GET,
-                route("files/image-preview", &[("path", path)]),
-                None,
-                false,
-            )?)
+            .file_request(request(Method::GET, route, None, false)?)
             .await?;
         binary_version(&response)?;
         let mime = response.header("content-type")?.to_owned();
@@ -373,16 +391,32 @@ impl Client {
 
     pub async fn file_read_text(&self, path: &str) -> Result<TextFile> {
         validate_path(path, false)?;
+        let native = self.files_v1().await;
         let input = request(
             Method::GET,
-            route("files/content", &[("path", path)]),
+            if native {
+                self.files_route("files/content", &[("path", path)])
+            } else {
+                route("files/content", &[("path", path)])
+            },
             None,
             false,
         )?;
         let response = self.file_request(input.clone()).await;
         let mut truncated = false;
         let response = match response {
-            Err(e) if e.code == ErrorCode::InvalidInput => {
+            // Over 1 MiB the native read streams the whole file without a
+            // content hash: read the first MiB instead, as the editor shows.
+            Ok(response) if native && response.raw.headers().get("x-vesta-sha256").is_none() => {
+                drop(response);
+                let mut input = input;
+                input
+                    .headers
+                    .insert("range", HeaderValue::from_static("bytes=0-1048575"));
+                truncated = true;
+                self.file_request(input).await?
+            }
+            Err(e) if !native && e.code == ErrorCode::InvalidInput => {
                 let mut input = input;
                 input
                     .headers
@@ -428,9 +462,14 @@ impl Client {
         if text.len() as u64 > MAX_WRITE_BYTES {
             return Err(invalid());
         }
+        let native = self.files_v1().await;
         let mut input = request(
             Method::PUT,
-            route("files/content", &[("path", path)]),
+            if native {
+                self.files_route("files/content", &[("path", path)])
+            } else {
+                route("files/content", &[("path", path)])
+            },
             Some(intent),
             false,
         )?;
@@ -440,10 +479,25 @@ impl Client {
             "content-type",
             HeaderValue::from_static("application/octet-stream"),
         );
-        decode(self.file_request(input).await?.json(CHUNK_BYTES).await?)
+        let value = self.file_request(input).await?.json(CHUNK_BYTES).await?;
+        if native {
+            return native::change(&value);
+        }
+        decode(value)
     }
     pub async fn file_mkdir(&self, path: &str, intent: &str) -> Result<()> {
         validate_path(path, false)?;
+        if self.files_v1().await {
+            let mut input = request(
+                Method::POST,
+                self.files_route("files", &[]),
+                Some(intent),
+                false,
+            )?;
+            json_body(&mut input, json!({"path":path,"type":"folder"}))?;
+            self.file_request(input).await?.json(CHUNK_BYTES).await?;
+            return Ok(());
+        }
         let mut input = request(Method::POST, route("files/mkdir", &[]), Some(intent), false)?;
         json_body(&mut input, json!({"path":path}))?;
         self.file_request(input).await?.json(CHUNK_BYTES).await?;
@@ -457,13 +511,15 @@ impl Client {
             validate_sha256(hash)?;
             return Ok(hash.into());
         }
+        // The native read of a file up to 1 MiB is whole and carries its hash;
+        // a larger one streams, and is hashed here like the download.
+        let route = if self.files_v1().await {
+            self.files_route("files/content", &[("path", path)])
+        } else {
+            route("files/download", &[("path", path)])
+        };
         let mut response = self
-            .file_request(request(
-                Method::GET,
-                route("files/download", &[("path", path)]),
-                None,
-                true,
-            )?)
+            .file_request(request(Method::GET, route, None, true)?)
             .await?;
         binary_version(&response)?;
         let size = decimal(response.header("x-vesta-file-size")?)?;
@@ -534,6 +590,17 @@ impl Client {
         let hash = self
             .intent_validator(from, expected, intent, "rename", Some(to))
             .await?;
+        if self.files_v1().await {
+            let mut input = request(
+                Method::PATCH,
+                self.files_route("files", &[("path", from)]),
+                Some(intent),
+                false,
+            )?;
+            conditional(&mut input, Some(&hash))?;
+            json_body(&mut input, json!({"path":to}))?;
+            return native::change(&self.file_request(input).await?.json(CHUNK_BYTES).await?);
+        }
         let mut input = request(
             Method::POST,
             route("files/rename", &[]),
@@ -556,12 +623,12 @@ impl Client {
         let hash = self
             .intent_validator(path, expected, intent, "delete", None)
             .await?;
-        let mut input = request(
-            Method::DELETE,
-            route("files", &[("path", path)]),
-            Some(intent),
-            false,
-        )?;
+        let route = if self.files_v1().await {
+            self.files_route("files", &[("path", path)])
+        } else {
+            route("files", &[("path", path)])
+        };
+        let mut input = request(Method::DELETE, route, Some(intent), false)?;
         conditional(&mut input, Some(&hash))?;
         decode(self.file_request(input).await?.json(CHUNK_BYTES).await?)
     }
@@ -573,24 +640,39 @@ impl Client {
         if !(1..=100).contains(&items.len()) || items.iter().any(|item| item.path.len() > 4096) {
             return Err(invalid());
         }
+        let native = self.files_v1().await;
         let mut wire = Vec::with_capacity(items.len());
         for item in &items {
             let value = match (item.recursive, item.expected_sha256.as_deref()) {
                 (true, None) => json!({"path":item.path,"recursive":true}),
                 (false, Some(hash)) => {
                     validate_sha256(hash)?;
-                    json!({"path":item.path,"expected_sha256":hash})
+                    if native {
+                        json!({"path":item.path,"sha256":hash})
+                    } else {
+                        json!({"path":item.path,"expected_sha256":hash})
+                    }
                 }
                 _ => return Err(invalid()),
             };
             wire.push(value);
         }
-        let mut input = request(
-            Method::POST,
-            route("files/delete", &[]),
-            Some(intent),
-            false,
-        )?;
+        // One batch with one receipt: `DELETE files` with a body on native Hosts.
+        let mut input = if native {
+            request(
+                Method::DELETE,
+                self.files_route("files", &[]),
+                Some(intent),
+                false,
+            )?
+        } else {
+            request(
+                Method::POST,
+                route("files/delete", &[]),
+                Some(intent),
+                false,
+            )?
+        };
         json_body(&mut input, json!({"items":wire}))?;
         let outcome_unknown = |_| Error::new(ErrorCode::OutcomeUnknown);
         let value = self
@@ -599,7 +681,11 @@ impl Client {
             .json(CHUNK_BYTES)
             .await
             .map_err(outcome_unknown)?;
-        let receipt: FileDeleteBatch = crate::model::from_wire(value).map_err(outcome_unknown)?;
+        let receipt: FileDeleteBatch = if native {
+            native::delete_batch(&value).map_err(outcome_unknown)?
+        } else {
+            crate::model::from_wire(value).map_err(outcome_unknown)?
+        };
         if receipt.batch_id.is_empty()
             || receipt.results.len() != items.len()
             || receipt.results.iter().zip(items).any(|(row, item)| {
@@ -613,6 +699,19 @@ impl Client {
     pub async fn trash_list(&self, cursor: Option<&str>) -> Result<Page<TrashEntry>> {
         let mut pairs = Vec::new();
         add_cursor(&mut pairs, cursor)?;
+        if self.files_v1().await {
+            let value = self
+                .file_request(request(
+                    Method::GET,
+                    self.files_route("trash", &pairs),
+                    None,
+                    false,
+                )?)
+                .await?
+                .json(CHUNK_BYTES)
+                .await?;
+            return native::page(&value, native::trash_entry);
+        }
         let page: WirePage<TrashEntry> = decode(
             self.file_request(request(Method::GET, route("trash", &pairs), None, false)?)
                 .await?
@@ -626,14 +725,43 @@ impl Client {
     }
     pub async fn trash_restore(&self, id: &str, intent: &str) -> Result<FileChange> {
         opaque(id)?;
+        let native = self.files_v1().await;
         let mut input = request(
             Method::POST,
-            route(&format!("trash/{id}/restore"), &[]),
+            if native {
+                self.files_route(&format!("trash/{id}/restore"), &[])
+            } else {
+                route(&format!("trash/{id}/restore"), &[])
+            },
             Some(intent),
             false,
         )?;
         json_body(&mut input, json!({}))?;
-        decode(self.file_request(input).await?.json(CHUNK_BYTES).await?)
+        let value = self.file_request(input).await?.json(CHUNK_BYTES).await?;
+        if native {
+            return native::change(&value);
+        }
+        decode(value)
+    }
+    /// Whether this server's Host can empty one trash entry for good.
+    pub async fn trash_delete_supported(&self) -> bool {
+        self.files_v1().await
+    }
+    /// Remove one trashed copy permanently. Irreversible. Hosts with
+    /// `server-files-v1` only; older ones keep copies until they expire.
+    pub async fn trash_delete(&self, id: &str) -> Result<()> {
+        opaque(id)?;
+        if !self.files_v1().await {
+            return Err(unsupported());
+        }
+        let input = request(
+            Method::DELETE,
+            self.files_route(&format!("trash/{id}"), &[]),
+            None,
+            false,
+        )?;
+        self.file_request(input).await?;
+        Ok(())
     }
     pub async fn log_tail(&self, path: &str, lines: u16, decompress: bool) -> Result<LogPage> {
         self.log_page(path, None, lines, None, decompress).await
@@ -668,6 +796,30 @@ impl Client {
             decimal(from)?;
         }
         let count = limit.to_string();
+        if self.files_v1().await {
+            // One read: `lines=N`, from the end unless `fromByte` names a start.
+            let mut pairs = vec![("path", path), ("lines", count.as_str())];
+            if let Some(from) = from {
+                pairs.push(("fromByte", from));
+            }
+            if let Some(direction) = direction {
+                pairs.push(("direction", direction));
+            }
+            if decompress {
+                pairs.push(("decompress", "1"));
+            }
+            let value = self
+                .file_request(request(
+                    Method::GET,
+                    self.files_route("files/content", &pairs),
+                    None,
+                    false,
+                )?)
+                .await?
+                .json(6 * CHUNK_BYTES)
+                .await?;
+            return decode_log_page(native::log_page(&value)?);
+        }
         let mut pairs = vec![
             ("path", path),
             (
@@ -924,7 +1076,7 @@ pub(super) fn field(value: &Value, key: &str) -> Result<String> {
         .ok_or_else(unsupported)
 }
 pub(super) fn binary_version(response: &Response) -> Result<()> {
-    if response.header("x-vesta-api-version")? == "3" {
+    if response.native || response.header("x-vesta-api-version")? == "3" {
         Ok(())
     } else {
         Err(unsupported())
@@ -969,6 +1121,23 @@ impl Client {
         validate_sha256(expected)?;
         if text.len() > CHUNK_BYTES {
             return Err(invalid());
+        }
+        if self.files_v1().await {
+            // One request behind the document's hash; no confirmation step.
+            let mut input = request(
+                Method::PUT,
+                self.files_route("files/content", &[("path", path)]),
+                Some(intent),
+                false,
+            )?;
+            conditional(&mut input, Some(expected))?;
+            input.body = text.into_bytes();
+            let value = self.file_request(input).await?.json(CHUNK_BYTES).await?;
+            let change = native::change(&value)?;
+            return Ok(PropertiesUpdateResult::Applied {
+                sha256: change.sha256,
+                restart_needed: value["restartNeeded"] != false,
+            });
         }
         let mut pairs = vec![("path", path)];
         if let Some(token) = confirmation {
