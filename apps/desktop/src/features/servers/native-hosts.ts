@@ -39,6 +39,7 @@ export interface ImportReview { planId: string; confirmation: string | null; exp
 export type HostAction = 'info' | 'update' | 'owners' | 'devices' | 'link_code' | 'link_status' | 'link_approve' | 'device_revoke' | 'owner_promote' | 'owner_demote' | 'ownership_transfer' | 'folder_roots' | 'folder_resolve' | 'folder_list' | 'folder_check' | 'import_candidates' | 'import_inspect' | 'import_resources' | 'import_plan' | 'import_apply' | 'import_job' | 'import_cancel' | 'import_resume' | 'import_start' | 'import_readiness'
   | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'server_remove'
   | 'servers_removed' | 'server_restore' | 'server_purge' | 'storage' | 'storage_measure'
+  | 'server_remove_v1' | 'servers_removed_v1' | 'server_restore_v1' | 'server_purge_v1' | 'storage_plan' | 'storage_plan_apply'
   | 'update_status' | 'update_check' | 'update_apply' | 'update_cancel' | 'update_policy';
 
 export type HostUpdateChannel = 'stable' | 'nightly';
@@ -160,7 +161,21 @@ export interface RemovedServer {
   bytes: number | null;
   minecraftVersion: string | null;
   software: { kind: string; version: string | null } | null;
+  /** `removed-servers-v1`: which removal this row is. Deleting it for good sends it back as `If-Match`. */
+  revision?: string;
 }
+/** `removed-servers-v1`: removing is always soft. `purgeAfter` is when it can no longer be restored. */
+export interface ServerRemovedV1 { removalId: string; serverId: string; revision: string; removedAt: string; purgeAfter: string }
+/** One thing a storage cleanup plan may clean. `serverId` is a server or `all`. */
+export type StoragePlanTarget =
+  | { kind: 'removed' | 'trash'; serverId: string }
+  | { kind: 'logs'; serverId: string; olderThanDays: number }
+  | { kind: 'cache'; cache: 'java' | 'softwareDownloads' | 'catalogue' | 'packStaging' | 'temp' };
+/** A planned change: what it frees, or why it is skipped. `name` is the server's, when it is one. */
+export interface StoragePlanChange { target: StoragePlanTarget; name?: string | null; bytes: number; skipped?: 'inUse' | 'notFound' | 'busy' }
+/** `storage-cleanup-v1`: the reviewed plan. Applying it sends `planId` and `digest`; `expiresAt` is in ms. */
+export interface StoragePlan { planId: string; digest: string; expiresAt: number; changes: StoragePlanChange[]; bytes: number }
+export interface StorageCleaned { planId: string; changes: StoragePlanChange[]; bytes: number }
 /** The name and port a restored server came back with (both may differ from before). */
 export interface ServerRestored { serverId: string; name: string; gamePort: number; restoredAt: string }
 export interface StorageParts { worlds: number; backups: number; content: number; logs: number; software: number; trash: number; other: number }
@@ -262,6 +277,25 @@ export const hostsNative = {
   /** Owners only, `server-purge`: delete a removed server for good now. */
   purgeRemovedServer: (hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) =>
     request<ServerPurging>(hostId, 'server_purge', { id: serverId, body: { confirmName, keepBackups }, idempotencyKey }),
+  /** `removed-servers-v1`: remove at once, no typed name. Undo is `restoreServerV1` with the returned revision. */
+  removeServerV1: (hostId: string, serverId: string, idempotencyKey: string) =>
+    request<ServerRemovedV1>(hostId, 'server_remove_v1', { id: serverId, idempotencyKey }),
+  /** `removed-servers-v1`: the same list, with each row's revision. */
+  removedServersV1: (hostId: string, cursor: string | null = null) =>
+    request<{ items: (Omit<RemovedServer, 'restoreUntil'> & { purgeAfter: string })[]; next: string | null }>(hostId, 'servers_removed_v1', cursor ? { body: { cursor } } : {})
+      .then(({ items, next }) => ({ servers: items.map(({ purgeAfter, ...item }) => ({ ...item, restoreUntil: purgeAfter }) as RemovedServer), nextCursor: next })),
+  /** `removed-servers-v1`: Host owners. `revision`, when given, must still be the removal's. */
+  restoreServerV1: (hostId: string, serverId: string, revision: string | null, idempotencyKey: string) =>
+    request<ServerRestored>(hostId, 'server_restore_v1', { id: serverId, body: {}, idempotencyKey, ...(revision ? { revision } : {}) }),
+  /** `removed-servers-v1`, `host.servers.purge`: delete one removal for good. A stale revision is `stale_target`. */
+  purgeRemovedServerV1: (hostId: string, serverId: string, revision: string, keepBackups: boolean, idempotencyKey: string) =>
+    request<ServerPurging>(hostId, 'server_purge_v1', { id: serverId, revision, body: { keepBackups }, idempotencyKey }),
+  /** `storage-cleanup-v1`: what cleaning `targets` would free now. Nothing changes. */
+  storagePlan: (hostId: string, targets: StoragePlanTarget[], idempotencyKey: string) =>
+    request<StoragePlan>(hostId, 'storage_plan', { body: { targets }, idempotencyKey }),
+  /** `storage-cleanup-v1`: cleans exactly the reviewed plan. Anything changed since is `stale_target`. */
+  applyStoragePlan: (hostId: string, planId: string, digest: string, idempotencyKey: string) =>
+    request<StorageCleaned>(hostId, 'storage_plan_apply', { id: planId, revision: digest, idempotencyKey }),
   /** Owners only, `storage`: answered from the last measurement, so it is quick. */
   storage: (hostId: string) => request<HostStorage>(hostId, 'storage'),
   /** `host.view`: every ability, Host and server, with labels the machine words. */

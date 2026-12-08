@@ -184,6 +184,7 @@ vesta-server-removed-error-gone = { $name } has already been deleted.
 vesta-server-removed-error-forbidden = Only owners of { $machine } can do that.
 vesta-server-removed-error-port = No free game port for it on { $machine }. Free one up and try again.
 vesta-server-removed-error-other = Vesta Server couldn't do that. Try again.
+vesta-server-removed-error-changed = { $name } changed since this list loaded. Check it and try again.
 
 vesta-server-purge-title = Delete { $name } for good?
 vesta-server-purge-description = This can't be undone. Its worlds, settings and files are deleted from { $machine }.
@@ -218,6 +219,19 @@ vesta-server-storage-on-volume = { $free } free on { $name }
 vesta-server-storage-largest = Biggest folders
 vesta-server-storage-older = Disk use and removed servers need a newer Vesta Server. Update it on { $machine } to see them here.
 vesta-server-storage-show = Show what's using it
+vesta-server-cleanup-setting = Free up space
+vesta-server-cleanup-setting-help = Empty trash, clear logs older than { $count } days and delete removed servers. Backups stay.
+vesta-server-cleanup-review = Review
+vesta-server-cleanup-title = Free up space
+vesta-server-cleanup-description = This deletes what's listed from { $machine } for good. Backups stay.
+vesta-server-cleanup-trash = Trash in { $name }
+vesta-server-cleanup-logs = Logs older than { $count } days in { $name }
+vesta-server-cleanup-removed = { $name } (removed)
+vesta-server-cleanup-action = Clean up
+vesta-server-cleanup-cleaning = Cleaning up
+vesta-server-cleanup-empty = Nothing to clean up right now.
+vesta-server-cleanup-refreshed = Something changed, so the list was updated. Check it and clean up again.
+vesta-server-cleanup-done = Freed about { $value }
 
 vesta-server-link-action = Link a device
 vesta-server-link-title = Link a device

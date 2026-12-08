@@ -524,3 +524,28 @@ export async function restoreHostServer(hostId: string, serverId: string, idempo
   await loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
   return receipt;
 }
+
+/** The machine speaks API v1 removal (`removed-servers-v1`): removing is always soft and runs without typing. */
+export const hostRemovesV1 = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('removed-servers-v1');
+
+/**
+ * `removed-servers-v1`: remove at once (it stays restorable), with the same list update as
+ * removing. The receipt's revision is what Undo sends back.
+ */
+export async function removeHostServerV1(hostId: string, serverId: string, idempotencyKey: string) {
+  const receipt = await hostCommand((client) => client.removeServerV1(hostId, serverId, idempotencyKey));
+  if (addState[hostId]?.serverId === serverId) clearAdd(hostId);
+  patch(setHostServerLists, hostId, {
+    account: untrack(activeAccount)?.uuid,
+    servers: untrack(() => hostServers(hostId)).filter((server) => server.serverId !== serverId),
+  });
+  void loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
+  return receipt;
+}
+
+/** `removed-servers-v1`: Undo. `revision` pins the removal, so an older Undo can't bring back a later one. */
+export async function restoreHostServerV1(hostId: string, serverId: string, revision: string | null, idempotencyKey: string) {
+  const receipt = await hostCommand((client) => client.restoreServerV1(hostId, serverId, revision, idempotencyKey));
+  await loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
+  return receipt;
+}

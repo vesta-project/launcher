@@ -50,6 +50,7 @@ const HOST_ABILITIES: [string, string, string, boolean][] = [
   ['host.presets.manage', 'Manage role presets', 'Save, edit and apply role presets.', true],
   ['host.servers.create', 'Create servers', 'Create new servers on this Host.', true],
   ['host.servers.remove', 'Remove servers', 'Remove a server you can access. It can be brought back.', true],
+  ['host.servers.purge', 'Delete removed servers', 'Delete removed servers for good. Removing alone keeps a server restorable.', true],
   ['host.settings.edit', 'Change Host settings', 'Rename the Host and change its settings.', true],
   ['owner.recovery', 'Owner recovery', 'Recover ownership of this Host.', false],
   ['agent.install', 'Install Vesta Server', 'Install or update Vesta Server.', false],

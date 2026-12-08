@@ -97,6 +97,71 @@ test('biggest folders fold pass-through ancestors into their top folder', async 
   expect(folderTree([{ path: 'logs\\', bytes: 10 }, { path: 'mods', bytes: 20 }]).map((top) => top.name)).toEqual(['mods', 'logs']);
 });
 
+test('API v1: Delete has its own Host ability, and a stale row or plan reads as changed', async () => {
+  const { canPurgeRemoved, planOutOfDate, planRows } = await import('../src/features/servers/host-removed');
+  const v1 = (hostCapabilities) => ({ capabilities: ['removed-servers', 'server-purge', 'removed-servers-v1'], hostCapabilities });
+  expect(canPurgeRemoved(v1(['host.servers.remove', 'host.servers.purge']))).toBe(true);
+  // Removing alone no longer brings Delete with it.
+  expect(canPurgeRemoved(v1(['host.servers.remove']))).toBe(false);
+  expect(canPurgeRemoved({ capabilities: ['server-purge'] })).toBe(true);
+  expect(lifecycleProblem({ code: 'stale_target', reason: 'precondition_failed' })).toBe('changed');
+  expect(lifecycleProblem({ code: 'internal', reason: 'removal_gone' })).toBe('gone');
+  expect(planOutOfDate({ code: 'stale_target', reason: 'plan_stale' })).toBe(true);
+  expect(planOutOfDate({ code: 'confirmation_expired', reason: 'plan_expired' })).toBe(true);
+  expect(planOutOfDate({ code: 'forbidden' })).toBe(false);
+  const plan = { changes: [{ target: { kind: 'trash' }, bytes: 5 }, { target: { kind: 'logs' }, bytes: 0 }, { target: { kind: 'cache' }, bytes: 9, skipped: 'inUse' }, { target: { kind: 'removed' }, bytes: 7 }] };
+  expect(planRows(plan).map((change) => change.bytes)).toEqual([7, 5]);
+});
+
+test('fixture machine, API v1: remove at once, Undo by revision, Delete needs the revision and the ability', async () => {
+  const api = createHostFixtures({ hosts: 'servers' }, clock);
+  expect((await api.info('host-people')).capabilities).toEqual(expect.arrayContaining(['removed-servers-v1', 'storage-cleanup-v1']));
+  const removal = await api.removeServerV1('host-people', 'srv-lobby', 'k-1');
+  expect(removal).toMatchObject({ removalId: 'srv-lobby', serverId: 'srv-lobby' });
+  expect(removal.revision).toMatch(/^[0-9a-f]{32}$/);
+  // The same key is the same removal.
+  expect(await api.removeServerV1('host-people', 'srv-lobby', 'k-1')).toEqual(removal);
+  const listed = (await api.removedServersV1('host-people')).servers;
+  expect(listed.find((server) => server.serverId === 'srv-lobby')?.revision).toBe(removal.revision);
+  await expect(api.restoreServerV1('host-people', 'srv-lobby', 'f'.repeat(32), 'k-2')).rejects.toMatchObject({ reason: 'precondition_failed' });
+  expect(await api.restoreServerV1('host-people', 'srv-lobby', removal.revision, 'k-3')).toMatchObject({ serverId: 'srv-lobby' });
+
+  const old = listed.find((server) => server.name === 'Old Survival');
+  await expect(api.purgeRemovedServerV1('host-people', old.serverId, '0'.repeat(32), true, 'k-4')).rejects.toMatchObject({ reason: 'precondition_failed' });
+  expect(await api.purgeRemovedServerV1('host-people', old.serverId, old.revision, true, 'k-5')).toMatchObject({ serverId: old.serverId });
+
+  const delegate = createHostFixtures({ hosts: 'servers', hostaccess: 'delegate' }, clock);
+  const theirs = (await delegate.removedServersV1('host-people')).servers[0];
+  await expect(delegate.purgeRemovedServerV1('host-people', theirs.serverId, theirs.revision, true, 'k-6')).rejects.toMatchObject({ reason: 'forbidden' });
+  // A machine before API v1 keeps the typed-name dialog.
+  expect((await createHostFixtures({ hosts: 'servers', remove: 'typed' }, clock).info('host-people')).capabilities).not.toContain('removed-servers-v1');
+});
+
+test('fixture machine, API v1: cleanup applies exactly the reviewed plan', async () => {
+  const { cleanupTargets, planRows } = await import('../src/features/servers/host-removed');
+  let now = clock.now();
+  const moving = { now: () => now, wait: async () => {} };
+  const api = createHostFixtures({ hosts: 'servers' }, moving);
+  const plan = await api.storagePlan('host-people', cleanupTargets(), 'p-1');
+  expect(plan.expiresAt).toBe(now + 10 * 60_000);
+  expect(planRows(plan).map((change) => change.target.kind)).toEqual(expect.arrayContaining(['trash', 'logs', 'removed']));
+  await expect(api.applyStoragePlan('host-people', plan.planId, 'f'.repeat(64), 'a-1')).rejects.toMatchObject({ reason: 'precondition_failed' });
+  // Something in the plan changed: a removed server came back.
+  const back = plan.changes.find((change) => change.target.kind === 'removed');
+  await api.restoreServer('host-people', back.target.serverId, 'r-1');
+  await expect(api.applyStoragePlan('host-people', plan.planId, plan.digest, 'a-2')).rejects.toMatchObject({ code: 'stale_target', reason: 'plan_stale' });
+  const fresh = await api.storagePlan('host-people', cleanupTargets(), 'p-2');
+  expect(fresh.changes.some((change) => change.target.kind === 'removed' && change.target.serverId === back.target.serverId)).toBe(false);
+  const done = await api.applyStoragePlan('host-people', fresh.planId, fresh.digest, 'a-3');
+  expect(done).toMatchObject({ planId: fresh.planId, bytes: fresh.bytes });
+  // Applying again answers the same, and cleans nothing more.
+  expect(await api.applyStoragePlan('host-people', fresh.planId, fresh.digest, 'a-4')).toEqual(done);
+  expect(planRows(await api.storagePlan('host-people', cleanupTargets(), 'p-3'))).toEqual([]);
+  const late = await api.storagePlan('host-people', cleanupTargets(), 'p-4');
+  now += 10 * 60_000 + 1;
+  await expect(api.applyStoragePlan('host-people', late.planId, late.digest, 'a-5')).rejects.toMatchObject({ reason: 'plan_expired' });
+});
+
 test('a top folder whose parent is not listed keeps its path', async () => {
   const { folderTree } = await import('../src/features/servers/host-removed');
   expect(folderTree([{ path: 'world/region', bytes: 5 }, { path: 'world_nether/DIM-1/region', bytes: 3 }]).map((top) => [top.parent, top.name]))

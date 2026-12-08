@@ -69,4 +69,15 @@ describe('[remove] a server from its Vesta Server', () => {
     expect(rust).toContain('ServerRemove => ("DELETE", format!("/servers/{}", id()?))');
     expect(rust).toContain('remove_body(body.as_ref(), &idempotency_key)');
   });
+
+  test('API v1 machines remove at once with Undo; older ones keep the typed name', () => {
+    const dialog = source('src/pages/servers/host-remove-dialog.tsx');
+    expect(dialog).toContain('open={props.open && !v1()}');
+    expect(dialog).toContain('restoreHostServerV1(current.hostId, current.serverId, receipt.revision');
+    expect(source('src/features/servers/hosts-store.ts')).toContain("includes('removed-servers-v1')");
+    const rust = source('../../crates/vesta-launcher/src/commands/hosts.rs');
+    // Always soft, no body; Delete for good sends the removal's revision.
+    expect(rust).toContain('ServerRemoveV1 => ("DELETE", format!("/v1/servers/{}", id()?), None, None)');
+    expect(rust).toContain('Some(etag(revision.as_deref())?)');
+  });
 });

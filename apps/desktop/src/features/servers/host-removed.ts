@@ -3,11 +3,18 @@
 // retention choices, and how full each disk is. The pages live in pages/servers/host-*.tsx.
 import type { MessageId } from '../../localization/messages';
 import { toServerError } from './errors';
-import type { HostInfo, HostStorage, RemovedServer, StorageParts, StorageVolume } from './native-hosts';
+import type { HostInfo, HostStorage, RemovedServer, StoragePlan, StoragePlanChange, StoragePlanTarget, StorageParts, StorageVolume } from './native-hosts';
 
 /** Capabilities a machine advertises for this area (older machines leave them out). */
-export type RemovedCapability = 'removed-servers' | 'server-purge' | 'storage' | 'removed-server-retention';
+export type RemovedCapability = 'removed-servers' | 'server-purge' | 'storage' | 'removed-server-retention' | 'removed-servers-v1' | 'storage-cleanup-v1';
 export const hostHas = (info: HostInfo | undefined, capability: RemovedCapability) => !!info?.capabilities?.includes(capability);
+
+/**
+ * Who sees Delete on a removed server. API v1 Hosts gate it with its own Host ability,
+ * `host.servers.purge` (owners always have it); older Hosts with `server-purge`.
+ */
+export const canPurgeRemoved = (info: HostInfo | undefined) =>
+  hostHas(info, 'removed-servers-v1') ? !!info?.hostCapabilities?.includes('host.servers.purge') : hostHas(info, 'server-purge');
 
 /** The machine's default when it doesn't say (and the only value older machines have). */
 export const DEFAULT_RETENTION_DAYS = 7;
@@ -76,7 +83,7 @@ export const storageTotal = (storage: HostStorage) =>
   storage.servers.reduce((sum, server) => sum + server.bytes, 0) + storage.removed.bytes + storage.backups.bytes
   + storage.caches.reduce((sum, cache) => sum + cache.bytes, 0) + storage.other;
 
-export type LifecycleProblem = 'name' | 'busy' | 'purging' | 'gone' | 'forbidden' | 'port' | 'rate' | 'other';
+export type LifecycleProblem = 'name' | 'busy' | 'purging' | 'gone' | 'forbidden' | 'port' | 'rate' | 'changed' | 'other';
 
 /** Why the machine refused a restore, a delete or a measurement, in one word. */
 export function lifecycleProblem(reason: unknown): LifecycleProblem {
@@ -85,7 +92,9 @@ export function lifecycleProblem(reason: unknown): LifecycleProblem {
   if (code === 'confirm_name_mismatch') return 'name';
   if (code === 'server_busy') return 'busy';
   if (code === 'purging') return 'purging';
-  if (code === 'gone' || code === 'not_found') return 'gone';
+  if (code === 'gone' || code === 'not_found' || code === 'removal_gone' || code === 'removal_not_found') return 'gone';
+  // API v1: the removal's revision no longer matches (removed again, or restored elsewhere).
+  if (code === 'precondition_failed' || error.code === 'stale_target') return 'changed';
   if (code === 'forbidden') return 'forbidden';
   if (code === 'game_port_in_use' || code === 'port_unresolved' || code === 'port_state_unknown') return 'port';
   if (code === 'rate_limited') return 'rate';
@@ -100,8 +109,28 @@ export const lifecycleProblemLines: Record<LifecycleProblem, MessageId> = {
   forbidden: 'vesta-server.removed.error-forbidden',
   port: 'vesta-server.removed.error-port',
   rate: 'vesta-server.storage.rate-limited',
+  changed: 'vesta-server.removed.error-changed',
   other: 'vesta-server.removed.error-other',
 };
+
+/** The cleanup review: what it cleans by default. Logs count as old after this many days. */
+export const CLEANUP_LOG_DAYS = 30;
+export const cleanupTargets = (): StoragePlanTarget[] => [
+  { kind: 'trash', serverId: 'all' },
+  { kind: 'logs', serverId: 'all', olderThanDays: CLEANUP_LOG_DAYS },
+  { kind: 'removed', serverId: 'all' },
+];
+
+/** The plan's rows worth showing: anything that frees space, biggest first. Skipped rows are left out. */
+export const planRows = (plan: StoragePlan): StoragePlanChange[] =>
+  plan.changes.filter((change) => !change.skipped && change.bytes > 0).sort((a, b) => b.bytes - a.bytes);
+
+/** A plan that no longer matches the machine (412) or ran out (410) is made again. */
+export function planOutOfDate(reason: unknown): boolean {
+  const error = toServerError(reason);
+  return error.code === 'stale_target' || error.code === 'confirmation_expired'
+    || ['plan_stale', 'plan_expired', 'precondition_failed', 'plan_not_found'].includes(error.reason ?? '');
+}
 
 export interface FolderNode {
   path: string;
