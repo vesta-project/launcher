@@ -105,6 +105,8 @@ export interface SoftwarePlan {
   javaSwitch?: { fromMajor: number; major: number; version: string; vendor: string; managed: boolean } | null;
   warnings: (SoftwareWarning | string)[];
   risks: string[];
+  /** Hosts with `server-software-v1`: the review is the confirmation, so nothing to tick. */
+  reviewConfirms?: boolean;
 }
 
 export type SoftwareJobState = 'queued' | 'staging' | 'activating' | 'succeeded' | 'failed' | 'recovery_required';

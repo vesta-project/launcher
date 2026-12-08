@@ -38,6 +38,8 @@ export interface ContentMutation { action: 'remove' | 'enable' | 'disable'; kind
 export interface CustomJarPlan {
   planId: string; expiresAtMs: number; expectedRevision: string; customJar: { path: string } | null;
   mainClass: string | null; risks: string[];
+  /** Hosts with `server-software-v1`: the review is the confirmation. */
+  reviewConfirms?: boolean;
 }
 export interface ServerDependency { project: ResourceProject; version: ResourceVersion; required: boolean; installed: boolean }
 export interface ServerDependencyPreview {

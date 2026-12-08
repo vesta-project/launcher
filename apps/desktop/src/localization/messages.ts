@@ -3756,6 +3756,7 @@ export const messageIds = [
   "server-hosting.backup-first",
   "server-hosting.acknowledge",
   "server-hosting.switch-accepted",
+  "server-hosting.plan-refreshed",
   "server-hosting.job-queued",
   "server-hosting.job-staging",
   "server-hosting.job-activating",
