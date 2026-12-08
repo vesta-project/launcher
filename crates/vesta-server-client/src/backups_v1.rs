@@ -76,7 +76,7 @@ impl Client {
     }
     /// One native JSON call. `intent` sends an `Idempotency-Key`; `if_match`
     /// a quoted validator.
-    async fn native_json(
+    pub(crate) async fn native_json(
         &self,
         method: Method,
         suffix: &str,

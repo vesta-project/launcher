@@ -1,6 +1,8 @@
 //! Allowlisted hosting DTOs and native-only software approval tokens.
 use super::*;
 use serde::{Deserialize, Serialize};
+#[path = "software_v1.rs"]
+mod software_v1;
 macro_rules! dto {($name:ident { $($field:ident:$ty:ty),* $(,)? })=>{
     #[derive(Clone,Debug,Serialize,Deserialize)] #[serde(rename_all="camelCase",deny_unknown_fields)]
     pub struct $name { $(pub $field:$ty),* }
@@ -54,6 +56,9 @@ pub struct CustomJarPlan {
     pub custom_jar: Option<CustomJar>,
     pub main_class: Option<String>,
     pub risks: Vec<String>,
+    /// The review is the confirmation (`server-software-v1`).
+    #[serde(default)]
+    pub review_confirms: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -140,6 +145,9 @@ pub struct SoftwarePlan {
     pub java_switch: Option<JavaSwitch>,
     pub warnings: Vec<String>,
     pub risks: Vec<String>,
+    /// The review is the confirmation (`server-software-v1`): no acknowledgements.
+    #[serde(default)]
+    pub review_confirms: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -221,6 +229,8 @@ struct Approval {
 #[derive(Default)]
 pub(super) struct State {
     approvals: Mutex<HashMap<String, Approval>>,
+    /// `server-software-v1` plans: id and digest, by plan id or rollback intent.
+    v1_plans: Mutex<HashMap<String, software_v1::Kept>>,
 }
 fn invalid() -> Error {
     Error::new(ErrorCode::InvalidInput)
@@ -302,6 +312,9 @@ impl Client {
         expected_revision: String,
     ) -> Result<CustomJarPlan> {
         let expected = expected_revision.parse::<u64>().map_err(|_| invalid())?;
+        if self.software_v1().await {
+            return self.custom_jar_plan_v1(path, &expected.to_string()).await;
+        }
         let route = if path.is_some() {
             "software/custom-jar/plan"
         } else {
@@ -342,6 +355,9 @@ impl Client {
     }
     pub async fn custom_jar_apply(&self, id: String, intent: &str) -> Result<SoftwareJob> {
         let key = self.intent_key(intent)?;
+        if self.software_v1().await {
+            return self.software_apply_v1(&id, intent).await;
+        }
         let mut approvals = self.hosting.approvals.lock().await;
         let approval = approvals
             .get_mut(&format!("custom:{id}"))
@@ -424,6 +440,9 @@ impl Client {
         {
             return Err(invalid());
         }
+        if self.software_v1().await {
+            return self.software_plan_v1(request).await;
+        }
         let mut body = wire(serde_json::to_value(request).map_err(|_| invalid())?);
         body["experimental"] = json!(false);
         let mut value = self
@@ -471,6 +490,10 @@ impl Client {
         intent: &str,
     ) -> Result<SoftwareJob> {
         let key = self.intent_key(intent)?;
+        // Natively the reviewed plan is the confirmation; nothing to acknowledge.
+        if self.software_v1().await {
+            return self.software_apply_v1(&id, intent).await;
+        }
         let binding = format!("{key}:{warnings}:{legacy}");
         let mut approvals = self.hosting.approvals.lock().await;
         let approval = approvals
@@ -504,6 +527,11 @@ impl Client {
     pub async fn software_rollback(&self, expected: String, intent: &str) -> Result<SoftwareJob> {
         let expected = expected.parse::<u64>().map_err(|_| invalid())?;
         let key = self.intent_key(intent)?;
+        if self.software_v1().await {
+            return self
+                .software_rollback_v1(&expected.to_string(), intent)
+                .await;
+        }
         let name = format!("rollback:{intent}");
         let binding = format!("{key}:{expected}");
         let mut approvals = self.hosting.approvals.lock().await;
