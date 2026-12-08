@@ -25,6 +25,18 @@ fn invalid() -> Error {
 fn network(_: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Unreachable)
 }
+/// The Host-wide routes a Host session may call: `/v1/host…`, the server list and removing a
+/// server (`/v1/servers…`), and removed servers (`/v1/removed-servers…`). Nothing that could
+/// escape the path or carry a fragment.
+fn host_session_path(path: &str) -> bool {
+    let under = |root: &str| {
+        path.strip_prefix(root)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
+    };
+    (path.starts_with("/v1/host") || under("/v1/servers") || under("/v1/removed-servers"))
+        && !path.contains(['\r', '\n', '#'])
+        && !path.contains("..")
+}
 /// A closed code plus a bounded reason, so the UI can tell causes apart.
 pub fn reasoned(code: ErrorCode, reason: &str) -> Error {
     let mut error = Error::new(code);
@@ -194,8 +206,7 @@ impl Connection {
         revision: Option<&str>,
         key: Option<&str>,
     ) -> Result<Value> {
-        if !path.starts_with("/v1/host") || path.contains(['\r', '\n', '#']) || path.contains("..")
-        {
+        if !host_session_path(path) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         if self.bootstrap
@@ -732,6 +743,32 @@ mod tests {
         assert!(HostStore::load(root.path()).unwrap().servers.is_empty());
         std::fs::write(root.path().join("hosts-v1.json"), b"broken").unwrap();
         assert!(HostStore::load(root.path()).is_err());
+    }
+    #[test]
+    fn host_session_reaches_the_server_list_and_removed_servers_only() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        for ok in [
+            "/v1/host".to_owned(),
+            "/v1/host/storage/plans".into(),
+            "/v1/servers".into(),
+            format!("/v1/servers/{id}"),
+            "/v1/removed-servers".into(),
+            "/v1/removed-servers?cursor=abc".into(),
+            format!("/v1/removed-servers/{id}/restore"),
+        ] {
+            assert!(host_session_path(&ok), "{ok}");
+        }
+        for bad in [
+            "/v1/serversx",
+            "/v1/removed-serversx/1",
+            "/v1/servers/../host",
+            "/v1/servers#x",
+            "/v1/servers/\r\nX: y",
+            "/api/v3/status",
+            "v1/host",
+        ] {
+            assert!(!host_session_path(bad), "{bad}");
+        }
     }
     #[test]
     fn host_updating_error_is_detected_for_transparent_reconnect() {

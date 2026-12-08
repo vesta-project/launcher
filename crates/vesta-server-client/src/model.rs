@@ -235,6 +235,8 @@ impl Error {
             "software_runtime_unavailable" | "software_disabled" => Unsupported,
             "software_busy" | "pack_storage_low" => ServerBusy,
             "software_plan_expired" | "software_confirmation_invalid" => ConfirmationExpired,
+            // v1 storage cleanup: the reviewed plan ran out; make a new one.
+            "plan_expired" if status == 410 => ConfirmationExpired,
             "software_revision_conflict" | "world_state_conflict" => StaleTarget,
             // v1 files: something now occupies the path a trashed copy came from.
             "restore_target_exists" => StaleTarget,
@@ -794,6 +796,20 @@ mod provider_error_tests {
         assert_eq!(state.retry_at_ms, Some(7000));
         state.observe_request_failure(&Error::new(ErrorCode::CredentialsRejected), 1000);
         assert_eq!(state.access, "credentials_rejected");
+    }
+    #[test]
+    fn storage_cleanup_plan_errors_keep_their_reason() {
+        let expired = Error::wire(410, "plan_expired", None);
+        assert_eq!(expired.code, ErrorCode::ConfirmationExpired);
+        assert_eq!(expired.reason.as_deref(), Some("plan_expired"));
+        let stale = Error::wire(412, "plan_stale", None);
+        assert_eq!(stale.code, ErrorCode::StaleTarget);
+        assert_eq!(stale.reason.as_deref(), Some("plan_stale"));
+        // Import and create plans keep their own status.
+        assert_eq!(
+            Error::wire(409, "plan_expired", None).code,
+            ErrorCode::Conflict
+        );
     }
     #[test]
     fn pack_reasons_and_public_file_details_survive_ipc() {
