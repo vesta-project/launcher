@@ -351,7 +351,23 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
     const request = mutationRequest(row.entry, 'remove');
     if (!request) return;
     void run(row, 'remove', (intentId) => serverCommand((client) => client.contentMutate(id(), request, intentId)),
-      (change) => changed(change, 'server-content.removed-toast', row.name));
+      (change) => removed(change, row.name));
+  };
+
+  /** Removing runs straight from the menu; the toast takes it back. A waiting removal is dropped, a done one comes back from the trash. */
+  const removed = (change: ContentChange | void, name: string) => {
+    const trashId = change?.trashId;
+    const undo = !change ? null
+      : change.state === 'pending' ? () => serverCommand((client) => client.contentCancel(id(), change.id, newIntentId()))
+      : trashId ? () => serverCommand((client) => client.trashRestore(id(), trashId, newIntentId()))
+      : null;
+    const actions = undo ? [{ label: t('common.undo'), onClick: () => {
+      void undo()
+        .catch((reason) => toast.show({ title: t(contentErrorMessage(reason as ServerCommandError)), tone: 'danger' }))
+        .finally(refresh);
+    } }] : undefined;
+    if (change && change.state === 'pending') toast.show({ title: t('server-content.staged-toast', { name }), description: t('server-content.staged-description'), tone: 'neutral', actions });
+    else toast.show({ title: t('server-content.removed-toast', { name }), tone: 'success', actions });
   };
 
   const cancel = (row: ContentRowModel) => {
