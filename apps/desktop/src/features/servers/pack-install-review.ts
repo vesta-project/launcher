@@ -17,7 +17,8 @@ const obsoleteWarning = (warning: ReviewPlan['warnings'][number]) => warningCode
 
 /** Ignore obsolete buffer budgets and provider-ID guesses about prebuilt dependencies. */
 export const reviewWarnings = (plan: ReviewPlan) => plan.warnings.filter(warning => !obsoleteWarning(warning));
-export const reviewNeedsWarningConsent = (plan: ReviewPlan) => reviewWarnings(plan).some(warning => !informationalWarnings.has(warningCode(warning)));
+/** A plan whose review is its confirmation (`server-pack-v1`) asks for no separate consent. */
+export const reviewNeedsWarningConsent = (plan: ReviewPlan) => !plan.reviewConfirms && reviewWarnings(plan).some(warning => !informationalWarnings.has(warningCode(warning)));
 
 /**
  * The switch the install performs, if any. Prefers the plan's own description; older agents only
@@ -30,10 +31,13 @@ export function planSoftwareSwitch(plan: ReviewPlan, current: PackRuntime | null
   return { from: current, to: { software: plan.software, minecraftVersion: plan.minecraftVersion, loaderVersion: plan.loaderVersion } };
 }
 
-/** Why Install is disabled, or null when it may proceed. A software switch needs one acknowledgement. */
+/**
+ * Why Install is disabled, or null when it may proceed. A software switch needs one acknowledgement,
+ * unless reviewing the plan is the confirmation.
+ */
 export function reviewBlocker(plan: ReviewPlan, acknowledged: boolean): MessageId | null {
   if (!plan.valid) return 'server-pack.install-invalid';
-  if (planSoftwareSwitch(plan) && !acknowledged) return 'server-pack.review-switch-needs-ack';
+  if (planSoftwareSwitch(plan) && !acknowledged && !plan.reviewConfirms) return 'server-pack.review-switch-needs-ack';
   return null;
 }
 

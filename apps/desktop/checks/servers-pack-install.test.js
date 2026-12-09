@@ -136,3 +136,15 @@ test('a world saved by a newer Minecraft than the pack is flagged; snapshots and
  expect(worldNewerThan(null,'1.21.1')).toBe(false);
  expect(worldNewerThan('26.3',null)).toBe(false);
 });
+
+import { planOutOfDate } from '../src/features/servers/host-removed.ts';
+test('a v1 plan is confirmed by its review; a stale or expired one is made again', () => {
+ const p={...seedPackInstallPlan('software_switch'),reviewConfirms:true,warnings:['unknown_server_side:mods/a.jar']};
+ const picks=Object.fromEntries(p.files.filter(f=>f.conflict).map(f=>[f.path,'keep']));
+ expect(reviewBlocker(p,false)).toBeNull();
+ expect(reviewNeedsWarningConsent(p)).toBe(false);
+ expect(reviewApplyRequest(p,picks,false)?.planId).toBe(p.planId);
+ expect(reviewBlocker({...p,valid:false},false)).toBe('server-pack.install-invalid');
+ for (const error of [{code:'stale_target',reason:'plan_stale'},{code:'confirmation_expired',reason:'plan_expired'},{code:'not_found',reason:'plan_not_found'}]) expect(planOutOfDate(error)).toBe(true);
+ expect(planOutOfDate({code:'conflict',reason:'modpack_requires_stopped'})).toBe(false);
+});
