@@ -41,6 +41,18 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/backups/0123456789abcdef0123456789abcdef/restore"),
             format!("/v1/servers/{ID}/worlds/active"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/file%2Fextra%20pack.zip"),
+            format!("/v1/servers/{ID}/pack"),
+            format!("/v1/servers/{ID}/pack/draft"),
+            format!("/v1/servers/{ID}/pack/draft/files?root=overrides&path=config%2Fa%20b.json"),
+            format!("/v1/servers/{ID}/pack/draft/icon"),
+            format!("/v1/servers/{ID}/pack/draft/imports"),
+            format!("/v1/servers/{ID}/pack/preview"),
+            format!("/v1/servers/{ID}/pack/releases/provider"),
+            format!("/v1/servers/{ID}/pack/link?removeOwnedFiles=true"),
+            format!("/v1/servers/{ID}/pack/link/updates"),
+            format!("/v1/servers/{ID}/pack/plans/0b7c4c1e-6f0e/apply"),
+            format!("/v1/servers/{ID}/pack/suggestions"),
+            format!("/v1/servers/{ID}/uploads/pack-0123abcd/inspect"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -63,6 +75,11 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/worlds/other"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/%2E%2e"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/a/b"),
+            format!("/v1/servers/{ID}/pack/ticket"),
+            format!("/v1/servers/{ID}/pack/draft?x=1"),
+            format!("/v1/servers/{ID}/pack/draft/files?path=a/../b"),
+            format!("/v1/servers/{ID}/pack/plans/a%2F..%2Fx/apply"),
+            format!("/v1/servers/{ID}/pack/plans/p/other"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -261,17 +278,30 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["backups", id] | ["backups", id, "verify" | "restore"] => operation(id),
         ["worlds"] | ["worlds", "active"] | ["worlds", "active", "datapacks"] => true,
         ["worlds", "active", "datapacks", id] => datapack(id),
+        ["uploads", id, "inspect"] => operation(id),
+        ["pack"]
+        | ["pack", "draft" | "preview" | "releases" | "link" | "plans" | "suggestions"]
+        | ["pack", "draft", "files" | "icon" | "imports"]
+        | ["pack", "releases", "provider"]
+        | ["pack", "link", "updates"] => true,
+        ["pack", "plans", id, "apply"] => operation(id),
         _ => false,
     };
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
     let files = matches!(tail.as_slice(), ["files", ..] | ["trash"]);
+    // Pack draft paths are percent-encoded; unlink names what it removes.
+    let pack = matches!(
+        tail.as_slice(),
+        ["pack", "draft", "files"] | ["pack", "link"]
+    );
     known
         && query.is_none_or(|query| {
-            (tail == ["operations"] || files)
+            (tail == ["operations"] || files || pack)
                 && query.bytes().all(|b| {
                     b.is_ascii_alphanumeric()
                         || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')
                         || (files && matches!(b, b'%' | b'+' | b'*'))
+                        || (pack && matches!(b, b'%' | b'~'))
                 })
         })
 }

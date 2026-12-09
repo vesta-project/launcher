@@ -1106,6 +1106,9 @@ impl Client {
         minimum: &str,
         intent: &str,
     ) -> Result<PackOutcome> {
+        if self.native(super::pack::PACK_V1).await {
+            return self.pack_minimum_v1(expected, minimum).await;
+        }
         decode(
             self.management_mutate(
                 Method::POST,

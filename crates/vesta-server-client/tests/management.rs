@@ -567,6 +567,8 @@ mod automation_tests;
 mod host_access_tests;
 #[path = "support/management_extensions.rs"]
 mod management_extensions;
+#[path = "support/pack_v1.rs"]
+mod pack_v1_tests;
 #[path = "support/presence.rs"]
 mod presence_tests;
 #[derive(Clone, Debug)]
@@ -575,10 +577,13 @@ struct Call {
     route: String,
     body: Value,
     key: Option<String>,
+    if_match: Option<String>,
 }
 #[derive(Default)]
 struct State {
     routes: HashMap<(String, String), (u16, Value)>,
+    /// Native `/v1/servers/*` replies: bare JSON or a problem, with an ETag.
+    native: HashMap<(String, String), (u16, Value, Option<String>)>,
     once: HashMap<(String, String), (u16, Value)>,
     calls: Vec<Call>,
     icon: Option<Vec<u8>>,
@@ -682,6 +687,10 @@ async fn route(
         .headers()
         .get("idempotency-key")
         .map(|v| v.to_str().unwrap().to_owned());
+    let if_match = req
+        .headers()
+        .get("if-match")
+        .map(|v| v.to_str().unwrap().to_owned());
     let bytes = hyper::body::to_bytes(req.body_mut()).await.unwrap();
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let mut state = state.lock().unwrap();
@@ -690,7 +699,25 @@ async fn route(
         route: full.clone(),
         body,
         key,
+        if_match,
     });
+    if let Some((status, value, etag)) = state.native.get(&(method.clone(), full.clone())).cloned()
+    {
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        let mut response = Response::builder().status(status);
+        if status >= 400 {
+            response = response.header("content-type", "application/problem+json");
+        }
+        if let Some(tag) = etag {
+            response = response.header("etag", format!("\"{tag}\""));
+        }
+        let body = if status == 204 {
+            Body::empty()
+        } else {
+            Body::from(value.to_string())
+        };
+        return Ok(response.body(body).unwrap());
+    }
     if path == "/api/v3/manage/files/download" && full.ends_with("path=readme.txt") {
         assert_eq!(method, "GET");
         assert_eq!(req.headers()["authorization"], "Bearer session");

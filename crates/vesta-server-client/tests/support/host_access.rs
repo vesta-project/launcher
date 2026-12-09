@@ -5,7 +5,7 @@ use vesta_server_client::{
     management::{DefaultAccessSettings, RoleCapability, ServerVisibility},
 };
 
-async fn host_session(a: &Agent) -> Arc<HostSession> {
+pub(super) async fn host_session(a: &Agent) -> Arc<HostSession> {
     let host = VestaHost {
         id: "host-1".into(),
         name: "Host".into(),

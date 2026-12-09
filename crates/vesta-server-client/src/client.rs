@@ -63,6 +63,7 @@ pub struct Client {
     pub(crate) file_validators: Mutex<HashMap<String, (String, String)>>,
     management: management::State,
     hosting: hosting::State,
+    pack: pack::V1State,
     setup: setup::State,
 }
 #[derive(Clone)]
@@ -173,6 +174,7 @@ impl Client {
             file_validators: Default::default(),
             management: Default::default(),
             hosting: Default::default(),
+            pack: Default::default(),
             setup: Default::default(),
         })
     }
