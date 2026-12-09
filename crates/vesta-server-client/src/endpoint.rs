@@ -104,6 +104,23 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/invitations"),
             format!("/v1/servers/{ID}/invitations/{ID}"),
             format!("/v1/servers/{ID}/devices"),
+            format!("/v1/servers/{ID}/content?view=full&limit=500&cursor={ID}.v1-content.500.0a1b"),
+            format!("/v1/servers/{ID}/content/mods%2Fsodium%201.jar"),
+            format!("/v1/servers/{ID}/content/mods%2Fa.jar/identify"),
+            format!("/v1/servers/{ID}/content/plans"),
+            format!("/v1/servers/{ID}/content/plans/0b7c4c1e-6f0e-4d1a-9b9e-1a2b3c4d5e6f/apply"),
+            format!("/v1/servers/{ID}/operations/content-0b7c4c1e-6f0e/cancel"),
+            format!("/v1/servers/{ID}/operations?kind=content.remove&state=active"),
+            format!("/v1/servers/{ID}/automations?limit=100&cursor={ID}.v1-automations.w1"),
+            format!("/v1/servers/{ID}/automations/w.1"),
+            format!("/v1/servers/{ID}/automations/w-1/run"),
+            format!("/v1/servers/{ID}/operations?kind=automation&workflow=w.1&order=newest"),
+            format!("/v1/servers/{ID}/operations/automation-r1"),
+            format!("/v1/servers/{ID}/operations/automation-r1/steps?limit=100&cursor={ID}.v1-steps.r1.6"),
+            format!("/v1/servers/{ID}/operations/automation-r1/resolve"),
+            format!("/v1/servers/{ID}/notifications?unread=true&limit=100&cursor={ID}.v1-notifications.4"),
+            format!("/v1/servers/{ID}/notifications/read"),
+            format!("/v1/servers/{ID}/notifications/settings"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -161,6 +178,20 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/roles/a%2F..%2Fx"),
             format!("/v1/servers/{ID}/invitations/a/b"),
             format!("/v1/servers/{other}/members"),
+            format!("/v1/servers/{ID}/content/%2E%2e"),
+            format!("/v1/servers/{ID}/content/mods/a.jar"),
+            format!("/v1/servers/{ID}/content/mods%2Fa.jar?x=1"),
+            format!("/v1/servers/{ID}/content/mods%2Fa.jar/other"),
+            format!("/v1/servers/{ID}/content/plans/a%2F..%2Fx/apply"),
+            format!("/v1/servers/{ID}/content?cursor=a/../b"),
+            format!("/v1/servers/{ID}/automations/.."),
+            format!("/v1/servers/{ID}/automations/a%2Fb"),
+            format!("/v1/servers/{ID}/automations/w1?x=1"),
+            format!("/v1/servers/{ID}/automations/w1/runs"),
+            format!("/v1/servers/{ID}/operations/a.b/steps"),
+            format!("/v1/servers/{ID}/notifications/produce"),
+            format!("/v1/servers/{ID}/notifications/read?upTo=1"),
+            format!("/v1/servers/{ID}/notifications?cursor=a/b"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -348,6 +379,9 @@ pub(crate) fn native_path(path: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'%'))
     };
+    // An automation id: the Agent's id syntax, never a dot segment.
+    let automation =
+        |id: &str| operation(&id.replace('.', "_")) && id != "." && id != ".." && id.len() <= 128;
     // A Minecraft player name.
     let player = |name: &str| {
         (1..=16).contains(&name.len())
@@ -398,6 +432,15 @@ pub(crate) fn native_path(path: &str) -> bool {
             uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == *id)
         }
         ["roles", id] | ["roles", id, "reset"] | ["invitations", id] => operation(id),
+        // Content: an item is its path as one percent-encoded segment.
+        ["content"] | ["content", "plans"] => true,
+        ["content", "plans", id, "apply"] => operation(id),
+        ["content", item] | ["content", item, "identify"] => datapack(item),
+        // Automations (their runs are operations) and the inbox.
+        ["automations"] => true,
+        ["automations", id] | ["automations", id, "run"] => automation(id),
+        ["operations", id, "steps"] => operation(id),
+        ["notifications"] | ["notifications", "read" | "settings"] => true,
         _ => false,
     };
     // Lists that page or filter; metrics and kept changes name several
@@ -411,6 +454,10 @@ pub(crate) fn native_path(path: &str) -> bool {
             | ["metrics"]
             | ["metrics", "capture"]
             | ["members"]
+            | ["content"]
+            | ["automations"]
+            | ["notifications"]
+            | ["operations", _, "steps"]
     );
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
     let files = matches!(tail.as_slice(), ["files", ..] | ["trash"]);

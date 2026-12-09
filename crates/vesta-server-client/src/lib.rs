@@ -1,7 +1,9 @@
 //! Framework-independent, pinned-TLS Vesta v3 management client.
 pub mod auth;
+mod automation_v1;
 mod backups_v1;
 mod client;
+mod content_v1;
 pub mod endpoint;
 mod file_transport;
 pub mod files;
@@ -18,6 +20,7 @@ mod settings_v1;
 pub mod streams;
 pub mod transport;
 pub mod trust;
+pub use automation_v1::{NotificationPage, NotificationSettings, ServerNotification};
 pub use client::{
     automation, backups_config, branding, content, hosting, management, pack, presence,
     resource_packs, setup, Client,

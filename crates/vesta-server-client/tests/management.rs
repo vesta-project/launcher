@@ -563,6 +563,8 @@ async fn asynchronous_operation_completion_retires_native_list_cache_once() {
 }
 #[path = "support/automation.rs"]
 mod automation_tests;
+#[path = "support/content_automation_v1.rs"]
+mod content_automation_v1_tests;
 #[path = "support/host_access.rs"]
 mod host_access_tests;
 #[path = "support/management_extensions.rs"]
