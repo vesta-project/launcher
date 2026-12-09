@@ -38,4 +38,5 @@ pub fn now_ms() -> i64 {
 
 pub mod host;
 pub mod host_create_v1;
+pub mod host_events;
 pub mod host_manage;

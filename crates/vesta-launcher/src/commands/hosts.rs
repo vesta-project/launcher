@@ -124,6 +124,28 @@ pub async fn host_servers(
         .host_servers(&app, &host_id, background.unwrap_or(false))
         .await
 }
+/// Listen to a Host's events stream. Every window shares one stream per Host.
+#[tauri::command]
+pub async fn host_events_subscribe(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    manager: Manager<'_>,
+    host_id: String,
+    channel: tauri::ipc::Channel<crate::servers::host_events::HostStreamMessage>,
+) -> Result<String> {
+    manager
+        .inner()
+        .host_events_subscribe(&app, &host_id, window.label(), channel)
+        .await
+}
+#[tauri::command]
+pub async fn host_events_unsubscribe(
+    window: tauri::WebviewWindow,
+    manager: Manager<'_>,
+    handle: String,
+) -> Result<()> {
+    manager.host_events_unsubscribe(&handle, window.label())
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HostAction {

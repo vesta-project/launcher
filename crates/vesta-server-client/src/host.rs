@@ -34,6 +34,7 @@ fn host_session_path(path: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
     };
     (path.starts_with("/v1/host")
+        || path == "/v1/events"
         || under("/v1/servers")
         || under("/v1/removed-servers")
         || under("/v1/catalogue"))
@@ -200,6 +201,54 @@ impl Connection {
             scheduler: None,
         })
     }
+    /// Open the Host events stream (`GET /v1/events`). The reply headers are
+    /// bounded by the request budget; the body is the caller's to read for as
+    /// long as the Host keeps it open.
+    pub async fn stream(
+        &mut self,
+        authorization: &str,
+        last_event_id: Option<&str>,
+    ) -> Result<hyper::Response<Body>> {
+        if self.bootstrap {
+            return Err(Error::new(ErrorCode::TlsFailed));
+        }
+        let mut request = Request::builder()
+            .method("GET")
+            .uri("/v1/events")
+            .header("Host", &self.authority)
+            .header("Accept", "text/event-stream")
+            .header("Authorization", authorization);
+        if let Some(id) = last_event_id {
+            request = request.header("Last-Event-ID", id);
+        }
+        let request = request.body(Body::empty()).map_err(network)?;
+        let mut response = tokio::time::timeout(REQUEST_BUDGET, self.sender.send_request(request))
+            .await
+            .map_err(|_| Error::new(ErrorCode::Timeout))?
+            .map_err(network)?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(response);
+        }
+        let retry = retry_after_ms(
+            response
+                .headers()
+                .get("retry-after")
+                .and_then(|h| h.to_str().ok()),
+        );
+        let mut bytes = Vec::new();
+        let _ = tokio::time::timeout(REQUEST_BUDGET, async {
+            while let Some(Ok(chunk)) = response.body_mut().data().await {
+                if bytes.len() + chunk.len() > 64 * 1024 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+        })
+        .await;
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Err(Error::from_response(status, &value, retry, "/v1/events"))
+    }
     pub async fn call(
         &mut self,
         method: &str,
@@ -320,8 +369,24 @@ pub struct HostSession {
     restarting_until: StdMutex<Option<std::time::Instant>>,
     /// Capabilities from the last `GET /v1/host`, with when they were read.
     capabilities: StdMutex<Option<(std::time::Instant, Arc<Vec<String>>)>>,
+    /// The one events stream for this Host, created on first use.
+    events: StdMutex<Option<Arc<crate::host_events::HostEvents>>>,
 }
 impl HostSession {
+    /// The shared Host events controller. Every window subscribes to the same one.
+    pub fn events(self: &Arc<Self>) -> Arc<crate::host_events::HostEvents> {
+        self.events_with(Default::default())
+    }
+    pub(crate) fn events_with(
+        self: &Arc<Self>,
+        timing: crate::host_events::Timing,
+    ) -> Arc<crate::host_events::HostEvents> {
+        let mut slot = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        slot.get_or_insert_with(|| {
+            crate::host_events::HostEvents::new(Arc::downgrade(self), timing)
+        })
+        .clone()
+    }
     pub fn new(host: VestaHost, signer: Arc<dyn DeviceSigner>, endpoint: Endpoint) -> Arc<Self> {
         Arc::new(Self {
             endpoints: std::sync::RwLock::new(host.endpoints.clone()),
@@ -332,6 +397,7 @@ impl HostSession {
             endpoint,
             restarting_until: StdMutex::new(None),
             capabilities: StdMutex::new(None),
+            events: StdMutex::new(None),
         })
     }
     /// Keep the capability list of a `GET /v1/host` reply.
@@ -766,10 +832,14 @@ mod tests {
             "/v1/host/audit?cursor=1.c.2".into(),
             "/v1/catalogue/minecraft".into(),
             "/v1/catalogue/software?minecraftVersion=26.1".into(),
+            "/v1/events".into(),
         ] {
             assert!(host_session_path(&ok), "{ok}");
         }
         for bad in [
+            "/v1/eventsx",
+            "/v1/events/1",
+            "/v1/events?after=1",
             "/v1/serversx",
             "/v1/removed-serversx/1",
             "/v1/cataloguex",

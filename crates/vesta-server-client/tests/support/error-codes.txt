@@ -64,6 +64,7 @@ device_session_required
 download_busy
 download_host_not_allowed
 endpoint_not_found
+events_busy
 experimental_build
 explicit_deny
 file_conflict

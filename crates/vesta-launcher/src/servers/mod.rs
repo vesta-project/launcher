@@ -1,5 +1,6 @@
 mod credentials;
 pub(crate) mod files;
+pub(crate) mod host_events;
 mod hosting;
 pub(crate) mod hosts;
 mod management;
@@ -150,6 +151,8 @@ pub struct ServerManager {
     streaming: Arc<Semaphore>,
     change_pending: Arc<std::sync::atomic::AtomicBool>,
     trackers: StdMutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
+    host_event_forwarders: host_events::Forwarders,
+    host_event_nudges: host_events::Nudges,
 }
 fn internal() -> Error {
     Error::new(ErrorCode::Internal)
@@ -223,6 +226,8 @@ impl ServerManager {
             streaming: Arc::new(Semaphore::new(4)),
             change_pending: Default::default(),
             trackers: Default::default(),
+            host_event_forwarders: Default::default(),
+            host_event_nudges: Default::default(),
         });
         ACCOUNT_MANAGERS
             .get_or_init(Default::default)
@@ -1321,6 +1326,7 @@ impl ServerManager {
         if let Ok(mut s) = self.subscriptions.lock() {
             s.remove_window(window);
         }
+        self.host_events_window_closed(window);
     }
     pub fn unsubscribe(&self, handle: &str, window: &str) -> Result<()> {
         self.subscriptions
