@@ -145,6 +145,7 @@ not_implemented
 not_owner
 notification_not_found
 operation_conflict
+operation_not_found
 owner_reserved
 owner_stopping
 pack_access_denied
@@ -184,6 +185,7 @@ password_kdf_unavailable
 password_random_unavailable
 password_rate_limited
 peer_capacity_unavailable
+person_not_found
 players_file_malformed
 players_query_busy
 players_query_console_gap
@@ -197,6 +199,7 @@ players_query_stopping
 players_query_timeout
 players_query_unavailable
 precondition_failed
+precondition_required
 provider_not_implemented
 proxy_resolution
 range_not_satisfiable
@@ -237,6 +240,7 @@ resource_pack_target_changed
 resource_pack_unavailable
 result_too_large
 role_invalid
+role_not_found
 rollback_failed
 server_install.approval_mismatch
 server_install.artifact_changed

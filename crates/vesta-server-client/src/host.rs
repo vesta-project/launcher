@@ -33,7 +33,10 @@ fn host_session_path(path: &str) -> bool {
         path.strip_prefix(root)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
     };
-    (path.starts_with("/v1/host") || under("/v1/servers") || under("/v1/removed-servers"))
+    (path.starts_with("/v1/host")
+        || under("/v1/servers")
+        || under("/v1/removed-servers")
+        || under("/v1/catalogue"))
         && !path.contains(['\r', '\n', '#'])
         && !path.contains("..")
 }
@@ -745,7 +748,7 @@ mod tests {
         assert!(HostStore::load(root.path()).is_err());
     }
     #[test]
-    fn host_session_reaches_the_server_list_and_removed_servers_only() {
+    fn host_session_reaches_host_servers_removed_servers_and_catalogue_only() {
         let id = "11111111-1111-4111-8111-111111111111";
         for ok in [
             "/v1/host".to_owned(),
@@ -755,12 +758,22 @@ mod tests {
             "/v1/removed-servers".into(),
             "/v1/removed-servers?cursor=abc".into(),
             format!("/v1/removed-servers/{id}/restore"),
+            // `server-create-v1`, `catalogue-v1`, `host-people-v1`, `host-audit-v1`.
+            format!("/v1/host/operations/create-{id}/apply"),
+            "/v1/host/folders?folderToken=a%2Bb&cursor=c".into(),
+            "/v1/host/people".into(),
+            "/v1/host/roles/capabilities".into(),
+            "/v1/host/audit?cursor=1.c.2".into(),
+            "/v1/catalogue/minecraft".into(),
+            "/v1/catalogue/software?minecraftVersion=26.1".into(),
         ] {
             assert!(host_session_path(&ok), "{ok}");
         }
         for bad in [
             "/v1/serversx",
             "/v1/removed-serversx/1",
+            "/v1/cataloguex",
+            "/v1/catalogue/../host",
             "/v1/servers/../host",
             "/v1/servers#x",
             "/v1/servers/\r\nX: y",

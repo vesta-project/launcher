@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use vesta_server_client::{
     host::{HostSession, VestaHost},
+    host_create_v1::{self, CreateCall, Flow},
     Error, ErrorCode, Result,
 };
 type Manager<'a> = State<'a, Arc<ServerManager>>;
@@ -415,6 +416,37 @@ mod remove_tests {
         assert!(plan_body(None).is_err());
     }
 }
+/// The create and import actions a v1 Host serves on `/v1/servers`, `/v1/host/operations`,
+/// `/v1/host/folders` and `/v1/catalogue`.
+fn create_call(action: &HostAction) -> Option<CreateCall> {
+    use HostAction::*;
+    Some(match action {
+        FolderRoots => CreateCall::FolderRoots,
+        FolderResolve => CreateCall::FolderResolve,
+        FolderList => CreateCall::FolderList,
+        FolderCheck => CreateCall::FolderCheck,
+        ImportCandidates => CreateCall::ImportCandidates,
+        ImportInspect => CreateCall::ImportInspect,
+        ImportResources => CreateCall::ImportResources,
+        ImportPlan => CreateCall::Plan(Flow::Import),
+        ImportApply => CreateCall::Apply(Flow::Import),
+        ImportJob | ImportReadiness => CreateCall::Job(Flow::Import),
+        ImportCancel => CreateCall::Cancel(Flow::Import),
+        ImportResume => CreateCall::Resume(Flow::Import),
+        ImportStart => CreateCall::Start(Flow::Import),
+        CatalogueMinecraft => CreateCall::CatalogueMinecraft,
+        CatalogueSoftware => CreateCall::CatalogueSoftware,
+        CreateDefaults => CreateCall::CreateDefaults,
+        CreateRestoreSources => CreateCall::CreateRestoreSources,
+        CreatePlan => CreateCall::Plan(Flow::Create),
+        CreateApply => CreateCall::Apply(Flow::Create),
+        CreateJob => CreateCall::Job(Flow::Create),
+        CreateCancel => CreateCall::Cancel(Flow::Create),
+        CreateResume => CreateCall::Resume(Flow::Create),
+        CreateStart => CreateCall::Start(Flow::Create),
+        _ => return None,
+    })
+}
 /// Closed route selection: frontend cannot provide arbitrary URLs or authorization.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -456,6 +488,7 @@ async fn dispatch(
     revision: Option<String>,
     idempotency_key: String,
 ) -> Result<Value> {
+    let id_raw = id.clone();
     let id = || -> Result<String> {
         let id = id
             .as_ref()
@@ -563,6 +596,23 @@ async fn dispatch(
                 Some(&idempotency_key),
             )
             .await;
+    }
+    // `server-create-v1` / `catalogue-v1`: the same actions on the v1 routes, replies in
+    // the shapes the pages read. Older Hosts keep the routes below.
+    if let Some(call) = create_call(&action) {
+        if session.supports(call.capability()).await {
+            let request = host_create_v1::request(call, id_raw.as_deref(), body.as_ref())?;
+            let value = session
+                .call(
+                    request.method,
+                    &request.path,
+                    request.body,
+                    request.if_match.as_deref(),
+                    Some(&idempotency_key),
+                )
+                .await?;
+            return Ok(host_create_v1::response(call, value));
+        }
     }
     let (method, suffix) = match action {
         Update => ("PATCH", "".into()),
