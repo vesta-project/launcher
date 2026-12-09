@@ -289,10 +289,16 @@ pub struct EulaState {
 }
 impl Client {
     pub async fn eula(&self) -> Result<EulaState> {
+        if self.native(crate::settings_v1::EULA).await {
+            return self.eula_v1().await;
+        }
         from_wire(self.get("eula", true, "config.view").await?)
     }
     pub async fn set_eula(&self, accepted: bool, intent: &str) -> Result<EulaState> {
         let key = self.intent_key(intent)?;
+        if self.native(crate::settings_v1::EULA).await {
+            return self.set_eula_v1(accepted).await;
+        }
         from_wire(
             self.request(
                 Method::POST,
@@ -788,6 +794,12 @@ pub struct ServerJavaInventory {
 }
 impl Client {
     pub async fn java_inventory(&self) -> Result<ServerJavaInventory> {
+        if self.java_v1().await {
+            return self
+                .java_inventory_v1()
+                .await
+                .map(|(inventory, _)| inventory);
+        }
         from_wire(self.get("java", true, "content.install").await?)
     }
     pub async fn java_select(
@@ -803,6 +815,9 @@ impl Client {
         {
             return Err(invalid());
         }
+        if self.java_v1().await {
+            return self.java_select_v1(runtime_id, custom_path).await;
+        }
         from_wire(
             self.management_mutate(
                 Method::POST,
@@ -814,6 +829,9 @@ impl Client {
             .await?,
         )
     }
+    /// Download a managed Java without selecting it. The native `PUT java`
+    /// always selects what it downloads, so this stays on the old route on
+    /// every Host.
     pub async fn java_download(&self, major: u32, intent: &str) -> Result<SoftwareJob> {
         if !(8..=99).contains(&major) {
             return Err(invalid());

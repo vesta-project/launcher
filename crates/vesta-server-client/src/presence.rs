@@ -322,6 +322,9 @@ impl MotdPreview {
 }
 impl Client {
     pub async fn sleep_policy(&self) -> Result<SleepPolicyView> {
+        if self.native(crate::settings_v1::SLEEP).await {
+            return self.sleep_v1().await;
+        }
         from_wire(self.get("sleep/policy", true, "config.view").await?)
     }
     pub async fn sleep_policy_update(
@@ -332,6 +335,9 @@ impl Client {
     ) -> Result<SleepPolicyView> {
         if expected < 0 {
             return Err(invalid());
+        }
+        if self.native(crate::settings_v1::SLEEP).await {
+            return self.sleep_update_v1(&policy, expected).await;
         }
         from_wire(
             self.management_mutate(
@@ -345,6 +351,9 @@ impl Client {
         )
     }
     pub async fn motd_policy(&self) -> Result<MotdPolicyView> {
+        if self.native(crate::settings_v1::MOTD).await {
+            return self.motd_v1().await;
+        }
         let value = self.get("motd/policy", true, "config.view").await?;
         Ok(MotdPolicyView {
             document: MotdDocument::from_agent(value["document"].clone())?,
@@ -357,6 +366,9 @@ impl Client {
         expected: Option<&str>,
         intent: &str,
     ) -> Result<MotdPolicyView> {
+        if self.native(crate::settings_v1::MOTD).await {
+            return self.motd_update_v1(&document, expected).await;
+        }
         let wire = document.wire()?;
         let value = self
             .management_mutate(
@@ -379,6 +391,9 @@ impl Client {
     pub async fn motd_preview(&self, state: &str, document: MotdDocument) -> Result<MotdPreview> {
         if !STATES.contains(&state) {
             return Err(invalid());
+        }
+        if self.native(crate::settings_v1::MOTD).await {
+            return self.motd_preview_v1(state, &document).await;
         }
         let value = self
             .request(

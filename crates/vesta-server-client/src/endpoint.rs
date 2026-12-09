@@ -60,6 +60,20 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/resource-packs/plans/0123456789abcdef0123456789abcdef/apply"),
             format!("/v1/servers/{ID}/uploads/rp-0123abcd"),
             format!("/v1/servers/{ID}/operations/resource-pack-activation-0123abcd/resolve"),
+            format!("/v1/servers/{ID}/software"),
+            format!("/v1/servers/{ID}/software/plans"),
+            format!("/v1/servers/{ID}/software/plans/0b7c4c1e-6f0e-4d1a-9b9e-1a2b3c4d5e6f/apply"),
+            format!("/v1/servers/{ID}/appearance"),
+            format!("/v1/servers/{ID}/appearance/icon"),
+            format!("/v1/servers/{ID}/appearance/game-icon"),
+            format!("/v1/servers/{ID}/motd"),
+            format!("/v1/servers/{ID}/motd/preview"),
+            format!("/v1/servers/{ID}/sleep"),
+            format!("/v1/servers/{ID}/eula"),
+            format!("/v1/servers/{ID}/properties"),
+            format!("/v1/servers/{ID}/java"),
+            format!("/v1/servers/{ID}/audit?limit=50&cursor={ID}.v1-audit.7"),
+            format!("/v1/servers/{ID}/storage"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -92,6 +106,16 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/resource-packs/draft?x=1"),
             format!("/v1/servers/{ID}/resource-packs/plans/a%2F..%2Fx/apply"),
             format!("/v1/servers/{ID}/resource-packs/builds/b"),
+            format!("/v1/servers/{ID}/software/plans/a%2F..%2Fx/apply"),
+            format!("/v1/servers/{ID}/software/releases"),
+            format!("/v1/servers/{ID}/appearance/other"),
+            format!("/v1/servers/{ID}/motd?x=1"),
+            format!("/v1/servers/{ID}/properties?path=a"),
+            format!("/v1/servers/{ID}/audit?cursor=a/../b"),
+            // SFTP belongs to the Host; no per-server SFTP route is used.
+            format!("/v1/servers/{ID}/sftp"),
+            format!("/v1/servers/{ID}/sftp/keys"),
+            format!("/v1/servers/{other}/appearance"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -243,9 +267,9 @@ pub(crate) fn workspace_path(path: &str) -> bool {
     path.strip_prefix("/v1/servers/")
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id))
 }
-/// Native v1 routes of one server: the summary and settings, power, and
-/// operations, files, backups and worlds. Only the operations and file
-/// reads take a query.
+/// Native v1 routes of one server: the summary and settings, power,
+/// operations, files, backups, worlds, packs, software and the settings
+/// documents. Only the operations, audit, file and pack reads take a query.
 pub(crate) fn native_path(path: &str) -> bool {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path, Some(query)),
@@ -299,6 +323,19 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["pack", "plans", id, "apply"] => operation(id),
         ["resource-packs"] | ["resource-packs", "draft" | "builds" | "plans"] => true,
         ["resource-packs", "plans", id, "apply"] => operation(id),
+        ["software"] | ["software", "plans"] => true,
+        ["software", "plans", id, "apply"] => operation(id),
+        // Settings documents. SFTP stays the Host's and is not offered here.
+        ["appearance"]
+        | ["appearance", "icon" | "game-icon"]
+        | ["motd"]
+        | ["motd", "preview"]
+        | ["sleep"]
+        | ["eula"]
+        | ["properties"]
+        | ["java"]
+        | ["audit"]
+        | ["storage"] => true,
         _ => false,
     };
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
@@ -310,7 +347,7 @@ pub(crate) fn native_path(path: &str) -> bool {
     );
     known
         && query.is_none_or(|query| {
-            (tail == ["operations"] || files || pack)
+            (tail == ["operations"] || tail == ["audit"] || files || pack)
                 && query.bytes().all(|b| {
                     b.is_ascii_alphanumeric()
                         || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')

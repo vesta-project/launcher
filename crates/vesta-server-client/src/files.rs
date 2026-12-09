@@ -860,6 +860,9 @@ impl Client {
         decode_log_page(value)
     }
     pub async fn properties_get(&self) -> Result<ServerProperties> {
+        if self.native(crate::settings_v1::PROPERTIES).await {
+            return self.properties_v1().await;
+        }
         // Do not use recursive snake_case conversion: property keys are literal.
         decode(
             self.file_request(request(
@@ -1030,6 +1033,10 @@ impl Client {
             })
         {
             return Err(invalid());
+        }
+        if self.native(crate::settings_v1::PROPERTIES).await {
+            // One request behind the file's hash; no confirmation step.
+            return self.properties_update_v1(changes, expected).await;
         }
         let mut input = request(
             Method::PATCH,

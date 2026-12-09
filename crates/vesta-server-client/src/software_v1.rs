@@ -5,11 +5,11 @@
 //! confirmation tokens or acknowledgements here. Older Hosts keep the
 //! `manage/software/*` flows in `hosting.rs`.
 use super::{
-    CustomJar, CustomJarPlan, JavaRequirement, JavaSwitch, SoftwareJob, SoftwarePlan,
-    SoftwarePlanRequest,
+    CustomJar, CustomJarPlan, JavaRequirement, JavaSwitch, ServerJavaInventory, SoftwareJob,
+    SoftwarePlan, SoftwarePlanRequest,
 };
 use crate::{
-    model::{Error, ErrorCode, Result},
+    model::{from_wire, Error, ErrorCode, Result},
     Client,
 };
 use reqwest::Method;
@@ -17,6 +17,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) const SOFTWARE: &str = "server-software-v1";
+/// `GET java` and `PUT java {runtime}` with `If-Match` on the software
+/// revision; a selection is a software job.
+pub(crate) const JAVA: &str = "server-java-v1";
 /// Software jobs carry this prefix in the operations collection.
 const OPERATION_PREFIX: &str = "software-";
 /// Reviewed plans kept for applying. The Host keeps a few per caller anyway.
@@ -182,6 +185,52 @@ fn job(operation: &Value) -> Result<SoftwareJob> {
 impl Client {
     pub(super) async fn software_v1(&self) -> bool {
         self.native(SOFTWARE).await
+    }
+    pub(super) async fn java_v1(&self) -> bool {
+        self.native(JAVA).await
+    }
+    /// `GET java`: the inventory and the software revision a selection is
+    /// made against.
+    pub(super) async fn java_inventory_v1(&self) -> Result<(ServerJavaInventory, String)> {
+        let value = self
+            .native_json(Method::GET, "/java", None, None, None)
+            .await?
+            .ok_or_else(unsupported)?;
+        let revision = value["revision"]
+            .as_str()
+            .filter(|r| r.parse::<u64>().is_ok_and(|n| n.to_string() == *r))
+            .map(str::to_owned)
+            .ok_or_else(unsupported)?;
+        Ok((from_wire(value)?, revision))
+    }
+    /// `PUT java {runtime: {id} | {path}}` over the software revision just
+    /// read. The Host answers with the selection's operation.
+    pub(super) async fn java_select_v1(
+        &self,
+        runtime_id: Option<String>,
+        custom_path: Option<String>,
+    ) -> Result<SoftwareJob> {
+        let runtime = match (runtime_id, custom_path) {
+            (Some(id), None) => json!({"id": id}),
+            (None, Some(path)) => json!({"path": path}),
+            _ => return Err(invalid()),
+        };
+        let (_, revision) = self.java_inventory_v1().await?;
+        let value = self
+            .native_json(
+                Method::PUT,
+                "/java",
+                Some(json!({"runtime": runtime})),
+                None,
+                Some(&revision),
+            )
+            .await?;
+        // Accepted already; an odd reply must not suggest selecting again.
+        value
+            .as_ref()
+            .ok_or_else(unsupported)
+            .and_then(job)
+            .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))
     }
     /// `POST software/plans`, keeping the plan's digest for applying it.
     /// `memo` names the kept plan instead of its id.

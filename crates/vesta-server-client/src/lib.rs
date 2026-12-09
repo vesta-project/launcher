@@ -13,6 +13,7 @@ pub mod pack_sync;
 pub mod retry;
 mod role_defaults;
 pub mod scheduler;
+mod settings_v1;
 pub mod streams;
 pub mod transport;
 pub mod trust;
