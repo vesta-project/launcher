@@ -242,7 +242,8 @@ export const hostsNative = {
   importInspect: (hostId: string, folderToken: string, gamePort: number | null = null) => request<unknown>(hostId, 'import_inspect', { body: { folderToken, gamePort } }),
   importResources: (hostId: string, gamePort: number | null, memoryMiB: number | null) => request<unknown>(hostId, 'import_resources', { body: { gamePort, memoryMiB } }),
   importPlan: (hostId: string, body: ImportPlan, idempotencyKey: string) => request<{ jobId: string; state: ImportState }>(hostId, 'import_plan', { body, idempotencyKey }),
-  importApply: (hostId: string, body: ImportApply, idempotencyKey: string) => request<{ jobId: string; serverId: string }>(hostId, 'import_apply', { body, idempotencyKey }),
+  /** `jobId` names the operation on `server-create-v1` Hosts; older ones find it by `planId`. */
+  importApply: (hostId: string, body: ImportApply, idempotencyKey: string, jobId?: string) => request<{ jobId: string; serverId: string }>(hostId, 'import_apply', { id: jobId, body, idempotencyKey }),
   importJob: (hostId: string, id: string) => request<ImportJob>(hostId, 'import_job', { id }),
   importCancel: (hostId: string, id: string, idempotencyKey: string) => request<{ state: ImportState }>(hostId, 'import_cancel', { id, body: {}, idempotencyKey }),
   importResume: (hostId: string, id: string, idempotencyKey: string) => request<ImportJob>(hostId, 'import_resume', { id, body: {}, idempotencyKey }),
@@ -254,7 +255,7 @@ export const hostsNative = {
   createDefaults: (hostId: string) => request<CreateDefaults>(hostId, 'create_defaults'),
   createRestoreSources: (hostId: string) => request<{ sources: RestoreSource[] }>(hostId, 'create_restore_sources'),
   createPlan: (hostId: string, body: CreatePlan, idempotencyKey: string) => request<{ jobId: string; state: ImportState }>(hostId, 'create_plan', { body, idempotencyKey }),
-  createApply: (hostId: string, body: CreateApply, idempotencyKey: string) => request<{ jobId: string; serverId: string }>(hostId, 'create_apply', { body, idempotencyKey }),
+  createApply: (hostId: string, body: CreateApply, idempotencyKey: string, jobId?: string) => request<{ jobId: string; serverId: string }>(hostId, 'create_apply', { id: jobId, body, idempotencyKey }),
   createJob: (hostId: string, id: string) => request<CreateJob>(hostId, 'create_job', { id }),
   createCancel: (hostId: string, id: string, idempotencyKey: string) => request<{ state: ImportState }>(hostId, 'create_cancel', { id, body: {}, idempotencyKey }),
   createResume: (hostId: string, id: string, idempotencyKey: string) => request<CreateJob>(hostId, 'create_resume', { id, body: {}, idempotencyKey }),

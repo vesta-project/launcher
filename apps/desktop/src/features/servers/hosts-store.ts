@@ -383,8 +383,8 @@ export async function applyAdd(hostId: string, acknowledgedWarnings: string[]) {
   const body = { planId: review.planId, confirmation: review.confirmation, acknowledgedWarnings, eulaAccepted: true as const };
   const mode = task.mode;
   const reply = await send(hostId, 'apply', JSON.stringify(body), (client, key) => (mode === 'import'
-    ? client.importApply(hostId, { ...body, sourceStoppedConfirmed: true }, key)
-    : client.createApply(hostId, body, key)));
+    ? client.importApply(hostId, { ...body, sourceStoppedConfirmed: true }, key, task.job?.jobId)
+    : client.createApply(hostId, body, key, task.job?.jobId)));
   if (!reply) return;
   const phase = mode === 'import' ? 'snapshot' : 'resolving';
   update(hostId, (current) => ({
