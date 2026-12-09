@@ -32,6 +32,7 @@ mod native_route_tests {
                 "/v1/servers/{ID}/files/content?path=logs%2Flatest.log&lines=10&direction=back"
             ),
             format!("/v1/servers/{ID}/files/preview?path=icon.png"),
+            format!("/v1/servers/{ID}/files/follow?path=logs%2Flatest.log&cursor=42"),
             format!("/v1/servers/{ID}/trash?limit=50"),
             format!("/v1/servers/{ID}/trash/t_1/restore"),
             format!("/v1/servers/{ID}/uploads"),
@@ -42,6 +43,9 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/worlds/active"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/file%2Fextra%20pack.zip"),
             format!("/v1/servers/{ID}/pack"),
+            format!("/v1/servers/{ID}/pack/sync?installed=1&nonce=0123456789abcdef0123456789abcdef"),
+            format!("/v1/servers/{ID}/pack/ticket"),
+            format!("/v1/servers/{ID}/pack/artifact?revision=2&sha256={}", "a".repeat(64)),
             format!("/v1/servers/{ID}/pack/draft"),
             format!("/v1/servers/{ID}/pack/draft/files?root=overrides&path=config%2Fa%20b.json"),
             format!("/v1/servers/{ID}/pack/draft/icon"),
@@ -88,6 +92,8 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/bans"),
             format!("/v1/servers/{ID}/bans/Steve"),
             format!("/v1/servers/{ID}/console?limit=100&before={ID}.console.4"),
+            format!("/v1/servers/{ID}/console/stream"),
+            format!("/v1/servers/{ID}/metrics/stream"),
             format!(
                 "/v1/servers/{ID}/metrics?series=game_cpu_percent,tps&from=0&to=60000&step=10000"
             ),
@@ -143,7 +149,10 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/worlds/other"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/%2E%2e"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/a/b"),
-            format!("/v1/servers/{ID}/pack/ticket"),
+            format!("/v1/servers/{ID}/pack/ticket?x=1"),
+            format!("/v1/servers/{other}/pack/artifact"),
+            format!("/v1/servers/{ID}/pack/sync?nonce=one#two"),
+            format!("/v1/servers/{ID}/metrics/stream?installed=0"),
             format!("/v1/servers/{ID}/pack/draft?x=1"),
             format!("/v1/servers/{ID}/pack/draft/files?path=a/../b"),
             format!("/v1/servers/{ID}/pack/plans/a%2F..%2Fx/apply"),
@@ -391,7 +400,7 @@ pub(crate) fn native_path(path: &str) -> bool {
     let known = match tail.as_slice() {
         [] | ["power"] | ["operations"] => true,
         ["operations", id] | ["operations", id, "cancel"] => operation(id),
-        ["files"] | ["files", "content" | "preview"] | ["trash"] | ["uploads"] => true,
+        ["files"] | ["files", "content" | "preview" | "follow"] | ["trash"] | ["uploads"] => true,
         ["trash", id] | ["trash", id, "restore"] | ["uploads", id] => operation(id),
         ["operations", id, "resolve"] => operation(id),
         ["backups"] | ["backups", "settings" | "storage" | "export"] => true,
@@ -401,6 +410,7 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["uploads", id, "inspect"] => operation(id),
         ["pack"]
         | ["pack", "draft" | "preview" | "releases" | "link" | "plans" | "suggestions"]
+        | ["pack", "sync" | "ticket" | "artifact"]
         | ["pack", "draft", "files" | "icon" | "imports"]
         | ["pack", "releases", "provider"]
         | ["pack", "link", "updates"] => true,
@@ -425,7 +435,10 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["players", name, "kick" | "kill" | "lightning"] => player(name),
         ["whitelist"] | ["whitelist", "changes"] | ["ops"] | ["bans"] => true,
         ["whitelist" | "ops" | "bans", name] => player(name),
-        ["console"] | ["metrics"] | ["metrics", "settings" | "capture"] => true,
+        ["console"]
+        | ["console", "stream"]
+        | ["metrics"]
+        | ["metrics", "settings" | "capture" | "stream"] => true,
         // Members, roles and invitations, answered by the Host.
         ["members"] | ["roles"] | ["roles", "capabilities"] | ["invitations"] | ["devices"] => true,
         ["members", id, "roles" | "overrides" | "devices"] => {
@@ -468,7 +481,13 @@ pub(crate) fn native_path(path: &str) -> bool {
     );
     known
         && query.is_none_or(|query| {
-            (tail == ["operations"] || tail == ["audit"] || files || pack || listed)
+            let pack_transfer = matches!(tail.as_slice(), ["pack", "sync" | "artifact"]);
+            (tail == ["operations"]
+                || tail == ["audit"]
+                || files
+                || pack
+                || pack_transfer
+                || listed)
                 && query.bytes().all(|b| {
                     b.is_ascii_alphanumeric()
                         || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')

@@ -603,16 +603,21 @@ impl Client {
         }
     }
     pub async fn socket(&self, topic: ServerTopic) -> Result<Socket> {
-        let path = match topic {
-            ServerTopic::Console => "/api/v3/manage/console/stream",
-            ServerTopic::Metrics | ServerTopic::Status => "/api/v3/manage/metrics/stream",
+        let suffix = match topic {
+            ServerTopic::Console => "/console/stream",
+            ServerTopic::Metrics | ServerTopic::Status => "/metrics/stream",
             _ => return Err(Error::new(ErrorCode::Unsupported)),
         };
+        let path = if self.host.is_some() {
+            self.native_route(suffix)
+        } else {
+            format!("/api/v3/manage{suffix}")
+        };
         let token = self.token(None).await?;
-        let result = match self.transport.socket(path, &token).await {
+        let result = match self.transport.socket(&path, &token).await {
             Err(e) if e.session_needs_renewal() => {
                 let fresh = self.token(Some(&token)).await?;
-                self.transport.socket(path, &fresh).await
+                self.transport.socket(&path, &fresh).await
             }
             other => other,
         };
