@@ -76,6 +76,7 @@ export const knownServerErrors: Record<string, { message: MessageId; action: Rec
   device_session_required: { message: 'servers.cause.pair-again', action: 'pair_again' },
   download_busy: { message: 'servers.cause.busy', action: 'wait' },
   endpoint_not_found: { message: 'servers.cause.missing-endpoint', action: 'refresh' },
+  events_busy: { message: 'servers.cause.busy', action: 'wait' },
   explicit_deny: { message: 'servers.cause.permission-denied', action: 'none' },
   file_conflict: { message: 'servers.cause.refresh-changed', action: 'refresh' },
   file_corrupt: { message: 'servers.cause.archive-corrupt', action: 'fix_input' },

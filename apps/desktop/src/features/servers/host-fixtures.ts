@@ -266,6 +266,8 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     discover: async () => { await clock.wait(700); return lan.map((entry) => ({ ...entry })); },
     probe: async (address) => { await clock.wait(400); return find(address) ?? reject('unreachable'); },
     list: async () => hosts.map((entry) => ({ ...entry, endpoints: [...entry.endpoints] })),
+    // The pretend machines have no events stream, so previews keep today's polling.
+    events: async (_hostId, onMessage) => { onMessage({ type: 'health', health: 'unsupported' }); return () => {}; },
     remove: async (hostId) => {
       const index = hosts.findIndex((entry) => entry.id === hostId);
       if (index < 0) return reject('not_found');

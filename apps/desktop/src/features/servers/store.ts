@@ -12,6 +12,7 @@ import { forgetServerContact, withContact } from './contact';
 import { activeAccount } from '../accounts/accounts';
 import { legacyHostCards, loadHostServers } from './hosts-store';
 import { hostIdOf } from './host-model';
+import { hostStreamLive } from './host-stream-health';
 import type { ConnectionId, MetricsSample, ServerCommandError, ServerOperation, ServerSnapshot, ServerTopic } from './native';
 
 /** One lazily created signal per connection id. */
@@ -232,6 +233,8 @@ export async function refreshServers() {
 }
 
 const CARD_STATUS_INTERVAL_MS = 10_000;
+/** While a machine's events stream is live, its card read is only a safety net. */
+const CARD_SAFETY_INTERVAL_MS = 60_000;
 const CARD_STATUS_CONCURRENCY = 4;
 
 export function warmServerWorkspace(id: ConnectionId) {
@@ -250,6 +253,8 @@ export function useServerStatusSync(showList: () => boolean, workspace: () => Co
       .filter((id) => id !== selected);
   }, { name: 'server-card-status:demand', equals: sameIds });
   const nextReads = new Map<string, number>();
+  /** Keys whose next read was pushed out because their machine's stream was live. */
+  const relaxed = new Set<string>();
   let inFlight = 0;
   let closed = false;
   let account = untrack(activeAccount)?.uuid;
@@ -275,10 +280,19 @@ export function useServerStatusSync(showList: () => boolean, workspace: () => Co
     const queued = [...reads].sort(([a], [b]) => (nextReads.get(a) ?? 0) - (nextReads.get(b) ?? 0));
     for (const [key, read] of queued) {
       if (inFlight >= CARD_STATUS_CONCURRENCY) break;
+      // Keys are machine ids or connection ids; only a machine has a stream.
+      const live = untrack(() => hostStreamLive(key));
+      // The stream dropped: the read it pushed out comes back to today's pace.
+      const due = nextReads.get(key);
+      if (relaxed.has(key) && !live) {
+        relaxed.delete(key);
+        if (due !== undefined) nextReads.set(key, due - (CARD_SAFETY_INTERVAL_MS - CARD_STATUS_INTERVAL_MS));
+      }
       if (active.has(key) || (nextReads.get(key) ?? 0) > now) continue;
       const state = untrack(() => snapshots.get(key))?.state;
       if (refreshes.has(key) || Math.max(state?.rateLimitedUntilMs ?? 0, state?.retryAtMs ?? 0) > now) continue;
-      const next = now + CARD_STATUS_INTERVAL_MS;
+      const next = now + (live ? CARD_SAFETY_INTERVAL_MS : CARD_STATUS_INTERVAL_MS);
+      if (live) relaxed.add(key);
       nextReads.set(key, next);
       inFlight++;
       active.add(key);
@@ -298,6 +312,7 @@ export function useServerStatusSync(showList: () => boolean, workspace: () => Co
     if (account !== selected) {
       account = selected;
       nextReads.clear();
+      relaxed.clear();
     }
     const reads = targets(ids);
     for (const key of nextReads.keys()) if (!reads.has(key)) nextReads.delete(key);

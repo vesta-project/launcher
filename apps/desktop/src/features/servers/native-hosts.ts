@@ -1,7 +1,12 @@
 import { invokeServerRead } from './native-read';
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import type { Lifecycle } from "./native";
+import type { HostStreamHealth } from './host-stream-health';
+/** What the machine's events stream delivers. Cursors stay native. */
+export type HostStreamMessage =
+  | { type: 'event'; kind: string; data: Record<string, unknown> | null }
+  | { type: 'health'; health: HostStreamHealth };
 import type { OnAgentStart } from './native-presence';
 import type { RoleCapabilityInfo, RoleSummary } from './native-manage';
 export interface ServerRef { hostId: string; serverId: string }
@@ -222,6 +227,13 @@ export const hostsNative = {
   signInWithAccount: (address: string, hostId: string | null, accountUuid: string, deviceName: string) => invoke<VestaHost>('host_sign_in_with_account', { address, hostId, accountUuid, deviceName }),
   linkStart: (address: string, code: string, accountUuid: string, deviceName: string, verificationId: string | null = null) => invoke<LinkResult>('host_link_start', { address, code, accountUuid, deviceName, verificationId }),
   linkPoll: (linkId: string) => invoke<LinkResult>('host_link_poll', { linkId }),
+  /** Listen to the machine's events stream. Every window shares one stream per machine; the returned function stops listening. */
+  events: async (hostId: string, onMessage: (message: HostStreamMessage) => void): Promise<() => void> => {
+    const channel = new Channel<HostStreamMessage>();
+    channel.onmessage = onMessage;
+    const handle = await invoke<string>('host_events_subscribe', { hostId, channel });
+    return () => { void invoke('host_events_unsubscribe', { handle }).catch(() => undefined); };
+  },
   servers: (hostId: string, background = false) => invoke<{ servers: HostServer[]; nextCursor: string | null; legacy?: boolean }>('host_servers', { hostId, background }),
   info: (hostId: string) => request<HostInfo>(hostId, 'info'),
   /** Owners only: rename the machine or change how new devices get in. */

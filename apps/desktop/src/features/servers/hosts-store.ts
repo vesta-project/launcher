@@ -103,6 +103,26 @@ export async function loadHostServers(hostId: string, background = false) {
   }
 }
 
+/** A `server.state` from the machine's events stream: patch that server in the last list. */
+export function applyHostServerState(hostId: string, change: Partial<HostServer> & { serverId: string }) {
+  const list = untrack(hostServerLists)[hostId];
+  if (!list || list.account !== untrack(activeAccount)?.uuid) return;
+  let moved = false;
+  const servers = list.servers.map((server) => {
+    if (server.serverId !== change.serverId) return server;
+    moved = true;
+    return {
+      ...server,
+      ...(change.name !== undefined ? { name: change.name } : {}),
+      ...(change.state !== undefined ? { state: change.state } : {}),
+      ...(change.enabled !== undefined ? { enabled: change.enabled } : {}),
+      ...(change.lifecycle !== undefined ? { lifecycle: change.lifecycle } : {}),
+      ...(change.players !== undefined ? { players: change.players } : {}),
+    };
+  });
+  if (moved) patch(setHostServerLists, hostId, { account: list.account, servers });
+}
+
 /** Fresh host info: name, role and revision. Also renews the machine's sign in. */
 export async function loadHostInfo(hostId: string) {
   const read = ++readSequence;
