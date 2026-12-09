@@ -181,6 +181,22 @@ impl Transport {
     }
 }
 impl Client {
+    pub(crate) async fn redeem_pack_ticket(
+        &self,
+        input: &Request,
+        ticket: &str,
+    ) -> Result<Response> {
+        let deadline = Instant::now() + TRANSFER_BUDGET;
+        // The first request may have consumed the ticket, even if it returned
+        // overload. Any later download must start with a fresh ticket.
+        timeout_at(
+            deadline,
+            self.transport.file_request_once(input, ticket, deadline),
+        )
+        .await
+        .map_err(|_| Error::new(ErrorCode::Timeout))?
+    }
+
     pub(crate) async fn file_request(&self, input: Request) -> Result<Response> {
         let budget = if input.bulk {
             TRANSFER_BUDGET
