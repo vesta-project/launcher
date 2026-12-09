@@ -123,7 +123,8 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                   </Show>
                 </div>
               }>
-                <For each={[state().current?.installationId ?? 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
+                {/* Native Hosts send no installation id; their software revision changes on every switch. */}
+                <For each={[state().current ? state().current!.installationId || `rev-${state().revision}` : 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
               </Show>
             </SettingsPanel>
             <SoftwareOutcome state={state()} job={isJavaJob(outcome()) ? undefined : outcome()} />
