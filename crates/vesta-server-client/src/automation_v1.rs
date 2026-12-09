@@ -151,7 +151,6 @@ pub struct ServerNotification {
     pub body: String,
     pub source: String,
     pub read: bool,
-    pub acknowledged: bool,
 }
 /// A page of the inbox. `next` continues a full page; `resume` asks for
 /// newer entries later.
