@@ -443,7 +443,7 @@ impl ServerManager {
                 && last_metrics_poll.elapsed() >= Duration::from_secs(10)
             {
                 last_metrics_poll = Instant::now();
-                match client.get("metrics/current", false, "metrics.view").await {
+                match client.metrics_now().await {
                     Ok(v) => {
                         if let Some(sample) = metric_sample(&v) {
                             self.deliver(

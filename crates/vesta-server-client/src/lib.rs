@@ -10,6 +10,7 @@ pub mod model;
 pub mod observation;
 pub mod operations;
 pub mod pack_sync;
+mod players_v1;
 pub mod retry;
 mod role_defaults;
 pub mod scheduler;

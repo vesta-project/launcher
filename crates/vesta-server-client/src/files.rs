@@ -877,6 +877,9 @@ impl Client {
         )
     }
     pub async fn offline_whitelist(&self) -> Result<OfflineWhitelistSnapshot> {
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self.offline_whitelist_v1().await;
+        }
         decode(
             self.file_request(request(
                 Method::GET,
@@ -906,6 +909,11 @@ impl Client {
         }
         if let Some(hash) = expected {
             validate_sha256(hash)?;
+        }
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self
+                .offline_whitelist_update_v1(player, add, expected)
+                .await;
         }
         let mut input = request(
             Method::POST,
@@ -944,6 +952,11 @@ impl Client {
             return Err(invalid());
         }
         crate::operations::generation(generation)?;
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self
+                .startup_whitelist_update_v1(player, add, generation, intent)
+                .await;
+        }
         let mut input = request(
             Method::POST,
             route("players/whitelist/startup", &[]),
@@ -979,21 +992,24 @@ impl Client {
         {
             return Err(invalid());
         }
-        let value = self
-            .file_request(request(
-                Method::GET,
-                format!(
-                    "/api/v3/manage/players/whitelist/startup?ids={}",
-                    ids.join(",")
-                ),
-                None,
-                false,
-            )?)
-            .await?
-            .json(64 * 1024)
-            .await?;
-        let receipts: Vec<WhitelistReceipt> =
-            decode(value.get("items").cloned().ok_or_else(unsupported)?)?;
+        let receipts: Vec<WhitelistReceipt> = if self.native(crate::players_v1::PLAYERS).await {
+            self.whitelist_changes_v1(ids).await?
+        } else {
+            let value = self
+                .file_request(request(
+                    Method::GET,
+                    format!(
+                        "/api/v3/manage/players/whitelist/startup?ids={}",
+                        ids.join(",")
+                    ),
+                    None,
+                    false,
+                )?)
+                .await?
+                .json(64 * 1024)
+                .await?;
+            decode(value.get("items").cloned().ok_or_else(unsupported)?)?
+        };
         if receipts.len() != ids.len()
             || receipts
                 .iter()

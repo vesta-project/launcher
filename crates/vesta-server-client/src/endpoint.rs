@@ -74,6 +74,36 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/java"),
             format!("/v1/servers/{ID}/audit?limit=50&cursor={ID}.v1-audit.7"),
             format!("/v1/servers/{ID}/storage"),
+            format!("/v1/servers/{ID}/players"),
+            format!("/v1/servers/{ID}/players?limit=50&cursor={ID}.v1-players-ab.2"),
+            format!("/v1/servers/{ID}/players/activity?limit=20"),
+            format!("/v1/servers/{ID}/players/Steve_1/kick"),
+            format!("/v1/servers/{ID}/players/Steve/kill"),
+            format!("/v1/servers/{ID}/players/Steve/lightning"),
+            format!("/v1/servers/{ID}/whitelist"),
+            format!("/v1/servers/{ID}/whitelist/Steve"),
+            format!("/v1/servers/{ID}/whitelist/changes?ids=a1,b2"),
+            format!("/v1/servers/{ID}/ops"),
+            format!("/v1/servers/{ID}/ops/Steve"),
+            format!("/v1/servers/{ID}/bans"),
+            format!("/v1/servers/{ID}/bans/Steve"),
+            format!("/v1/servers/{ID}/console?limit=100&before={ID}.console.4"),
+            format!(
+                "/v1/servers/{ID}/metrics?series=game_cpu_percent,tps&from=0&to=60000&step=10000"
+            ),
+            format!("/v1/servers/{ID}/metrics/settings"),
+            format!("/v1/servers/{ID}/metrics/capture?series=tps&from=0&step=10000"),
+            format!("/v1/servers/{ID}/members?limit=50&cursor=m50"),
+            format!("/v1/servers/{ID}/members/{ID}/roles"),
+            format!("/v1/servers/{ID}/members/{ID}/overrides"),
+            format!("/v1/servers/{ID}/members/{ID}/devices"),
+            format!("/v1/servers/{ID}/roles"),
+            format!("/v1/servers/{ID}/roles/capabilities"),
+            format!("/v1/servers/{ID}/roles/moderator"),
+            format!("/v1/servers/{ID}/roles/{ID}/reset"),
+            format!("/v1/servers/{ID}/invitations"),
+            format!("/v1/servers/{ID}/invitations/{ID}"),
+            format!("/v1/servers/{ID}/devices"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -116,6 +146,21 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/sftp"),
             format!("/v1/servers/{ID}/sftp/keys"),
             format!("/v1/servers/{other}/appearance"),
+            format!("/v1/servers/{ID}/players/a%2F..%2Fx/kick"),
+            format!("/v1/servers/{ID}/players/Steve/op"),
+            format!("/v1/servers/{ID}/players/{}/kick", "a".repeat(17)),
+            format!("/v1/servers/{ID}/whitelist/Steve?x=1"),
+            format!("/v1/servers/{ID}/whitelist/a.b"),
+            format!("/v1/servers/{ID}/ops?cursor=a,b"),
+            format!("/v1/servers/{ID}/console?before=a/../b"),
+            format!("/v1/servers/{ID}/metrics/settings?x=1"),
+            format!("/v1/servers/{ID}/metrics/other"),
+            format!("/v1/servers/{ID}/members/not-a-uuid/roles"),
+            format!("/v1/servers/{ID}/members/{ID}"),
+            format!("/v1/servers/{ID}/roles?x=1"),
+            format!("/v1/servers/{ID}/roles/a%2F..%2Fx"),
+            format!("/v1/servers/{ID}/invitations/a/b"),
+            format!("/v1/servers/{other}/members"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -303,6 +348,11 @@ pub(crate) fn native_path(path: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'%'))
     };
+    // A Minecraft player name.
+    let player = |name: &str| {
+        (1..=16).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
     let tail = parts.collect::<Vec<_>>();
     let known = match tail.as_slice() {
         [] | ["power"] | ["operations"] => true,
@@ -336,8 +386,32 @@ pub(crate) fn native_path(path: &str) -> bool {
         | ["java"]
         | ["audit"]
         | ["storage"] => true,
+        // Players, the moderation lists, console and metrics.
+        ["players"] | ["players", "activity"] => true,
+        ["players", name, "kick" | "kill" | "lightning"] => player(name),
+        ["whitelist"] | ["whitelist", "changes"] | ["ops"] | ["bans"] => true,
+        ["whitelist" | "ops" | "bans", name] => player(name),
+        ["console"] | ["metrics"] | ["metrics", "settings" | "capture"] => true,
+        // Members, roles and invitations, answered by the Host.
+        ["members"] | ["roles"] | ["roles", "capabilities"] | ["invitations"] | ["devices"] => true,
+        ["members", id, "roles" | "overrides" | "devices"] => {
+            uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == *id)
+        }
+        ["roles", id] | ["roles", id, "reset"] | ["invitations", id] => operation(id),
         _ => false,
     };
+    // Lists that page or filter; metrics and kept changes name several
+    // values with `,`.
+    let listed = matches!(
+        tail.as_slice(),
+        ["players"]
+            | ["players", "activity"]
+            | ["whitelist", "changes"]
+            | ["console"]
+            | ["metrics"]
+            | ["metrics", "capture"]
+            | ["members"]
+    );
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
     let files = matches!(tail.as_slice(), ["files", ..] | ["trash"]);
     // Pack draft paths are percent-encoded; unlink names what it removes.
@@ -347,10 +421,11 @@ pub(crate) fn native_path(path: &str) -> bool {
     );
     known
         && query.is_none_or(|query| {
-            (tail == ["operations"] || tail == ["audit"] || files || pack)
+            (tail == ["operations"] || tail == ["audit"] || files || pack || listed)
                 && query.bytes().all(|b| {
                     b.is_ascii_alphanumeric()
                         || matches!(b, b'=' | b'&' | b'.' | b'_' | b'-')
+                        || (listed && b == b',')
                         || (files && matches!(b, b'%' | b'+' | b'*'))
                         || (pack && matches!(b, b'%' | b'~'))
                 })

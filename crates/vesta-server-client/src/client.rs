@@ -745,6 +745,44 @@ impl Client {
         intent: &str,
         capability: &str,
     ) -> Result<Submission> {
+        self.submit_method(Method::POST, path, url, label, body, intent, capability)
+            .await
+    }
+    /// A native command for the running game (`suffix` under this server):
+    /// `202` with its operation, kept and retried like `submit_at`.
+    pub(crate) async fn submit_native(
+        &self,
+        method: Method,
+        suffix: &str,
+        label: &str,
+        body: Value,
+        intent: &str,
+        capability: &str,
+    ) -> Result<ServerOperation> {
+        let path = format!("{method} v1{suffix}");
+        self.submit_method(
+            method,
+            &path,
+            &self.native_route(suffix),
+            label,
+            body,
+            intent,
+            capability,
+        )
+        .await?
+        .operation()
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn submit_method(
+        &self,
+        method: Method,
+        path: &str,
+        url: &str,
+        label: &str,
+        body: Value,
+        intent: &str,
+        capability: &str,
+    ) -> Result<Submission> {
         // One submission owner; repeated UI calls never issue concurrent mutations.
         let _owner = self
             .mutations
@@ -810,7 +848,7 @@ impl Client {
         );
         let value = self
             .request(
-                Method::POST,
+                method,
                 url,
                 Some(body.clone()),
                 Some(&key),
@@ -1212,6 +1250,11 @@ impl Client {
         if !(1..=200).contains(&limit) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
+        if self.native(crate::players_v1::CONSOLE).await {
+            let route = page_route("console", cursor, limit)?;
+            let query = route.strip_prefix("console?").unwrap_or_default();
+            return self.console_get_v1(query, interactive).await;
+        }
         from_wire(
             self.get(
                 &page_route("console", cursor, limit)?,
@@ -1228,6 +1271,10 @@ impl Client {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         let route = format!("console?limit={limit}&before={}", opaque_cursor(before)?);
+        if self.native(crate::players_v1::CONSOLE).await {
+            let query = route.strip_prefix("console?").unwrap_or_default();
+            return self.console_get_v1(query, true).await;
+        }
         from_wire(self.get(&route, true, "console.read").await?)
     }
     pub async fn console_send(
@@ -1245,6 +1292,9 @@ impl Client {
         {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
+        if self.native(crate::players_v1::CONSOLE).await {
+            return self.console_send_v1(line, expected, intent).await;
+        }
         self.submit(
             "console/command",
             json!({"line":line,"expected_generation":expected}),
@@ -1255,6 +1305,9 @@ impl Client {
         .operation()
     }
     pub async fn players(&self) -> Result<PlayersView> {
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self.players_v1().await;
+        }
         let v = self.get("players", true, "players.view").await?;
         if v["known"] != true {
             return Ok(PlayersView::Unknown { known: false });
@@ -1281,6 +1334,9 @@ impl Client {
     pub async fn player_list<T: serde::de::DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         if !["whitelist", "ops", "bans"].contains(&kind) {
             return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self.player_list_v1(kind).await;
         }
         let v = self
             .get(&format!("players/{kind}"), true, "players.view")
@@ -1324,6 +1380,9 @@ impl Client {
             if !(60..=31_536_000).contains(&duration) {
                 return Err(Error::new(ErrorCode::InvalidInput));
             }
+        }
+        if self.native(crate::players_v1::PLAYERS).await {
+            return self.moderate_v1(&action, expected, intent).await;
         }
         if let Some(v) = value
             .as_object_mut()

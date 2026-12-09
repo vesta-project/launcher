@@ -331,14 +331,18 @@ impl Client {
         if offset > 1_000_000 {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        let page: UsersPage = decode(
-            self.get(
-                &format!("users?offset={offset}&limit=100"),
-                true,
-                "principals.view",
-            )
-            .await?,
-        )?;
+        let page: UsersPage = if self.native(crate::players_v1::MEMBERS).await {
+            self.users_v1(offset).await?
+        } else {
+            decode(
+                self.get(
+                    &format!("users?offset={offset}&limit=100"),
+                    true,
+                    "principals.view",
+                )
+                .await?,
+            )?
+        };
         let mut cache = self.management.names.lock().await;
         if offset == 0 && page.next_offset.is_none() {
             *cache = Some((
@@ -364,15 +368,19 @@ impl Client {
         }
         let mut names = HashMap::new();
         let mut offset = 0;
+        let native = self.native(crate::players_v1::MEMBERS).await;
         for _ in 0..10 {
-            let page = self
-                .get(
+            let page = if native {
+                self.users_v1(offset).await
+            } else {
+                self.get(
                     &format!("users?offset={offset}&limit=100"),
                     true,
                     "principals.view",
                 )
                 .await
-                .and_then(decode::<UsersPage>);
+                .and_then(decode::<UsersPage>)
+            };
             let Ok(page) = page else {
                 break;
             };
@@ -696,13 +704,22 @@ impl Client {
             .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))
     }
     pub async fn roles(&self) -> Result<Vec<RoleSummary>> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return Ok(self.roles_view_v1().await?.roles);
+        }
         let value = self.get("roles", true, "principals.view").await?;
         decode(value["roles"].clone())
     }
     pub async fn roles_view(&self) -> Result<RolesView> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self.roles_view_v1().await;
+        }
         decode(self.get("roles", true, "principals.view").await?)
     }
     pub async fn role_capabilities(&self) -> Result<Vec<RoleCapabilityInfo>> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self.role_capabilities_v1().await;
+        }
         let value = self.get("roles/capabilities", true, "").await?;
         decode(value["capabilities"].clone())
     }
@@ -712,6 +729,13 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleWriteOutcome> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            let body =
+                json!({"name":draft.name,"rank":draft.rank,"capabilities":draft.capabilities});
+            return self
+                .role_write_v1(Method::POST, "/roles", Some(body), expected, intent)
+                .await;
+        }
         decode(self.management_mutate(
             Method::POST,
             "roles",
@@ -737,6 +761,20 @@ impl Client {
         if let Some(capabilities) = patch.capabilities {
             body["capabilities"] = json!(capabilities);
         }
+        if self.native(crate::players_v1::MEMBERS).await {
+            if let Some(fields) = body.as_object_mut() {
+                fields.remove("expected_version");
+            }
+            return self
+                .role_write_v1(
+                    Method::PATCH,
+                    &format!("/roles/{}", segment(id)?),
+                    Some(body),
+                    expected,
+                    intent,
+                )
+                .await;
+        }
         decode(
             self.management_mutate(
                 Method::PATCH,
@@ -754,6 +792,9 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleDeleteOutcome> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self.role_delete_v1(segment(id)?, expected, intent).await;
+        }
         decode(
             self.management_mutate(
                 Method::DELETE,
@@ -772,6 +813,17 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleWriteOutcome> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self
+                .role_write_v1(
+                    Method::POST,
+                    &format!("/roles/{}/reset", segment(id)?),
+                    None,
+                    expected,
+                    intent,
+                )
+                .await;
+        }
         decode(
             self.management_mutate(
                 Method::POST,
@@ -831,6 +883,17 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<ServerUser> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self
+                .member_change_v1(
+                    segment(id)?,
+                    "overrides",
+                    json!({"overrides": overrides}),
+                    expected,
+                    intent,
+                )
+                .await;
+        }
         decode(
             self.management_mutate(
                 Method::PUT,
@@ -843,6 +906,20 @@ impl Client {
         )
     }
     pub async fn user_roles(&self, id: &str, body: Value, intent: &str) -> Result<ServerUser> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            // The revision travels in If-Match; the body names the change.
+            let expected = field(&body, "expected_version")
+                .map_err(|_| Error::new(ErrorCode::InvalidInput))?;
+            let change = json!({
+                "add": body.get("add").cloned().unwrap_or_else(|| json!([])),
+                "remove": body.get("remove").cloned().unwrap_or_else(|| json!([])),
+            });
+            let user = self
+                .member_change_v1(segment(id)?, "roles", change, &expected, intent)
+                .await;
+            *self.management.names.lock().await = None;
+            return user;
+        }
         let value = self
             .management_mutate(
                 Method::PUT,
@@ -856,6 +933,24 @@ impl Client {
         decode(value)
     }
     pub async fn devices(&self) -> Result<Vec<ServerDevice>> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            // Per-server device lists are not offered by Hosts.
+            return match self
+                .request(
+                    Method::GET,
+                    &self.native_route("/devices"),
+                    None,
+                    None,
+                    true,
+                    "devices.revoke",
+                )
+                .await
+            {
+                Err(e) if route_missing(&e) => Err(Error::new(ErrorCode::Unsupported)),
+                Err(e) => Err(e),
+                Ok(_) => Err(Error::new(ErrorCode::Unsupported)),
+            };
+        }
         match self.device_pages().await {
             Ok(v) => Ok(v),
             Err(e) if route_missing(&e) => self.legacy_devices().await,
@@ -940,6 +1035,9 @@ impl Client {
         Ok(())
     }
     pub async fn invitations(&self) -> Result<Vec<Invitation>> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self.invitations_v1().await;
+        }
         let mut result = Vec::new();
         let mut offset = 0;
         for _ in 0..4 {
@@ -986,6 +1084,11 @@ impl Client {
         multi_use: bool,
         max_uses: Option<u32>,
     ) -> Result<IssuedInvitation> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self
+                .invitation_create_v1(role, expires_minutes, intent, multi_use, max_uses)
+                .await;
+        }
         let mut body = json!({"role":role,"expires_minutes":expires_minutes});
         if multi_use {
             body["multi_use"] = json!(true);
@@ -1008,6 +1111,9 @@ impl Client {
         decode(value)
     }
     pub async fn invitation_revoke(&self, id: &str, intent: &str) -> Result<()> {
+        if self.native(crate::players_v1::MEMBERS).await {
+            return self.invitation_revoke_v1(segment(id)?, intent).await;
+        }
         self.management_mutate(
             Method::DELETE,
             &format!("invitations/{}", segment(id)?),

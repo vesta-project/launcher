@@ -569,6 +569,8 @@ mod host_access_tests;
 mod management_extensions;
 #[path = "support/pack_v1.rs"]
 mod pack_v1_tests;
+#[path = "support/players_v1.rs"]
+mod players_v1_tests;
 #[path = "support/presence.rs"]
 mod presence_tests;
 #[path = "support/resource_packs_v1.rs"]
