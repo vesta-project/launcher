@@ -3108,6 +3108,7 @@ export const messageIds = [
   "server-settings.summary-customized",
   "server-settings.summary-edited",
   "server-settings.unreported",
+  "server-settings.weakening",
   "servers.moderate.duration",
   "servers.motd.bold",
   "servers.motd.clear",

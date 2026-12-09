@@ -166,6 +166,7 @@ server-settings-confirm = { $count ->
    *[other] Confirm ({ $count }s)
   }
 server-settings-confirmation-expired = The confirmation expired. Save again to get a new one.
+server-settings-weakening = These changes make the server easier to reach or control.
 
 server-settings-option-peaceful = Peaceful
 server-settings-option-easy = Easy
