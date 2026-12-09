@@ -1331,6 +1331,7 @@ pub use apply::ApplyRequest;
 #[path = "pack_sync_check.rs"]
 mod check;
 pub use check::Check;
+pub(super) use check::Refresh;
 #[path = "pack_sync_legacy.rs"]
 mod legacy;
 use crate::tasks::manager::Task;

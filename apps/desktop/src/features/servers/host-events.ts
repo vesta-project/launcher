@@ -70,6 +70,8 @@ export function applyHostEvent(hostId: string, kind: string, data: Record<string
       if (serverId) applyHostServerState(hostId, { ...(data as Partial<HostServer>), serverId });
       break;
     case 'resource.changed':
+      // Native refreshes linked local instances from this invalidation.
+      if (data?.resource === 'packSync') break;
       if (serverId) {
         const names = typeof data?.resource === 'string' ? cachedReadsFor(data.resource) : undefined;
         invalidateServerResources(`${hostId}:${serverId}`, names);

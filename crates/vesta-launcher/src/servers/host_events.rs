@@ -171,8 +171,13 @@ impl ServerManager {
                     },
                 };
                 // Another account took over: stop, the window resubscribes for its own Hosts.
-                if !account_matches(Some(&account), selected_account().as_deref()) || !send(message)
-                {
+                if !account_matches(Some(&account), selected_account().as_deref()) {
+                    return;
+                }
+                if let HostStreamMessage::Event { kind, data } = &message {
+                    manager.pack_refresh.on_event(&host, kind, data);
+                }
+                if !send(message) {
                     return;
                 }
             }
