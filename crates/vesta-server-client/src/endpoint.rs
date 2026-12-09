@@ -53,6 +53,13 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/pack/plans/0b7c4c1e-6f0e/apply"),
             format!("/v1/servers/{ID}/pack/suggestions"),
             format!("/v1/servers/{ID}/uploads/pack-0123abcd/inspect"),
+            format!("/v1/servers/{ID}/resource-packs"),
+            format!("/v1/servers/{ID}/resource-packs/draft"),
+            format!("/v1/servers/{ID}/resource-packs/builds"),
+            format!("/v1/servers/{ID}/resource-packs/plans"),
+            format!("/v1/servers/{ID}/resource-packs/plans/0123456789abcdef0123456789abcdef/apply"),
+            format!("/v1/servers/{ID}/uploads/rp-0123abcd"),
+            format!("/v1/servers/{ID}/operations/resource-pack-activation-0123abcd/resolve"),
         ] {
             let url = endpoint.route(&ok).unwrap();
             assert_eq!(&url.as_str()[url.as_str().find("/v1/").unwrap()..], ok);
@@ -80,6 +87,11 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/pack/draft/files?path=a/../b"),
             format!("/v1/servers/{ID}/pack/plans/a%2F..%2Fx/apply"),
             format!("/v1/servers/{ID}/pack/plans/p/other"),
+            // Player downloads are anonymous and never go through this client.
+            format!("/v1/servers/{ID}/resource-packs/{}.zip", "a".repeat(64)),
+            format!("/v1/servers/{ID}/resource-packs/draft?x=1"),
+            format!("/v1/servers/{ID}/resource-packs/plans/a%2F..%2Fx/apply"),
+            format!("/v1/servers/{ID}/resource-packs/builds/b"),
         ] {
             // Anything else goes through the legacy mapping, which only takes /api/v3/.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
@@ -285,6 +297,8 @@ pub(crate) fn native_path(path: &str) -> bool {
         | ["pack", "releases", "provider"]
         | ["pack", "link", "updates"] => true,
         ["pack", "plans", id, "apply"] => operation(id),
+        ["resource-packs"] | ["resource-packs", "draft" | "builds" | "plans"] => true,
+        ["resource-packs", "plans", id, "apply"] => operation(id),
         _ => false,
     };
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.

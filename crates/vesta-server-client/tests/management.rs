@@ -571,6 +571,8 @@ mod management_extensions;
 mod pack_v1_tests;
 #[path = "support/presence.rs"]
 mod presence_tests;
+#[path = "support/resource_packs_v1.rs"]
+mod resource_packs_v1_tests;
 #[derive(Clone, Debug)]
 struct Call {
     method: String,

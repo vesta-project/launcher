@@ -14,6 +14,8 @@ pub mod management;
 pub mod pack;
 #[path = "presence.rs"]
 pub mod presence;
+#[path = "resource_packs_v1.rs"]
+pub mod resource_packs;
 #[path = "setup.rs"]
 pub mod setup;
 use crate::role_defaults::role_defaults;
@@ -64,6 +66,7 @@ pub struct Client {
     management: management::State,
     hosting: hosting::State,
     pack: pack::V1State,
+    resource_packs: resource_packs::State,
     setup: setup::State,
 }
 #[derive(Clone)]
@@ -175,6 +178,7 @@ impl Client {
             management: Default::default(),
             hosting: Default::default(),
             pack: Default::default(),
+            resource_packs: Default::default(),
             setup: Default::default(),
         })
     }
