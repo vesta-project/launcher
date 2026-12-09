@@ -9,7 +9,9 @@ import type { MessageId } from '../../../localization/messages';
 import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { isPlayerName, newIntentId } from '../../../features/servers/model';
-import { afterFailure, isWhitelist, moderationRequest, routeFor, standing, type Attempt } from '../../../features/servers/moderation-attempt';
+import { errorMessage } from '../../../features/servers/errors';
+import { playersNative } from '../../../features/servers/host-features';
+import { afterFailure, isWhitelist, moderationRequest, routeFor, standing, type Attempt, type AttemptFields } from '../../../features/servers/moderation-attempt';
 import { banDuration } from '../../../features/servers/operations-model';
 import {
   BAN_DURATIONS, PLAYER_FILTERS, PLAYER_PAGE_SIZE, playerPage, banExpiry, filterCounts, filterPlayers, isPlayerUuid, mergePlayers, playerChips,
@@ -189,6 +191,66 @@ export function PlayerManager(props: { snapshot: ServerSnapshot }) {
   };
   const dateText = (ms: number) => formatDate(ms, { dateStyle: 'medium' });
   const ask = (request: Request) => setDialog(request);
+  /** Taking someone off a list is undone by putting them back, so on native Hosts it just runs. */
+  const runsAtOnce = (action: Action) =>
+    playersNative(props.snapshot) && (action === 'whitelist_remove' || action === 'deop' || action === 'pardon');
+  const act = (action: Action, player: KnownPlayer) => {
+    if (runsAtOnce(action)) void removeWithUndo(action, player);
+    else ask({ action, player: player.name });
+  };
+  /** One list change, routed by the server's state now. */
+  const send = async (action: Action, name: string, extra: Partial<AttemptFields> = {}) => {
+    const connection = props.snapshot.connection.id;
+    const status = props.snapshot.status;
+    const routed = routeFor(action, { state: status?.state, generation: status?.generation });
+    // The game changed state since the menu opened.
+    if (!routed) throw new Error('server_state_changed');
+    const add = action === 'whitelist_add';
+    const intentId = newIntentId();
+    if (routed.route === 'offline') {
+      const expected = (await serverCommand((client) => client.offlineWhitelist(connection))).sha256;
+      await serverCommand((client) => client.offlineWhitelistUpdate(connection, name, add, expected ?? null, intentId));
+    } else if (routed.route === 'desired') {
+      await serverCommand((client) => client.startupWhitelistUpdate(connection, name, add, routed.generation!, intentId));
+    } else {
+      const request = moderationRequest({ action, player: name, reason: '', durationSeconds: null, ...extra });
+      const result = await serverCommand((client) => client.moderate(connection, request, routed.generation!, intentId));
+      if (result.kind === 'operation') putOperations(connection, [{ ...result.operation, intent: result.operation.intent ?? 'players.moderate' }]);
+    }
+  };
+  const removeWithUndo = async (action: Action, player: KnownPlayer) => {
+    const connection = props.snapshot.connection.id;
+    const name = player.name;
+    // What putting them back takes: the same list, and for a ban its reason and what was left of it.
+    const ban = player.ban;
+    const left = ban ? banExpiry(ban.expires) : null;
+    const seconds = left && !left.permanent ? Math.ceil(((left as { atMs: number }).atMs - Date.now()) / 1000) : null;
+    const undoAction: Action = action === 'whitelist_remove' ? 'whitelist_add' : action === 'deop' ? 'op' : 'ban';
+    const undoExtra: Partial<AttemptFields> = action === 'pardon'
+      ? { reason: ban?.reason ?? '', durationSeconds: seconds === null ? null : Math.max(60, seconds) }
+      : {};
+    const done: Record<string, MessageId> = {
+      whitelist_remove: 'servers.moderate.whitelist-removed', deop: 'servers.moderate.operator-removed', pardon: 'servers.moderate.unbanned',
+    };
+    const undo = async () => {
+      try {
+        await send(undoAction, name, undoExtra);
+        toast.show({ title: t('servers.moderate.undone'), tone: 'neutral' });
+      } catch (reason) {
+        toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
+      } finally {
+        invalidateServerResources(connection, PLAYER_LIST_RESOURCES);
+      }
+    };
+    try {
+      await send(action, name);
+      toast.show({ title: t(done[action]!, { name }), tone: 'neutral', actions: [{ label: t('common.undo'), onClick: () => void undo() }] });
+    } catch (reason) {
+      toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
+    } finally {
+      invalidateServerResources(connection, PLAYER_LIST_RESOURCES);
+    }
+  };
 
   return (
     <SettingsPage class="server-player-manager">
@@ -236,7 +298,7 @@ export function PlayerManager(props: { snapshot: ServerSnapshot }) {
                         onToggle={() => setExpanded((current) => (current === player.key ? null : player.key))}
                         chips={playerChips(player, dateText)}
                         canAct={canAct}
-                        onAction={(action) => ask({ action, player: player.name })}
+                        onAction={(action) => act(action, player)}
                         date={dateText}
                       />
                     )}
@@ -503,7 +565,7 @@ function ModerationDialog(props: {
           }))} />
       </Show>
       <Show when={action() === 'op'}>
-        <p data-vesta="server-callout" data-tone="warning">{t('servers.moderate.op-warning')}</p>
+        <p data-vesta="server-callout" data-tone="warning">{t(playersNative(props.snapshot) ? 'servers.moderate.op-warning-direct' : 'servers.moderate.op-warning')}</p>
       </Show>
       <Show when={confirming() ? confirm() : undefined}>
         {(pending) => <p data-vesta="server-callout" data-tone="warning">{t('servers.moderate.confirm-target', { name: pending().player })}</p>}

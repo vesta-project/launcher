@@ -233,6 +233,11 @@ servers-moderate-reason = Reason (optional)
 servers-moderate-apply = Apply
 servers-moderate-confirm = Confirm ({ $count } s)
 servers-moderate-op-warning = Operators can run powerful in-game commands. The server asks you to confirm.
+servers-moderate-op-warning-direct = Operators can run powerful in-game commands.
+servers-moderate-whitelist-removed = { $name } is off the whitelist.
+servers-moderate-operator-removed = { $name } is no longer an operator.
+servers-moderate-unbanned = { $name } is unbanned.
+servers-moderate-undone = Undone.
 
 # Trust and access
 servers-trust-changed-title = This server's certificate changed

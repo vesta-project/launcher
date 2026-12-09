@@ -13,3 +13,6 @@ export const backupsNative = (snapshot: ServerSnapshot) => advertises(snapshot, 
 
 /** Native worlds: switch back to a kept world, the Undo of a new world. */
 export const worldsNative = (snapshot: ServerSnapshot) => advertises(snapshot, 'server-worlds-v1');
+
+/** Native players: one-request moderation (operators too), list removals run with Undo. */
+export const playersNative = (snapshot: ServerSnapshot) => advertises(snapshot, 'server-players-v1');
