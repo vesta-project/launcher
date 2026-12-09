@@ -601,6 +601,10 @@ impl Client {
         body: Value,
         intent: &str,
     ) -> Result<RestorePreparation> {
+        // Host connections restore in one native request; the token flow is standalone-only.
+        if self.backups_v1() {
+            return Err(Error::new(ErrorCode::Unsupported));
+        }
         let key = self.intent_key(intent)?;
         {
             let mut used = self.management.prepares.lock().await;
@@ -666,6 +670,9 @@ impl Client {
     }
     pub async fn backup_restore_confirm(&self, id: &str) -> Result<BackupJob> {
         segment(id)?;
+        if self.backups_v1() {
+            return Err(Error::new(ErrorCode::Unsupported));
+        }
         let c = self
             .management
             .confirmations
