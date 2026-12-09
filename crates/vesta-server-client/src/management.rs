@@ -273,7 +273,7 @@ fn field(value: &Value, key: &str) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| Error::new(ErrorCode::Unsupported))
 }
-pub(super) fn segment(text: &str) -> Result<&str> {
+pub(crate) fn segment(text: &str) -> Result<&str> {
     if text.is_empty()
         || text.len() > 256
         || !text
@@ -358,7 +358,7 @@ impl Client {
         }
         Ok(page)
     }
-    async fn names(&self) -> HashMap<String, String> {
+    pub(crate) async fn names(&self) -> HashMap<String, String> {
         // Refresh at most once per minute, including denied lookups. Never expose IDs as names.
         let mut cache = self.management.names.lock().await;
         if let Some((at, names)) = cache.as_ref() {
@@ -396,6 +396,9 @@ impl Client {
         names
     }
     pub async fn backups(&self, before: Option<&str>) -> Result<BackupOverview> {
+        if self.backups_v1() {
+            return self.backups_overview_v1(before).await;
+        }
         let route = before
             .map(|b| query("backups", "before", b))
             .transpose()?
@@ -414,6 +417,9 @@ impl Client {
         self.backup_job_with_priority(id, true).await
     }
     pub async fn backup_job_with_priority(&self, id: &str, interactive: bool) -> Result<BackupJob> {
+        if self.backups_v1() {
+            return self.backup_detail_v1(id, interactive).await;
+        }
         let value = self
             .get(
                 &format!("backups/jobs/{}", segment(id)?),
@@ -445,6 +451,9 @@ impl Client {
         Ok(job)
     }
     pub async fn backup_history(&self) -> Result<BackupHistory> {
+        if self.backups_v1() {
+            return self.backup_history_v1().await;
+        }
         decode(self.get("backups/history", true, "backups.view").await?)
     }
     pub async fn backup_point_update(
@@ -453,6 +462,9 @@ impl Client {
         request: BackupPointUpdate,
         intent: &str,
     ) -> Result<BackupPoint> {
+        if self.backups_v1() {
+            return self.backup_point_update_v1(id, request, intent).await;
+        }
         let body =
             serde_json::to_value(request).map_err(|_| Error::new(ErrorCode::InvalidInput))?;
         decode(
@@ -467,6 +479,9 @@ impl Client {
         )
     }
     pub async fn backup_snapshots(&self, profile: &str) -> Result<Vec<BackupSnapshot>> {
+        if self.backups_v1() {
+            return self.backup_snapshots_v1(profile).await;
+        }
         let mut snapshots = Vec::new();
         let mut pages = 0;
         for (route, safety) in [
@@ -524,6 +539,9 @@ impl Client {
         Ok(snapshots)
     }
     pub async fn backup_snapshot(&self, profile: &str, id: &str) -> Result<BackupSnapshotDetail> {
+        if self.backups_v1() {
+            return self.backup_snapshot_v1(profile, id).await;
+        }
         if id.len() != 32
             || !id
                 .bytes()
@@ -539,6 +557,9 @@ impl Client {
         decode(value["snapshot"].clone())
     }
     pub async fn backup_storage(&self) -> Result<BackupStorage> {
+        if self.backups_v1() {
+            return self.backup_storage_v1().await;
+        }
         let mut value = self.get("backups/storage", true, "backups.view").await?;
         value["stopped"] = value["backups_stopped"].clone();
         decode(value)
@@ -1125,6 +1146,9 @@ impl Client {
         Ok(())
     }
     pub async fn access_sources(&self) -> Result<AccessSources> {
+        if self.transport.endpoint.is_host_server() {
+            return self.access_sources_v1().await;
+        }
         access(
             self.get("access-sources", true, "access-sources.manage")
                 .await?,
@@ -1183,6 +1207,9 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<AccessSources> {
+        if self.transport.endpoint.is_host_server() {
+            return self.access_sources_update_v1(patch, expected, intent).await;
+        }
         access(
             self.management_mutate(
                 Method::PATCH,
@@ -1238,6 +1265,74 @@ fn access(value: Value) -> Result<AccessSources> {
         };
     }
     decode(settings)
+}
+
+fn access_document(mut value: Value) -> Result<AccessSources> {
+    // Native documents use `revision`; the IPC type keeps `version`.
+    if value.get("version").is_none() {
+        value["version"] = value["revision"].take();
+    }
+    if value.get("autoWhitelistRoles").is_none() && value.get("auto_whitelist_roles").is_none() {
+        let sync = value["syncWhitelist"]
+            .as_bool()
+            .or_else(|| value["sync_whitelist"].as_bool())
+            == Some(true);
+        value["autoWhitelistRoles"] = if sync { json!(["*"]) } else { json!([]) };
+    }
+    decode(value)
+}
+
+impl Client {
+    pub(crate) async fn access_sources_v1(&self) -> Result<AccessSources> {
+        access_document(
+            self.native_get("/access-sources", true, "access-sources.manage")
+                .await?,
+        )
+    }
+
+    pub(crate) async fn access_sources_update_v1(
+        &self,
+        patch: &AccessPatch,
+        expected: &str,
+        intent: &str,
+    ) -> Result<AccessSources> {
+        let mut body = json!({});
+        if let Some(value) = &patch.anonymous {
+            body["anonymous"] = json!(value);
+        }
+        if let Some(value) = &patch.new_user {
+            body["newUser"] = json!(value);
+        }
+        if let Some(value) = &patch.whitelist {
+            body["whitelist"] = json!(value);
+        }
+        if let Some(value) = patch.whitelist_enabled {
+            body["whitelistEnabled"] = json!(value);
+        }
+        if let Some(value) = patch.sync_whitelist {
+            body["syncWhitelist"] = json!(value);
+        }
+        if let Some(roles) = &patch.auto_whitelist_roles {
+            body["autoWhitelistRoles"] = json!(roles);
+        }
+        if let Some(value) = &patch.password {
+            body["password"] = json!(value);
+        }
+        if body.as_object().is_some_and(|object| object.is_empty()) {
+            return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        access_document(
+            self.native_json(
+                Method::PATCH,
+                "/access-sources",
+                Some(body),
+                Some(intent),
+                Some(expected),
+            )
+            .await?
+            .ok_or_else(|| Error::new(ErrorCode::Unsupported))?,
+        )
+    }
 }
 fn next_offset(value: &Value, current: u32) -> Result<Option<u32>> {
     match value.get("next_offset") {

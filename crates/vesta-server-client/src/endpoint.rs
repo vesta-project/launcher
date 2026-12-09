@@ -76,6 +76,13 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/eula"),
             format!("/v1/servers/{ID}/properties"),
             format!("/v1/servers/{ID}/java"),
+            format!("/v1/servers/{ID}/java/download"),
+            format!("/v1/servers/{ID}/access-sources"),
+            format!("/v1/servers/{ID}/backups?limit=200"),
+            format!("/v1/servers/{ID}/backups?kind=safety&limit=50"),
+            format!("/v1/servers/{ID}/backups/0123456789abcdef0123456789abcdef/metadata"),
+            format!("/v1/servers/{ID}/software/releases?kind=paper&limit=200"),
+            format!("/v1/servers/{ID}/software/releases?kind=paper&version=1.21.4&limit=100"),
             format!("/v1/servers/{ID}/audit?limit=50&cursor={ID}.v1-audit.7"),
             format!("/v1/servers/{ID}/storage"),
             format!("/v1/servers/{ID}/players"),
@@ -144,7 +151,6 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/trash?x=a/b"),
             format!("/v1/servers/{ID}/uploads/a%2F..%2Fx"),
             format!("/v1/servers/{other}/files?path=a"),
-            format!("/v1/servers/{ID}/backups?kind=safety"),
             format!("/v1/servers/{ID}/backups/a%2F..%2Fx"),
             format!("/v1/servers/{ID}/worlds/other"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/%2E%2e"),
@@ -164,6 +170,9 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/resource-packs/builds/b"),
             format!("/v1/servers/{ID}/software/plans/a%2F..%2Fx/apply"),
             format!("/v1/servers/{ID}/software/releases"),
+            format!("/v1/servers/{ID}/software/releases?kind=paper/../x"),
+            format!("/v1/servers/{ID}/java/other"),
+            format!("/v1/servers/{ID}/access-sources?x=1"),
             format!("/v1/servers/{ID}/appearance/other"),
             format!("/v1/servers/{ID}/motd?x=1"),
             format!("/v1/servers/{ID}/properties?path=a"),
@@ -404,7 +413,7 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["trash", id] | ["trash", id, "restore"] | ["uploads", id] => operation(id),
         ["operations", id, "resolve"] => operation(id),
         ["backups"] | ["backups", "settings" | "storage" | "export"] => true,
-        ["backups", id] | ["backups", id, "verify" | "restore"] => operation(id),
+        ["backups", id] | ["backups", id, "verify" | "restore" | "metadata"] => operation(id),
         ["worlds"] | ["worlds", "active"] | ["worlds", "active", "datapacks"] => true,
         ["worlds", "active", "datapacks", id] => datapack(id),
         ["uploads", id, "inspect"] => operation(id),
@@ -417,7 +426,7 @@ pub(crate) fn native_path(path: &str) -> bool {
         ["pack", "plans", id, "apply"] => operation(id),
         ["resource-packs"] | ["resource-packs", "draft" | "builds" | "plans"] => true,
         ["resource-packs", "plans", id, "apply"] => operation(id),
-        ["software"] | ["software", "plans"] => true,
+        ["software"] | ["software", "plans" | "releases"] => true,
         ["software", "plans", id, "apply"] => operation(id),
         // Settings documents. SFTP stays the Host's and is not offered here.
         ["appearance"]
@@ -428,6 +437,8 @@ pub(crate) fn native_path(path: &str) -> bool {
         | ["eula"]
         | ["properties"]
         | ["java"]
+        | ["java", "download"]
+        | ["access-sources"]
         | ["audit"]
         | ["storage"] => true,
         // Players, the moderation lists, console and metrics.
@@ -470,6 +481,8 @@ pub(crate) fn native_path(path: &str) -> bool {
             | ["content"]
             | ["automations"]
             | ["notifications"]
+            | ["backups"]
+            | ["software", "releases"]
             | ["operations", _, "steps"]
     );
     // File paths travel form-encoded in `path=`: `/` is `%2F`, a space `+`.
@@ -479,7 +492,9 @@ pub(crate) fn native_path(path: &str) -> bool {
         tail.as_slice(),
         ["pack", "draft", "files"] | ["pack", "link"]
     );
+    let releases = matches!(tail.as_slice(), ["software", "releases"]);
     known
+        && (!releases || query.is_some())
         && query.is_none_or(|query| {
             let pack_transfer = matches!(tail.as_slice(), ["pack", "sync" | "artifact"]);
             (tail == ["operations"]

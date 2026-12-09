@@ -392,8 +392,8 @@ async fn eula_properties_and_storage_use_native_documents() {
 }
 
 /// A selection goes over the software revision just read and comes back as
-/// the software job. A download alone stays on the old route, because the
-/// native route always selects what it downloads.
+/// the software job. A download alone uses `POST java/download` and does not
+/// change the selected runtime.
 #[tokio::test]
 async fn java_selection_is_a_software_operation_on_v1_hosts() {
     let _owner = OWNER.lock().await;
@@ -455,18 +455,24 @@ async fn java_selection_is_a_software_operation_on_v1_hosts() {
             .code,
         ErrorCode::StaleTarget
     );
-    let download = format!("{}/manage/java/download", base());
-    a.set(
+    let download = format!("{}/java/download", base());
+    native(
+        &a,
         "POST",
         &download,
-        json!({"id": "job-2", "kind": "java_download", "state": "queued", "created_at_ms": 1,
-            "updated_at_ms": 1, "error": null}),
+        202,
+        json!({"operationId": "software-job-2", "kind": "software.javaDownload", "state": "queued",
+            "createdAtMs": 1, "updatedAtMs": 1, "summary": {"warnings": []}, "outcome": null}),
+        None,
     );
     assert_eq!(
         client.java_download(17, "download").await.unwrap().kind,
         "java_download"
     );
-    assert_eq!(a.calls(&download).len(), 1);
+    let call = a.calls(&download).pop().unwrap();
+    assert_eq!(call.body, json!({"major": 17}));
+    assert!(call.key.is_some());
+    only_native(&a);
 }
 
 /// A Host without the new capabilities keeps the old routes.

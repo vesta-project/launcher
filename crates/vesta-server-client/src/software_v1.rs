@@ -330,6 +330,151 @@ impl Client {
         }
         Ok(custom_jar_plan(plan))
     }
+    /// `POST java/download {major}`: queue the managed runtime without selecting it.
+    pub(super) async fn java_download_v1(&self, major: u32, intent: &str) -> Result<SoftwareJob> {
+        let value = self
+            .native_json(
+                Method::POST,
+                "/java/download",
+                Some(json!({"major": major})),
+                Some(intent),
+                None,
+            )
+            .await?;
+        value
+            .as_ref()
+            .ok_or_else(unsupported)
+            .and_then(job)
+            .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))
+    }
+
+    /// `GET software` as the hosting screen already shows it.
+    pub(super) async fn software_state_v1(&self) -> Result<super::SoftwareState> {
+        let mut value = self
+            .native_json(Method::GET, "/software", None, None, None)
+            .await?
+            .ok_or_else(unsupported)?;
+        value["previousRestorable"] = value["rollbackAvailable"].take();
+        if let Some(catalog) = value.get_mut("catalog").and_then(Value::as_array_mut) {
+            for entry in catalog {
+                if entry.get("automaticBackend").is_none() {
+                    entry["automaticBackend"] = entry["automatic"].take();
+                }
+            }
+        }
+        for key in ["current", "previous"] {
+            if let Some(Value::Object(install)) = value.get_mut(key) {
+                install.entry("installationId").or_insert_with(|| json!(""));
+            }
+        }
+        if value.get("unavailableReason").is_none() {
+            value["unavailableReason"] = Value::Null;
+        }
+        serde_json::from_value(value).map_err(|_| unsupported())
+    }
+
+    pub(super) async fn software_versions_v1(&self, id: &str) -> Result<super::SoftwareVersions> {
+        let page: crate::backups_v1::NativePage<Value> = serde_json::from_value(
+            self.native_get(
+                &format!("/software/releases?kind={id}&limit=200"),
+                true,
+                "content.install",
+            )
+            .await?,
+        )
+        .map_err(|_| unsupported())?;
+        let mut versions = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for item in page.items {
+            let version = item["version"].as_str().ok_or_else(unsupported)?.to_owned();
+            if seen.insert(version.clone()) {
+                versions.push(version);
+            }
+        }
+        // Continue pages when the Host pages the versions list.
+        let mut next = page.next;
+        let mut cursors = std::collections::HashSet::new();
+        while let Some(cursor) = next {
+            if !crate::backups_v1::valid_cursor(&cursor) || !cursors.insert(cursor.clone()) {
+                return Err(Error::new(ErrorCode::ServerBusy));
+            }
+            let page: crate::backups_v1::NativePage<Value> = serde_json::from_value(
+                self.native_get(
+                    &format!("/software/releases?kind={id}&limit=200&cursor={cursor}"),
+                    true,
+                    "content.install",
+                )
+                .await?,
+            )
+            .map_err(|_| unsupported())?;
+            for item in page.items {
+                let version = item["version"].as_str().ok_or_else(unsupported)?.to_owned();
+                if seen.insert(version.clone()) {
+                    versions.push(version);
+                }
+            }
+            next = page.next;
+        }
+        Ok(super::SoftwareVersions {
+            software: id.to_owned(),
+            versions,
+        })
+    }
+
+    pub(super) async fn software_releases_v1(
+        &self,
+        id: &str,
+        version: &str,
+    ) -> Result<super::SoftwareReleases> {
+        let mut items = Vec::new();
+        let mut path = format!("/software/releases?kind={id}&version={version}&limit=200");
+        let mut cursors = std::collections::HashSet::new();
+        for _ in 0..64 {
+            let page: crate::backups_v1::NativePage<Value> =
+                serde_json::from_value(self.native_get(&path, true, "content.install").await?)
+                    .map_err(|_| unsupported())?;
+            for item in page.items {
+                items.push(super::SoftwareRelease {
+                    id: item["id"].as_str().ok_or_else(unsupported)?.into(),
+                    build: item["build"].as_u64().map(|n| n as u32),
+                    loader_version: item["loaderVersion"].as_str().map(str::to_owned),
+                });
+            }
+            match page.next {
+                None => {
+                    return Ok(super::SoftwareReleases {
+                        software: id.to_owned(),
+                        version: version.to_owned(),
+                        releases: items,
+                    });
+                }
+                Some(cursor)
+                    if crate::backups_v1::valid_cursor(&cursor)
+                        && cursors.insert(cursor.clone()) =>
+                {
+                    path = format!(
+                        "/software/releases?kind={id}&version={version}&limit=200&cursor={cursor}"
+                    );
+                }
+                _ => return Err(Error::new(ErrorCode::ServerBusy)),
+            }
+        }
+        Err(Error::new(ErrorCode::ServerBusy))
+    }
+
+    pub(super) async fn software_jobs_v1(&self, interactive: bool) -> Result<Vec<SoftwareJob>> {
+        let page: crate::backups_v1::NativePage<Value> = serde_json::from_value(
+            self.native_get(
+                "/operations?kind=software&order=newest&limit=100",
+                interactive,
+                "content.install",
+            )
+            .await?,
+        )
+        .map_err(|_| unsupported())?;
+        page.items.iter().map(job).collect()
+    }
+
     /// Going back. Its dialog is the confirmation, so the plan is made and
     /// applied together; a retry of the same intent applies the same plan.
     pub(super) async fn software_rollback_v1(

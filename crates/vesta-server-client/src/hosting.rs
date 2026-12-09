@@ -399,17 +399,27 @@ impl Client {
         from_wire(value.get("world").cloned().ok_or_else(invalid)?)
     }
     pub async fn world(&self) -> Result<ServerWorld> {
+        if self.worlds_v1() {
+            return self.world_v1().await;
+        }
         from_wire(self.get("world", true, "config.view").await?)
     }
     pub async fn software(&self) -> Result<SoftwareState> {
+        if self.software_v1().await {
+            return self.software_state_v1().await;
+        }
         let mut value = self.get("software", true, "content.install").await?;
         revision(&mut value, "revision")?;
         from_wire(value)
     }
     pub async fn software_versions(&self, id: &str) -> Result<SoftwareVersions> {
+        let id = software(id)?;
+        if self.software_v1().await {
+            return self.software_versions_v1(id).await;
+        }
         from_wire(
             self.get(
-                &format!("software/versions?software={}", software(id)?),
+                &format!("software/versions?software={id}"),
                 true,
                 "content.install",
             )
@@ -425,13 +435,13 @@ impl Client {
         {
             return Err(invalid());
         }
+        let id = software(id)?;
+        if self.software_v1().await {
+            return self.software_releases_v1(id, version).await;
+        }
         from_wire(
             self.get(
-                &format!(
-                    "software/releases?software={}&version={}",
-                    software(id)?,
-                    version
-                ),
+                &format!("software/releases?software={id}&version={version}"),
                 true,
                 "content.install",
             )
@@ -520,6 +530,9 @@ impl Client {
         from_wire(value)
     }
     pub async fn software_jobs(&self, interactive: bool) -> Result<Vec<SoftwareJob>> {
+        if self.software_v1().await {
+            return self.software_jobs_v1(interactive).await;
+        }
         let value = self
             .get("software/jobs", interactive, "content.install")
             .await?;
@@ -829,12 +842,13 @@ impl Client {
             .await?,
         )
     }
-    /// Download a managed Java without selecting it. The native `PUT java`
-    /// always selects what it downloads, so this stays on the old route on
-    /// every Host.
+    /// Download a managed Java without selecting it.
     pub async fn java_download(&self, major: u32, intent: &str) -> Result<SoftwareJob> {
         if !(8..=99).contains(&major) {
             return Err(invalid());
+        }
+        if self.java_v1().await {
+            return self.java_download_v1(major, intent).await;
         }
         from_wire(
             self.management_mutate(
