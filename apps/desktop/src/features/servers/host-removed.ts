@@ -108,6 +108,10 @@ export const lifecycleProblemLines: Record<LifecycleProblem, MessageId> = {
   other: 'vesta-server.removed.error-other',
 };
 
+/** Why Undo failed: the machine already deleted it (410), or something generic. */
+export const undoProblemLine = (reason: unknown): MessageId =>
+  lifecycleProblemLines[lifecycleProblem(reason) === 'gone' ? 'gone' : 'other'];
+
 /** The cleanup review: what it cleans by default. Logs count as old after this many days. */
 export const CLEANUP_LOG_DAYS = 30;
 export const cleanupTargets = (): StoragePlanTarget[] => [

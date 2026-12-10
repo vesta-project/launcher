@@ -9,7 +9,7 @@ import { transitionTo } from '../../app/transition';
 import { route } from '../../app/router';
 import { t } from '../../localization';
 import { attemptKeys, canRemoveFromMachine, removeProblem, removeProblemLines } from '../../features/servers/host-remove';
-import { retentionDays } from '../../features/servers/host-removed';
+import { retentionDays, undoProblemLine } from '../../features/servers/host-removed';
 import { ensureHostInfo, hostInfo, hostOffersRemove, removeHostServerV1, restoreHostServerV1, vestaHost } from '../../features/servers/hosts-store';
 import type { ServerRestored } from '../../features/servers/native-hosts';
 import { refreshServers } from '../../features/servers/store';
@@ -56,7 +56,7 @@ export function HostRemoveDialog(props: { snapshot: ServerSnapshot; open: boolea
       actions: undo ? [{ label: undo.label, onClick: () => {
         void undo.run()
           .then((receipt) => { void refreshServers(); toast.show({ tone: 'success', title: t('vesta-server.removed.restored', { name: server }), description: receipt.name !== server ? t('vesta-server.removed.restored-as', { server: receipt.name, port: String(receipt.gamePort) }) : undefined }); })
-          .catch(() => toast.show({ tone: 'danger', title: t('vesta-server.removed.error-other') }));
+          .catch((reason) => toast.show({ tone: 'danger', title: t(undoProblemLine(reason), { name: server }) }));
       } }] : undefined,
     });
     // The machine no longer has it: drop the saved connection too.

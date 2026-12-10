@@ -97,7 +97,7 @@ test('biggest folders fold pass-through ancestors into their top folder', async 
 });
 
 test('API v1: Delete has its own Host ability, and a stale row or plan reads as changed', async () => {
-  const { canPurgeRemoved, planOutOfDate, planRows } = await import('../src/features/servers/host-removed');
+  const { canPurgeRemoved, planOutOfDate, planRows, undoProblemLine } = await import('../src/features/servers/host-removed');
   const v1 = (hostCapabilities) => ({ capabilities: ['removed-servers-v1'], hostCapabilities });
   expect(canPurgeRemoved(v1(['host.servers.remove', 'host.servers.purge']))).toBe(true);
   // Removing alone no longer brings Delete with it.
@@ -106,6 +106,9 @@ test('API v1: Delete has its own Host ability, and a stale row or plan reads as 
   expect(canPurgeRemoved({ capabilities: ['server-purge'], hostCapabilities: ['host.servers.purge'] })).toBe(false);
   expect(lifecycleProblem({ code: 'stale_target', reason: 'precondition_failed' })).toBe('changed');
   expect(lifecycleProblem({ code: 'internal', reason: 'removal_gone' })).toBe('gone');
+  // Undo after the machine already deleted it says so, not the generic failure.
+  expect(undoProblemLine({ code: 'internal', reason: 'removal_gone' })).toBe('vesta-server.removed.error-gone');
+  expect(undoProblemLine({ code: 'internal' })).toBe('vesta-server.removed.error-other');
   expect(planOutOfDate({ code: 'stale_target', reason: 'plan_stale' })).toBe(true);
   expect(planOutOfDate({ code: 'confirmation_expired', reason: 'plan_expired' })).toBe(true);
   expect(planOutOfDate({ code: 'forbidden' })).toBe(false);
