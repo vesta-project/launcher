@@ -475,6 +475,29 @@ async fn java_selection_is_a_software_operation_on_v1_hosts() {
     only_native(&a);
 }
 
+/// The workspace summary is the one read every Host answers. When it fails the failure
+/// stands: it is reported as is, and no old route is read instead.
+#[tokio::test]
+async fn a_host_that_cannot_answer_the_summary_is_an_error_not_a_fallback() {
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let client = client_with(&a, json!([])).await;
+    native(
+        &a,
+        "GET",
+        &base(),
+        404,
+        json!({"status": 404, "code": "server_not_found"}),
+        None,
+    );
+    assert_eq!(
+        client.workspace_summary(true).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(a.calls(&base()).len(), 1);
+    only_native(&a);
+}
+
 /// A Host without the new capabilities keeps the old routes.
 #[tokio::test]
 async fn older_hosts_keep_the_manage_routes_for_settings() {

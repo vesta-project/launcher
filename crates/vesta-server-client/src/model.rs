@@ -133,15 +133,6 @@ impl Error {
         }).map(Box::new);
         self
     }
-    pub(crate) fn legacy_route_missing(&self) -> bool {
-        match self.code {
-            ErrorCode::NotFound => matches!(self.reason.as_deref(), None | Some("not_found")),
-            // The legacy Host's owner-gated catch-all answers 403 for linked non-owners.
-            ErrorCode::Forbidden => self.reason.as_deref() == Some("forbidden"),
-            _ => false,
-        }
-    }
-
     pub(crate) fn response_code(body: &serde_json::Value) -> &str {
         body.get("code")
             .and_then(serde_json::Value::as_str)
@@ -731,11 +722,7 @@ mod provider_error_tests {
             let error = Error::from_response(404, &body, None, "/v1/servers/example");
             assert_eq!(error.code, ErrorCode::NotFound);
             assert_eq!(error.reason.as_deref(), Some("server_not_found"));
-            assert!(!error.legacy_route_missing());
         }
-        assert!(Error::wire(404, "not_found", None).legacy_route_missing());
-        assert!(Error::wire(403, "forbidden", None).legacy_route_missing());
-        assert!(!Error::wire(403, "management_forbidden", None).legacy_route_missing());
         let problem = json!({"status":409,"code":"conflict","reason":"game_port_in_use","current":{"revision":"2"}});
         let error = Error::from_response(409, &problem, None, "/v1/servers/example");
         assert_eq!(error.code, ErrorCode::Conflict);

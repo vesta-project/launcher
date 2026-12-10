@@ -1023,20 +1023,12 @@ servers-host-set-up-help = When it finishes it shows a setup code. Choose Connec
 ## Removing a server from its Vesta Server, owners only
 
 servers-host-remove-menu = Remove from { $machine }
-servers-host-remove-title = Remove { $name }?
-servers-host-remove-description = Vesta Server stops it and removes it from { $machine }. You can bring it back from the machine's settings within { $time }.
-servers-host-remove-type = Type { $name } to confirm
 servers-host-remove-action = Remove server
-servers-host-remove-removing = Removing
 servers-host-remove-done = { $name } was removed from { $machine }
 servers-host-remove-done-help = You can bring it back within { $time }.
-servers-host-remove-forever = Delete for good now
-servers-host-remove-forever-help = Skip the wait and free the space now. This can't be undone.
-servers-host-remove-undo = Restore
 servers-host-remove-undo-now = Undo
 servers-host-remove-removing-name = Removing { $name }
 servers-host-remove-your-machine = your Vesta Server
-servers-host-remove-error-name = That isn't the name exactly. Check capital letters and spaces.
 servers-host-remove-error-busy = { $name } is busy with a job on { $machine }. Try again when it finishes.
 servers-host-remove-error-forbidden = Only owners of { $machine } can remove its servers.
 servers-host-remove-error-older = Removing servers from here needs a newer Vesta Server. Update it on { $machine }.

@@ -6,15 +6,12 @@ import { toServerError } from './errors';
 import type { HostInfo, HostStorage, RemovedServer, StoragePlan, StoragePlanChange, StoragePlanTarget, StorageParts, StorageVolume } from './native-hosts';
 
 /** Capabilities a machine advertises for this area (older machines leave them out). */
-export type RemovedCapability = 'removed-servers' | 'server-purge' | 'storage' | 'removed-server-retention' | 'removed-servers-v1' | 'storage-cleanup-v1';
+export type RemovedCapability = 'storage' | 'removed-server-retention' | 'removed-servers-v1' | 'storage-cleanup-v1';
 export const hostHas = (info: HostInfo | undefined, capability: RemovedCapability) => !!info?.capabilities?.includes(capability);
 
-/**
- * Who sees Delete on a removed server. API v1 Hosts gate it with its own Host ability,
- * `host.servers.purge` (owners always have it); older Hosts with `server-purge`.
- */
+/** Who sees Delete on a removed server: the Host ability `host.servers.purge` (owners always have it). */
 export const canPurgeRemoved = (info: HostInfo | undefined) =>
-  hostHas(info, 'removed-servers-v1') ? !!info?.hostCapabilities?.includes('host.servers.purge') : hostHas(info, 'server-purge');
+  hostHas(info, 'removed-servers-v1') && !!info?.hostCapabilities?.includes('host.servers.purge');
 
 /** The machine's default when it doesn't say (and the only value older machines have). */
 export const DEFAULT_RETENTION_DAYS = 7;
@@ -83,13 +80,12 @@ export const storageTotal = (storage: HostStorage) =>
   storage.servers.reduce((sum, server) => sum + server.bytes, 0) + storage.removed.bytes + storage.backups.bytes
   + storage.caches.reduce((sum, cache) => sum + cache.bytes, 0) + storage.other;
 
-export type LifecycleProblem = 'name' | 'busy' | 'purging' | 'gone' | 'forbidden' | 'port' | 'rate' | 'changed' | 'other';
+export type LifecycleProblem = 'busy' | 'purging' | 'gone' | 'forbidden' | 'port' | 'rate' | 'changed' | 'other';
 
 /** Why the machine refused a restore, a delete or a measurement, in one word. */
 export function lifecycleProblem(reason: unknown): LifecycleProblem {
   const error = toServerError(reason);
   const code = error.reason ?? error.code ?? '';
-  if (code === 'confirm_name_mismatch') return 'name';
   if (code === 'server_busy') return 'busy';
   if (code === 'purging') return 'purging';
   if (code === 'gone' || code === 'not_found' || code === 'removal_gone' || code === 'removal_not_found') return 'gone';
@@ -102,7 +98,6 @@ export function lifecycleProblem(reason: unknown): LifecycleProblem {
 }
 
 export const lifecycleProblemLines: Record<LifecycleProblem, MessageId> = {
-  name: 'servers.host-remove.error-name',
   busy: 'servers.host-remove.error-busy',
   purging: 'vesta-server.removed.error-purging',
   gone: 'vesta-server.removed.error-gone',

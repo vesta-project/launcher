@@ -7,8 +7,8 @@ import { createHostFixtures } from '../src/features/servers/host-fixtures';
 const clock = { now: () => Date.parse('2026-11-21T00:00:00Z'), wait: async () => {} };
 
 test('capabilities gate each part and older machines keep the 7 day default', () => {
-  const info = { capabilities: ['removed-servers'], removedServerRetentionDays: 30 };
-  expect(hostHas(info, 'removed-servers')).toBe(true);
+  const info = { capabilities: ['removed-servers-v1'], removedServerRetentionDays: 30 };
+  expect(hostHas(info, 'removed-servers-v1')).toBe(true);
   expect(hostHas(info, 'storage')).toBe(false);
   expect(hostHas(undefined, 'storage')).toBe(false);
   expect(retentionDays(info)).toBe(30);
@@ -48,7 +48,6 @@ test('sizes and disk use read like a disk', () => {
 });
 
 test('machine refusals map to one line each', () => {
-  expect(lifecycleProblem({ code: 'invalid_input', reason: 'confirm_name_mismatch' })).toBe('name');
   expect(lifecycleProblem({ code: 'not_found', reason: 'gone' })).toBe('gone');
   expect(lifecycleProblem({ code: 'rate_limited' })).toBe('rate');
   expect(lifecycleProblem(new Error('boom'))).toBe('other');
@@ -56,13 +55,13 @@ test('machine refusals map to one line each', () => {
 
 test('fixture machine: remove keeps the server restorable, restore renames on a clash', async () => {
   const api = createHostFixtures({ hosts: 'servers' }, clock);
-  const removed = await api.removedServers('host-people');
+  const removed = await api.removedServersV1('host-people');
   expect(removed.servers.map((server) => server.name)).toEqual(['Old Survival', 'Lobby', 'Skyblock test']);
-  const back = await api.restoreServer('host-people', removed.servers[1].serverId, 'key-1');
+  const back = await api.restoreServerV1('host-people', removed.servers[1].serverId, null, 'key-1');
   expect(back).toMatchObject({ name: 'Lobby (restored)', gamePort: 25570 });
   // The same key answers with the same receipt.
-  expect(await api.restoreServer('host-people', removed.servers[1].serverId, 'key-1')).toEqual(back);
-  await expect(api.restoreServer('host-people', removed.servers[2].serverId, 'key-2')).rejects.toMatchObject({ reason: 'purging' });
+  expect(await api.restoreServerV1('host-people', removed.servers[1].serverId, null, 'key-1')).toEqual(back);
+  await expect(api.restoreServerV1('host-people', removed.servers[2].serverId, null, 'key-2')).rejects.toMatchObject({ reason: 'purging' });
   const info = await api.info('host-people');
   expect(info.removedServerRetentionDays).toBe(7);
   await api.update('host-people', { removedServerRetentionDays: 30 });
@@ -99,11 +98,12 @@ test('biggest folders fold pass-through ancestors into their top folder', async 
 
 test('API v1: Delete has its own Host ability, and a stale row or plan reads as changed', async () => {
   const { canPurgeRemoved, planOutOfDate, planRows } = await import('../src/features/servers/host-removed');
-  const v1 = (hostCapabilities) => ({ capabilities: ['removed-servers', 'server-purge', 'removed-servers-v1'], hostCapabilities });
+  const v1 = (hostCapabilities) => ({ capabilities: ['removed-servers-v1'], hostCapabilities });
   expect(canPurgeRemoved(v1(['host.servers.remove', 'host.servers.purge']))).toBe(true);
   // Removing alone no longer brings Delete with it.
   expect(canPurgeRemoved(v1(['host.servers.remove']))).toBe(false);
-  expect(canPurgeRemoved({ capabilities: ['server-purge'] })).toBe(true);
+  // The old capability alone never offers Delete.
+  expect(canPurgeRemoved({ capabilities: ['server-purge'], hostCapabilities: ['host.servers.purge'] })).toBe(false);
   expect(lifecycleProblem({ code: 'stale_target', reason: 'precondition_failed' })).toBe('changed');
   expect(lifecycleProblem({ code: 'internal', reason: 'removal_gone' })).toBe('gone');
   expect(planOutOfDate({ code: 'stale_target', reason: 'plan_stale' })).toBe(true);
@@ -133,8 +133,8 @@ test('fixture machine, API v1: remove at once, Undo by revision, Delete needs th
   const delegate = createHostFixtures({ hosts: 'servers', hostaccess: 'delegate' }, clock);
   const theirs = (await delegate.removedServersV1('host-people')).servers[0];
   await expect(delegate.purgeRemovedServerV1('host-people', theirs.serverId, theirs.revision, true, 'k-6')).rejects.toMatchObject({ reason: 'forbidden' });
-  // A machine before API v1 keeps the typed-name dialog.
-  expect((await createHostFixtures({ hosts: 'servers', remove: 'typed' }, clock).info('host-people')).capabilities).not.toContain('removed-servers-v1');
+  // A machine before API v1 offers no removal at all.
+  expect((await createHostFixtures({ hosts: 'servers', remove: 'old' }, clock).info('host-people')).capabilities).not.toContain('removed-servers-v1');
 });
 
 test('fixture machine, API v1: cleanup applies exactly the reviewed plan', async () => {
@@ -148,7 +148,7 @@ test('fixture machine, API v1: cleanup applies exactly the reviewed plan', async
   await expect(api.applyStoragePlan('host-people', plan.planId, 'f'.repeat(64), 'a-1')).rejects.toMatchObject({ reason: 'precondition_failed' });
   // Something in the plan changed: a removed server came back.
   const back = plan.changes.find((change) => change.target.kind === 'removed');
-  await api.restoreServer('host-people', back.target.serverId, 'r-1');
+  await api.restoreServerV1('host-people', back.target.serverId, null, 'r-1');
   await expect(api.applyStoragePlan('host-people', plan.planId, plan.digest, 'a-2')).rejects.toMatchObject({ code: 'stale_target', reason: 'plan_stale' });
   const fresh = await api.storagePlan('host-people', cleanupTargets(), 'p-2');
   expect(fresh.changes.some((change) => change.target.kind === 'removed' && change.target.serverId === back.target.serverId)).toBe(false);

@@ -184,10 +184,6 @@ pub enum HostAction {
     CreateCancel,
     CreateResume,
     CreateStart,
-    ServerRemove,
-    ServersRemoved,
-    ServerRestore,
-    ServerPurge,
     Storage,
     StorageMeasure,
     // API v1 (`removed-servers-v1`, `storage-cleanup-v1`): full paths, revisions as If-Match.
@@ -593,8 +589,8 @@ async fn dispatch(
         UpdateApply => ("POST", "/update/apply".into()),
         UpdateCancel => ("POST", "/update/cancel".into()),
         UpdatePolicy => ("PATCH", "/update/policy".into()),
-        // The old typed-name removal and the folder, import, create and catalogue routes
-        // (create actions were answered above) are gone from Hosts: nothing to ask.
+        // Only the actions above have a route here; the v1 removal, storage and create actions
+        // were answered earlier. Anything else is not a Host action.
         _ => return Err(Error::new(ErrorCode::Unsupported)),
     };
     // Reads carry no body.

@@ -42,8 +42,7 @@ export type ImportState = 'planning' | 'review' | 'applying' | 'ready' | 'starti
 export interface ImportJob { jobId: string; state: ImportState; phase: string; error: string | null; progress: { filesDone: number; filesTotal: number; bytesDone: number; bytesTotal: number }; review: ImportReview | null; serverId: string | null }
 export interface ImportReview { planId: string; confirmation: string | null; expiresAt: string; blockers: string[]; warnings: string[]; source: { displayPath: string; snapshot: string; files: number; bytes: number }; detected: unknown; runtime: unknown; destination: { serverId: string; displayPath: string; freeBytes: number }; resources: { gamePort: number; memoryMiB: number }; processes: unknown[]; ports: unknown[]; inspection: unknown }
 export type HostAction = 'info' | 'update' | 'owners' | 'devices' | 'link_code' | 'link_status' | 'link_approve' | 'device_revoke' | 'owner_promote' | 'owner_demote' | 'ownership_transfer' | 'folder_roots' | 'folder_resolve' | 'folder_list' | 'folder_check' | 'import_candidates' | 'import_inspect' | 'import_resources' | 'import_plan' | 'import_apply' | 'import_job' | 'import_cancel' | 'import_resume' | 'import_start' | 'import_readiness'
-  | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'server_remove'
-  | 'servers_removed' | 'server_restore' | 'server_purge' | 'storage' | 'storage_measure'
+  | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'storage' | 'storage_measure'
   | 'server_remove_v1' | 'servers_removed_v1' | 'server_restore_v1' | 'server_purge_v1' | 'storage_plan' | 'storage_plan_apply'
   | 'update_status' | 'update_check' | 'update_apply' | 'update_cancel' | 'update_policy';
 
@@ -151,8 +150,6 @@ export interface CreateSummary {
 export interface CreateReview { planId: string; confirmation: string | null; expiresAt: string; summary: CreateSummary; blockers: string[]; warnings: string[] }
 /** Same envelope and states as an import job; phases are `resolving`, `downloading_java`, `downloading_software`, `installing`, `registering`, `starting`. */
 export interface CreateJob { jobId: string; state: ImportState; phase: string; error: string | null; progress: ImportJob['progress']; review: CreateReview | null; serverId: string | null }
-/** The machine's receipt for a removed server; `restoreUntil` is when it can no longer be brought back. */
-export interface ServerRemoved { serverId: string; removedAt: string; restoreUntil: string }
 /** Deleting for good has started; `bytes` is what it frees, null until the machine has measured. */
 export interface ServerPurging { serverId: string; purgeStartedAt: string; bytes: number | null }
 /** A server waiting in the machine's retention window. */
@@ -272,24 +269,6 @@ export const hostsNative = {
   createCancel: (hostId: string, id: string, idempotencyKey: string) => request<{ state: ImportState }>(hostId, 'create_cancel', { id, body: {}, idempotencyKey }),
   createResume: (hostId: string, id: string, idempotencyKey: string) => request<CreateJob>(hostId, 'create_resume', { id, body: {}, idempotencyKey }),
   createStart: (hostId: string, id: string, idempotencyKey: string) => request<CreateJob>(hostId, 'create_start', { id, body: {}, idempotencyKey }),
-  /**
-   * Owners only: stop a server and remove it from the machine, recoverable there for 7 days.
-   * `confirmName` is the server's current name exactly as typed; one key per attempt.
-   */
-  removeServer: (hostId: string, serverId: string, confirmName: string, idempotencyKey: string) =>
-    request<ServerRemoved>(hostId, 'server_remove', { id: serverId, body: { confirmName }, idempotencyKey }),
-  /** Owners only, `server-purge`: stop a server and delete it now, skipping the removed list. */
-  purgeServer: (hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) =>
-    request<ServerPurging>(hostId, 'server_remove', { id: serverId, body: { confirmName, permanently: true, keepBackups }, idempotencyKey }),
-  /** Owners only, `removed-servers`: servers that can still be brought back, newest first. */
-  removedServers: (hostId: string, cursor: string | null = null) =>
-    request<{ servers: RemovedServer[]; nextCursor: string | null }>(hostId, 'servers_removed', cursor ? { body: { cursor } } : {}),
-  /** Brings a removed server back, stopped. The machine picks a free name and port if its old ones are taken. */
-  restoreServer: (hostId: string, serverId: string, idempotencyKey: string) =>
-    request<ServerRestored>(hostId, 'server_restore', { id: serverId, body: {}, idempotencyKey }),
-  /** Owners only, `server-purge`: delete a removed server for good now. */
-  purgeRemovedServer: (hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) =>
-    request<ServerPurging>(hostId, 'server_purge', { id: serverId, body: { confirmName, keepBackups }, idempotencyKey }),
   /** `removed-servers-v1`: remove at once, no typed name. Undo is `restoreServerV1` with the returned revision. */
   removeServerV1: (hostId: string, serverId: string, idempotencyKey: string) =>
     request<ServerRemovedV1>(hostId, 'server_remove_v1', { id: serverId, idempotencyKey }),

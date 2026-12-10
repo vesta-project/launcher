@@ -496,8 +496,8 @@ export function useHostSync(translate: Parameters<typeof formatActivityText>[1],
 
 // ------------------------------------------------------------------ removing a server from the machine
 
-/** The machine lists removal among its capabilities (older Vesta Servers don't, so they never offer it). */
-export const hostOffersRemove = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('server-remove');
+/** The machine speaks API v1 removal (`removed-servers-v1`): removing is always soft and runs without typing. Older Vesta Servers never offer it. */
+export const hostOffersRemove = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('removed-servers-v1');
 
 const infoReads = new Set<string>();
 /** Read the machine's info once when nothing has yet, so its role and capabilities are known. */
@@ -507,46 +507,6 @@ export function ensureHostInfo(hostId: string) {
   // The write lands after the await, never inside the reading scope.
   void loadHostInfo(hostId).catch(() => undefined).finally(() => infoReads.delete(hostId));
 }
-
-/**
- * Owners only: the machine stops the server and removes it (recoverable there for 7 days).
- * Then the machine's server list is read again. Throws the machine's refusal unchanged.
- */
-export async function removeHostServer(hostId: string, serverId: string, confirmName: string, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.removeServer(hostId, serverId, confirmName, idempotencyKey));
-  if (addState[hostId]?.serverId === serverId) clearAdd(hostId);
-  patch(setHostServerLists, hostId, {
-    account: untrack(activeAccount)?.uuid,
-    servers: untrack(() => hostServers(hostId)).filter((server) => server.serverId !== serverId),
-  });
-  void loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
-  return receipt;
-}
-
-/**
- * Owners only, `server-purge`: stop the server and delete it now instead of keeping it in the
- * removed list. Same list update as removing; the purge itself finishes in the background.
- */
-export async function purgeHostServer(hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.purgeServer(hostId, serverId, confirmName, keepBackups, idempotencyKey));
-  if (addState[hostId]?.serverId === serverId) clearAdd(hostId);
-  patch(setHostServerLists, hostId, {
-    account: untrack(activeAccount)?.uuid,
-    servers: untrack(() => hostServers(hostId)).filter((server) => server.serverId !== serverId),
-  });
-  void loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
-  return receipt;
-}
-
-/** Brings a removed server back (stopped); the machine's server list is read again so its card returns. */
-export async function restoreHostServer(hostId: string, serverId: string, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.restoreServer(hostId, serverId, idempotencyKey));
-  await loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
-  return receipt;
-}
-
-/** The machine speaks API v1 removal (`removed-servers-v1`): removing is always soft and runs without typing. */
-export const hostRemovesV1 = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('removed-servers-v1');
 
 /**
  * `removed-servers-v1`: remove at once (it stays restorable), with the same list update as

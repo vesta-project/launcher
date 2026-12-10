@@ -1,17 +1,17 @@
 // Machine settings: servers removed from this Vesta Server that can still come back, how long
 // the machine keeps them, and deleting one for good. Owners only; each part shows only when
-// the machine advertises it, so older machines keep the page they had.
-import { Button, Dialog, Select, Switch, TextField, toast } from '@vesta/ui';
+// the machine advertises it (API v1 removal, `removed-servers-v1`).
+import { Button, Dialog, Select, Switch, toast } from '@vesta/ui';
 import { For, Show, createSignal, onSettled } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { SettingRow } from '../../components/setting-row';
 import { t } from '../../localization';
-import { attemptKeys, nameMatches } from '../../features/servers/host-remove';
+import { attemptKeys } from '../../features/servers/host-remove';
 import {
   canPurgeRemoved, formatStorage, hostHas, lifecycleProblem, lifecycleProblemLines, purgeIn, retentionChoices, retentionDays, sortRemoved,
   type LifecycleProblem,
 } from '../../features/servers/host-removed';
-import { hostCommand, hostInfo, loadHostInfo, restoreHostServer, restoreHostServerV1, vestaHost } from '../../features/servers/hosts-store';
+import { hostCommand, hostInfo, loadHostInfo, restoreHostServerV1, vestaHost } from '../../features/servers/hosts-store';
 import type { RemovedServer } from '../../features/servers/native-hosts';
 import { refreshServers, useServersClock } from '../../features/servers/store';
 import { Card as Panel } from '../settings/parts';
@@ -23,9 +23,8 @@ export const daysLabel = (count: number) => t('vesta-server.removed.days', { cou
 export function RemovedServersPanel(props: { hostId: string; onChanged?: () => void }) {
   const now = useServersClock();
   const info = () => hostInfo(props.hostId);
-  const listed = () => hostHas(info(), 'removed-servers');
-  /** API v1: rows carry their removal's revision; Delete is a plain confirm that sends it. */
-  const v1 = () => hostHas(info(), 'removed-servers-v1');
+  /** Rows carry their removal's revision; Delete is a plain confirm that sends it. */
+  const listed = () => hostHas(info(), 'removed-servers-v1');
   const [servers, setServers] = createSignal<RemovedServer[] | null>(null, { name: 'host-removed:servers' });
   const [next, setNext] = createSignal<string | null>(null, { name: 'host-removed:next' });
   const [busy, setBusy] = createSignal<string | null>(null, { name: 'host-removed:busy' });
@@ -37,7 +36,7 @@ export function RemovedServersPanel(props: { hostId: string; onChanged?: () => v
   const load = async (cursor: string | null = null) => {
     if (!listed()) return;
     try {
-      const reply = await hostCommand((client) => (v1() ? client.removedServersV1(props.hostId, cursor) : client.removedServers(props.hostId, cursor)));
+      const reply = await hostCommand((client) => client.removedServersV1(props.hostId, cursor));
       setServers((current) => (cursor ? [...(current ?? []), ...reply.servers] : reply.servers));
       setNext(reply.nextCursor);
     } catch (reason) {
@@ -55,9 +54,7 @@ export function RemovedServersPanel(props: { hostId: string; onChanged?: () => v
     const key = restoreKeys.get(server.serverId) ?? crypto.randomUUID();
     restoreKeys.set(server.serverId, key);
     try {
-      const receipt = v1()
-        ? await restoreHostServerV1(props.hostId, server.serverId, server.revision ?? null, key)
-        : await restoreHostServer(props.hostId, server.serverId, key);
+      const receipt = await restoreHostServerV1(props.hostId, server.serverId, server.revision ?? null, key);
       restoreKeys.delete(server.serverId);
       void refreshServers();
       const renamed = receipt.name !== server.name;
@@ -128,7 +125,7 @@ export function RemovedServersPanel(props: { hostId: string; onChanged?: () => v
                           </div>
                           <Show when={server.state === 'restorable'}>
                             <div data-vesta="host-removed-actions">
-                              <Show when={canPurgeRemoved(info()) && (!v1() || server.revision)}>
+                              <Show when={canPurgeRemoved(info()) && server.revision}>
                                 <Button size="sm" variant="ghost" tone="danger" disabled={!!busy()} onClick={() => setPurging(server)}>{t('vesta-server.removed.delete')}</Button>
                               </Show>
                               <Button size="sm" variant="outline" disabled={!!busy()} icon={<Icon name="icons/actions/reload" />}
@@ -159,10 +156,8 @@ export function RemovedServersPanel(props: { hostId: string; onChanged?: () => v
       </Panel>
       <Show when={purging()} keyed>
         {(server) => (
-          <PurgeDialog hostId={props.hostId} name={server.name} bytes={server.bytes} typed={!v1()}
-            run={(confirmName, keepBackups, key) => hostCommand((client) => (v1()
-              ? client.purgeRemovedServerV1(props.hostId, server.serverId, server.revision ?? '', keepBackups, key)
-              : client.purgeRemovedServer(props.hostId, server.serverId, confirmName, keepBackups, key)))}
+          <PurgeDialog hostId={props.hostId} name={server.name} bytes={server.bytes}
+            run={(keepBackups, key) => hostCommand((client) => client.purgeRemovedServerV1(props.hostId, server.serverId, server.revision ?? '', keepBackups, key))}
             onClose={(done, changed) => { setPurging(null); if (done || changed) void load(); if (done) props.onChanged?.(); }} />
         )}
       </Show>
@@ -172,26 +167,22 @@ export function RemovedServersPanel(props: { hostId: string; onChanged?: () => v
 
 /**
  * Delete for good, and whether to keep backups (on by default, so a server can still be
- * created from them). Older Hosts ask for the name typed exactly; API v1 Hosts (`typed` false)
- * take a plain confirm, since the row's revision already pins what gets deleted.
+ * created from them). A plain confirm: the row's revision already pins what gets deleted.
  */
 export function PurgeDialog(props: {
   hostId: string;
   name: string;
   bytes: number | null;
-  typed?: boolean;
-  run: (confirmName: string, keepBackups: boolean, key: string) => Promise<unknown>;
+  run: (keepBackups: boolean, key: string) => Promise<unknown>;
   /** `changed`: the row was out of date, so the list should be read again. */
   onClose: (done: boolean, changed?: boolean) => void;
 }) {
-  const [typed, setTyped] = createSignal('', { name: 'purge:typed' });
   const [keep, setKeep] = createSignal(true, { name: 'purge:keep-backups' });
   const [busy, setBusy] = createSignal(false, { name: 'purge:busy' });
   const [problem, setProblem] = createSignal<LifecycleProblem | null>(null, { name: 'purge:problem' });
   const keys = attemptKeys();
   const machine = () => vestaHost(props.hostId)?.name ?? t('servers.host-remove.your-machine');
-  const typing = () => props.typed !== false;
-  const ready = () => (!typing() || nameMatches(typed(), props.name)) && !busy();
+  const ready = () => !busy();
 
   const close = (done = false) => { if (!busy()) props.onClose(done); };
   const purge = async () => {
@@ -199,7 +190,7 @@ export function PurgeDialog(props: {
     setBusy(true);
     setProblem(null);
     try {
-      await props.run(typed(), keep(), keys.for(`${typed()}\u0000${keep()}`));
+      await props.run(keep(), keys.for(String(keep())));
     } catch (reason) {
       const why = lifecycleProblem(reason);
       // The removal changed since the list loaded: nothing was deleted. Say so and read the list again.
@@ -231,10 +222,6 @@ export function PurgeDialog(props: {
       }>
       <form data-vesta="host-remove" onSubmit={(event) => { event.preventDefault(); void purge(); }}>
         <Show when={props.bytes}>{(bytes) => <p data-vesta="server-muted">{t('vesta-server.purge.frees', { value: formatStorage(bytes()) })}</p>}</Show>
-        <Show when={typing()}>
-          <TextField label={t('servers.host-remove.type', { name: props.name })} value={typed()} disabled={busy()} autocomplete="off" spellcheck={false}
-            onChange={(value) => { setTyped(value); if (problem() === 'name') setProblem(null); }} />
-        </Show>
         <SettingRow label={t('vesta-server.purge.keep-backups')} description={t('vesta-server.purge.keep-backups-help')}>
           <Switch size="sm" aria-label={t('vesta-server.purge.keep-backups')} checked={keep()} disabled={busy()} onChange={setKeep} />
         </SettingRow>
