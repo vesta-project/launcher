@@ -836,15 +836,30 @@ pub async fn server_backup_history(
         .await
 }
 #[tauri::command]
+pub async fn server_backup_point_metadata(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    id: String,
+) -> Result<BackupPointMetadata> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.backup_point_metadata(&id).await
+        })
+        .await
+}
+
+#[tauri::command]
 pub async fn server_backup_point_update(
     app: AppHandle,
     manager: Manager<'_>,
     connection_id: String,
     id: String,
     request: BackupPointUpdate,
+    expected_revision: String,
     intent_id: String,
 ) -> Result<BackupPoint> {
-    let payload = json!({"id": id, "request": request});
+    let payload = json!({"id": id, "request": request, "expectedRevision": expected_revision});
     let journal_intent = intent_id.clone();
     manager
         .inner()
@@ -855,7 +870,11 @@ pub async fn server_backup_point_update(
             "backups/points/update",
             payload,
             false,
-            |client| async move { client.backup_point_update(&id, request, &intent_id).await },
+            |client| async move {
+                client
+                    .backup_point_update(&id, request, &expected_revision, &intent_id)
+                    .await
+            },
         )
         .await
 }

@@ -510,3 +510,68 @@ async fn older_hosts_keep_the_manage_routes_for_settings() {
     assert_eq!(a.calls(&old).len(), 1);
     assert!(a.calls(&format!("{}/eula", base())).is_empty());
 }
+
+#[tokio::test]
+async fn backup_rename_keeps_the_editor_revision_when_another_editor_saves() {
+    use vesta_server_client::management::BackupPointUpdate;
+
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let client = client_with(&a, json!(["server-backups-v1"])).await;
+    let id = "a".repeat(32);
+    let route = format!("{}/backups/{id}/metadata", base());
+    let first_tag = format!("{:?}", "1".repeat(64));
+    let second_tag = format!("{:?}", "2".repeat(64));
+    let point = |label: &str| json!({"id": id, "time": "2026-01-01T00:00:00Z", "safety": false, "label": label, "kept": false});
+    native(&a, "GET", &route, 200, point("Original"), Some(&first_tag));
+    let editor_a = client.backup_point_metadata(&id).await.unwrap();
+    let editor_b = client.backup_point_metadata(&id).await.unwrap();
+    assert_eq!(editor_a.label.as_deref(), Some("Original"));
+    assert_eq!(editor_a.revision, editor_b.revision);
+
+    let rename = |label: &str| BackupPointUpdate {
+        label: Some(Some(label.into())),
+        kept: None,
+    };
+    native(
+        &a,
+        "PATCH",
+        &route,
+        200,
+        point("Editor B"),
+        Some(&second_tag),
+    );
+    client
+        .backup_point_update(&id, rename("Editor B"), &editor_b.revision, "edit-b")
+        .await
+        .unwrap();
+    native(&a, "GET", &route, 200, point("Editor B"), Some(&second_tag));
+    native(
+        &a,
+        "PATCH",
+        &route,
+        412,
+        json!({"status": 412, "code": "precondition_failed"}),
+        None,
+    );
+    let error = client
+        .backup_point_update(&id, rename("Editor A"), &editor_a.revision, "edit-a")
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::StaleTarget);
+    let calls = a.calls(&route);
+    assert_eq!(calls.iter().filter(|call| call.method == "GET").count(), 2);
+    assert_eq!(
+        calls.last().unwrap().if_match.as_deref(),
+        Some(first_tag.as_str())
+    );
+    assert_eq!(
+        client
+            .backup_point_metadata(&id)
+            .await
+            .unwrap()
+            .label
+            .as_deref(),
+        Some("Editor B")
+    );
+}

@@ -418,14 +418,21 @@ export function createManageFixtures(host: ManageHost, defaultAccessScenario?: s
         .sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
       return clone({ head: current.head, points });
     },
-    /** PATCH backups/points/<id>: a name, and whether retention may drop it. */
-    async backupPointUpdate(connectionId: ConnectionId, pointId: string, request: { label?: string | null; kept?: boolean }, _intentId: string): Promise<BackupPoint> {
+    async backupPointMetadata(connectionId: ConnectionId, pointId: string) {
+      await host.wait(200);
+      host.requireCapability(host.server(connectionId), 'backups.view');
+      const line = state(connectionId).lineage.get(pointId) ?? fail('not_found');
+      return { label: line.label, kept: line.kept, revision: JSON.stringify(line) };
+    },
+    /** Update the metadata revision the caller read. */
+    async backupPointUpdate(connectionId: ConnectionId, pointId: string, request: { label?: string | null; kept?: boolean }, expectedRevision: string, _intentId: string): Promise<BackupPoint> {
       await host.wait(200);
       const target = host.server(connectionId);
       host.requireOnline(target);
       host.requireCapability(target, 'backups.restore');
       const current = state(connectionId);
       const line = current.lineage.get(pointId) ?? fail('not_found');
+      if (JSON.stringify(line) !== expectedRevision) fail('stale_target');
       if (request.label !== undefined) {
         const label = request.label?.trim() || null;
         if (label && label.length > 60) fail('invalid_input');

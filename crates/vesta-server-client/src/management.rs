@@ -43,6 +43,7 @@ pub struct BackupResult {
 }
 dto!(BackupPoint { id: String, time: String, profile: Option<String>, safety: bool, parent_id: Option<String>, label: Option<String>, kept: bool });
 dto!(BackupHistory { head: Option<String>, points: Vec<BackupPoint> });
+dto!(BackupPointMetadata { label: Option<String>, kept: bool, revision: String });
 fn present_backup_label<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Option<String>>, D::Error> {
@@ -460,23 +461,14 @@ impl Client {
         &self,
         id: &str,
         request: BackupPointUpdate,
+        expected_revision: &str,
         intent: &str,
     ) -> Result<BackupPoint> {
-        if self.backups_v1() {
-            return self.backup_point_update_v1(id, request, intent).await;
+        if !self.backups_v1() {
+            return Err(Error::new(ErrorCode::Unsupported));
         }
-        let body =
-            serde_json::to_value(request).map_err(|_| Error::new(ErrorCode::InvalidInput))?;
-        decode(
-            self.management_mutate(
-                Method::PATCH,
-                &format!("backups/points/{}", segment(id)?),
-                Some(body),
-                intent,
-                "backups.restore",
-            )
-            .await?,
-        )
+        self.backup_point_update_v1(id, request, expected_revision, intent)
+            .await
     }
     pub async fn backup_snapshots(&self, profile: &str) -> Result<Vec<BackupSnapshot>> {
         if self.backups_v1() {

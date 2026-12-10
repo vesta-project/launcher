@@ -6,8 +6,9 @@ import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { age, newIntentId } from '../../../features/servers/model';
-import type { ServerSnapshot } from '../../../features/servers/native';
+import type { ConnectionId, ServerSnapshot } from '../../../features/servers/native';
 import type { BackupJob } from '../../../features/servers/native-manage';
+import type { BackupPointUpdate } from '../../../features/servers/native-backup-history';
 import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { backupHistoryResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
@@ -103,7 +104,9 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
   const now = useServersClock();
   const connection = stableConnectionId(() => props.snapshot);
   const canRestore = () => gate(props.snapshot.capabilities, 'backups.restore') === 'allowed';
-  const [naming, setNaming] = createSignal<string | null>(null, { name: 'backup-row:naming' });
+  const [name, setName] = createSignal('', { name: 'backup-row:name' });
+  type PointEdit = { connectionId: ConnectionId; pointId: string; revision: string };
+  const [editing, setEditing] = createSignal<PointEdit | null>(null, { name: 'backup-row:editing' });
   const [busy, setBusy] = createSignal(false, { name: 'backup-row:busy' });
   const when = (time: string) => { const ago = age(Date.parse(time), now()); return t('servers.ago', { time: t(ago.message, { count: ago.count }) }); };
   const head = () => { const value = props.history; return value ? withLineage(value).points.find((point) => point.id === withLineage(value).head) ?? null : null; };
@@ -116,13 +119,36 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
       : point.label ? t('servers.backups.live-tip-named', { name: point.label }) : t('servers.backups.live-tip', { time: when(point.time) });
   };
 
-  const update = async (point: BackupPoint, request: { label?: string | null; kept?: boolean }) => {
+  const update = async (draft: PointEdit, request: BackupPointUpdate) => {
+    const next = await serverCommand((client) =>
+      client.backupPointUpdate(draft.connectionId, draft.pointId, request, draft.revision, newIntentId()));
+    if (connection() !== draft.connectionId) return;
+    const current = props.history;
+    props.onUpdated({ ...current, points: current.points.map((entry) => (entry.id === next.id ? next : entry)) });
+    setEditing(null);
+  };
+  const openPoint = async (point: BackupPoint, rename: boolean) => {
+    const connectionId = connection();
     setBusy(true);
     try {
-      const next = await serverCommand((client) => client.backupPointUpdate(connection(), point.id, request, newIntentId()));
-      const current = props.history;
-      props.onUpdated({ ...current, points: current.points.map((entry) => (entry.id === next.id ? next : entry)) });
-      setNaming(null);
+      const metadata = await serverCommand((client) => client.backupPointMetadata(connectionId, point.id));
+      if (connection() !== connectionId) return;
+      const draft = { connectionId, pointId: point.id, revision: metadata.revision };
+      if (rename) {
+        setName(metadata.label ?? '');
+        setEditing(draft);
+      } else {
+        await update(draft, { kept: !point.kept });
+      }
+    } catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'danger' }); }
+    finally { setBusy(false); }
+  };
+  const saveName = async () => {
+    const draft = editing();
+    if (!draft || busy() || labelProblem(name())) return;
+    setBusy(true);
+    try {
+      await update(draft, { label: cleanLabel(name()) });
     } catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'danger' }); }
     finally { setBusy(false); }
   };
@@ -148,7 +174,7 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
         {(point) => (
           <>
             <div data-vesta="backup-commit-body">
-              <Show when={naming() !== null} fallback={
+              <Show when={editing() !== null} fallback={
                 <p data-vesta="backup-commit-title">
                   <strong data-tip={new Date(point().time).toLocaleString()}>{point().label ?? when(point().time)}</strong>
                   <Show when={point().profile}>{(profile) => <Badge size="sm" variant="soft" tone="neutral">{profile()}</Badge>}</Show>
@@ -156,11 +182,11 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
                   <Show when={point().kept}><span data-vesta="backup-commit-kept" data-tip={t('servers.backups.keep-help')}><Icon name="icons/actions/pin" size={12} />{t('servers.backups.kept')}</span></Show>
                 </p>
               }>
-                <form data-vesta="backup-commit-rename" onSubmit={(event) => { event.preventDefault(); if (!labelProblem(naming()!)) void update(point(), { label: cleanLabel(naming()!) }); }}>
-                  <TextField size="sm" aria-label={t('servers.backups.rename')} placeholder={t('servers.backups.label-placeholder')} value={naming()!} onChange={setNaming}
-                    error={labelProblem(naming()!) ? t(labelProblem(naming()!)!) : undefined} disabled={busy()} />
-                  <Button size="sm" type="submit" tone="accent" disabled={busy() || !!labelProblem(naming()!)}>{t('servers.backups.save-label')}</Button>
-                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setNaming(null)}>{t('common.cancel')}</Button>
+                <form data-vesta="backup-commit-rename" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
+                  <TextField size="sm" aria-label={t('servers.backups.rename')} placeholder={t('servers.backups.label-placeholder')} value={name()} onChange={setName}
+                    error={labelProblem(name()) ? t(labelProblem(name())!) : undefined} disabled={busy()} />
+                  <Button size="sm" type="submit" tone="accent" disabled={busy() || !!labelProblem(name())}>{t('servers.backups.save-label')}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
                 </form>
               </Show>
               <p data-vesta="backup-commit-meta">
@@ -168,11 +194,11 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
                 <Show when={point().label}><span>{when(point().time)}</span></Show>
               </p>
             </div>
-            <Show when={canRestore() && naming() === null}>
+            <Show when={canRestore() && editing() === null}>
               <div data-vesta="backup-commit-actions">
-                <IconButton size="sm" variant="ghost" label={t('servers.backups.rename')} icon={<Icon name="icons/actions/edit" size={14} />} disabled={busy()} onClick={() => setNaming(point().label ?? '')} />
+                <IconButton size="sm" variant="ghost" label={t('servers.backups.rename')} icon={<Icon name="icons/actions/edit" size={14} />} disabled={busy()} onClick={() => void openPoint(point(), true)} />
                 <IconButton size="sm" variant="ghost" label={t(point().kept ? 'servers.backups.unkeep' : 'servers.backups.keep')} aria-pressed={point().kept ? "true" : "false"}
-                  icon={<Icon name="icons/actions/pin" size={14} />} disabled={busy()} onClick={() => void update(point(), { kept: !point().kept })} />
+                  icon={<Icon name="icons/actions/pin" size={14} />} disabled={busy()} onClick={() => void openPoint(point(), false)} />
                 <Button size="sm" variant="ghost" onClick={() => void copy(point())}>{t('servers.backups.restore-copy')}</Button>
                 <Show when={!(props.row.live && point().id === head()?.id && !liveIsBranch(props.history))}>
                   <Button size="sm" variant="outline" icon={<Icon name="icons/content/history" size={14} />} disabled={!!props.restoreBlocked}

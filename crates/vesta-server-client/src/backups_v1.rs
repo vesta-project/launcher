@@ -5,8 +5,8 @@ use crate::{
     files::{json_body, request},
     hosting::ServerWorld,
     management::{
-        BackupHistory, BackupJob, BackupOverview, BackupPoint, BackupPointUpdate, BackupSnapshot,
-        BackupSnapshotDetail, BackupStorage,
+        BackupHistory, BackupJob, BackupOverview, BackupPoint, BackupPointMetadata,
+        BackupPointUpdate, BackupSnapshot, BackupSnapshotDetail, BackupStorage,
     },
     model::{Error, ErrorCode, Result},
     Client,
@@ -304,12 +304,10 @@ impl Client {
         .map_err(|_| unsupported())
     }
 
-    pub(crate) async fn backup_point_update_v1(
-        &self,
-        id: &str,
-        update: BackupPointUpdate,
-        intent: &str,
-    ) -> Result<BackupPoint> {
+    pub async fn backup_point_metadata(&self, id: &str) -> Result<BackupPointMetadata> {
+        if !self.backups_v1() {
+            return Err(unsupported());
+        }
         let path = format!("/backups/{}/metadata", backup_id(id)?);
         let response = self
             .file_request(request(Method::GET, self.native_route(&path), None, false)?)
@@ -321,14 +319,29 @@ impl Client {
             .filter(|tag| revision(tag).is_ok())
             .ok_or_else(unsupported)?
             .to_owned();
-        drop(response);
+        let mut value = response.json(REPLY_BYTES).await?;
+        value
+            .as_object_mut()
+            .ok_or_else(unsupported)?
+            .insert("revision".into(), json!(tag));
+        serde_json::from_value(value).map_err(|_| unsupported())
+    }
+
+    pub(crate) async fn backup_point_update_v1(
+        &self,
+        id: &str,
+        update: BackupPointUpdate,
+        expected_revision: &str,
+        intent: &str,
+    ) -> Result<BackupPoint> {
+        let path = format!("/backups/{}/metadata", backup_id(id)?);
         let value = self
             .native_json(
                 Method::PATCH,
                 &path,
                 Some(serde_json::to_value(update).map_err(|_| invalid())?),
                 Some(intent),
-                Some(&tag),
+                Some(revision(expected_revision)?),
             )
             .await?
             .ok_or_else(unsupported)?;
