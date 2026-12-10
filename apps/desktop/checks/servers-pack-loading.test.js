@@ -26,6 +26,8 @@ async function harness(run) {
           export { packWorkspaceResource } from ${source('../src/features/servers/server-resources.ts')};
         ` }));
         build.onLoad({ filter: /app[\\/]transition\.ts$/ }, () => ({ loader: 'js', contents: 'export const transitionTo = () => {};' }));
+        // World Undo reaches accounts and theme settings (a `?raw` CSS import Bun cannot bundle).
+        build.onLoad({ filter: /servers[\\/]world-undo\.ts$/ }, () => ({ loader: 'js', contents: 'export const offerWorldUndo = () => {};' }));
         build.onLoad({ filter: /browse[\\/]browse-projects\.ts$/ }, () => ({ loader: 'js', contents: 'export const loadProject = async () => {}; export const peekProject = () => undefined;' }));
         build.onLoad({ filter: /servers[\\/]server-resources\.ts$/ }, args => ({ loader: 'js', resolveDir: dirname(args.path), contents: `import { serverResource } from './resources'; import { serverCommand } from './store'; export const CONTENT_RESOURCES = []; export const packWorkspaceResource = serverResource('pack-workspace', id => serverCommand(api => api.packDraft(id)));` }));
         build.onLoad({ filter: /servers[\\/]store\.ts$/ }, () => ({ loader: 'js', contents: `
