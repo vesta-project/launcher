@@ -203,50 +203,9 @@ pub enum HostAction {
     UpdateCancel,
     UpdatePolicy,
 }
-/// A Minecraft version id for a catalogue query: short, and only characters a version uses.
-fn version_query(body: Option<&Value>) -> Result<String> {
-    body.and_then(|body| body.get("minecraftVersion"))
-        .and_then(Value::as_str)
-        .filter(|id| {
-            !id.is_empty()
-                && id.len() <= 48
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))
-}
-/// Removing a server: the name typed to confirm (exactly as typed, case and all) and the
-/// attempt's idempotency key, so a retry of the same attempt gets the same receipt.
-fn confirm_name(body: Option<&Value>) -> Result<&str> {
-    body.and_then(|body| body.get("confirmName"))
-        .and_then(Value::as_str)
-        .filter(|name| !name.is_empty() && name.len() <= 256)
-        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))
-}
 /// An optional boolean the page may send; anything else is dropped.
 fn flag(body: Option<&Value>, key: &str) -> Option<bool> {
     body.and_then(|body| body.get(key)).and_then(Value::as_bool)
-}
-fn remove_body(body: Option<&Value>, idempotency_key: &str) -> Result<Value> {
-    let mut out = json!({ "confirmName": confirm_name(body)?, "idempotencyKey": idempotency_key });
-    // Deleting for good (and whether to keep backups) only travels when the page asked for it.
-    if flag(body, "permanently") == Some(true) {
-        out["permanently"] = json!(true);
-        if let Some(keep) = flag(body, "keepBackups") {
-            out["keepBackups"] = json!(keep);
-        }
-    }
-    Ok(out)
-}
-/// Deleting a removed server for good: the typed name and the backup choice, nothing else.
-fn purge_body(body: Option<&Value>) -> Result<Value> {
-    let mut out = json!({ "confirmName": confirm_name(body)? });
-    if let Some(keep) = flag(body, "keepBackups") {
-        out["keepBackups"] = json!(keep);
-    }
-    Ok(out)
 }
 /// Restoring: an optional new name and port; the machine picks free ones when they're absent.
 fn restore_body(body: Option<&Value>) -> Result<Value> {
@@ -365,24 +324,7 @@ fn plan_body(body: Option<&Value>) -> Result<Value> {
 mod remove_tests {
     use super::*;
     #[test]
-    fn remove_body_keeps_the_typed_name_and_the_attempt_key() {
-        let body = json!({ "confirmName": "Lobby ", "idempotencyKey": "ignored", "extra": 1 });
-        assert_eq!(
-            remove_body(Some(&body), "k-1").unwrap(),
-            json!({ "confirmName": "Lobby ", "idempotencyKey": "k-1" })
-        );
-        let forever = json!({ "confirmName": "Lobby", "permanently": true, "keepBackups": false });
-        assert_eq!(
-            remove_body(Some(&forever), "k-2").unwrap(),
-            json!({ "confirmName": "Lobby", "idempotencyKey": "k-2", "permanently": true, "keepBackups": false })
-        );
-        assert_eq!(
-            purge_body(Some(
-                &json!({ "confirmName": "Lobby", "keepBackups": true, "x": 1 })
-            ))
-            .unwrap(),
-            json!({ "confirmName": "Lobby", "keepBackups": true })
-        );
+    fn restore_and_list_bodies_keep_only_what_the_machine_knows() {
         assert_eq!(
             restore_body(Some(&json!({ "gamePort": 25570, "x": 1 }))).unwrap(),
             json!({ "gamePort": 25570 })
@@ -393,8 +335,6 @@ mod remove_tests {
             "?cursor=abc-1"
         );
         assert!(cursor_query(Some(&json!({ "cursor": "a&b=c" }))).is_err());
-        assert!(remove_body(Some(&json!({ "confirmName": "" })), "k").is_err());
-        assert!(remove_body(None, "k").is_err());
     }
     #[test]
     fn v1_removal_and_cleanup_send_revisions_and_rebuilt_targets() {
@@ -619,22 +559,24 @@ async fn dispatch(
             )
             .await;
     }
-    // `server-create-v1` / `catalogue-v1`: the same actions on the v1 routes, replies in
-    // the shapes the pages read. Older Hosts keep the routes below.
+    // `server-create-v1` / `catalogue-v1`: folders, imports, creates and the catalogue exist
+    // only on the v1 routes, with replies in the shapes the pages read. A Host without the
+    // capability is unsupported; there are no older routes to fall back to.
     if let Some(call) = create_call(&action) {
-        if session.supports(call.capability()).await {
-            let request = host_create_v1::request(call, id_raw.as_deref(), body.as_ref())?;
-            let value = session
-                .call(
-                    request.method,
-                    &request.path,
-                    request.body,
-                    request.if_match.as_deref(),
-                    Some(&idempotency_key),
-                )
-                .await?;
-            return Ok(host_create_v1::response(call, value));
+        if !session.supports(call.capability()).await {
+            return Err(Error::new(ErrorCode::Unsupported));
         }
+        let request = host_create_v1::request(call, id_raw.as_deref(), body.as_ref())?;
+        let value = session
+            .call(
+                request.method,
+                &request.path,
+                request.body,
+                request.if_match.as_deref(),
+                Some(&idempotency_key),
+            )
+            .await?;
+        return Ok(host_create_v1::response(call, value));
     }
     let (method, suffix) = match action {
         Update => ("PATCH", "".into()),
@@ -644,43 +586,6 @@ async fn dispatch(
         LinkStatus => ("GET", format!("/links/{}", id()?)),
         LinkApprove => ("POST", format!("/links/{}/approve", id()?)),
         DeviceRevoke => ("DELETE", format!("/devices/{}", id()?)),
-        FolderRoots => ("GET", "/folders/roots".into()),
-        FolderResolve => ("POST", "/folders/resolve".into()),
-        FolderList => ("POST", "/folders/list".into()),
-        FolderCheck => ("POST", "/folders/check".into()),
-        ImportCandidates => ("GET", "/imports/candidates".into()),
-        ImportInspect => ("POST", "/imports/inspect".into()),
-        ImportResources => ("POST", "/imports/resources".into()),
-        ImportPlan => ("POST", "/imports/plan".into()),
-        ImportApply => ("POST", "/imports/apply".into()),
-        ImportJob => ("GET", format!("/imports/jobs/{}", id()?)),
-        ImportCancel => ("POST", format!("/imports/jobs/{}/cancel", id()?)),
-        ImportResume => ("POST", format!("/imports/jobs/{}/resume", id()?)),
-        ImportStart => ("POST", format!("/imports/jobs/{}/start", id()?)),
-        ImportReadiness => ("GET", format!("/imports/jobs/{}", id()?)),
-        CatalogueMinecraft => ("GET", "/catalogue/minecraft".into()),
-        CatalogueSoftware => (
-            "GET",
-            format!(
-                "/catalogue/software?minecraftVersion={}",
-                version_query(body.as_ref())?
-            ),
-        ),
-        CreateDefaults => ("GET", "/creates/defaults".into()),
-        CreateRestoreSources => ("GET", "/creates/restore-sources".into()),
-        CreatePlan => ("POST", "/creates/plan".into()),
-        CreateApply => ("POST", "/creates/apply".into()),
-        CreateJob => ("GET", format!("/creates/jobs/{}", id()?)),
-        CreateCancel => ("POST", format!("/creates/jobs/{}/cancel", id()?)),
-        CreateResume => ("POST", format!("/creates/jobs/{}/resume", id()?)),
-        CreateStart => ("POST", format!("/creates/jobs/{}/start", id()?)),
-        ServerRemove => ("DELETE", format!("/servers/{}", id()?)),
-        ServersRemoved => (
-            "GET",
-            format!("/servers/removed{}", cursor_query(body.as_ref())?),
-        ),
-        ServerRestore => ("POST", format!("/servers/removed/{}/restore", id()?)),
-        ServerPurge => ("DELETE", format!("/servers/removed/{}", id()?)),
         Storage => ("GET", "/storage".into()),
         StorageMeasure => ("POST", "/storage/measure".into()),
         UpdateStatus => ("GET", "/update".into()),
@@ -688,18 +593,13 @@ async fn dispatch(
         UpdateApply => ("POST", "/update/apply".into()),
         UpdateCancel => ("POST", "/update/cancel".into()),
         UpdatePolicy => ("PATCH", "/update/policy".into()),
-        _ => unreachable!(),
+        // The old typed-name removal and the folder, import, create and catalogue routes
+        // (create actions were answered above) are gone from Hosts: nothing to ask.
+        _ => return Err(Error::new(ErrorCode::Unsupported)),
     };
-    // Reads carry no body: a catalogue query travels in the path.
+    // Reads carry no body.
     let body = if method == "GET" {
         None
-    } else if matches!(action, ServerRemove) {
-        // Built here: only the typed name travels from the page, the key is this attempt's.
-        Some(remove_body(body.as_ref(), &idempotency_key)?)
-    } else if matches!(action, ServerPurge) {
-        Some(purge_body(body.as_ref())?)
-    } else if matches!(action, ServerRestore) {
-        Some(restore_body(body.as_ref())?)
     } else if matches!(
         action,
         StorageMeasure | UpdateCheck | UpdateApply | UpdateCancel

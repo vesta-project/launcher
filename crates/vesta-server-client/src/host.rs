@@ -460,12 +460,6 @@ impl HostSession {
                 json!({"servers": value["items"], "nextCursor": null, "legacy": false})
             }
             Ok(_) => return Err(Error::new(ErrorCode::Unsupported)),
-            Err(error) if error.legacy_route_missing() => {
-                let value = self
-                    .call("GET", "/v1/host/servers", None, None, None)
-                    .await?;
-                json!({"servers": value["servers"], "nextCursor": value["nextCursor"], "legacy": true})
-            }
             Err(error) => return Err(error),
         };
         let observed = crate::now_ms();

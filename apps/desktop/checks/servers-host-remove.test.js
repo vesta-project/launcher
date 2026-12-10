@@ -66,8 +66,10 @@ describe('[remove] a server from its Vesta Server', () => {
     expect(source('src/pages/servers/tabs/server-profile.tsx')).toContain('<HostRemoveRow');
     expect(source('src/features/servers/native-hosts.ts')).toContain("'server_remove'");
     const rust = source('../../crates/vesta-launcher/src/commands/hosts.rs');
-    expect(rust).toContain('ServerRemove => ("DELETE", format!("/servers/{}", id()?))');
-    expect(rust).toContain('remove_body(body.as_ref(), &idempotency_key)');
+    // The old /v1/host/servers routes are gone; only the v1 paths remain.
+    expect(rust).not.toContain('format!("/servers/{}", id()?)');
+    expect(rust).not.toContain('remove_body(');
+    expect(rust).toContain('format!("/v1/servers/{}", id()?)');
   });
 
   test('API v1 machines remove at once with Undo; older ones keep the typed name', () => {
