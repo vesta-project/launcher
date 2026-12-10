@@ -520,8 +520,8 @@ async fn backup_rename_keeps_the_editor_revision_when_another_editor_saves() {
     let client = client_with(&a, json!(["server-backups-v1"])).await;
     let id = "a".repeat(32);
     let route = format!("{}/backups/{id}/metadata", base());
-    let first_tag = format!("{:?}", "1".repeat(64));
-    let second_tag = format!("{:?}", "2".repeat(64));
+    let first_tag = "1".repeat(64);
+    let second_tag = "2".repeat(64);
     let point = |label: &str| json!({"id": id, "time": "2026-01-01T00:00:00Z", "safety": false, "label": label, "kept": false});
     native(&a, "GET", &route, 200, point("Original"), Some(&first_tag));
     let editor_a = client.backup_point_metadata(&id).await.unwrap();
@@ -563,7 +563,7 @@ async fn backup_rename_keeps_the_editor_revision_when_another_editor_saves() {
     assert_eq!(calls.iter().filter(|call| call.method == "GET").count(), 2);
     assert_eq!(
         calls.last().unwrap().if_match.as_deref(),
-        Some(first_tag.as_str())
+        Some(format!("{first_tag:?}").as_str())
     );
     assert_eq!(
         client
