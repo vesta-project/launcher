@@ -1026,62 +1026,25 @@ impl ServerManager {
             return Ok(());
         }
         let result = async {
-            let summary = if interactive || self.demanded(id, ServerTopic::Status) {
-                client.workspace_summary(interactive).await?
-            } else {
-                None
-            };
-            if let Some(summary) = summary {
+            if let Some(summary) = client.workspace_summary(interactive).await? {
                 let observed = vesta_server_client::now_ms();
-                let status = summary.status.map(|status| ServerStatus {
-                    state: status.state,
-                    lifecycle: summary.lifecycle.clone(),
-                    generation: status.generation,
-                    player_count: summary.players.online,
-                    player_max: summary.players.max,
-                    player_count_known: summary.players.online.is_some(),
-                    player_count_observed_at_ms: status.player_count_observed_at_ms,
-                    player_roster_revision: status.player_roster_revision,
-                    sleep_blocker: status.sleep_blocker,
-                    sleep_available: status.sleep_available,
-                    on_agent_start: status.on_agent_start,
-                    uptime_seconds: status.uptime_seconds,
-                    readiness: status.readiness,
-                    readiness_reason: status.readiness_reason,
-                    readiness_evidence: status.readiness_evidence,
-                    supervision: status.supervision,
-                    supervisor: status.supervisor,
-                });
+                let status = summary.server_status();
                 if let Some(status) = &status {
                     status.validate()?;
                 }
-                snapshot.capabilities = CapabilityView {
-                    source: "session".into(),
-                    roles: Some(vec![match summary.role.as_str() {
-                        "primary_owner" => "owner".into(),
-                        "admin" => "administrator".into(),
-                        _ => summary.role,
-                    }]),
-                    granted: summary.capabilities,
-                    refused: vec![],
-                };
-                snapshot.join_address = summary.join_address.or_else(|| {
+                snapshot.capabilities = summary.capability_view();
+                snapshot.join_address = summary.join_address.clone().or_else(|| {
                     let endpoint = Endpoint::parse(&snapshot.connection.endpoint).ok()?;
-                    Some(format!("{}:{}", endpoint.url().host()?, summary.game_port?))
+                    Some(endpoint.game_address(summary.game_port?))
                 });
                 if snapshot.connection.name == snapshot.connection.endpoint {
                     snapshot.connection.name = summary.name.clone();
                 }
                 snapshot.backups_configured = summary.backups_configured;
-                snapshot.info = summary.agent_version.map(|agent_version| ServerInfo {
-                    server_id: summary.server_id,
-                    name: summary.name,
-                    agent_version,
-                    minecraft_version: summary.minecraft_version.unwrap_or_default(),
-                    pack_version: summary.pack_version.unwrap_or_default(),
-                    game_port: summary.game_port,
-                    backups_configured: summary.backups_configured,
-                    join_address: snapshot.join_address.clone(),
+                snapshot.info = summary.agent_version.as_ref().map(|_| {
+                    let mut info = summary.server_info();
+                    info.join_address = snapshot.join_address.clone();
+                    info
                 });
                 snapshot.pack = summary.pack.map(|pack| PackStatus {
                     status: if pack.available {

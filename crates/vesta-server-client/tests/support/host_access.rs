@@ -26,6 +26,65 @@ pub(super) async fn host_session(a: &Agent) -> Arc<HostSession> {
 }
 
 #[tokio::test]
+async fn host_metadata_reads_use_native_summary_on_a_cold_client() {
+    let _owner = OWNER.lock().await;
+    let a = Agent::start().await;
+    let session = host_session(&a).await;
+    let server = "11111111-1111-4111-8111-111111111111";
+    let endpoint = Endpoint::host(&a.address)
+        .unwrap()
+        .for_server(server)
+        .unwrap();
+    let transport = Transport::for_host(endpoint, session.clone()).unwrap();
+    let client = Client::for_host(transport, server.into(), session);
+    let path = format!("/v1/servers/{server}");
+    let retired = [
+        format!("{path}/manage/server"),
+        format!("{path}/manage/server/status"),
+        format!("{path}/manage/session"),
+        format!("{path}/status"),
+    ];
+    for route in &retired {
+        a.reply("GET", route, 410, json!({"code":"legacy_endpoint_removed"}));
+    }
+    a.set(
+        "GET",
+        &path,
+        json!({
+            "serverId": server, "name": "Fixture", "role": "viewer", "principalId": "account-1",
+            "capabilities": ["public.info"], "lifecycle": "offline", "players": {},
+            "gamePort": 25565, "joinAddress": "game.example.test:25565", "backupsConfigured": false
+        }),
+    );
+
+    let info = client.info().await.unwrap();
+    assert_eq!(info.server_id, server);
+    assert_eq!(
+        info.join_address.as_deref(),
+        Some("game.example.test:25565")
+    );
+    assert_eq!(info.game_port, Some(25565));
+    assert_eq!(info.backups_configured, Some(false));
+    assert_eq!(client.public_lifecycle().await.unwrap(), "offline");
+    assert_eq!(
+        client.capabilities(None).await.unwrap().granted,
+        ["public.info"]
+    );
+    assert_eq!(
+        client.status(true).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        client.get("server", true, "").await.unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+    assert!(!a.calls(&path).is_empty());
+    for route in &retired {
+        assert!(a.calls(route).is_empty(), "{route}");
+    }
+}
+
+#[tokio::test]
 async fn server_default_access_round_trips_and_reports_conflicts() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;

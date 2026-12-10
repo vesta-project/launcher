@@ -359,6 +359,9 @@ impl Client {
         interactive: bool,
         capability: &str,
     ) -> Result<Value> {
+        if self.host.is_some() && path.starts_with("/api/v3/") {
+            self.transport.endpoint.route(path)?;
+        }
         within_budget(
             request_budget(path),
             self.request_with_session(method, path, body, key, interactive, capability),
@@ -487,35 +490,36 @@ impl Client {
     }
 
     pub async fn status(&self, interactive: bool) -> Result<ServerStatus> {
-        let status: ServerStatus = from_wire(
-            self.get("server/status", interactive, "status.view")
-                .await?,
-        )?;
+        let status: ServerStatus = match self.workspace_summary(interactive).await? {
+            Some(summary) => summary
+                .server_status()
+                .ok_or_else(|| Error::new(ErrorCode::Forbidden))?,
+            None => from_wire(
+                self.get("server/status", interactive, "status.view")
+                    .await?,
+            )?,
+        };
         status.validate()?;
         Ok(status)
     }
     pub async fn info(&self) -> Result<ServerInfo> {
+        if let Some(summary) = self.workspace_summary(true).await? {
+            return Ok(summary.server_info());
+        }
         let info: ServerInfo = from_wire(self.get("server", true, "status.view").await?)?;
         auth::check_identity(&self.server_id, &info.server_id)?;
         Ok(info)
     }
     /// Public lifecycle is separate from privileged process/readiness details.
     pub async fn public_lifecycle(&self) -> Result<String> {
-        // Host server routes have no anonymous access; status needs the host bearer.
-        let token = match &self.host {
-            Some(host) => Some(host.token(None).await?),
-            None => None,
-        };
+        if let Some(summary) = self.workspace_summary(false).await? {
+            return summary
+                .lifecycle
+                .ok_or_else(|| Error::new(ErrorCode::Unsupported));
+        }
         let value = self
             .transport
-            .request(
-                Method::GET,
-                "/api/v3/status",
-                token.as_deref().map(String::as_str),
-                None,
-                None,
-                false,
-            )
+            .request(Method::GET, "/api/v3/status", None, None, None, false)
             .await?;
         auth::check_identity(
             &self.server_id,
@@ -542,6 +546,9 @@ impl Client {
             .ok_or_else(|| Error::new(ErrorCode::Unsupported))
     }
     pub async fn capabilities(&self, role: Option<&str>) -> Result<CapabilityView> {
+        if let Some(summary) = self.workspace_summary(true).await? {
+            return Ok(summary.capability_view());
+        }
         match self.get("session", true, "").await {
             Ok(value) => {
                 auth::check_identity(
@@ -863,7 +870,7 @@ impl Client {
                         | ErrorCode::Internal
                 ) =>
             {
-                return Err(Error::new(ErrorCode::OutcomeUnknown))
+                return Err(Error::new(ErrorCode::OutcomeUnknown));
             }
             Err(e) => {
                 self.intents.lock().await.remove(&key);

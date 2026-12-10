@@ -861,17 +861,30 @@ mod tests {
         let e = Endpoint::host("[::1]").unwrap().for_server(id).unwrap();
         assert_eq!(e.display(), "[::1]:25500");
         for suffix in [
-            "manage/files/download?path=world%2Flevel.dat",
-            "manage/console/stream",
-            "manage/metrics/stream",
-            "status",
+            "manage/startup",
+            "manage/default-access",
+            "manage/users?offset=0&limit=100",
+            "manage/roles/capabilities",
         ] {
             assert_eq!(
                 e.route(&format!("/api/v3/{suffix}")).unwrap().path(),
                 format!("/v1/servers/{id}/{}", suffix.split('?').next().unwrap())
             );
         }
-        assert!(e.route("/api/v3/auth/session").is_err());
+        for suffix in [
+            "auth/session",
+            "manage",
+            "manage/files/download?path=world%2Flevel.dat",
+            "manage/console/stream",
+            "manage/metrics/stream",
+            "manage/server/status",
+            "status",
+            "pack/status",
+            "discovery",
+        ] {
+            let error = e.route(&format!("/api/v3/{suffix}")).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Unsupported, "{suffix}");
+        }
         assert!(e.route("/api/v3/manage/../auth").is_err());
         assert!(e.for_server("a/b").is_err());
         for bad in [
@@ -915,9 +928,9 @@ mod tests {
                     if let Ok(tls) = acceptor.accept(tcp).await {
                         let _=hyper::server::conn::Http::new().serve_connection(tls,service_fn(move|req:Request<Body>|{
                 let value=if req.uri().path().starts_with("/v1/servers/") {
-                assert_eq!(req.uri().path(),"/v1/servers/11111111-1111-4111-8111-111111111111/manage/server/status");
+                assert_eq!(req.uri().path(),"/v1/servers/11111111-1111-4111-8111-111111111111");
                 assert_eq!(req.headers()["authorization"],"Bearer token-1");
-                json!({"api_version":"3","data":{"managed":true}})
+                json!({"serverId":"11111111-1111-4111-8111-111111111111","name":"Fixture","role":"viewer","principalId":"account","capabilities":["public.info"],"players":{},"lifecycle":"offline"})
             } else if req.uri().path().ends_with("challenge"){json!({"challengeId":"challenge","nonce":"nonce","expiresAt":(chrono::Utc::now()+chrono::Duration::seconds(60)).to_rfc3339()})}else{let n=count.fetch_add(1,Ordering::SeqCst);json!({"hostId":"host","deviceId":"device","accountId":"account","session":format!("token-{n}"),"expiresAt":(chrono::Utc::now()+chrono::Duration::minutes(15)).to_rfc3339()})};
                 async move{Ok::<_,std::convert::Infallible>(Response::new(Body::from(value.to_string())))}
             })).await;
@@ -978,8 +991,8 @@ mod tests {
             session.clone(),
         );
         assert_eq!(
-            client.get("server/status", true, "").await.unwrap()["managed"],
-            true
+            client.workspace_summary(true).await.unwrap().unwrap().name,
+            "Fixture"
         );
         task.abort();
     }

@@ -496,6 +496,56 @@ fn operation_state<'de, D: serde::Deserializer<'de>>(
         Err(serde::de::Error::custom("unknown operation state"))
     }
 }
+impl WorkspaceSummary {
+    pub fn server_info(&self) -> ServerInfo {
+        ServerInfo {
+            server_id: self.server_id.clone(),
+            name: self.name.clone(),
+            agent_version: self.agent_version.clone().unwrap_or_default(),
+            minecraft_version: self.minecraft_version.clone().unwrap_or_default(),
+            pack_version: self.pack_version.clone().unwrap_or_default(),
+            game_port: self.game_port,
+            backups_configured: self.backups_configured,
+            join_address: self.join_address.clone(),
+        }
+    }
+
+    pub fn capability_view(&self) -> CapabilityView {
+        CapabilityView {
+            source: "session".into(),
+            roles: Some(vec![match self.role.as_str() {
+                "primary_owner" => "owner".into(),
+                "admin" => "administrator".into(),
+                _ => self.role.clone(),
+            }]),
+            granted: self.capabilities.clone(),
+            refused: vec![],
+        }
+    }
+
+    pub fn server_status(&self) -> Option<ServerStatus> {
+        let status = self.status.as_ref()?;
+        Some(ServerStatus {
+            state: status.state.clone(),
+            lifecycle: self.lifecycle.clone(),
+            generation: status.generation.clone(),
+            player_count: self.players.online,
+            player_max: self.players.max,
+            player_count_known: self.players.online.is_some(),
+            player_count_observed_at_ms: status.player_count_observed_at_ms,
+            player_roster_revision: status.player_roster_revision.clone(),
+            sleep_blocker: status.sleep_blocker.clone(),
+            sleep_available: status.sleep_available,
+            on_agent_start: status.on_agent_start.clone(),
+            uptime_seconds: status.uptime_seconds.clone(),
+            readiness: status.readiness.clone(),
+            readiness_reason: status.readiness_reason.clone(),
+            readiness_evidence: status.readiness_evidence.clone(),
+            supervision: status.supervision.clone(),
+            supervisor: status.supervisor.clone(),
+        })
+    }
+}
 impl ServerStatus {
     pub fn validate(&self) -> Result<()> {
         if !matches!(

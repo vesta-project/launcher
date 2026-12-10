@@ -43,9 +43,14 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/worlds/active"),
             format!("/v1/servers/{ID}/worlds/active/datapacks/file%2Fextra%20pack.zip"),
             format!("/v1/servers/{ID}/pack"),
-            format!("/v1/servers/{ID}/pack/sync?installed=1&nonce=0123456789abcdef0123456789abcdef"),
+            format!(
+                "/v1/servers/{ID}/pack/sync?installed=1&nonce=0123456789abcdef0123456789abcdef"
+            ),
             format!("/v1/servers/{ID}/pack/ticket"),
-            format!("/v1/servers/{ID}/pack/artifact?revision=2&sha256={}", "a".repeat(64)),
+            format!(
+                "/v1/servers/{ID}/pack/artifact?revision=2&sha256={}",
+                "a".repeat(64)
+            ),
             format!("/v1/servers/{ID}/pack/draft"),
             format!("/v1/servers/{ID}/pack/draft/files?root=overrides&path=config%2Fa%20b.json"),
             format!("/v1/servers/{ID}/pack/draft/icon"),
@@ -129,9 +134,13 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/automations/w-1/run"),
             format!("/v1/servers/{ID}/operations?kind=automation&workflow=w.1&order=newest"),
             format!("/v1/servers/{ID}/operations/automation-r1"),
-            format!("/v1/servers/{ID}/operations/automation-r1/steps?limit=100&cursor={ID}.v1-steps.r1.6"),
+            format!(
+                "/v1/servers/{ID}/operations/automation-r1/steps?limit=100&cursor={ID}.v1-steps.r1.6"
+            ),
             format!("/v1/servers/{ID}/operations/automation-r1/resolve"),
-            format!("/v1/servers/{ID}/notifications?unread=true&limit=100&cursor={ID}.v1-notifications.4"),
+            format!(
+                "/v1/servers/{ID}/notifications?unread=true&limit=100&cursor={ID}.v1-notifications.4"
+            ),
             format!("/v1/servers/{ID}/notifications/read"),
             format!("/v1/servers/{ID}/notifications/settings"),
         ] {
@@ -211,7 +220,7 @@ mod native_route_tests {
             format!("/v1/servers/{ID}/notifications/read?upTo=1"),
             format!("/v1/servers/{ID}/notifications?cursor=a/b"),
         ] {
-            // Anything else goes through the legacy mapping, which only takes /api/v3/.
+            // Host compatibility routes use a separate allowlist.
             assert!(endpoint.route(&bad).is_err(), "{bad}");
         }
     }
@@ -344,7 +353,18 @@ impl Endpoint {
             let suffix = path
                 .strip_prefix("/api/v3/")
                 .ok_or_else(|| Error::new(ErrorCode::InvalidInput))?;
-            if suffix.starts_with("auth/") || suffix == "manage/pair" {
+            // Only the routes answered directly by the Host survive the worker
+            // API retirement. Keep this list closed so a feature fallback can
+            // never forward an old worker request to a Host.
+            let route = suffix.split('?').next().unwrap_or_default();
+            let segments = route.split('/').collect::<Vec<_>>();
+            if !matches!(
+                segments.as_slice(),
+                [
+                    "manage",
+                    "default-access" | "enabled" | "startup" | "storage"
+                ] | ["manage", "users" | "roles" | "devices" | "invitations", ..]
+            ) {
                 return Err(Error::new(ErrorCode::Unsupported));
             }
             mapped = format!("/v1/servers/{id}/{suffix}");
