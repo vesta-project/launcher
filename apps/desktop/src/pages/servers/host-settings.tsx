@@ -74,11 +74,11 @@ function HostSettingsContent(props: { host: VestaHost }) {
   const loadDevices = async () => {
     try {
       const reply = await hostCommand((client) => client.devices(id()));
-      setDevices(reply.devices.filter((device) => !device.revoked));
+      setDevices(reply.items.filter((device) => !device.revoked));
     } catch (reason) { setError(toServerError(reason)); }
   };
   const loadOwners = async () => {
-    try { setOwners((await hostCommand((client) => client.owners(id()))).owners); }
+    try { setOwners((await hostCommand((client) => client.owners(id()))).items); }
     catch (reason) { setError(toServerError(reason)); }
   };
   const load = async () => {
@@ -282,7 +282,7 @@ function HostSettingsContent(props: { host: VestaHost }) {
             <RemovedServersPanel hostId={id()} onChanged={() => { setChanges((count) => count + 1); void refreshServers(); }} />
             <StoragePanel hostId={id()} refresh={changes()} />
             {/* Older machines: say where these went instead of leaving them missing. */}
-            <Show when={info() && !hostHas(info(), 'storage') && !hostHas(info(), 'removed-servers')}>
+            <Show when={info() && !hostHas(info(), 'storage') && !hostHas(info(), 'removed-servers-v1')}>
               <Panel title={t('vesta-server.storage.title')}>
                 <p data-vesta="server-muted" class="server-panel-note">{t('vesta-server.storage.older', { machine: props.host.name })}</p>
               </Panel>

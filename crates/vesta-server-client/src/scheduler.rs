@@ -596,12 +596,18 @@ impl Scheduler {
     }
 }
 
+/// Held by tests that use the process-wide request permits, so they do not
+/// overlap. The paused-clock tests below count exact waits, and a permit held
+/// by another test's real request turns into extra 20 ms retries.
+#[cfg(test)]
+pub(crate) static ADMISSION_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(test)]
 mod adaptive_tests {
     use super::*;
     use std::{future::Future, task::Poll};
 
-    static OWNER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    use super::ADMISSION_TEST_LOCK as OWNER;
     const LATENCY: Duration = Duration::from_millis(120);
 
     fn limit(host: &Scheduler) -> usize {

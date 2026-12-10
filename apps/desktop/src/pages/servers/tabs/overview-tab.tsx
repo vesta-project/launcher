@@ -14,7 +14,7 @@ import { serverOperations, useServerTopic, useServersClock } from '../../../feat
 import type { ServerSnapshot } from '../../../features/servers/native';
 import { OverviewGraphs } from './overview-graphs';
 import { Sensitive, ServerErrorNote } from '../parts';
-import { PlayOnServerCard, canGetModpack, useClientPackOffer } from '../pack/get-modpack';
+import { PlayOnServerCard, canGetModpack, offersClientPack } from '../pack/get-modpack';
 import { ServerStorageDetail } from '../server-storage';
 import '../../library/instance/overview-tab.css';
 
@@ -32,8 +32,8 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
   const now = useServersClock();
   const id = stableConnectionId(() => props.snapshot);
   const metricsAllowed = () => gate(props.snapshot.capabilities, 'metrics.view') === 'allowed';
-  // Metrics stream only while the overview is visible and allowed.
-  useServerTopic(() => (metricsAllowed() && props.snapshot.state.phase === 'online' ? id() : undefined), 'metrics');
+  const [showGraphs, setShowGraphs] = createSignal(false, { name: 'server-overview:performance' });
+  useServerTopic(() => showGraphs() && metricsAllowed() && props.snapshot.state.phase === 'online' ? id() : undefined, 'metrics');
   const recent = () => serverOperations(id()).slice(0, 4);
   const head = useActorHeads(() => props.snapshot);
   // Recent tasks: one cached read per connection; the operations topic keeps it current.
@@ -49,9 +49,8 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
     const name = softwareLabel(current.software);
     return name && current.loaderVersion ? `${name} ${current.loaderVersion}` : name;
   };
-  const offer = useClientPackOffer(() => props.snapshot);
-  // Nothing until the pack answer is in, so the play card never replaces another card.
-  const packCard = () => (offer.known() && props.snapshot.pack && !offer.offers() ? props.snapshot.pack : null);
+  const offersPack = () => offersClientPack(props.snapshot);
+  const packCard = () => offersPack() ? null : props.snapshot.pack;
   // The disk this server uses, read from the server itself, for people who may see it.
   const storageVisible = () => agentReachable(props.snapshot) && gate(props.snapshot.capabilities, 'storage.view') === 'allowed';
   /** Warnings beyond the one the header strip already shows. */
@@ -72,15 +71,17 @@ function OverviewHome(props: { snapshot: ServerSnapshot; onHistory: () => void }
           </div>
         </Show>
 
-        {/* Nothing until the pack answer is in, so the play card never replaces another card. */}
-        <Show when={offer.known()}>
-          <Show when={canGetModpack(props.snapshot) && offer.offers()}>
-            <PlayOnServerCard snapshot={props.snapshot} />
-          </Show>
+        <Show when={canGetModpack(props.snapshot) && offersPack()}>
+          <PlayOnServerCard snapshot={props.snapshot} />
         </Show>
 
         <Show when={metricsAllowed()}>
-          <OverviewGraphs snapshot={props.snapshot} id={id()} now={now()} />
+          <Button size="sm" variant="ghost" aria-expanded={showGraphs() ? "true" : "false"} onClick={() => setShowGraphs(value => !value)}>
+            {t('servers.overview.performance')}
+          </Button>
+          <Show when={showGraphs()}>
+            <OverviewGraphs snapshot={props.snapshot} id={id()} now={now()} />
+          </Show>
         </Show>
 
         <Show when={recent().length > 0}>

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use vesta_server_client::{
     host::{HostSession, VestaHost},
+    host_create_v1::{self, CreateCall, Flow},
     Error, ErrorCode, Result,
 };
 type Manager<'a> = State<'a, Arc<ServerManager>>;
@@ -113,8 +114,37 @@ pub async fn host_sign_in(app: AppHandle, manager: Manager<'_>, host_id: String)
     manager.host_info(&app, &host_id).await
 }
 #[tauri::command]
-pub async fn host_servers(app: AppHandle, manager: Manager<'_>, host_id: String) -> Result<Value> {
-    manager.host_servers(&app, &host_id).await
+pub async fn host_servers(
+    app: AppHandle,
+    manager: Manager<'_>,
+    host_id: String,
+    background: Option<bool>,
+) -> Result<Value> {
+    manager
+        .host_servers(&app, &host_id, background.unwrap_or(false))
+        .await
+}
+/// Listen to a Host's events stream. Every window shares one stream per Host.
+#[tauri::command]
+pub async fn host_events_subscribe(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    manager: Manager<'_>,
+    host_id: String,
+    channel: tauri::ipc::Channel<crate::servers::host_events::HostStreamMessage>,
+) -> Result<String> {
+    manager
+        .inner()
+        .host_events_subscribe(&app, &host_id, window.label(), channel)
+        .await
+}
+#[tauri::command]
+pub async fn host_events_unsubscribe(
+    window: tauri::WebviewWindow,
+    manager: Manager<'_>,
+    handle: String,
+) -> Result<()> {
+    manager.host_events_unsubscribe(&handle, window.label())
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -154,62 +184,24 @@ pub enum HostAction {
     CreateCancel,
     CreateResume,
     CreateStart,
-    ServerRemove,
-    ServersRemoved,
-    ServerRestore,
-    ServerPurge,
     Storage,
     StorageMeasure,
+    // API v1 (`removed-servers-v1`, `storage-cleanup-v1`): full paths, revisions as If-Match.
+    ServerRemoveV1,
+    ServersRemovedV1,
+    ServerRestoreV1,
+    ServerPurgeV1,
+    StoragePlan,
+    StoragePlanApply,
     UpdateStatus,
     UpdateCheck,
     UpdateApply,
     UpdateCancel,
     UpdatePolicy,
 }
-/// A Minecraft version id for a catalogue query: short, and only characters a version uses.
-fn version_query(body: Option<&Value>) -> Result<String> {
-    body.and_then(|body| body.get("minecraftVersion"))
-        .and_then(Value::as_str)
-        .filter(|id| {
-            !id.is_empty()
-                && id.len() <= 48
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))
-}
-/// Removing a server: the name typed to confirm (exactly as typed, case and all) and the
-/// attempt's idempotency key, so a retry of the same attempt gets the same receipt.
-fn confirm_name(body: Option<&Value>) -> Result<&str> {
-    body.and_then(|body| body.get("confirmName"))
-        .and_then(Value::as_str)
-        .filter(|name| !name.is_empty() && name.len() <= 256)
-        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))
-}
 /// An optional boolean the page may send; anything else is dropped.
 fn flag(body: Option<&Value>, key: &str) -> Option<bool> {
     body.and_then(|body| body.get(key)).and_then(Value::as_bool)
-}
-fn remove_body(body: Option<&Value>, idempotency_key: &str) -> Result<Value> {
-    let mut out = json!({ "confirmName": confirm_name(body)?, "idempotencyKey": idempotency_key });
-    // Deleting for good (and whether to keep backups) only travels when the page asked for it.
-    if flag(body, "permanently") == Some(true) {
-        out["permanently"] = json!(true);
-        if let Some(keep) = flag(body, "keepBackups") {
-            out["keepBackups"] = json!(keep);
-        }
-    }
-    Ok(out)
-}
-/// Deleting a removed server for good: the typed name and the backup choice, nothing else.
-fn purge_body(body: Option<&Value>) -> Result<Value> {
-    let mut out = json!({ "confirmName": confirm_name(body)? });
-    if let Some(keep) = flag(body, "keepBackups") {
-        out["keepBackups"] = json!(keep);
-    }
-    Ok(out)
 }
 /// Restoring: an optional new name and port; the machine picks free ones when they're absent.
 fn restore_body(body: Option<&Value>) -> Result<Value> {
@@ -253,28 +245,82 @@ fn cursor_query(body: Option<&Value>) -> Result<String> {
         Some(_) => Err(Error::new(ErrorCode::InvalidInput)),
     }
 }
+/// A removal revision or plan digest the machine handed out, as a strong `If-Match` value.
+fn etag(revision: Option<&str>) -> Result<String> {
+    let value = revision
+        .map(|value| value.trim_matches('"'))
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput))?;
+    Ok(format!("\"{value}\""))
+}
+/// `DELETE /v1/removed-servers/{id}`: backups are kept unless the page said otherwise.
+fn purge_query(body: Option<&Value>) -> &'static str {
+    if flag(body, "keepBackups") == Some(false) {
+        "?keepBackups=false"
+    } else {
+        ""
+    }
+}
+/// `POST /v1/host/storage/plans`: rebuilt target by target, so only the shapes the machine
+/// knows travel. A server is a UUID or `all`.
+fn plan_body(body: Option<&Value>) -> Result<Value> {
+    let invalid = || Error::new(ErrorCode::InvalidInput);
+    let targets = body
+        .and_then(|body| body.get("targets"))
+        .and_then(Value::as_array)
+        .filter(|targets| (1..=100).contains(&targets.len()))
+        .ok_or_else(invalid)?;
+    let server = |target: &Value| -> Result<Value> {
+        let id = target
+            .get("serverId")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        if id != "all" {
+            uuid::Uuid::parse_str(id).map_err(|_| invalid())?;
+        }
+        Ok(json!(id))
+    };
+    let mut out = Vec::with_capacity(targets.len());
+    for target in targets {
+        let kind = target
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid)?;
+        out.push(match kind {
+            "removed" | "trash" => json!({ "kind": kind, "serverId": server(target)? }),
+            "logs" => {
+                let days = target
+                    .get("olderThanDays")
+                    .and_then(Value::as_u64)
+                    .filter(|days| (1..=3650).contains(days))
+                    .ok_or_else(invalid)?;
+                json!({ "kind": "logs", "serverId": server(target)?, "olderThanDays": days })
+            }
+            "cache" => {
+                let cache = target
+                    .get("cache")
+                    .and_then(Value::as_str)
+                    .filter(|cache| {
+                        matches!(
+                            *cache,
+                            "java" | "softwareDownloads" | "catalogue" | "packStaging" | "temp"
+                        )
+                    })
+                    .ok_or_else(invalid)?;
+                json!({ "kind": "cache", "cache": cache })
+            }
+            _ => return Err(invalid()),
+        });
+    }
+    Ok(json!({ "targets": out }))
+}
 #[cfg(test)]
 mod remove_tests {
     use super::*;
     #[test]
-    fn remove_body_keeps_the_typed_name_and_the_attempt_key() {
-        let body = json!({ "confirmName": "Lobby ", "idempotencyKey": "ignored", "extra": 1 });
-        assert_eq!(
-            remove_body(Some(&body), "k-1").unwrap(),
-            json!({ "confirmName": "Lobby ", "idempotencyKey": "k-1" })
-        );
-        let forever = json!({ "confirmName": "Lobby", "permanently": true, "keepBackups": false });
-        assert_eq!(
-            remove_body(Some(&forever), "k-2").unwrap(),
-            json!({ "confirmName": "Lobby", "idempotencyKey": "k-2", "permanently": true, "keepBackups": false })
-        );
-        assert_eq!(
-            purge_body(Some(
-                &json!({ "confirmName": "Lobby", "keepBackups": true, "x": 1 })
-            ))
-            .unwrap(),
-            json!({ "confirmName": "Lobby", "keepBackups": true })
-        );
+    fn restore_and_list_bodies_keep_only_what_the_machine_knows() {
         assert_eq!(
             restore_body(Some(&json!({ "gamePort": 25570, "x": 1 }))).unwrap(),
             json!({ "gamePort": 25570 })
@@ -285,9 +331,79 @@ mod remove_tests {
             "?cursor=abc-1"
         );
         assert!(cursor_query(Some(&json!({ "cursor": "a&b=c" }))).is_err());
-        assert!(remove_body(Some(&json!({ "confirmName": "" })), "k").is_err());
-        assert!(remove_body(None, "k").is_err());
     }
+    #[test]
+    fn v1_removal_and_cleanup_send_revisions_and_rebuilt_targets() {
+        assert_eq!(etag(Some("0a1b")).unwrap(), "\"0a1b\"");
+        assert_eq!(etag(Some("\"0a1b\"")).unwrap(), "\"0a1b\"");
+        assert!(etag(None).is_err());
+        assert!(etag(Some("")).is_err());
+        assert!(etag(Some("abc\r\nX: y")).is_err());
+        assert!(etag(Some(&"a".repeat(129))).is_err());
+        assert_eq!(purge_query(None), "");
+        assert_eq!(purge_query(Some(&json!({ "keepBackups": true }))), "");
+        assert_eq!(
+            purge_query(Some(&json!({ "keepBackups": false }))),
+            "?keepBackups=false"
+        );
+        let id = "11111111-1111-4111-8111-111111111111";
+        let body = json!({ "targets": [
+            { "kind": "trash", "serverId": "all", "x": 1 },
+            { "kind": "logs", "serverId": id, "olderThanDays": 30 },
+            { "kind": "removed", "serverId": "all" },
+            { "kind": "cache", "cache": "temp" },
+        ], "confirmName": "ignored" });
+        assert_eq!(
+            plan_body(Some(&body)).unwrap(),
+            json!({ "targets": [
+                { "kind": "trash", "serverId": "all" },
+                { "kind": "logs", "serverId": id, "olderThanDays": 30 },
+                { "kind": "removed", "serverId": "all" },
+                { "kind": "cache", "cache": "temp" },
+            ] })
+        );
+        for bad in [
+            json!({ "targets": [] }),
+            json!({ "targets": [{ "kind": "trash", "serverId": "../x" }] }),
+            json!({ "targets": [{ "kind": "logs", "serverId": "all", "olderThanDays": 0 }] }),
+            json!({ "targets": [{ "kind": "cache", "cache": "worlds" }] }),
+            json!({ "targets": [{ "kind": "worlds", "serverId": "all" }] }),
+        ] {
+            assert!(plan_body(Some(&bad)).is_err(), "{bad}");
+        }
+        assert!(plan_body(None).is_err());
+    }
+}
+/// The create and import actions a v1 Host serves on `/v1/servers`, `/v1/host/operations`,
+/// `/v1/host/folders` and `/v1/catalogue`.
+fn create_call(action: &HostAction) -> Option<CreateCall> {
+    use HostAction::*;
+    Some(match action {
+        FolderRoots => CreateCall::FolderRoots,
+        FolderResolve => CreateCall::FolderResolve,
+        FolderList => CreateCall::FolderList,
+        FolderCheck => CreateCall::FolderCheck,
+        ImportCandidates => CreateCall::ImportCandidates,
+        ImportInspect => CreateCall::ImportInspect,
+        ImportResources => CreateCall::ImportResources,
+        ImportPlan => CreateCall::Plan(Flow::Import),
+        ImportApply => CreateCall::Apply(Flow::Import),
+        ImportJob | ImportReadiness => CreateCall::Job(Flow::Import),
+        ImportCancel => CreateCall::Cancel(Flow::Import),
+        ImportResume => CreateCall::Resume(Flow::Import),
+        ImportStart => CreateCall::Start(Flow::Import),
+        CatalogueMinecraft => CreateCall::CatalogueMinecraft,
+        CatalogueSoftware => CreateCall::CatalogueSoftware,
+        CreateDefaults => CreateCall::CreateDefaults,
+        CreateRestoreSources => CreateCall::CreateRestoreSources,
+        CreatePlan => CreateCall::Plan(Flow::Create),
+        CreateApply => CreateCall::Apply(Flow::Create),
+        CreateJob => CreateCall::Job(Flow::Create),
+        CreateCancel => CreateCall::Cancel(Flow::Create),
+        CreateResume => CreateCall::Resume(Flow::Create),
+        CreateStart => CreateCall::Start(Flow::Create),
+        _ => return None,
+    })
 }
 /// Closed route selection: frontend cannot provide arbitrary URLs or authorization.
 #[tauri::command]
@@ -330,6 +446,7 @@ async fn dispatch(
     revision: Option<String>,
     idempotency_key: String,
 ) -> Result<Value> {
+    let id_raw = id.clone();
     let id = || -> Result<String> {
         let id = id
             .as_ref()
@@ -381,6 +498,82 @@ async fn dispatch(
             )
             .await;
     }
+    if matches!(
+        action,
+        ServerRemoveV1
+            | ServersRemovedV1
+            | ServerRestoreV1
+            | ServerPurgeV1
+            | StoragePlan
+            | StoragePlanApply
+    ) {
+        let (method, path, body, revision) = match action {
+            // Always soft: no body, no typed name. Undo is the restore below.
+            ServerRemoveV1 => ("DELETE", format!("/v1/servers/{}", id()?), None, None),
+            ServersRemovedV1 => (
+                "GET",
+                format!("/v1/removed-servers{}", cursor_query(body.as_ref())?),
+                None,
+                None,
+            ),
+            ServerRestoreV1 => (
+                "POST",
+                format!("/v1/removed-servers/{}/restore", id()?),
+                Some(restore_body(body.as_ref())?),
+                revision.as_deref().map(|r| etag(Some(r))).transpose()?,
+            ),
+            ServerPurgeV1 => (
+                "DELETE",
+                format!(
+                    "/v1/removed-servers/{}{}",
+                    id()?,
+                    purge_query(body.as_ref())
+                ),
+                None,
+                Some(etag(revision.as_deref())?),
+            ),
+            StoragePlan => (
+                "POST",
+                "/v1/host/storage/plans".into(),
+                Some(plan_body(body.as_ref())?),
+                None,
+            ),
+            _ => (
+                "POST",
+                format!("/v1/host/storage/plans/{}/apply", id()?),
+                None,
+                Some(etag(revision.as_deref())?),
+            ),
+        };
+        return session
+            .call(
+                method,
+                &path,
+                body,
+                revision.as_deref(),
+                Some(&idempotency_key),
+            )
+            .await;
+    }
+    // `server-create-v1` / `catalogue-v1`: folders, imports, creates and the catalogue exist
+    // only on the v1 routes, with replies in the shapes the pages read. A Host without the
+    // capability is unsupported; there are no older routes to fall back to.
+    if let Some(call) = create_call(&action) {
+        if !session.supports(call.capability()).await {
+            return Err(Error::new(ErrorCode::Unsupported));
+        }
+        let request = host_create_v1::request(call, id_raw.as_deref(), body.as_ref())?;
+        let value = session
+            .call(
+                request.method,
+                &request.path,
+                request.body,
+                request.if_match.as_deref(),
+                Some(&idempotency_key),
+            )
+            .await?;
+        return Ok(host_create_v1::response(call, value));
+    }
     let (method, suffix) = match action {
         Update => ("PATCH", "".into()),
         Owners => ("GET", "/owners".into()),
@@ -389,43 +582,6 @@ async fn dispatch(
         LinkStatus => ("GET", format!("/links/{}", id()?)),
         LinkApprove => ("POST", format!("/links/{}/approve", id()?)),
         DeviceRevoke => ("DELETE", format!("/devices/{}", id()?)),
-        FolderRoots => ("GET", "/folders/roots".into()),
-        FolderResolve => ("POST", "/folders/resolve".into()),
-        FolderList => ("POST", "/folders/list".into()),
-        FolderCheck => ("POST", "/folders/check".into()),
-        ImportCandidates => ("GET", "/imports/candidates".into()),
-        ImportInspect => ("POST", "/imports/inspect".into()),
-        ImportResources => ("POST", "/imports/resources".into()),
-        ImportPlan => ("POST", "/imports/plan".into()),
-        ImportApply => ("POST", "/imports/apply".into()),
-        ImportJob => ("GET", format!("/imports/jobs/{}", id()?)),
-        ImportCancel => ("POST", format!("/imports/jobs/{}/cancel", id()?)),
-        ImportResume => ("POST", format!("/imports/jobs/{}/resume", id()?)),
-        ImportStart => ("POST", format!("/imports/jobs/{}/start", id()?)),
-        ImportReadiness => ("GET", format!("/imports/jobs/{}", id()?)),
-        CatalogueMinecraft => ("GET", "/catalogue/minecraft".into()),
-        CatalogueSoftware => (
-            "GET",
-            format!(
-                "/catalogue/software?minecraftVersion={}",
-                version_query(body.as_ref())?
-            ),
-        ),
-        CreateDefaults => ("GET", "/creates/defaults".into()),
-        CreateRestoreSources => ("GET", "/creates/restore-sources".into()),
-        CreatePlan => ("POST", "/creates/plan".into()),
-        CreateApply => ("POST", "/creates/apply".into()),
-        CreateJob => ("GET", format!("/creates/jobs/{}", id()?)),
-        CreateCancel => ("POST", format!("/creates/jobs/{}/cancel", id()?)),
-        CreateResume => ("POST", format!("/creates/jobs/{}/resume", id()?)),
-        CreateStart => ("POST", format!("/creates/jobs/{}/start", id()?)),
-        ServerRemove => ("DELETE", format!("/servers/{}", id()?)),
-        ServersRemoved => (
-            "GET",
-            format!("/servers/removed{}", cursor_query(body.as_ref())?),
-        ),
-        ServerRestore => ("POST", format!("/servers/removed/{}/restore", id()?)),
-        ServerPurge => ("DELETE", format!("/servers/removed/{}", id()?)),
         Storage => ("GET", "/storage".into()),
         StorageMeasure => ("POST", "/storage/measure".into()),
         UpdateStatus => ("GET", "/update".into()),
@@ -433,18 +589,13 @@ async fn dispatch(
         UpdateApply => ("POST", "/update/apply".into()),
         UpdateCancel => ("POST", "/update/cancel".into()),
         UpdatePolicy => ("PATCH", "/update/policy".into()),
-        _ => unreachable!(),
+        // Only the actions above have a route here; the v1 removal, storage and create actions
+        // were answered earlier. Anything else is not a Host action.
+        _ => return Err(Error::new(ErrorCode::Unsupported)),
     };
-    // Reads carry no body: a catalogue query travels in the path.
+    // Reads carry no body.
     let body = if method == "GET" {
         None
-    } else if matches!(action, ServerRemove) {
-        // Built here: only the typed name travels from the page, the key is this attempt's.
-        Some(remove_body(body.as_ref(), &idempotency_key)?)
-    } else if matches!(action, ServerPurge) {
-        Some(purge_body(body.as_ref())?)
-    } else if matches!(action, ServerRestore) {
-        Some(restore_body(body.as_ref())?)
     } else if matches!(
         action,
         StorageMeasure | UpdateCheck | UpdateApply | UpdateCancel

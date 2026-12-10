@@ -470,6 +470,62 @@ pub async fn server_backup_restore_confirm(
         .await
 }
 
+/// Restore in place in one request on `server-backups-v1` Hosts. The Host takes a
+/// safety snapshot first; the finished job names it for Undo.
+#[tauri::command]
+pub async fn server_backup_restore_now(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    snapshot: String,
+    paths: Vec<String>,
+    intent_id: String,
+) -> Result<BackupJob> {
+    let payload = json!({"snapshot":snapshot,"paths":paths});
+    let journal_intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &journal_intent,
+            "backups/restore-now",
+            payload,
+            false,
+            |client| async move {
+                client
+                    .backup_restore_in_place(&snapshot, paths, &intent_id)
+                    .await
+            },
+        )
+        .await
+}
+
+/// Remove a backup point for good. `server-backups-v1` Hosts only.
+#[tauri::command]
+pub async fn server_backup_delete(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    snapshot: String,
+    intent_id: String,
+) -> Result<()> {
+    let payload = json!({"snapshot":snapshot});
+    let journal_intent = intent_id.clone();
+    manager
+        .inner()
+        .management_write(
+            &app,
+            &connection_id,
+            &journal_intent,
+            "backups/delete",
+            payload,
+            false,
+            |client| async move { client.backup_delete(&snapshot, &intent_id).await },
+        )
+        .await
+}
+
 #[tauri::command]
 pub async fn server_backup_resolve_recovery(
     app: AppHandle,
@@ -780,15 +836,30 @@ pub async fn server_backup_history(
         .await
 }
 #[tauri::command]
+pub async fn server_backup_point_metadata(
+    app: AppHandle,
+    manager: Manager<'_>,
+    connection_id: String,
+    id: String,
+) -> Result<BackupPointMetadata> {
+    manager
+        .management_read(&app, &connection_id, |client| async move {
+            client.backup_point_metadata(&id).await
+        })
+        .await
+}
+
+#[tauri::command]
 pub async fn server_backup_point_update(
     app: AppHandle,
     manager: Manager<'_>,
     connection_id: String,
     id: String,
     request: BackupPointUpdate,
+    expected_revision: String,
     intent_id: String,
 ) -> Result<BackupPoint> {
-    let payload = json!({"id": id, "request": request});
+    let payload = json!({"id": id, "request": request, "expectedRevision": expected_revision});
     let journal_intent = intent_id.clone();
     manager
         .inner()
@@ -799,7 +870,11 @@ pub async fn server_backup_point_update(
             "backups/points/update",
             payload,
             false,
-            |client| async move { client.backup_point_update(&id, request, &intent_id).await },
+            |client| async move {
+                client
+                    .backup_point_update(&id, request, &expected_revision, &intent_id)
+                    .await
+            },
         )
         .await
 }

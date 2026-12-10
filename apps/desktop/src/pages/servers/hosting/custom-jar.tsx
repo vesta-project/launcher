@@ -11,6 +11,7 @@ import { seedServerResource, useServerResource } from '../../../features/servers
 import { javaInventoryResource, softwareJobsResource, softwareResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { sameReviewedPlan } from '../../../features/servers/review-plan';
+import { planOutOfDate } from '../../../features/servers/host-removed';
 import { Hint, HostingError } from './parts';
 
 /**
@@ -27,6 +28,8 @@ export function CustomJarDialog(props: { snapshot: ServerSnapshot; path: string 
   const [plan, setPlan] = createSignal<CustomJarPlan | null>(null, { name: 'server-custom-jar:plan' });
   const [busy, setBusy] = createSignal(false, { name: 'server-custom-jar:busy' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-custom-jar:error' });
+  /** The plan was made again because the Host's copy changed or ran out (v1 Hosts). */
+  const [refreshed, setRefreshed] = createSignal(false, { name: 'server-custom-jar:refreshed' });
   const intents = new IntentMemo();
   const stopped = () => gameStopped(props.snapshot);
   const jobRunning = () => jobActive(jobs.value()?.[0]);
@@ -57,11 +60,14 @@ export function CustomJarDialog(props: { snapshot: ServerSnapshot; path: string 
       if (!revision) return;
       await prepare(revision);
       current = plan();
-      if (!current || !sameReviewedPlan(previous, current)) return;
+      if (!current || !sameReviewedPlan(previous, current)) {
+        if (current && previous.reviewConfirms) setRefreshed(true);
+        return;
+      }
     }
     const planId = current.planId;
     const intentId = intents.idFor({ planId });
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setRefreshed(false);
     try {
       const job = await serverCommand((client) => client.customJarApply(id(), planId, intentId));
       intents.settle();
@@ -73,6 +79,16 @@ export function CustomJarDialog(props: { snapshot: ServerSnapshot; path: string 
     } catch (reason) {
       const failure = reason as ServerCommandError;
       intents.settle(failure);
+      if (current.reviewConfirms && planOutOfDate(failure)) {
+        // The Host's plan changed (412) or ran out (410): plan again from the
+        // latest software revision and say so.
+        setPlan(null);
+        await software.refresh();
+        revision = software.value()?.revision ?? revision;
+        if (revision) await prepare(revision);
+        if (plan()) setRefreshed(true);
+        return;
+      }
       setError(failure);
       if (failure.code === 'confirmation_expired' || failure.code === 'stale_target') setPlan(null);
     } finally { setBusy(false); }
@@ -110,6 +126,7 @@ export function CustomJarDialog(props: { snapshot: ServerSnapshot; path: string 
                     </dl>
                   )}
                 </Show>
+                <Show when={refreshed()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('server-hosting.plan-refreshed')}</p></Show>
                 <p data-vesta="server-callout" data-tone="warning">{t('server-hosting.backup-first')}</p>
                 <Show when={review().risks.length}>
                   <ul data-vesta="server-hosting-warnings"><For each={review().risks}>{(risk) => <li>{t(risk)}</li>}</For></ul>

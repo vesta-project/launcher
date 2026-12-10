@@ -97,7 +97,8 @@ export function FileEditor(props: {
     return save(draft(), validator());
   };
 
-  // ---- Raw protected documents: validate → confirm the risk → write with the token.
+  // ---- Raw protected documents: one conditional write on newer Hosts; older ones
+  // validate → confirm the risk → write with the token.
   /** Applies one transition and sends the request the next step needs. */
   const step = (event: ProtectedEditEvent) => {
     if (event.type === 'cancel' || event.type === 'reload' || event.type === 'failed' || event.type === 'gone') rawLeave = null;

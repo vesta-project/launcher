@@ -7,7 +7,9 @@ archive_corrupt
 audit_unavailable
 automation_conflict
 automation_idempotency_conflict
+automation_not_found
 automation_receipts_saturated
+automation_run_skipped
 backup_busy
 backup_confirmation_invalid
 backup_disk_space_low
@@ -40,8 +42,10 @@ code_invalid
 confirmation_invalid
 confirmation_rejected
 confirmation_required
+content_busy
 content_datapack_toggle_requires_world
 content_mods_unsupported
+content_not_found
 content_pack_download_failed
 content_pack_download_unavailable
 content_pack_hash_mismatch
@@ -50,6 +54,8 @@ content_pack_source_unsafe
 content_plugins_unsupported
 content_provider_not_configured
 content_provider_unavailable
+content_queue_full
+content_unchanged
 credential_conflict
 credential_revision_exhausted
 cursor_gap
@@ -58,6 +64,7 @@ device_session_required
 download_busy
 download_host_not_allowed
 endpoint_not_found
+events_busy
 experimental_build
 explicit_deny
 file_conflict
@@ -137,7 +144,9 @@ not_found
 not_granted
 not_implemented
 not_owner
+notification_not_found
 operation_conflict
+operation_not_found
 owner_reserved
 owner_stopping
 pack_access_denied
@@ -177,6 +186,7 @@ password_kdf_unavailable
 password_random_unavailable
 password_rate_limited
 peer_capacity_unavailable
+person_not_found
 players_file_malformed
 players_query_busy
 players_query_console_gap
@@ -190,12 +200,14 @@ players_query_stopping
 players_query_timeout
 players_query_unavailable
 precondition_failed
+precondition_required
 provider_not_implemented
 proxy_resolution
 range_not_satisfiable
 range_required
 rate_limited
 realtime_busy
+recovery_choice_unavailable
 recovery_export_forbidden
 recovery_export_passphrase_invalid
 recovery_export_too_large_use_local_command
@@ -229,6 +241,7 @@ resource_pack_target_changed
 resource_pack_unavailable
 result_too_large
 role_invalid
+role_not_found
 rollback_failed
 server_install.approval_mismatch
 server_install.artifact_changed

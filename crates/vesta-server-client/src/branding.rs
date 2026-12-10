@@ -81,6 +81,9 @@ fn strong_etag(value: &str) -> bool {
 }
 impl Client {
     pub async fn branding(&self) -> Result<ServerBranding> {
+        if self.native(crate::settings_v1::APPEARANCE).await {
+            return self.appearance_v1().await;
+        }
         from_wire(self.get("server", true, "config.view").await?)
     }
     pub async fn branding_update(
@@ -89,6 +92,9 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<ServerBranding> {
+        if self.native(crate::settings_v1::APPEARANCE).await {
+            return self.appearance_update_v1(&patch, expected).await;
+        }
         from_wire(
             self.management_mutate(
                 Method::PATCH,
@@ -129,9 +135,19 @@ impl Client {
         }
         Ok(Some((STANDARD.encode(bytes), etag)))
     }
+    /// The launcher icon's route: `appearance/icon` on Hosts with
+    /// `server-appearance-v1`, where the PNG is the body of a small PUT.
+    async fn icon_path(&self, game: bool) -> String {
+        match (self.native(crate::settings_v1::APPEARANCE).await, game) {
+            (true, false) => self.native_route("/appearance/icon"),
+            (true, true) => self.native_route("/appearance/game-icon"),
+            (false, false) => "/api/v3/manage/server/icon".into(),
+            (false, true) => "/api/v3/manage/server/game-icon".into(),
+        }
+    }
     pub async fn icon(&self) -> Result<Option<String>> {
         Ok(self
-            .icon_read("/api/v3/manage/server/icon")
+            .icon_read(&self.icon_path(false).await)
             .await?
             .map(|(png, _)| png))
     }
@@ -144,7 +160,7 @@ impl Client {
     }
     pub async fn game_icon(&self) -> Result<Option<String>> {
         Ok(self
-            .icon_read("/api/v3/manage/server/game-icon")
+            .icon_read(&self.icon_path(true).await)
             .await?
             .map(|(png, _)| png))
     }
@@ -158,9 +174,10 @@ impl Client {
     async fn icon_mutate(&self, bytes: Option<Vec<u8>>, intent: &str) -> Result<()> {
         let key = self.intent_key(intent)?;
         // A fresh read captures the validator natively. A concurrent edit is a 412, never retried.
-        let mut current = self.icon_read("/api/v3/manage/server/icon").await?;
+        let path = self.icon_path(false).await;
+        let mut current = self.icon_read(&path).await?;
         if bytes.is_none() && current.is_none() {
-            current = match self.icon_read("/api/v3/manage/server/game-icon").await {
+            current = match self.icon_read(&self.icon_path(true).await).await {
                 Ok(Some(icon)) => Some(icon),
                 Ok(None) => return Ok(()),
                 Err(e) if e.reason.as_deref() == Some("not_implemented") => return Ok(()),
@@ -186,17 +203,20 @@ impl Client {
         } else {
             Method::DELETE
         };
-        self.file_request(crate::file_transport::Request {
-            method,
-            path: "/api/v3/manage/server/icon".into(),
-            body: bytes.unwrap_or_default(),
-            headers,
-            key: Some(key),
-            bulk: false,
-        })
-        .await?
-        .json(64 * 1024)
-        .await?;
+        let response = self
+            .file_request(crate::file_transport::Request {
+                method,
+                path,
+                body: bytes.unwrap_or_default(),
+                headers,
+                key: Some(key),
+                bulk: false,
+            })
+            .await?;
+        // The native DELETE answers 204 with no body.
+        if response.raw.status() != reqwest::StatusCode::NO_CONTENT {
+            response.json(64 * 1024).await?;
+        }
         Ok(())
     }
     pub async fn device_rename(&self, id: &str, name: &str, intent: &str) -> Result<RenamedDevice> {

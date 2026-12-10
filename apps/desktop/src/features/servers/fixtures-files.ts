@@ -22,7 +22,7 @@ export interface FileFixtureContext<T extends { snapshot: ServerSnapshot }> {
 }
 
 type FileCommands = Pick<ServersApi,
-  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileImagePreview' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'fileDeleteBatch' | 'fileSha256' | 'trashList' | 'trashRestore'
+  | 'fileWriteProtected' | 'filesList' | 'fileReadText' | 'fileImagePreview' | 'fileWriteText' | 'fileMkdir' | 'fileRename' | 'fileDelete' | 'fileDeleteBatch' | 'fileSha256' | 'trashList' | 'trashRestore' | 'trashDelete'
   | 'uploadPick' | 'uploadDropped' | 'uploadBegin' | 'uploadChunk' | 'uploadFinish' | 'uploadAbort' | 'fileDownload' | 'logTail' | 'logLines'
   | 'propertiesGet' | 'propertiesUpdate'>;
 
@@ -474,6 +474,15 @@ export function createFileFixtures<T extends { snapshot: ServerSnapshot }>(ctx: 
       root.trash.splice(index, 1);
       for (const [path, node] of entry.nodes) root.nodes.set(path, node);
       return remember(root, intentId, payload, { sha256: entry.sha256, size: entry.size, trashId: null });
+    },
+
+    async trashDelete(connectionId, trashId) {
+      await ctx.wait();
+      const { target, root } = open(connectionId);
+      ctx.requireCapability(target, 'files.delete');
+      const index = root.trash.findIndex((entry) => entry.id === trashId);
+      if (index < 0) fail('not_found');
+      root.trash.splice(index, 1);
     },
 
     async uploadPick() {

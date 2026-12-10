@@ -183,6 +183,16 @@ describe('[files] fixture semantics', () => {
     expect((await servers.fileReadText(ID, 'config/c2me.toml')).text).toBe(before.text);
   });
 
+  test('delete forever drops the trashed copy, so it can no longer be restored', async () => {
+    const servers = api();
+    const before = await servers.fileReadText(ID, 'config/c2me.toml');
+    const { trashId } = await servers.fileDelete(ID, 'config/c2me.toml', before.sha256, next());
+    await servers.trashDelete(ID, trashId);
+    expect((await servers.trashList(ID, null)).items.some((entry) => entry.id === trashId)).toBe(false);
+    await expect(servers.trashDelete(ID, trashId)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(servers.trashRestore(ID, trashId, next())).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   test('rename refuses an existing target; mkdir creates one directory', async () => {
     const servers = api();
     await expect(servers.fileRename(ID, 'config/spark.toml', 'config/c2me.toml', null, next())).rejects.toMatchObject({ code: 'stale_target' });

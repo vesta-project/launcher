@@ -1,6 +1,12 @@
 import { invokeServerRead } from './native-read';
 // Native host-v1 IPC. Tokens and private keys stay native; revisions/cursors are strings.
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import type { Lifecycle } from "./native";
+import type { HostStreamHealth } from './host-stream-health';
+/** What the machine's events stream delivers. Cursors stay native. */
+export type HostStreamMessage =
+  | { type: 'event'; kind: string; data: Record<string, unknown> | null }
+  | { type: 'health'; health: HostStreamHealth };
 import type { OnAgentStart } from './native-presence';
 import type { RoleCapabilityInfo, RoleSummary } from './native-manage';
 export interface ServerRef { hostId: string; serverId: string }
@@ -20,7 +26,7 @@ export interface HostUpdateOutcome extends HostUpdate { hostId: string; name: st
 /** `software`, `minecraftVersion` and `iconEtag` are absent on older machines; null means unknown or no icon. */
 export interface HostServer { serverId: string; name: string; gamePort: number; state: string; role: string; software?: { kind: string; version: string | null } | null; minecraftVersion?: string | null; iconEtag?: string | null;
   /** False for a server that is turned off; its card then reads `state: "disabled"`. Absent on older machines. */
-  enabled?: boolean }
+  enabled?: boolean; lifecycle?: Lifecycle | null; players?: { online: number | null; max: number | null } }
 export interface HostDevice { deviceId: string; name: string; accountId: string; revoked: boolean; createdAt: string }
 export interface LinkResult { linkId: string; state: string; requestHash: string; deviceId?: string }
 /** A code the machine accepted. Pass the id to claim or link so the same exchange is reused. */
@@ -36,8 +42,8 @@ export type ImportState = 'planning' | 'review' | 'applying' | 'ready' | 'starti
 export interface ImportJob { jobId: string; state: ImportState; phase: string; error: string | null; progress: { filesDone: number; filesTotal: number; bytesDone: number; bytesTotal: number }; review: ImportReview | null; serverId: string | null }
 export interface ImportReview { planId: string; confirmation: string | null; expiresAt: string; blockers: string[]; warnings: string[]; source: { displayPath: string; snapshot: string; files: number; bytes: number }; detected: unknown; runtime: unknown; destination: { serverId: string; displayPath: string; freeBytes: number }; resources: { gamePort: number; memoryMiB: number }; processes: unknown[]; ports: unknown[]; inspection: unknown }
 export type HostAction = 'info' | 'update' | 'owners' | 'devices' | 'link_code' | 'link_status' | 'link_approve' | 'device_revoke' | 'owner_promote' | 'owner_demote' | 'ownership_transfer' | 'folder_roots' | 'folder_resolve' | 'folder_list' | 'folder_check' | 'import_candidates' | 'import_inspect' | 'import_resources' | 'import_plan' | 'import_apply' | 'import_job' | 'import_cancel' | 'import_resume' | 'import_start' | 'import_readiness'
-  | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'server_remove'
-  | 'servers_removed' | 'server_restore' | 'server_purge' | 'storage' | 'storage_measure'
+  | 'catalogue_minecraft' | 'catalogue_software' | 'create_defaults' | 'create_restore_sources' | 'create_plan' | 'create_apply' | 'create_job' | 'create_cancel' | 'create_resume' | 'create_start' | 'storage' | 'storage_measure'
+  | 'server_remove_v1' | 'servers_removed_v1' | 'server_restore_v1' | 'server_purge_v1' | 'storage_plan' | 'storage_plan_apply'
   | 'update_status' | 'update_check' | 'update_apply' | 'update_cancel' | 'update_policy';
 
 export type HostUpdateChannel = 'stable' | 'nightly';
@@ -144,8 +150,6 @@ export interface CreateSummary {
 export interface CreateReview { planId: string; confirmation: string | null; expiresAt: string; summary: CreateSummary; blockers: string[]; warnings: string[] }
 /** Same envelope and states as an import job; phases are `resolving`, `downloading_java`, `downloading_software`, `installing`, `registering`, `starting`. */
 export interface CreateJob { jobId: string; state: ImportState; phase: string; error: string | null; progress: ImportJob['progress']; review: CreateReview | null; serverId: string | null }
-/** The machine's receipt for a removed server; `restoreUntil` is when it can no longer be brought back. */
-export interface ServerRemoved { serverId: string; removedAt: string; restoreUntil: string }
 /** Deleting for good has started; `bytes` is what it frees, null until the machine has measured. */
 export interface ServerPurging { serverId: string; purgeStartedAt: string; bytes: number | null }
 /** A server waiting in the machine's retention window. */
@@ -159,7 +163,21 @@ export interface RemovedServer {
   bytes: number | null;
   minecraftVersion: string | null;
   software: { kind: string; version: string | null } | null;
+  /** `removed-servers-v1`: which removal this row is. Deleting it for good sends it back as `If-Match`. */
+  revision?: string;
 }
+/** `removed-servers-v1`: removing is always soft. `purgeAfter` is when it can no longer be restored. */
+export interface ServerRemovedV1 { removalId: string; serverId: string; revision: string; removedAt: string; purgeAfter: string }
+/** One thing a storage cleanup plan may clean. `serverId` is a server or `all`. */
+export type StoragePlanTarget =
+  | { kind: 'removed' | 'trash'; serverId: string }
+  | { kind: 'logs'; serverId: string; olderThanDays: number }
+  | { kind: 'cache'; cache: 'java' | 'softwareDownloads' | 'catalogue' | 'packStaging' | 'temp' };
+/** A planned change: what it frees, or why it is skipped. `name` is the server's, when it is one. */
+export interface StoragePlanChange { target: StoragePlanTarget; name?: string | null; bytes: number; skipped?: 'inUse' | 'notFound' | 'busy' }
+/** `storage-cleanup-v1`: the reviewed plan. Applying it sends `planId` and `digest`; `expiresAt` is in ms. */
+export interface StoragePlan { planId: string; digest: string; expiresAt: number; changes: StoragePlanChange[]; bytes: number }
+export interface StorageCleaned { planId: string; changes: StoragePlanChange[]; bytes: number }
 /** The name and port a restored server came back with (both may differ from before). */
 export interface ServerRestored { serverId: string; name: string; gamePort: number; restoredAt: string }
 export interface StorageParts { worlds: number; backups: number; content: number; logs: number; software: number; trash: number; other: number }
@@ -206,12 +224,19 @@ export const hostsNative = {
   signInWithAccount: (address: string, hostId: string | null, accountUuid: string, deviceName: string) => invoke<VestaHost>('host_sign_in_with_account', { address, hostId, accountUuid, deviceName }),
   linkStart: (address: string, code: string, accountUuid: string, deviceName: string, verificationId: string | null = null) => invoke<LinkResult>('host_link_start', { address, code, accountUuid, deviceName, verificationId }),
   linkPoll: (linkId: string) => invoke<LinkResult>('host_link_poll', { linkId }),
-  servers: (hostId: string) => invoke<{ servers: HostServer[]; nextCursor: string | null }>('host_servers', { hostId }),
+  /** Listen to the machine's events stream. Every window shares one stream per machine; the returned function stops listening. */
+  events: async (hostId: string, onMessage: (message: HostStreamMessage) => void): Promise<() => void> => {
+    const channel = new Channel<HostStreamMessage>();
+    channel.onmessage = onMessage;
+    const handle = await invoke<string>('host_events_subscribe', { hostId, channel });
+    return () => { void invoke('host_events_unsubscribe', { handle }).catch(() => undefined); };
+  },
+  servers: (hostId: string, background = false) => invoke<{ servers: HostServer[]; nextCursor: string | null; legacy?: boolean }>('host_servers', { hostId, background }),
   info: (hostId: string) => request<HostInfo>(hostId, 'info'),
   /** Owners only: rename the machine or change how new devices get in. */
   update: (hostId: string, body: HostUpdate) => request<HostUpdateOutcome>(hostId, 'update', { body }),
-  owners: (hostId: string) => request<{ owners: HostOwner[] }>(hostId, 'owners'),
-  devices: (hostId: string) => request<{ devices: HostDevice[]; nextCursor: string | null }>(hostId, 'devices'),
+  owners: (hostId: string) => request<{ items: HostOwner[]; next: string | null }>(hostId, 'owners'),
+  devices: (hostId: string) => request<{ items: HostDevice[]; next: string | null }>(hostId, 'devices'),
   linkCode: (hostId: string, targetAccountId: string) => request<{ linkId: string; code: string; expiresAt: string }>(hostId, 'link_code', { body: { targetAccountId } }),
   linkStatus: (hostId: string, id: string) => request<LinkResult>(hostId, 'link_status', { id }),
   linkApprove: (hostId: string, id: string, requestHash: string) => request<void>(hostId, 'link_approve', { id, body: { requestHash } }),
@@ -226,7 +251,8 @@ export const hostsNative = {
   importInspect: (hostId: string, folderToken: string, gamePort: number | null = null) => request<unknown>(hostId, 'import_inspect', { body: { folderToken, gamePort } }),
   importResources: (hostId: string, gamePort: number | null, memoryMiB: number | null) => request<unknown>(hostId, 'import_resources', { body: { gamePort, memoryMiB } }),
   importPlan: (hostId: string, body: ImportPlan, idempotencyKey: string) => request<{ jobId: string; state: ImportState }>(hostId, 'import_plan', { body, idempotencyKey }),
-  importApply: (hostId: string, body: ImportApply, idempotencyKey: string) => request<{ jobId: string; serverId: string }>(hostId, 'import_apply', { body, idempotencyKey }),
+  /** `jobId` names the operation on `server-create-v1` Hosts; older ones find it by `planId`. */
+  importApply: (hostId: string, body: ImportApply, idempotencyKey: string, jobId?: string) => request<{ jobId: string; serverId: string }>(hostId, 'import_apply', { id: jobId, body, idempotencyKey }),
   importJob: (hostId: string, id: string) => request<ImportJob>(hostId, 'import_job', { id }),
   importCancel: (hostId: string, id: string, idempotencyKey: string) => request<{ state: ImportState }>(hostId, 'import_cancel', { id, body: {}, idempotencyKey }),
   importResume: (hostId: string, id: string, idempotencyKey: string) => request<ImportJob>(hostId, 'import_resume', { id, body: {}, idempotencyKey }),
@@ -238,29 +264,30 @@ export const hostsNative = {
   createDefaults: (hostId: string) => request<CreateDefaults>(hostId, 'create_defaults'),
   createRestoreSources: (hostId: string) => request<{ sources: RestoreSource[] }>(hostId, 'create_restore_sources'),
   createPlan: (hostId: string, body: CreatePlan, idempotencyKey: string) => request<{ jobId: string; state: ImportState }>(hostId, 'create_plan', { body, idempotencyKey }),
-  createApply: (hostId: string, body: CreateApply, idempotencyKey: string) => request<{ jobId: string; serverId: string }>(hostId, 'create_apply', { body, idempotencyKey }),
+  createApply: (hostId: string, body: CreateApply, idempotencyKey: string, jobId?: string) => request<{ jobId: string; serverId: string }>(hostId, 'create_apply', { id: jobId, body, idempotencyKey }),
   createJob: (hostId: string, id: string) => request<CreateJob>(hostId, 'create_job', { id }),
   createCancel: (hostId: string, id: string, idempotencyKey: string) => request<{ state: ImportState }>(hostId, 'create_cancel', { id, body: {}, idempotencyKey }),
   createResume: (hostId: string, id: string, idempotencyKey: string) => request<CreateJob>(hostId, 'create_resume', { id, body: {}, idempotencyKey }),
   createStart: (hostId: string, id: string, idempotencyKey: string) => request<CreateJob>(hostId, 'create_start', { id, body: {}, idempotencyKey }),
-  /**
-   * Owners only: stop a server and remove it from the machine, recoverable there for 7 days.
-   * `confirmName` is the server's current name exactly as typed; one key per attempt.
-   */
-  removeServer: (hostId: string, serverId: string, confirmName: string, idempotencyKey: string) =>
-    request<ServerRemoved>(hostId, 'server_remove', { id: serverId, body: { confirmName }, idempotencyKey }),
-  /** Owners only, `server-purge`: stop a server and delete it now, skipping the removed list. */
-  purgeServer: (hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) =>
-    request<ServerPurging>(hostId, 'server_remove', { id: serverId, body: { confirmName, permanently: true, keepBackups }, idempotencyKey }),
-  /** Owners only, `removed-servers`: servers that can still be brought back, newest first. */
-  removedServers: (hostId: string, cursor: string | null = null) =>
-    request<{ servers: RemovedServer[]; nextCursor: string | null }>(hostId, 'servers_removed', cursor ? { body: { cursor } } : {}),
-  /** Brings a removed server back, stopped. The machine picks a free name and port if its old ones are taken. */
-  restoreServer: (hostId: string, serverId: string, idempotencyKey: string) =>
-    request<ServerRestored>(hostId, 'server_restore', { id: serverId, body: {}, idempotencyKey }),
-  /** Owners only, `server-purge`: delete a removed server for good now. */
-  purgeRemovedServer: (hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) =>
-    request<ServerPurging>(hostId, 'server_purge', { id: serverId, body: { confirmName, keepBackups }, idempotencyKey }),
+  /** `removed-servers-v1`: remove at once, no typed name. Undo is `restoreServerV1` with the returned revision. */
+  removeServerV1: (hostId: string, serverId: string, idempotencyKey: string) =>
+    request<ServerRemovedV1>(hostId, 'server_remove_v1', { id: serverId, idempotencyKey }),
+  /** `removed-servers-v1`: the same list, with each row's revision. */
+  removedServersV1: (hostId: string, cursor: string | null = null) =>
+    request<{ items: (Omit<RemovedServer, 'restoreUntil'> & { purgeAfter: string })[]; next: string | null }>(hostId, 'servers_removed_v1', cursor ? { body: { cursor } } : {})
+      .then(({ items, next }) => ({ servers: items.map(({ purgeAfter, ...item }) => ({ ...item, restoreUntil: purgeAfter }) as RemovedServer), nextCursor: next })),
+  /** `removed-servers-v1`: Host owners. `revision`, when given, must still be the removal's. */
+  restoreServerV1: (hostId: string, serverId: string, revision: string | null, idempotencyKey: string) =>
+    request<ServerRestored>(hostId, 'server_restore_v1', { id: serverId, body: {}, idempotencyKey, ...(revision ? { revision } : {}) }),
+  /** `removed-servers-v1`, `host.servers.purge`: delete one removal for good. A stale revision is `stale_target`. */
+  purgeRemovedServerV1: (hostId: string, serverId: string, revision: string, keepBackups: boolean, idempotencyKey: string) =>
+    request<ServerPurging>(hostId, 'server_purge_v1', { id: serverId, revision, body: { keepBackups }, idempotencyKey }),
+  /** `storage-cleanup-v1`: what cleaning `targets` would free now. Nothing changes. */
+  storagePlan: (hostId: string, targets: StoragePlanTarget[], idempotencyKey: string) =>
+    request<StoragePlan>(hostId, 'storage_plan', { body: { targets }, idempotencyKey }),
+  /** `storage-cleanup-v1`: cleans exactly the reviewed plan. Anything changed since is `stale_target`. */
+  applyStoragePlan: (hostId: string, planId: string, digest: string, idempotencyKey: string) =>
+    request<StorageCleaned>(hostId, 'storage_plan_apply', { id: planId, revision: digest, idempotencyKey }),
   /** Owners only, `storage`: answered from the last measurement, so it is quick. */
   storage: (hostId: string) => request<HostStorage>(hostId, 'storage'),
   /** `host.view`: every ability, Host and server, with labels the machine words. */

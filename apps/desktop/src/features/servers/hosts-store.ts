@@ -2,7 +2,8 @@
 // Jobs live here, not in the wizard, so creating or copying keeps going (and stays visible)
 // after the wizard closes. Only the job reference and its retry keys are remembered across
 // restarts. Codes and review confirmations never leave memory.
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal, onCleanup, untrack } from 'solid-js';
+import { activeAccount } from '../accounts/accounts';
 import { toServerError } from './errors';
 import { receiveActivity } from '../activity/activity-store';
 import { formatActivityText } from '../activity/activity-text';
@@ -58,10 +59,13 @@ function reportReach(hostId: string, read: number, error?: ServerCommandError) {
   patch(setHostAnswers, hostId, !error || !NO_ANSWER.includes(error.code));
 }
 const NO_ANSWER = ['unreachable', 'timeout', 'tls_failed', 'fingerprint_mismatch'];
-const [hostServerLists, setHostServerLists] = createSignal<Record<string, HostServer[]>>({}, { name: 'vestaHostServerLists' });
+const [hostServerLists, setHostServerLists] = createSignal<Record<string, { account: string | undefined; servers: HostServer[] }>>({}, { name: 'vestaHostServerLists' });
 const NO_SERVERS: HostServer[] = [];
 /** What the machine last said about its servers (software, version, icon); empty until it answers. */
-export const hostServers = (id: string): HostServer[] => hostServerLists()[id] ?? NO_SERVERS;
+export const hostServers = (id: string): HostServer[] => {
+  const list = hostServerLists()[id];
+  return list && list.account === activeAccount()?.uuid ? list.servers : NO_SERVERS;
+};
 
 const patch = <T>(set: (next: (current: Record<string, T>) => Record<string, T>) => void, id: string, value: T | undefined) =>
   set((current) => {
@@ -71,19 +75,52 @@ const patch = <T>(set: (next: (current: Record<string, T>) => Record<string, T>)
     return next;
   });
 
-/** Ask the machine for its servers; native code turns each into a normal server card. */
-export async function loadHostServers(hostId: string) {
+const lastCardReads = new Map<string, number>();
+const cardContracts = new Map<string, { account: string | undefined; legacy: boolean }>();
+
+export function legacyHostCards(hostId: string): boolean {
+  const contract = cardContracts.get(hostId);
+  return contract !== undefined && contract.account === untrack(activeAccount)?.uuid && contract.legacy;
+}
+
+/** Ask the machine for its servers; native code applies the authorized list in one update. */
+export async function loadHostServers(hostId: string, background = false) {
   const read = ++readSequence;
+  const account = untrack(activeAccount)?.uuid;
+  lastCardReads.set(hostId, read);
+  const current = () => account === untrack(activeAccount)?.uuid && lastCardReads.get(hostId) === read;
   try {
-    const reply = await hostCommand((client) => client.servers(hostId));
-    reportReach(hostId, read);
-    patch(setHostServerLists, hostId, reply.servers);
+    const reply = await hostCommand((client) => client.servers(hostId, background));
+    if (current()) {
+      reportReach(hostId, read);
+      cardContracts.set(hostId, { account, legacy: reply.legacy !== false });
+      patch(setHostServerLists, hostId, { account, servers: reply.servers });
+    }
     return reply.servers;
   } catch (reason) {
-    const error = toServerError(reason);
-    reportReach(hostId, read, error);
+    if (current()) reportReach(hostId, read, toServerError(reason));
     throw reason;
   }
+}
+
+/** A `server.state` from the machine's events stream: patch that server in the last list. */
+export function applyHostServerState(hostId: string, change: Partial<HostServer> & { serverId: string }) {
+  const list = untrack(hostServerLists)[hostId];
+  if (!list || list.account !== untrack(activeAccount)?.uuid) return;
+  let moved = false;
+  const servers = list.servers.map((server) => {
+    if (server.serverId !== change.serverId) return server;
+    moved = true;
+    return {
+      ...server,
+      ...(change.name !== undefined ? { name: change.name } : {}),
+      ...(change.state !== undefined ? { state: change.state } : {}),
+      ...(change.enabled !== undefined ? { enabled: change.enabled } : {}),
+      ...(change.lifecycle !== undefined ? { lifecycle: change.lifecycle } : {}),
+      ...(change.players !== undefined ? { players: change.players } : {}),
+    };
+  });
+  if (moved) patch(setHostServerLists, hostId, { account: list.account, servers });
 }
 
 /** Fresh host info: name, role and revision. Also renews the machine's sign in. */
@@ -102,13 +139,13 @@ export async function loadHostInfo(hostId: string) {
 
 let listSequence = 0;
 /** Re-read known machines, then their servers. Only the newest read applies. */
-export async function refreshHosts(options: { servers?: boolean } = {}) {
+export async function refreshHosts(options: { servers?: boolean; background?: boolean } = {}) {
   const sequence = ++listSequence;
   try {
     const list = await hostCommand((client) => client.list());
     if (sequence !== listSequence) return;
     setHosts(list);
-    if (options.servers !== false) await Promise.allSettled(list.map((host) => loadHostServers(host.id)));
+    if (options.servers !== false) await Promise.allSettled(list.map((host) => loadHostServers(host.id, options.background)));
   } catch {
     // The list read only fails when local storage is unreadable; the Servers list shows that.
   } finally {
@@ -366,8 +403,8 @@ export async function applyAdd(hostId: string, acknowledgedWarnings: string[]) {
   const body = { planId: review.planId, confirmation: review.confirmation, acknowledgedWarnings, eulaAccepted: true as const };
   const mode = task.mode;
   const reply = await send(hostId, 'apply', JSON.stringify(body), (client, key) => (mode === 'import'
-    ? client.importApply(hostId, { ...body, sourceStoppedConfirmed: true }, key)
-    : client.createApply(hostId, body, key)));
+    ? client.importApply(hostId, { ...body, sourceStoppedConfirmed: true }, key, task.job?.jobId)
+    : client.createApply(hostId, body, key, task.job?.jobId)));
   if (!reply) return;
   const phase = mode === 'import' ? 'snapshot' : 'resolving';
   update(hostId, (current) => ({
@@ -450,17 +487,17 @@ export function useHostSync(translate: Parameters<typeof formatActivityText>[1],
     ...formatActivityText({ kind: 'instance_install', subject: { name }, stage: 'installing' }, translate, locale()),
     ...(starting ? { stageLabel: translate('vesta-server.import.starting') } : {}),
   });
-  void refreshHosts();
+  void refreshHosts({ background: true });
   // Signal writes wait until the calling component has finished setting up.
   void Promise.resolve().then(restoreAdds);
-  const timer = setInterval(() => void refreshHosts(), 5 * 60_000);
+  const timer = setInterval(() => void refreshHosts({ background: true }), 5 * 60_000);
   onCleanup(() => clearInterval(timer));
 }
 
 // ------------------------------------------------------------------ removing a server from the machine
 
-/** The machine lists removal among its capabilities (older Vesta Servers don't, so they never offer it). */
-export const hostOffersRemove = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('server-remove');
+/** The machine speaks API v1 removal (`removed-servers-v1`): removing is always soft and runs without typing. Older Vesta Servers never offer it. */
+export const hostOffersRemove = (hostId: string) => !!hostInfo(hostId)?.capabilities?.includes('removed-servers-v1');
 
 const infoReads = new Set<string>();
 /** Read the machine's info once when nothing has yet, so its role and capabilities are known. */
@@ -472,32 +509,23 @@ export function ensureHostInfo(hostId: string) {
 }
 
 /**
- * Owners only: the machine stops the server and removes it (recoverable there for 7 days).
- * Then the machine's server list is read again. Throws the machine's refusal unchanged.
+ * `removed-servers-v1`: remove at once (it stays restorable), with the same list update as
+ * removing. The receipt's revision is what Undo sends back.
  */
-export async function removeHostServer(hostId: string, serverId: string, confirmName: string, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.removeServer(hostId, serverId, confirmName, idempotencyKey));
+export async function removeHostServerV1(hostId: string, serverId: string, idempotencyKey: string) {
+  const receipt = await hostCommand((client) => client.removeServerV1(hostId, serverId, idempotencyKey));
   if (addState[hostId]?.serverId === serverId) clearAdd(hostId);
-  patch(setHostServerLists, hostId, hostServers(hostId).filter((server) => server.serverId !== serverId));
+  patch(setHostServerLists, hostId, {
+    account: untrack(activeAccount)?.uuid,
+    servers: untrack(() => hostServers(hostId)).filter((server) => server.serverId !== serverId),
+  });
   void loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
   return receipt;
 }
 
-/**
- * Owners only, `server-purge`: stop the server and delete it now instead of keeping it in the
- * removed list. Same list update as removing; the purge itself finishes in the background.
- */
-export async function purgeHostServer(hostId: string, serverId: string, confirmName: string, keepBackups: boolean, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.purgeServer(hostId, serverId, confirmName, keepBackups, idempotencyKey));
-  if (addState[hostId]?.serverId === serverId) clearAdd(hostId);
-  patch(setHostServerLists, hostId, hostServers(hostId).filter((server) => server.serverId !== serverId));
-  void loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
-  return receipt;
-}
-
-/** Brings a removed server back (stopped); the machine's server list is read again so its card returns. */
-export async function restoreHostServer(hostId: string, serverId: string, idempotencyKey: string) {
-  const receipt = await hostCommand((client) => client.restoreServer(hostId, serverId, idempotencyKey));
+/** `removed-servers-v1`: Undo. `revision` pins the removal, so an older Undo can't bring back a later one. */
+export async function restoreHostServerV1(hostId: string, serverId: string, revision: string | null, idempotencyKey: string) {
+  const receipt = await hostCommand((client) => client.restoreServerV1(hostId, serverId, revision, idempotencyKey));
   await loadHostServers(hostId).catch(() => { /* The list catches up on its own. */ });
   return receipt;
 }

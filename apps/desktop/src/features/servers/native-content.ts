@@ -28,7 +28,8 @@ export interface ServerContentInventory {
   /** Authoritative managed server family, independent of the client pack loader. Null for unidentified/custom software. */
   software: string | null; truncated: boolean;
 }
-export interface ContentChange { id: string; state: 'pending' | 'applied' | 'cancelled'; pending: ContentPending | null; path: string; error: string | null; trashPath?: string | null }
+/** `trashId` (`server-content-v1`): the trash entry a removed file went to; restoring it undoes the removal. */
+export interface ContentChange { id: string; state: 'pending' | 'applied' | 'cancelled'; pending: ContentPending | null; path: string; error: string | null; trashPath?: string | null; trashId?: string | null }
 export interface ContentInstallRequest extends ContentProvider {
   kind: ServerContentKind;
   /** Both fields required for an update; omit both for installation. An update keeps the existing filename. */
@@ -38,6 +39,8 @@ export interface ContentMutation { action: 'remove' | 'enable' | 'disable'; kind
 export interface CustomJarPlan {
   planId: string; expiresAtMs: number; expectedRevision: string; customJar: { path: string } | null;
   mainClass: string | null; risks: string[];
+  /** Hosts with `server-software-v1`: the review is the confirmation. */
+  reviewConfirms?: boolean;
 }
 export interface ServerDependency { project: ResourceProject; version: ResourceVersion; required: boolean; installed: boolean }
 export interface ServerDependencyPreview {

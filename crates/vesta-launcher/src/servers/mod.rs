@@ -1,5 +1,6 @@
 mod credentials;
 pub(crate) mod files;
+pub(crate) mod host_events;
 mod hosting;
 pub(crate) mod hosts;
 mod management;
@@ -99,6 +100,8 @@ fn account_snapshot(record: &Record) -> ServerSnapshot {
         snapshot.info = None;
         snapshot.status = None;
         snapshot.pack = None;
+        snapshot.card = None;
+        snapshot.public_lifecycle = None;
         snapshot.join_address = None;
         snapshot.backups_configured = None;
         snapshot.status_observed_at_ms = None;
@@ -129,11 +132,13 @@ pub struct ServerManager {
     host_store: Mutex<vesta_server_client::host::HostStore>,
     host_sessions: Mutex<HashMap<String, Arc<vesta_server_client::host::HostSession>>>,
     host_gate: Mutex<()>,
+    host_card_reads: Mutex<HashMap<String, Instant>>,
     host_links: Mutex<HashMap<String, hosts::PendingLink>>,
     host_verified: Mutex<Option<hosts::VerifiedCode>>,
     pack_previews: Mutex<HashMap<String, pack_sync::Prepared>>,
     pack_gate: Mutex<()>,
     pack_installs: pack_sync::InstallJoins,
+    pack_refresh: Arc<pack_sync::Refresh>,
     root: PathBuf,
     credentials: Arc<Credentials>,
     store: Arc<Mutex<Store>>,
@@ -147,6 +152,8 @@ pub struct ServerManager {
     streaming: Arc<Semaphore>,
     change_pending: Arc<std::sync::atomic::AtomicBool>,
     trackers: StdMutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
+    host_event_forwarders: host_events::Forwarders,
+    host_event_nudges: host_events::Nudges,
 }
 fn internal() -> Error {
     Error::new(ErrorCode::Internal)
@@ -201,11 +208,13 @@ impl ServerManager {
             host_store: Mutex::new(host_store),
             host_sessions: Default::default(),
             host_gate: Default::default(),
+            host_card_reads: Default::default(),
             host_links: Default::default(),
             host_verified: Default::default(),
             pack_previews: Default::default(),
             pack_gate: Default::default(),
             pack_installs: Default::default(),
+            pack_refresh: Default::default(),
             credentials: Arc::new(Credentials::new(&root)),
             root,
             store: Arc::new(Mutex::new(store)),
@@ -219,6 +228,8 @@ impl ServerManager {
             streaming: Arc::new(Semaphore::new(4)),
             change_pending: Default::default(),
             trackers: Default::default(),
+            host_event_forwarders: Default::default(),
+            host_event_nudges: Default::default(),
         });
         ACCOUNT_MANAGERS
             .get_or_init(Default::default)
@@ -275,12 +286,15 @@ impl ServerManager {
         if let Some(e) = &self.initialization_error {
             return Err(e.clone());
         }
-        Ok(self
-            .store
-            .lock()
-            .await
+        let store = self.store.lock().await;
+        Ok(store
             .connections
             .iter()
+            .filter(|record| {
+                !store
+                    .hidden_host_connections
+                    .contains(&record.snapshot.connection.id)
+            })
             .map(account_snapshot)
             .collect())
     }
@@ -288,9 +302,11 @@ impl ServerManager {
         if let Some(e) = &self.initialization_error {
             return Err(e.clone());
         }
-        self.store
-            .lock()
-            .await
+        let store = self.store.lock().await;
+        if store.hidden_host_connections.contains(id) {
+            return Err(Error::new(ErrorCode::NotFound));
+        }
+        store
             .connections
             .iter()
             .find(|r| r.snapshot.connection.id == id)
@@ -726,6 +742,7 @@ impl ServerManager {
             join_address: None,
             backups_configured: None,
             public_lifecycle: discovery.public_lifecycle.clone(),
+            card: None,
         };
         protect_transport(&transport, account_uuid, scope)?;
         let client = Client::new(transport, discovery.server_id, device.clone(), signer);
@@ -1009,6 +1026,46 @@ impl ServerManager {
             return Ok(());
         }
         let result = async {
+            if let Some(summary) = client.workspace_summary(interactive).await? {
+                let observed = vesta_server_client::now_ms();
+                let status = summary.server_status();
+                if let Some(status) = &status {
+                    status.validate()?;
+                }
+                snapshot.capabilities = summary.capability_view();
+                snapshot.join_address = summary.join_address.clone().or_else(|| {
+                    let endpoint = Endpoint::parse(&snapshot.connection.endpoint).ok()?;
+                    Some(endpoint.game_address(summary.game_port?))
+                });
+                if snapshot.connection.name == snapshot.connection.endpoint {
+                    snapshot.connection.name = summary.name.clone();
+                }
+                snapshot.backups_configured = summary.backups_configured;
+                snapshot.info = summary.agent_version.as_ref().map(|_| {
+                    let mut info = summary.server_info();
+                    info.join_address = snapshot.join_address.clone();
+                    info
+                });
+                snapshot.pack = summary.pack.map(|pack| PackStatus {
+                    status: if pack.available {
+                        "published"
+                    } else {
+                        "unpublished"
+                    }
+                    .into(),
+                    hosted_revision: None,
+                    minimum_revision: None,
+                    mode: pack.mode,
+                });
+                snapshot.public_lifecycle = summary.lifecycle;
+                snapshot.status = status;
+                snapshot.status_observed_at_ms = Some(observed);
+                slot.capabilities_loaded
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                slot.info_loaded
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                return Ok(());
+            }
             // Learn effective access before requesting any privileged metadata.
             // Minecraft enrollment can be player-only, with no management grants.
             if refresh_host_access
@@ -1031,6 +1088,8 @@ impl ServerManager {
                 snapshot.info = None;
                 snapshot.status = None;
                 snapshot.pack = None;
+                snapshot.join_address = None;
+                snapshot.backups_configured = None;
                 snapshot.public_lifecycle = Some(client.public_lifecycle().await?);
                 snapshot.status_observed_at_ms = Some(vesta_server_client::now_ms());
                 return Ok::<(), Error>(());
@@ -1232,6 +1291,7 @@ impl ServerManager {
         if let Ok(mut s) = self.subscriptions.lock() {
             s.remove_window(window);
         }
+        self.host_events_window_closed(window);
     }
     pub fn unsubscribe(&self, handle: &str, window: &str) -> Result<()> {
         self.subscriptions
@@ -1305,6 +1365,9 @@ impl ServerManager {
             let Ok(store) = self.store.try_lock() else {
                 return;
             };
+            if store.hidden_host_connections.contains(id) {
+                return;
+            }
             let Some(record) = store
                 .connections
                 .iter()
@@ -1438,6 +1501,34 @@ impl ServerManager {
                 &json!({"generation":expected}),
                 None,
                 client.lifecycle(action, expected, intent),
+            )
+            .await?;
+        self.track(app, id, intent, &operation).await?;
+        Ok(operation)
+    }
+    /// One-request force stop on Hosts with `server-power-v1`.
+    pub async fn force_stop(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        id: &str,
+        expected: &str,
+        intent: &str,
+    ) -> Result<ServerOperation> {
+        let label = "lifecycle.forceStop";
+        let shape = json!({"generation":expected});
+        if let Some(op) = self.existing_operation(id, intent, label, &shape).await? {
+            return Ok(op);
+        }
+        let client = self.client(id).await?;
+        let operation = self
+            .mutate(
+                app,
+                id,
+                intent,
+                label,
+                &shape,
+                None,
+                client.force_stop(expected, intent),
             )
             .await?;
         self.track(app, id, intent, &operation).await?;

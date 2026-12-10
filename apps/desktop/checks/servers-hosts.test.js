@@ -379,7 +379,7 @@ describe('[hosts] account sign in', () => {
     expect(host.id).toBe(found.hostId);
     expect((await api.list()).map((entry) => entry.id)).toEqual([found.hostId]);
     expect((await api.servers(found.hostId)).servers.length).toBeGreaterThan(0);
-    expect((await api.devices(found.hostId)).devices.map((device) => device.name)).toContain('ATTIC-LAPTOP');
+    expect((await api.devices(found.hostId)).items.map((device) => device.name)).toContain('ATTIC-LAPTOP');
     // Another machine at the picked address is an identity change, never a new pin.
     await expect(api.signInWithAccount(found.address, 'someone-else', 'uuid', 'x')).rejects.toMatchObject({ reason: 'host_identity_changed' });
   }, 10_000);
@@ -402,7 +402,7 @@ describe('[hosts] account sign in', () => {
     await expect(api.update(machine.id, { name: 'a'.repeat(64) })).rejects.toMatchObject({ reason: 'invalid_request' });
     await api.update(machine.id, { newDeviceSignIn: 'approval' });
     expect((await api.info(machine.id)).newDeviceSignIn).toBe('approval');
-    const { owners } = await api.owners(machine.id);
+    const { items: owners } = await api.owners(machine.id);
     expect(owners[0]).toMatchObject({ role: 'primary_owner' });
   });
 

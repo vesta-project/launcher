@@ -146,6 +146,7 @@ export interface ServerStatus {
   lifecycle: Lifecycle | null;
   generation: string | null;
   playerCount: number | null;
+  playerMax?: number | null;
   playerCountKnown: boolean;
   playerCountObservedAtMs: number | null;
   playerRosterRevision?: string | null;
@@ -176,6 +177,7 @@ export interface PackStatus {
   hostedRevision: string | null;
   minimumRevision: string | null;
   status: 'published' | 'unpublished';
+  mode?: 'none' | 'custom' | 'server-modpack' | null;
 }
 
 export interface CapabilityView {
@@ -188,6 +190,13 @@ export interface CapabilityView {
   refused: string[];
 }
 
+export interface ServerCardObservation {
+  lifecycle: Lifecycle | null;
+  players: { online: number | null; max: number | null };
+  minecraftVersion: string | null;
+  observedAtMs: number;
+}
+
 export interface ServerSnapshot {
   connection: ServerConnection;
   state: ConnectionState;
@@ -195,6 +204,7 @@ export interface ServerSnapshot {
   status: ServerStatus | null;
   /** Public lifecycle for player connections without process-detail access. */
   publicLifecycle?: Lifecycle | null;
+  card?: ServerCardObservation | null;
   /** Epoch ms when `status` was last confirmed by the server. */
   statusObservedAtMs: number | null;
   pack: PackStatus | null;
@@ -399,6 +409,9 @@ export const serversNative = {
 
   lifecycle: (connectionId: ConnectionId, action: 'start' | 'stop' | 'restart' | 'sleep' | 'wake', expectedGeneration: string | null, intentId: string) =>
     call<ServerOperation>('server_lifecycle', { connectionId, action, expectedGeneration, intentId }),
+  /** Force kill in one request, bound to the run it names. Hosts with `server-power-v1` only. */
+  forceStop: (connectionId: ConnectionId, expectedGeneration: string, intentId: string) =>
+    call<ServerOperation>('server_force_stop', { connectionId, expectedGeneration, intentId }),
   /** Prepare a force kill. Native code keeps the confirmation token. */
   killPrepare: (connectionId: ConnectionId, expectedGeneration: string, intentId: string) =>
     call<{ operationId: string; expiresAtMs: number }>('server_kill_prepare', { connectionId, expectedGeneration, intentId }),
@@ -615,6 +628,9 @@ function serversFilesNative() {
     /** POST /trash/{id}/restore `{}` — back to the original path, never replacing (`stale_target`). */
     trashRestore: (connectionId: ConnectionId, trashId: string, intentId: string) =>
       call<FileChange>('server_trash_restore', { connectionId, trashId, intentId }),
+    /** DELETE /trash/{id} — removes the copy for good. Hosts with `server-files-v1` only. */
+    trashDelete: (connectionId: ConnectionId, trashId: string) =>
+      call<void>('server_trash_delete', { connectionId, trashId }),
     /** Native open dialog (multi-select); empty when cancelled. No network work. */
     uploadPick: () => call<UploadCandidate[]>('server_file_upload_pick'),
     /**

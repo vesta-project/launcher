@@ -563,22 +563,35 @@ async fn asynchronous_operation_completion_retires_native_list_cache_once() {
 }
 #[path = "support/automation.rs"]
 mod automation_tests;
+#[path = "support/content_automation_v1.rs"]
+mod content_automation_v1_tests;
 #[path = "support/host_access.rs"]
 mod host_access_tests;
 #[path = "support/management_extensions.rs"]
 mod management_extensions;
+#[path = "support/pack_v1.rs"]
+mod pack_v1_tests;
+#[path = "support/players_v1.rs"]
+mod players_v1_tests;
 #[path = "support/presence.rs"]
 mod presence_tests;
+#[path = "support/resource_packs_v1.rs"]
+mod resource_packs_v1_tests;
+#[path = "support/settings_v1.rs"]
+mod settings_v1_tests;
 #[derive(Clone, Debug)]
 struct Call {
     method: String,
     route: String,
     body: Value,
     key: Option<String>,
+    if_match: Option<String>,
 }
 #[derive(Default)]
 struct State {
     routes: HashMap<(String, String), (u16, Value)>,
+    /// Native `/v1/servers/*` replies: bare JSON or a problem, with an ETag.
+    native: HashMap<(String, String), (u16, Value, Option<String>)>,
     once: HashMap<(String, String), (u16, Value)>,
     calls: Vec<Call>,
     icon: Option<Vec<u8>>,
@@ -682,6 +695,10 @@ async fn route(
         .headers()
         .get("idempotency-key")
         .map(|v| v.to_str().unwrap().to_owned());
+    let if_match = req
+        .headers()
+        .get("if-match")
+        .map(|v| v.to_str().unwrap().to_owned());
     let bytes = hyper::body::to_bytes(req.body_mut()).await.unwrap();
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let mut state = state.lock().unwrap();
@@ -690,7 +707,85 @@ async fn route(
         route: full.clone(),
         body,
         key,
+        if_match,
     });
+    if let Some((status, value, etag)) = state.native.get(&(method.clone(), full.clone())).cloned()
+    {
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        let mut response = Response::builder().status(status);
+        if status >= 400 {
+            response = response.header("content-type", "application/problem+json");
+        }
+        if let Some(tag) = etag {
+            response = response.header("etag", format!("\"{tag}\""));
+        }
+        let body = if status == 204 {
+            Body::empty()
+        } else {
+            Body::from(value.to_string())
+        };
+        return Ok(response.body(body).unwrap());
+    }
+    // Native icons (`server-appearance-v1`): the PNG is the body, the
+    // validator its SHA-256, DELETE answers 204 and nothing needs a key.
+    if path.starts_with("/v1/servers/")
+        && (path.ends_with("/appearance/icon") || path.ends_with("/appearance/game-icon"))
+    {
+        assert_eq!(req.headers()["authorization"], "Bearer session");
+        let game = path.ends_with("/game-icon");
+        let tag = |bytes: &Vec<u8>| leaf_fingerprint(bytes);
+        let problem = |status: u16, code: &str| {
+            Response::builder()
+                .status(status)
+                .header("content-type", "application/problem+json")
+                .body(Body::from(
+                    json!({"status": status, "code": code}).to_string(),
+                ))
+                .unwrap()
+        };
+        let current = if game { &state.game_icon } else { &state.icon };
+        if method == "GET" {
+            return Ok(match current {
+                Some(bytes) => Response::builder()
+                    .header("content-type", "image/png")
+                    .header("etag", format!("\"{}\"", tag(bytes)))
+                    .body(Body::from(bytes.clone()))
+                    .unwrap(),
+                None => problem(404, "icon_not_found"),
+            });
+        }
+        assert!(!game, "the game icon is read-only");
+        let validator = state
+            .icon
+            .as_ref()
+            .or(if method == "DELETE" {
+                state.game_icon.as_ref()
+            } else {
+                None
+            })
+            .map(|b| format!("\"{}\"", tag(b)));
+        if state.icon_conflict {
+            state.icon_conflict = false;
+            return Ok(problem(412, "precondition_failed"));
+        }
+        match &validator {
+            Some(t) => assert_eq!(req.headers()["if-match"], t.as_str()),
+            None => assert_eq!(req.headers()["if-none-match"], "*"),
+        }
+        if method == "PUT" {
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+            state.icon = Some(bytes.to_vec());
+            let revision = tag(&bytes.to_vec());
+            return Ok(Response::builder()
+                .header("etag", format!("\"{revision}\""))
+                .body(Body::from(json!({"iconRevision": revision}).to_string()))
+                .unwrap());
+        }
+        assert_eq!(method, "DELETE");
+        state.icon = None;
+        state.game_icon = None;
+        return Ok(Response::builder().status(204).body(Body::empty()).unwrap());
+    }
     if path == "/api/v3/manage/files/download" && full.ends_with("path=readme.txt") {
         assert_eq!(method, "GET");
         assert_eq!(req.headers()["authorization"], "Bearer session");

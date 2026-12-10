@@ -187,6 +187,14 @@ export const serversManageNative = {
   backupRestoreConfirm: (connectionId: ConnectionId, jobId: string) => call<BackupJob>('server_backup_restore_confirm', { connectionId, jobId }),
   /** POST backups/jobs/{id}/resolve-recovery: accept the current files as they are. */
   backupResolveRecovery: (connectionId: ConnectionId, jobId: string) => call<BackupJob>('server_backup_resolve_recovery', { connectionId, jobId }),
+  /**
+   * POST backups/{id}/restore `{mode:"inPlace"}`: one request, `server-backups-v1` Hosts only.
+   * The Host takes a safety snapshot first; the finished job's `result.safetySnapshotId` is the Undo.
+   */
+  backupRestoreNow: (connectionId: ConnectionId, snapshot: string, paths: string[], intentId: string) =>
+    call<BackupJob>('server_backup_restore_now', { connectionId, snapshot, paths, intentId }),
+  /** DELETE backups/{id}: gone for good. `server-backups-v1` Hosts only. */
+  backupDelete: (connectionId: ConnectionId, snapshot: string, intentId: string) => call<void>('server_backup_delete', { connectionId, snapshot, intentId }),
 
   /** GET users (offset paging). */
   users: (connectionId: ConnectionId, offset: number, signal?: AbortSignal) => invokeServerRead<{ users: ServerUser[]; nextOffset: number | null }>('server_users', { connectionId, offset }, signal),

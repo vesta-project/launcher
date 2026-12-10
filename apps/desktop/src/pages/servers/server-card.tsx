@@ -10,12 +10,13 @@ import { t } from '../../localization';
 import type { MessageId } from '../../localization/messages';
 import { serverArt } from '../../features/servers/art';
 import { hostIdOf } from '../../features/servers/host-model';
-import { lifecycleControls, minecraftFact, playersFact, quickAction, statusDot } from '../../features/servers/model';
+import { hostReach } from '../../features/servers/hosts-store';
+import { cardMinecraftFact, cardPlayersFact, currentCard, lifecycleControls, quickAction, statusDot } from '../../features/servers/model';
 import { serverRefreshing, updateServer } from '../../features/servers/store';
 import { refreshServerWithFeedback } from './refresh-button';
 import type { ServerSnapshot } from '../../features/servers/native';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
-import { KillDialog, StartKillQuick } from './kill';
+import { KillDialog, StartKillQuick, killMenuLabel, runKillFromMenu } from './kill';
 import { RemoveServerDialog } from './remove-dialog';
 import { hostListsOff } from '../../features/servers/power';
 import { HostRemoveDialog, machineRemoval } from './host-remove-dialog';
@@ -28,7 +29,8 @@ type Tag = { status: string; label: MessageId };
 function cardState(snapshot: ServerSnapshot): { tone: string; tag: Tag | null } {
   // The Host lists a turned off server as disabled; nothing on it can start.
   if (hostListsOff(snapshot)) return { tone: 'neutral', tag: { status: 'offline', label: 'servers.power.off' } };
-  switch (statusDot(snapshot)) {
+  const hostId = hostIdOf(snapshot);
+  switch (statusDot(snapshot, hostId ? hostReach(hostId) : undefined)) {
     case 'online': return { tone: 'success', tag: { status: 'running', label: 'servers.card.online' } };
     case 'starting': return { tone: 'warning', tag: { status: 'warming', label: 'servers.card.starting' } };
     case 'sleeping': return { tone: 'neutral', tag: { status: 'sleeping', label: 'servers.card.sleeping' } };
@@ -50,7 +52,12 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
   const controls = () => lifecycleControls(props.snapshot);
   const quick = () => (hostListsOff(props.snapshot) ? null : quickAction(props.snapshot));
   const busy = () => !!lifecycle.busy() || controls().progress !== null;
-  const players = () => playersFact(props.snapshot.status, props.now);
+  const players = () => cardPlayersFact(props.snapshot, props.now);
+  const running = () => {
+    const card = currentCard(props.snapshot);
+    return card ? state().tag?.status === 'running'
+      : props.snapshot.state.phase === 'online' && props.snapshot.status?.state === 'running';
+  };
 
   const runQuick = (event?: Event) => {
     event?.stopPropagation();
@@ -118,9 +125,8 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
       <div data-vesta="instance-card-bottom">
         <h3 data-vesta="instance-card-name">{props.snapshot.connection.name}</h3>
         <div data-vesta="instance-card-meta">
-          <Show when={props.snapshot.info?.minecraftVersion}>{(version) => <span>{version()}</span>}</Show>
-          <Show when={props.snapshot.state.phase === 'online' && props.snapshot.status?.state === 'running'}
-            fallback={<span>{t(minecraftFact(props.snapshot.status, props.snapshot.publicLifecycle).message)}</span>}>
+          <Show when={currentCard(props.snapshot)?.minecraftVersion ?? props.snapshot.info?.minecraftVersion}>{(version) => <span>{version()}</span>}</Show>
+          <Show when={running()} fallback={<span>{t(cardMinecraftFact(props.snapshot).message)}</span>}>
             <span data-vesta="server-card-players" role="img" aria-label={t(players().message, players().args)} data-tip={t(players().message, players().args)}>
               <Icon name="icons/content/people" size={13} />{players().args?.count ?? '?'}
             </span>
@@ -142,7 +148,7 @@ export function ServerCard(props: { snapshot: ServerSnapshot; now: number }) {
           <ContextMenuItem icon={<Icon name="icons/actions/stop" />} disabled={busy()} onSelect={() => void lifecycle.submit('stop')}>{t('servers.lifecycle.stop')}</ContextMenuItem>
         </Show>
         <Show when={controls().primary === 'kill'}>
-          <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
+          <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => runKillFromMenu(props.snapshot, () => setKilling(true))}>{killMenuLabel(props.snapshot)}</ContextMenuItem>
         </Show>
         <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={open}>{t('servers.open')}</ContextMenuItem>
         <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>

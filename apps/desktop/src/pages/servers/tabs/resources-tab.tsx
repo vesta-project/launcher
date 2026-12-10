@@ -38,7 +38,7 @@ import { ServerPackUpdateDialog, isPackUpdate } from '../pack/server-pack-update
 import type { ContentChange, ServerContentEntry, ServerContentInventory } from '../../../features/servers/native-content';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import { invalidateServerResources, readServerResource, useServerResource } from '../../../features/servers/resources';
-import { CONTENT_RESOURCES, contentResource, packWorkspaceResource, worldResource } from '../../../features/servers/server-resources';
+import { CONTENT_RESOURCES, contentResource, packWorkspaceResource, serverModpackLinkResource, worldResource } from '../../../features/servers/server-resources';
 import { putOperations, serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { useLifecycle } from '../lifecycle';
@@ -91,13 +91,16 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
   const id = stableConnectionId(() => props.snapshot);
   const summaryContent = useServerResource(id, contentResource, { args: () => true });
   const content = useServerResource(id, contentResource, { enabled: () => !!summaryContent.value() || !!summaryContent.error() });
-  // The server modpack link names the files it owns; reading it needs pack.edit.
-  const pack = useServerResource(id, packWorkspaceResource, { enabled: () => gate(props.snapshot.capabilities, 'pack.edit') === 'allowed' });
-  // Players is a side of Resources only while players get a custom pack (something to build).
-  const playersCustom = () => clientPackMode(pack.value()) === 'custom';
+  const editsPack = () => gate(props.snapshot.capabilities, 'pack.edit') === 'allowed';
+  const hasPackSummary = () => !!props.snapshot.card || props.snapshot.pack?.mode != null;
+  const link = useServerResource(id, serverModpackLinkResource, { enabled: () => editsPack() && hasPackSummary() });
+  // Older Hosts only report the pack mode in the workspace.
+  const legacyPack = useServerResource(id, packWorkspaceResource, { enabled: () => editsPack() && !hasPackSummary() });
+  const serverModpack = () => hasPackSummary() ? link.value() : legacyPack.value()?.serverModpack;
+  const playersCustom = () => (props.snapshot.pack?.mode ?? clientPackMode(legacyPack.value())) === 'custom';
   const canChangeSoftware = () => canOpenSoftware(props.snapshot);
-  const owned = createMemo(() => new Set(Object.keys(pack.value()?.serverModpack?.files ?? {})), { name: 'server-content:owned' });
-  const modpackSource = () => pack.value()?.serverModpack?.source ?? null;
+  const owned = createMemo(() => new Set(Object.keys(serverModpack()?.files ?? {})), { name: 'server-content:owned' });
+  const modpackSource = () => serverModpack()?.source ?? null;
   createEffect(() => { const value = linkProvider(modpackSource()); return value ? `${value.provider}:${value.projectId}` : null; }, (key) => {
     const value = key ? linkProvider(untrack(modpackSource)) : null;
     if (value) {
@@ -348,7 +351,23 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
     const request = mutationRequest(row.entry, 'remove');
     if (!request) return;
     void run(row, 'remove', (intentId) => serverCommand((client) => client.contentMutate(id(), request, intentId)),
-      (change) => changed(change, 'server-content.removed-toast', row.name));
+      (change) => removed(change, row.name));
+  };
+
+  /** Removing runs straight from the menu; the toast takes it back. A waiting removal is dropped, a done one comes back from the trash. */
+  const removed = (change: ContentChange | void, name: string) => {
+    const trashId = change?.trashId;
+    const undo = !change ? null
+      : change.state === 'pending' ? () => serverCommand((client) => client.contentCancel(id(), change.id, newIntentId()))
+      : trashId ? () => serverCommand((client) => client.trashRestore(id(), trashId, newIntentId()))
+      : null;
+    const actions = undo ? [{ label: t('common.undo'), onClick: () => {
+      void undo()
+        .catch((reason) => toast.show({ title: t(contentErrorMessage(reason as ServerCommandError)), tone: 'danger' }))
+        .finally(refresh);
+    } }] : undefined;
+    if (change && change.state === 'pending') toast.show({ title: t('server-content.staged-toast', { name }), description: t('server-content.staged-description'), tone: 'neutral', actions });
+    else toast.show({ title: t('server-content.removed-toast', { name }), tone: 'success', actions });
   };
 
   const cancel = (row: ContentRowModel) => {
@@ -539,7 +558,7 @@ export function ServerResourcesTab(props: { snapshot: ServerSnapshot }) {
               {(icon) => <ResourceImage src={icon()} alt="" loading="lazy" decoding="async" width={32} height={32} />}
             </Show>
             <strong>{modpackName()}</strong>
-            <span data-vesta="resource-group-meta">{t('resources.modpack-group', {version:pack.value()?.serverModpack?.displayVersion ?? ''})}</span>
+            <span data-vesta="resource-group-meta">{t('resources.modpack-group', {version:serverModpack()?.displayVersion ?? ''})}</span>
             <span data-vesta="resource-group-count">{row().count}</span>
           </button>
           <Show when={packUpdate()}>

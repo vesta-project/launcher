@@ -63,6 +63,10 @@ server-files-trash-failed-description = { $count ->
 server-files-trash = Trash
 server-files-trash-description = Files you deleted or overwrote from this device. They're kept on the server for seven days.
 server-files-trash-empty = The trash is empty
+server-files-delete-forever = Delete forever
+server-files-delete-forever-title = Delete { $name } forever?
+server-files-delete-forever-description = It's gone from the server for good. This can't be undone.
+server-files-deleted-forever = Deleted { $name } forever
 server-files-restore = Restore
 server-files-restored = Restored { $path }
 server-files-restore-exists = A file already exists at the original location. Move or rename it, then restore again.
@@ -162,6 +166,7 @@ server-settings-confirm = { $count ->
    *[other] Confirm ({ $count }s)
   }
 server-settings-confirmation-expired = The confirmation expired. Save again to get a new one.
+server-settings-weakening = These changes make the server easier to reach or control.
 
 server-settings-option-peaceful = Peaceful
 server-settings-option-easy = Easy

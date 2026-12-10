@@ -189,6 +189,16 @@ export function createHostingFixtures(host: HostingHost) {
         return clone(current.world);
       });
     },
+    async worldSelect(connectionId: ConnectionId, worldId: string, expectedRevision: string, intentId: string): Promise<ServerWorld> {
+      owner(connectionId); stopped(connectionId, 'runtime_not_stopped');
+      host.requireCapability(host.server(connectionId), 'config.edit');
+      const current = state(connectionId);
+      return once(current, intentId, { worldId, expectedRevision }, () => {
+        if (current.world.revision !== expectedRevision) fail('conflict');
+        current.world = { ...current.world, name: worldId, revision: hex(64), exists: true };
+        return clone(current.world);
+      });
+    },
     async world(connectionId: ConnectionId): Promise<ServerWorld> {
       await host.wait();
       host.requireCapability(host.server(connectionId), 'config.view');

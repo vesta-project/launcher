@@ -30,6 +30,12 @@ fn request_priority(method: &Method, path: &str, interactive: bool) -> RequestPr
         )
     {
         RequestPriority::Urgent
+    } else if *method == Method::POST
+        && crate::endpoint::native_path(path)
+        && path.ends_with("/power")
+    {
+        // Every v1 power action shares one route; none waits behind reads.
+        RequestPriority::Urgent
     } else if interactive {
         RequestPriority::Foreground
     } else {
@@ -122,26 +128,30 @@ pub(crate) fn response_overload(
         return None;
     }
     // Some older Hosts use these statuses for typed domain refusals.
-    let typed_refusal = [body.pointer("/error/code"), body.pointer("/error/reason")]
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|reason| {
-            matches!(
-                reason,
-                "worker_unavailable"
-                    | "management_unavailable"
-                    | "players_file_malformed"
-                    | "players_file_too_large"
-                    | "players_file_unavailable"
-                    | "minecraft_busy"
-                    | "minecraft_unavailable"
-                    | "minecraft_rate_limited"
-                    | "software_runtime_unavailable"
-                    | "pack_storage_low"
-                    | "host_updating"
-            )
-        });
+    let typed_refusal = [
+        Error::response_code(body),
+        body.pointer("/error/reason")
+            .or_else(|| body.get("reason"))
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    ]
+    .into_iter()
+    .any(|reason| {
+        matches!(
+            reason,
+            "worker_unavailable"
+                | "management_unavailable"
+                | "players_file_malformed"
+                | "players_file_too_large"
+                | "players_file_unavailable"
+                | "minecraft_busy"
+                | "minecraft_unavailable"
+                | "minecraft_rate_limited"
+                | "software_runtime_unavailable"
+                | "pack_storage_low"
+                | "host_updating"
+        )
+    });
     if typed_refusal {
         return None;
     }
@@ -423,7 +433,7 @@ impl Transport {
         let priority = request_priority(&method, path, interactive);
         if method != Method::GET {
             return self
-                .execute(method, path, token, body, key, &priority.into())
+                .execute(method, path, token, body, key, None, &priority.into())
                 .await;
         }
         // Include credential identity without keeping a plaintext token in cache keys.
@@ -469,7 +479,7 @@ impl Transport {
                 // A full deduplication cache does not reject independent reads.
                 drop(reads);
                 return self
-                    .execute(method, path, token, body, key, &priority.into())
+                    .execute(method, path, token, body, key, None, &priority.into())
                     .await;
             }
             let owner = self.clone();
@@ -484,6 +494,7 @@ impl Transport {
                         Method::GET,
                         &path,
                         token.as_ref().map(|v| v.as_str()),
+                        None,
                         None,
                         None,
                         &active_class,
@@ -508,6 +519,33 @@ impl Transport {
         self.check_access()?;
         result
     }
+    /// A conditional mutation: `If-Match` carries the validator it was built from.
+    pub async fn request_if_match(
+        self: &Arc<Self>,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+        if_match: &str,
+    ) -> Result<Value> {
+        self.check_access()?;
+        if method == Method::GET {
+            return Err(Error::new(ErrorCode::InvalidInput));
+        }
+        let priority = request_priority(&method, path, true);
+        self.execute(
+            method,
+            path,
+            token,
+            body,
+            None,
+            Some(if_match),
+            &priority.into(),
+        )
+        .await
+    }
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute(
         &self,
         method: Method,
@@ -515,9 +553,20 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         class: &RequestClass,
     ) -> Result<Value> {
-        let send = || self.execute_once(method.clone(), path, token, body.clone(), key, class);
+        let send = || {
+            self.execute_once(
+                method.clone(),
+                path,
+                token,
+                body.clone(),
+                key,
+                if_match,
+                class,
+            )
+        };
         // Pack upload receipts are durable and cover lost replies as well as overload.
         let upload_receipt = method == Method::POST
             && key.is_some()
@@ -534,6 +583,8 @@ impl Transport {
         .await
     }
 
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute_once(
         &self,
         method: Method,
@@ -541,6 +592,7 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         class: &RequestClass,
     ) -> Result<Value> {
         let permit = self
@@ -548,7 +600,7 @@ impl Transport {
             .admit_class(class.clone(), token.is_some())
             .await?;
         let result = self
-            .execute_admitted(method, path, token, body, key, &permit)
+            .execute_admitted(method, path, token, body, key, if_match, &permit)
             .await;
         if let Err(error) = &result {
             if error.code == ErrorCode::Timeout {
@@ -558,6 +610,8 @@ impl Transport {
         result
     }
 
+    // One request: method, route, credential, body, idempotency key and `If-Match`.
+    #[allow(clippy::too_many_arguments)]
     async fn execute_admitted(
         &self,
         method: Method,
@@ -565,6 +619,7 @@ impl Transport {
         token: Option<&str>,
         body: Option<Value>,
         key: Option<&str>,
+        if_match: Option<&str>,
         permit: &Admission,
     ) -> Result<Value> {
         if self.expected.is_none()
@@ -576,13 +631,14 @@ impl Transport {
         }
         let mutation = method != Method::GET;
         let conditional = method == Method::GET
-            && matches!(
-                path,
-                "/api/v3/manage/server/status"
-                    | "/api/v3/manage/metrics/current"
-                    | "/api/v3/manage/roles"
-                    | "/api/v3/manage/roles/capabilities"
-            );
+            && (crate::endpoint::workspace_path(path)
+                || matches!(
+                    path,
+                    "/api/v3/manage/server/status"
+                        | "/api/v3/manage/metrics/current"
+                        | "/api/v3/manage/roles"
+                        | "/api/v3/manage/roles/capabilities"
+                ));
         let credential = if conditional {
             token.map(|value| trust::leaf_fingerprint(value.as_bytes()))
         } else {
@@ -611,6 +667,9 @@ impl Transport {
         }
         if let Some(validator) = &validator {
             request = request.header("If-None-Match", &validator.tag);
+        }
+        if let Some(tag) = if_match {
+            request = request.header("If-Match", tag);
         }
         let sent_at = tokio::time::Instant::now();
         let mut response = self.send_fallback(request, path).await?;
@@ -711,13 +770,11 @@ impl Transport {
         if uncertain_gateway
             && !(value["api_version"] == "3"
                 && matches!(
-                    value.pointer("/error/code").and_then(Value::as_str),
-                    Some(
-                        "content_pack_metadata_invalid"
-                            | "content_pack_download_failed"
-                            | "content_pack_hash_mismatch"
-                            | "content_pack_source_unsafe"
-                    )
+                    Error::response_code(&value),
+                    "content_pack_metadata_invalid"
+                        | "content_pack_download_failed"
+                        | "content_pack_hash_mismatch"
+                        | "content_pack_source_unsafe"
                 ))
         {
             return Err(Error::new(ErrorCode::OutcomeUnknown));
@@ -726,25 +783,7 @@ impl Transport {
             if let Some(error) = overload(&value) {
                 return Err(error);
             }
-            let mut error = Error::wire_for_route(
-                status.as_u16(),
-                value
-                    .pointer("/error/code")
-                    .or_else(|| value.get("error"))
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                retry,
-                path,
-            )
-            .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
-            .with_provider_details(value.pointer("/error/details").unwrap_or(&Value::Null))
-            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
-            if error.code == ErrorCode::Conflict {
-                error.current = value
-                    .pointer("/error/current")
-                    .filter(|v| v.is_object())
-                    .cloned();
-            }
+            let error = Error::from_response(status.as_u16(), &value, retry, path);
             // Some policy adapters signal revision conflicts by wire code with
             // another status. Apply the same rule after closed-code decoding.
             if mutation
@@ -768,11 +807,17 @@ impl Transport {
         ) || path
             .strip_prefix("/api/v3/setup/jobs/")
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
-        if !auth && !setup && value.get("api_version").and_then(Value::as_str) != Some("3") {
+        if !auth
+            && !setup
+            && !crate::endpoint::native_path(path)
+            && value.get("api_version").and_then(Value::as_str) != Some("3")
+        {
             return Err(Error::new(ErrorCode::Unsupported));
         }
         let data = value.get("data").cloned().unwrap_or(value);
-        if mutation && (path.starts_with("/api/v3/manage/") || setup) {
+        if mutation
+            && (path.starts_with("/api/v3/manage/") || setup || crate::endpoint::native_path(path))
+        {
             // New reads must not reuse a pre-mutation projection. In-flight old
             // readers may complete, but their epoch cannot repopulate the new cache.
             self.read_epoch

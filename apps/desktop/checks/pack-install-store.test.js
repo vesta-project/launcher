@@ -40,6 +40,7 @@ async function harness() {
       stub(/features[\\/]servers[\\/]resources\.ts$/, `
         export const invalidateServerResources = (id, names) => state.invalidations.push([id, names]);
         export const seedServerResource = () => {};`);
+      stub(/features[\\/]servers[\\/]world-undo\.ts$/, "export const offerWorldUndo = (...args) => state.calls.push(['offerWorldUndo', ...args]);");
       stub(/features[\\/]servers[\\/]server-resources\.ts$/, "export const CONTENT_RESOURCES = ['content']; export const packWorkspaceResource = { name: 'pack-workspace' };");
     } }],
   });
@@ -212,7 +213,7 @@ test('a failed world reset retries only the reset; the pack is already installed
   const id = freshId();
   let resets = 0;
   handlers.packInstallApply = () => Promise.resolve({ state: 'applied', pendingIds: [], softwareJobId: null, decisions: [] });
-  handlers.newWorld = () => (++resets === 1 ? Promise.reject({ code: 'timeout' }) : Promise.resolve({}));
+  handlers.newWorld = () => (++resets === 1 ? Promise.reject({ code: 'timeout' }) : Promise.resolve({ name: 'world-2', revision: 'r2' }));
   await store.runInstall(id, { body: { planId: 'p' }, backupProfile: null, resetWorld: { name: 'world', revision: 'r1' }, softwareSwitch: false });
   expect(phase(id)).toBe('failed');
   expect(state(id).failedAt).toBe('world');
@@ -220,6 +221,8 @@ test('a failed world reset retries only the reset; the pack is already installed
   await until(() => phase(id) === 'succeeded');
   expect(calls.filter(([name]) => name === 'packInstallApply')).toHaveLength(1);
   expect(resets).toBe(2);
+  // Only the reset that ran offers Undo, back to the world it replaced.
+  expect(calls.filter(([name, server]) => name === 'offerWorldUndo' && server === id)).toEqual([['offerWorldUndo', id, 'world', 'r2']]);
 });
 
 test('after a launcher restart, a workspace read adopts the running agent install', async () => {
