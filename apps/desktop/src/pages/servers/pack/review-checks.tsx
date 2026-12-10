@@ -16,7 +16,6 @@ export function ReviewChecks(props: { review: InstallReview; /** The switch's fr
     <Show when={review().plan()}>
       {(plan) => (
         <>
-          <Show when={review().refreshed()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('server-hosting.plan-refreshed')}</p></Show>
           <Show when={review().switchTo()}>
             {(change) => (
               <div data-vesta="pack-review-switch" data-acknowledged={review().acknowledged() ? '' : undefined}>
@@ -27,9 +26,7 @@ export function ReviewChecks(props: { review: InstallReview; /** The switch's fr
                     <Show when={change().from}>{(from) => <small>{t('server-pack.review-switch-current', { source: runtimeLabel(from()) })}</small>}</Show>
                   </p>
                 </Show>
-                <Show when={!plan().reviewConfirms}>
-                  <Checkbox size="sm" checked={review().acknowledged()} disabled={review().busy()} onChange={review().acknowledgeSwitch} label={t('server-pack.review-switch-ack')} />
-                </Show>
+                <Checkbox size="sm" checked={review().acknowledged()} disabled={review().busy()} onChange={review().acknowledgeSwitch} label={t('server-pack.review-switch-ack')} />
               </div>
             )}
           </Show>

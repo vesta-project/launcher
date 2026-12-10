@@ -90,10 +90,6 @@ pub struct ContentChange {
     pub path: String,
     pub error: Option<String>,
     pub trash_path: Option<String>,
-    /// The trash entry a removed file went to (`server-content-v1`):
-    /// restoring it is the removal's Undo.
-    #[serde(default)]
-    pub trash_id: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -121,9 +117,6 @@ impl Client {
         self.content_inventory_view(false).await
     }
     pub async fn content_inventory_view(&self, summary: bool) -> Result<ContentInventory> {
-        if self.content_v1().await {
-            return self.content_inventory_v1(summary).await;
-        }
         let inventory: ContentInventory = from_wire(
             self.get(
                 if summary {
@@ -148,9 +141,6 @@ impl Client {
     ) -> Result<ContentChange> {
         if !matches!(input.provider.as_str(), "modrinth" | "curseforge") {
             return Err(invalid());
-        }
-        if self.content_v1().await {
-            return self.content_install_v1(input, intent).await;
         }
         let route = if input.path.is_some() {
             "content/update"
@@ -180,9 +170,6 @@ impl Client {
         if !matches!(input.action.as_str(), "remove" | "enable" | "disable") {
             return Err(invalid());
         }
-        if self.content_v1().await {
-            return self.content_mutate_v1(input, intent).await;
-        }
         let key = self.intent_key(intent)?;
         from_wire(
             self.request(
@@ -199,9 +186,6 @@ impl Client {
         )
     }
     pub async fn content_cancel(&self, id: String, intent: &str) -> Result<ContentChange> {
-        if self.content_v1().await {
-            return self.content_cancel_v1(&id).await;
-        }
         let key = self.intent_key(intent)?;
         from_wire(
             self.request(
@@ -220,9 +204,6 @@ impl Client {
         path: String,
         intent: &str,
     ) -> Result<Option<ContentProvider>> {
-        if self.content_v1().await {
-            return self.content_identify_v1(&path).await;
-        }
         let key = self.intent_key(intent)?;
         from_wire(
             self.request(

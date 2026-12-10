@@ -101,11 +101,10 @@ async fn real_agent_claim_then_list_servers() {
     let session = HostSession::new(host, signer, endpoint);
     session.install(&reply).await.unwrap();
     let servers = session
-        .call("GET", "/v1/servers", None, None, None)
+        .call("GET", "/v1/host/servers", None, None, None)
         .await
         .unwrap();
-    assert!(servers["items"].as_array().unwrap().is_empty());
-    assert!(servers["next"].is_null());
+    assert!(servers["servers"].as_array().unwrap().is_empty());
     drop(bootstrap);
     session
         .token(Some(reply["session"].as_str().unwrap()))

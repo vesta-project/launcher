@@ -3,7 +3,7 @@ import { Show, createSignal, onCleanup, untrack } from 'solid-js';
 import { SettingRow } from '../../../components/setting-row';
 import { activeAccount } from '../../../features/accounts/accounts';
 import {
-  defaultAccessResource, HOST_ACCESS_RESOURCES, hostKey, serverEnabledResource,
+  defaultAccessResource, HOST_ACCESS_RESOURCES, hostKey,
 } from '../../../features/servers/access-resources';
 import { canClearDefaultRole, defaultAccessChange, NO_DEFAULT_ROLE, SUGGESTED_DEFAULT_ROLE } from '../../../features/servers/default-access-model';
 import { errorMessage, toServerError } from '../../../features/servers/errors';
@@ -12,7 +12,7 @@ import type { ConnectionId } from '../../../features/servers/native';
 import type { DefaultAccess, DefaultAccessSettings } from '../../../features/servers/native-manage';
 import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { roleFailure } from '../../../features/servers/roles-model';
-import { accessSourcesResource, ROLE_RESOURCES, startupResource } from '../../../features/servers/server-resources';
+import { accessSourcesResource, ROLE_RESOURCES } from '../../../features/servers/server-resources';
 import { serverCommand } from '../../../features/servers/store';
 import { t } from '../../../localization';
 import { ServerErrorNote } from '../parts';
@@ -35,8 +35,7 @@ export function DefaultAccessRows(props: { connectionId: ConnectionId; hostId: s
     try {
       const saved = await serverCommand((client) => client.setDefaultAccess(connection, settings, before.version, newIntentId()));
       seedServerResource(connection, defaultAccessResource, saved);
-      // Settings share one revision on newer Hosts: the other settings read it again.
-      invalidateServerResources(connection, [...ROLE_RESOURCES.filter((name) => name !== defaultAccessResource.name), accessSourcesResource.name, startupResource.name, serverEnabledResource.name]);
+      invalidateServerResources(connection, [...ROLE_RESOURCES.filter((name) => name !== defaultAccessResource.name), accessSourcesResource.name]);
       invalidateServerResources(hostKey(host), HOST_ACCESS_RESOURCES);
       toast.show({
         title: t('servers.access.default-saved'),

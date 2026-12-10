@@ -14,8 +14,6 @@ pub mod management;
 pub mod pack;
 #[path = "presence.rs"]
 pub mod presence;
-#[path = "resource_packs_v1.rs"]
-pub mod resource_packs;
 #[path = "setup.rs"]
 pub mod setup;
 use crate::role_defaults::role_defaults;
@@ -64,8 +62,6 @@ pub struct Client {
     pub(crate) file_validators: Mutex<HashMap<String, (String, String)>>,
     management: management::State,
     hosting: hosting::State,
-    pack: pack::V1State,
-    resource_packs: resource_packs::State,
     setup: setup::State,
 }
 #[derive(Clone)]
@@ -175,8 +171,6 @@ impl Client {
             file_validators: Default::default(),
             management: Default::default(),
             hosting: Default::default(),
-            pack: Default::default(),
-            resource_packs: Default::default(),
             setup: Default::default(),
         })
     }
@@ -359,9 +353,6 @@ impl Client {
         interactive: bool,
         capability: &str,
     ) -> Result<Value> {
-        if self.host.is_some() && path.starts_with("/api/v3/") {
-            self.transport.endpoint.route(path)?;
-        }
         within_budget(
             request_budget(path),
             self.request_with_session(method, path, body, key, interactive, capability),
@@ -413,49 +404,6 @@ impl Client {
         }
         result
     }
-    /// The caller's settings view from the workspace summary, with its
-    /// `revision`, when the Host takes `PATCH /v1/servers/{id}`. Values and
-    /// revision come from one read, so a write never pairs one with the other
-    /// of a different moment.
-    pub(crate) async fn native_settings(&self) -> Result<Option<Value>> {
-        if !self.native("server-settings-v1").await {
-            return Ok(None);
-        }
-        let summary = self
-            .request(Method::GET, &self.native_route(""), None, None, true, "")
-            .await?;
-        let settings = summary
-            .get("settings")
-            .filter(|s| s["revision"].is_string())
-            .cloned()
-            .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
-        Ok(Some(settings))
-    }
-    /// `PATCH /v1/servers/{id}` with `If-Match: expected`; answers the new view.
-    pub(crate) async fn patch_settings(&self, body: Value, expected: &str) -> Result<Value> {
-        if expected.is_empty() || expected.len() > 128 || !expected.is_ascii() {
-            return Err(Error::new(ErrorCode::InvalidInput));
-        }
-        let path = self.native_route("");
-        let send = |token: zeroize::Zeroizing<String>| {
-            let body = body.clone();
-            let path = path.clone();
-            async move {
-                self.transport
-                    .request_if_match(Method::PATCH, &path, Some(&token), Some(body), expected)
-                    .await
-            }
-        };
-        let token = self.token(None).await?;
-        let result = within_budget(request_budget(&path), send(token.clone())).await;
-        match result {
-            Err(e) if e.session_needs_renewal() => {
-                let fresh = self.token(Some(&token)).await?;
-                within_budget(request_budget(&path), send(fresh)).await
-            }
-            other => other,
-        }
-    }
     pub async fn get(&self, route: &str, interactive: bool, capability: &str) -> Result<Value> {
         self.request(
             Method::GET,
@@ -467,59 +415,36 @@ impl Client {
         )
         .await
     }
-    pub async fn workspace_summary(
-        &self,
-        interactive: bool,
-    ) -> Result<Option<crate::model::WorkspaceSummary>> {
-        // Only a Host has the summary; a standalone server has no workspace to read. A Host
-        // that can't answer it is an error, never a reason to read the old per-route views.
-        if self.host.is_none() {
-            return Ok(None);
-        }
-        let path = self.native_route("");
-        let value = self
-            .request(Method::GET, &path, None, None, interactive, "")
-            .await?;
-        let summary: crate::model::WorkspaceSummary = from_wire(value)?;
-        auth::check_identity(&self.server_id, &summary.server_id)?;
-        *self
-            .principal_id
-            .lock()
-            .map_err(|_| Error::new(ErrorCode::Internal))? = Some(summary.principal_id.clone());
-        Ok(Some(summary))
-    }
-
     pub async fn status(&self, interactive: bool) -> Result<ServerStatus> {
-        let status: ServerStatus = match self.workspace_summary(interactive).await? {
-            Some(summary) => summary
-                .server_status()
-                .ok_or_else(|| Error::new(ErrorCode::Forbidden))?,
-            None => from_wire(
-                self.get("server/status", interactive, "status.view")
-                    .await?,
-            )?,
-        };
+        let status: ServerStatus = from_wire(
+            self.get("server/status", interactive, "status.view")
+                .await?,
+        )?;
         status.validate()?;
         Ok(status)
     }
     pub async fn info(&self) -> Result<ServerInfo> {
-        if let Some(summary) = self.workspace_summary(true).await? {
-            return Ok(summary.server_info());
-        }
         let info: ServerInfo = from_wire(self.get("server", true, "status.view").await?)?;
         auth::check_identity(&self.server_id, &info.server_id)?;
         Ok(info)
     }
     /// Public lifecycle is separate from privileged process/readiness details.
     pub async fn public_lifecycle(&self) -> Result<String> {
-        if let Some(summary) = self.workspace_summary(false).await? {
-            return summary
-                .lifecycle
-                .ok_or_else(|| Error::new(ErrorCode::Unsupported));
-        }
+        // Host server routes have no anonymous access; status needs the host bearer.
+        let token = match &self.host {
+            Some(host) => Some(host.token(None).await?),
+            None => None,
+        };
         let value = self
             .transport
-            .request(Method::GET, "/api/v3/status", None, None, None, false)
+            .request(
+                Method::GET,
+                "/api/v3/status",
+                token.as_deref().map(String::as_str),
+                None,
+                None,
+                false,
+            )
             .await?;
         auth::check_identity(
             &self.server_id,
@@ -546,9 +471,6 @@ impl Client {
             .ok_or_else(|| Error::new(ErrorCode::Unsupported))
     }
     pub async fn capabilities(&self, role: Option<&str>) -> Result<CapabilityView> {
-        if let Some(summary) = self.workspace_summary(true).await? {
-            return Ok(summary.capability_view());
-        }
         match self.get("session", true, "").await {
             Ok(value) => {
                 auth::check_identity(
@@ -600,21 +522,16 @@ impl Client {
         }
     }
     pub async fn socket(&self, topic: ServerTopic) -> Result<Socket> {
-        let suffix = match topic {
-            ServerTopic::Console => "/console/stream",
-            ServerTopic::Metrics | ServerTopic::Status => "/metrics/stream",
+        let path = match topic {
+            ServerTopic::Console => "/api/v3/manage/console/stream",
+            ServerTopic::Metrics | ServerTopic::Status => "/api/v3/manage/metrics/stream",
             _ => return Err(Error::new(ErrorCode::Unsupported)),
         };
-        let path = if self.host.is_some() {
-            self.native_route(suffix)
-        } else {
-            format!("/api/v3/manage{suffix}")
-        };
         let token = self.token(None).await?;
-        let result = match self.transport.socket(&path, &token).await {
+        let result = match self.transport.socket(path, &token).await {
             Err(e) if e.session_needs_renewal() => {
                 let fresh = self.token(Some(&token)).await?;
-                self.transport.socket(&path, &fresh).await
+                self.transport.socket(path, &fresh).await
             }
             other => other,
         };
@@ -634,57 +551,6 @@ impl Client {
         }
         result
     }
-    /// Whether the Host serving this client advertises `capability`. A direct
-    /// (legacy) server connection never does.
-    pub(crate) async fn native(&self, capability: &str) -> bool {
-        match &self.host {
-            Some(host) => host.supports(capability).await,
-            None => false,
-        }
-    }
-    pub(crate) fn native_route(&self, suffix: &str) -> String {
-        format!("/v1/servers/{}{suffix}", self.server_id)
-    }
-    /// `POST /v1/servers/{id}/power`. Every action shares the route, so one
-    /// intent key cannot be reused for another action.
-    async fn power(
-        &self,
-        action: &str,
-        expected: Option<&str>,
-        intent: &str,
-        capability: &str,
-    ) -> Result<ServerOperation> {
-        let mut body = json!({"action": action});
-        if let Some(g) = expected {
-            generation(g)?;
-            body["expectedGeneration"] = json!(g);
-        }
-        let label = match action {
-            "forceStop" => "lifecycle.kill".to_owned(),
-            other => format!("lifecycle.{other}"),
-        };
-        self.submit_at(
-            "power",
-            &self.native_route("/power"),
-            &label,
-            body,
-            intent,
-            capability,
-        )
-        .await?
-        .operation()
-    }
-    /// Force stop in one request, bound to the running game generation. Only
-    /// Hosts that advertise `server-power-v1` take it; older ones use
-    /// `kill_prepare` and `confirm`.
-    pub async fn force_stop(&self, expected: &str, intent: &str) -> Result<ServerOperation> {
-        generation(expected)?;
-        if !self.native("server-power-v1").await {
-            return Err(Error::new(ErrorCode::Unsupported));
-        }
-        self.power("forceStop", Some(expected), intent, "lifecycle.force_kill")
-            .await
-    }
     pub async fn lifecycle(
         &self,
         action: &str,
@@ -694,19 +560,6 @@ impl Client {
         if !["start", "stop", "restart", "sleep", "wake"].contains(&action) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        let capability = match action {
-            "sleep" | "stop" => "lifecycle.stop",
-            "wake" | "start" => "lifecycle.start",
-            _ => "lifecycle.restart",
-        };
-        if self.native("server-power-v1").await {
-            let expected = match action {
-                "start" | "wake" => None,
-                "stop" => expected,
-                _ => Some(expected.ok_or_else(|| Error::new(ErrorCode::InvalidInput))?),
-            };
-            return self.power(action, expected, intent, capability).await;
-        }
         let body =
             if action == "start" || action == "wake" || (action == "stop" && expected.is_none()) {
                 json!({})
@@ -715,72 +568,25 @@ impl Client {
                 generation(g)?;
                 json!({"expected_generation":g})
             };
-        self.submit(&format!("lifecycle/{action}"), body, intent, capability)
-            .await?
-            .operation()
-    }
-    async fn submit(
-        &self,
-        path: &str,
-        body: Value,
-        intent: &str,
-        capability: &str,
-    ) -> Result<Submission> {
-        self.submit_at(
-            path,
-            &format!("/api/v3/manage/{path}"),
-            &path.replace('/', "."),
+        self.submit(
+            &format!("lifecycle/{action}"),
             body,
             intent,
-            capability,
-        )
-        .await
-    }
-    /// `path` names the intent for retry identity; `url` is where it is sent
-    /// and `label` is the intent the UI sees on the accepted operation.
-    async fn submit_at(
-        &self,
-        path: &str,
-        url: &str,
-        label: &str,
-        body: Value,
-        intent: &str,
-        capability: &str,
-    ) -> Result<Submission> {
-        self.submit_method(Method::POST, path, url, label, body, intent, capability)
-            .await
-    }
-    /// A native command for the running game (`suffix` under this server):
-    /// `202` with its operation, kept and retried like `submit_at`.
-    pub(crate) async fn submit_native(
-        &self,
-        method: Method,
-        suffix: &str,
-        label: &str,
-        body: Value,
-        intent: &str,
-        capability: &str,
-    ) -> Result<ServerOperation> {
-        let path = format!("{method} v1{suffix}");
-        self.submit_method(
-            method,
-            &path,
-            &self.native_route(suffix),
-            label,
-            body,
-            intent,
-            capability,
+            match action {
+                "sleep" => "lifecycle.stop",
+                "wake" => "lifecycle.start",
+                "start" => "lifecycle.start",
+                "stop" => "lifecycle.stop",
+                "restart" => "lifecycle.restart",
+                _ => unreachable!(),
+            },
         )
         .await?
         .operation()
     }
-    #[allow(clippy::too_many_arguments)]
-    async fn submit_method(
+    async fn submit(
         &self,
-        method: Method,
         path: &str,
-        url: &str,
-        label: &str,
         body: Value,
         intent: &str,
         capability: &str,
@@ -850,8 +656,8 @@ impl Client {
         );
         let value = self
             .request(
-                method,
-                url,
+                Method::POST,
+                &format!("/api/v3/manage/{path}"),
                 Some(body.clone()),
                 Some(&key),
                 true,
@@ -870,7 +676,7 @@ impl Client {
                         | ErrorCode::Internal
                 ) =>
             {
-                return Err(Error::new(ErrorCode::OutcomeUnknown));
+                return Err(Error::new(ErrorCode::OutcomeUnknown))
             }
             Err(e) => {
                 self.intents.lock().await.remove(&key);
@@ -914,7 +720,7 @@ impl Client {
             .decode_operation(value)
             .await
             .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))?;
-        operation.intent = Some(label.to_owned());
+        operation.intent = Some(path.replace('/', "."));
         self.intents.lock().await.insert(
             key,
             Intent::Accepted {
@@ -1044,21 +850,11 @@ impl Client {
         {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        let value = if self.native("server-operations-v1").await {
-            self.request(
-                Method::GET,
-                &self.native_route(&format!("/operations/{id}")),
-                None,
-                None,
-                false,
-                "tasks.view",
-            )
-            .await?
-        } else {
+        self.decode_operation(
             self.get(&format!("operations/{id}"), false, "tasks.view")
-                .await?
-        };
-        self.decode_operation(value).await
+                .await?,
+        )
+        .await
     }
     pub async fn operations(&self, cursor: Option<&str>) -> Result<Page<ServerOperation>> {
         self.operations_with_priority(cursor, true).await
@@ -1077,23 +873,6 @@ impl Client {
             || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != ids.len()
         {
             return Err(Error::new(ErrorCode::InvalidInput));
-        }
-        if self.native("server-operations-v1").await {
-            // The collection has no ID filter: read each one. An operation the
-            // caller cannot see, or that retention removed, is left out.
-            let reads = futures_util::future::join_all(ids.iter().map(|id| self.operation(id)));
-            let mut items = Vec::with_capacity(ids.len());
-            for result in reads.await {
-                match result {
-                    Ok(operation) => items.push(operation),
-                    Err(error) if error.code == ErrorCode::NotFound => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            return Ok(Page {
-                items,
-                next_cursor: None,
-            });
         }
         let value = self
             .get(
@@ -1133,30 +912,18 @@ impl Client {
         cursor: Option<&str>,
         interactive: bool,
     ) -> Result<Page<ServerOperation>> {
-        #[derive(serde::Deserialize)]
-        struct WirePage {
-            items: Vec<Value>,
-            #[serde(alias = "next")]
-            next_cursor: Option<String>,
-        }
-        let value = if self.native("server-operations-v1").await {
-            self.request(
-                Method::GET,
-                &self.native_route(&format!("/{}", page_route("operations", cursor, 100)?)),
-                None,
-                None,
-                interactive,
-                "tasks.view",
-            )
-            .await?
-        } else {
-            self.get(
+        let value = self
+            .get(
                 &page_route("operations", cursor, 100)?,
                 interactive,
                 "tasks.view",
             )
-            .await?
-        };
+            .await?;
+        #[derive(serde::Deserialize)]
+        struct WirePage {
+            items: Vec<Value>,
+            next_cursor: Option<String>,
+        }
         let page: WirePage =
             serde_json::from_value(value).map_err(|_| Error::new(ErrorCode::Unsupported))?;
         let mut items = Vec::with_capacity(page.items.len());
@@ -1174,11 +941,7 @@ impl Client {
         // Standalone/reconstructed clients resolve it lazily, once per connection.
         if value
             .get("actor")
-            .and_then(|actor| {
-                actor
-                    .get("principal_id")
-                    .or_else(|| actor.get("principalId"))
-            })
+            .and_then(|actor| actor.get("principal_id"))
             .is_some()
         {
             let mut attempted = self.principal_lookup.lock().await;
@@ -1252,11 +1015,6 @@ impl Client {
         if !(1..=200).contains(&limit) {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        if self.native(crate::players_v1::CONSOLE).await {
-            let route = page_route("console", cursor, limit)?;
-            let query = route.strip_prefix("console?").unwrap_or_default();
-            return self.console_get_v1(query, interactive).await;
-        }
         from_wire(
             self.get(
                 &page_route("console", cursor, limit)?,
@@ -1273,10 +1031,6 @@ impl Client {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         let route = format!("console?limit={limit}&before={}", opaque_cursor(before)?);
-        if self.native(crate::players_v1::CONSOLE).await {
-            let query = route.strip_prefix("console?").unwrap_or_default();
-            return self.console_get_v1(query, true).await;
-        }
         from_wire(self.get(&route, true, "console.read").await?)
     }
     pub async fn console_send(
@@ -1294,9 +1048,6 @@ impl Client {
         {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        if self.native(crate::players_v1::CONSOLE).await {
-            return self.console_send_v1(line, expected, intent).await;
-        }
         self.submit(
             "console/command",
             json!({"line":line,"expected_generation":expected}),
@@ -1307,9 +1058,6 @@ impl Client {
         .operation()
     }
     pub async fn players(&self) -> Result<PlayersView> {
-        if self.native(crate::players_v1::PLAYERS).await {
-            return self.players_v1().await;
-        }
         let v = self.get("players", true, "players.view").await?;
         if v["known"] != true {
             return Ok(PlayersView::Unknown { known: false });
@@ -1336,9 +1084,6 @@ impl Client {
     pub async fn player_list<T: serde::de::DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         if !["whitelist", "ops", "bans"].contains(&kind) {
             return Err(Error::new(ErrorCode::InvalidInput));
-        }
-        if self.native(crate::players_v1::PLAYERS).await {
-            return self.player_list_v1(kind).await;
         }
         let v = self
             .get(&format!("players/{kind}"), true, "players.view")
@@ -1382,9 +1127,6 @@ impl Client {
             if !(60..=31_536_000).contains(&duration) {
                 return Err(Error::new(ErrorCode::InvalidInput));
             }
-        }
-        if self.native(crate::players_v1::PLAYERS).await {
-            return self.moderate_v1(&action, expected, intent).await;
         }
         if let Some(v) = value
             .as_object_mut()

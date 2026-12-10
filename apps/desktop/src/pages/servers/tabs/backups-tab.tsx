@@ -11,8 +11,7 @@ import { age, newIntentId } from '../../../features/servers/model';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { invalidateServerResources, useServerResource } from '../../../features/servers/resources';
-import { backupJobTerminal, createBackupJobFollower, restoreUndoPoint } from '../../../features/servers/backup-jobs';
-import { backupsNative } from '../../../features/servers/host-features';
+import { createBackupJobFollower } from '../../../features/servers/backup-jobs';
 import { backupStorageResource, backupsResource } from '../../../features/servers/server-resources';
 import type { ServerCommandError, ServerSnapshot } from '../../../features/servers/native';
 import type { BackupJob } from '../../../features/servers/native-manage';
@@ -124,42 +123,6 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
     }
   };
 
-  // Native Hosts restore in one request: no dialog, the game must be stopped, and the safety
-  // snapshot the Host takes first is offered as Undo once the restore finishes.
-  const oneStep = () => backupsNative(props.snapshot);
-  const stopped = () => props.snapshot.status?.state === 'stopped';
-  const waiting = new Map<string, { time: string; undo: boolean }>();
-  const restoreNow = async (snapshot: string, time: string, undo = false) => {
-    try {
-      const job = await serverCommand((client) => client.backupRestoreNow(id(), snapshot, [], newIntentId()));
-      if (disposed) return;
-      waiting.set(job.id, { time, undo });
-      setStarted(job);
-      if (!undo) toast.show({ title: t('servers.backups.restoring', { time }), tone: 'neutral' });
-      void refresh();
-    } catch (reason) {
-      toast.show({ title: t(errorMessage(reason)), tone: 'danger' });
-    }
-  };
-  createEffect(() => [started(), ...(overview()?.jobs ?? [])], (jobs) => {
-    for (const job of jobs) {
-      const pending = job && waiting.get(job.id);
-      if (!job || !pending || !backupJobTerminal(job)) continue;
-      waiting.delete(job.id);
-      if (job.state !== 'succeeded') { toast.show({ title: t(backupErrors[job.errorCode ?? ''] ?? 'servers.backups.failed'), tone: 'danger' }); continue; }
-      if (pending.undo) { toast.show({ title: t('servers.backups.restore-undone'), tone: 'success' }); continue; }
-      const safety = restoreUndoPoint(job);
-      toast.show({
-        title: t('servers.backups.restored', { time: pending.time }), tone: 'success',
-        actions: safety ? [{ label: t('common.undo'), onClick: () => void restoreNow(safety, pending.time, true) }] : undefined,
-      });
-    }
-  }, { name: 'server-backups:undo' });
-  const restore = (point: BackupPoint) => {
-    if (oneStep()) void restoreNow(point.id, new Date(point.time).toLocaleString());
-    else setRestoring(point);
-  };
-
   const resolveRecovery = async () => {
     const job = overview()?.jobs.find((entry) => entry.state === 'recovery_required');
     if (!job) return;
@@ -225,11 +188,7 @@ export function BackupsTab(props: { snapshot: ServerSnapshot }) {
             </Show>
           </div>
         </section>
-        <Show when={configured()}>
-          <BackupHistory snapshot={props.snapshot} onRestore={restore} onStarted={(job) => { setStarted(job); void refresh(); }}
-            oneStep={oneStep()} restoreBlocked={oneStep() && !stopped() ? t('servers.backups.stop-first') : null}
-            canDelete={oneStep() && canConfigure()} onDeleted={() => void refresh()} />
-        </Show>
+        <Show when={configured()}><BackupHistory snapshot={props.snapshot} onRestore={setRestoring} onStarted={(job) => { setStarted(job); void refresh(); }} /></Show>
         </div>
         <aside data-vesta="backups-side">
         <Show when={storage()}>

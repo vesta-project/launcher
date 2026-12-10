@@ -153,7 +153,6 @@ export function createPackFixtures(host: Host): typeof serversPackNative & { fix
   };
   return {
     fixtureRestartServerModpack(id) { const link=state(id).view.serverModpack;if(link?.pending){link.installed=clone(link.pending);link.pending=null;link.pendingIds=[];link.state='installed';} },
-    async serverModpackLink(id) { return clone(state(id).view.serverModpack ?? null); },
     async serverModpackUpdate(id) { const link=state(id).view.serverModpack??fail('conflict');return {installed:clone(link.installed??null),pending:clone(link.pending??null),available:!link.pending&&link.installed?.source.source==='provider'?{...clone(link.installed.source),versionId:`${link.installed.source.versionId}-next`}:null}; },
     async clientPackMode(id, request, intent) { return mutate(id,intent,request,()=>{requireCap(id,'pack.publish');if(request.mode==='server-modpack'&&!state(id).view.serverModpack)fail('conflict');state(id).view.clientPack=clone(request);return clone(request);}); },
     async serverModpackUnlink(id, removeOwnedFiles, intent) { return mutate(id,intent,{removeOwnedFiles},()=>{requireCap(id,'content.install');const view=state(id).view;const link=view.serverModpack??fail('conflict');if(link.pending)fail('conflict');view.serverModpack=null;if(view.clientPack?.mode==='server-modpack')view.clientPack={mode:'none',requireUpdate:false};return {state:'staged_until_restart' as const,pendingIds:removeOwnedFiles?Object.keys(link.files).map((_,i)=>`unlink-${i}`):[],modpackRevision:null,serverModpack:null};}); },

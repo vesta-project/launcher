@@ -25,22 +25,6 @@ fn invalid() -> Error {
 fn network(_: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Unreachable)
 }
-/// The Host-wide routes a Host session may call: `/v1/host…`, the server list and removing a
-/// server (`/v1/servers…`), and removed servers (`/v1/removed-servers…`). Nothing that could
-/// escape the path or carry a fragment.
-fn host_session_path(path: &str) -> bool {
-    let under = |root: &str| {
-        path.strip_prefix(root)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?']))
-    };
-    (path.starts_with("/v1/host")
-        || path == "/v1/events"
-        || under("/v1/servers")
-        || under("/v1/removed-servers")
-        || under("/v1/catalogue"))
-        && !path.contains(['\r', '\n', '#'])
-        && !path.contains("..")
-}
 /// A closed code plus a bounded reason, so the UI can tell causes apart.
 pub fn reasoned(code: ErrorCode, reason: &str) -> Error {
     let mut error = Error::new(code);
@@ -201,54 +185,6 @@ impl Connection {
             scheduler: None,
         })
     }
-    /// Open the Host events stream (`GET /v1/events`). The reply headers are
-    /// bounded by the request budget; the body is the caller's to read for as
-    /// long as the Host keeps it open.
-    pub async fn stream(
-        &mut self,
-        authorization: &str,
-        last_event_id: Option<&str>,
-    ) -> Result<hyper::Response<Body>> {
-        if self.bootstrap {
-            return Err(Error::new(ErrorCode::TlsFailed));
-        }
-        let mut request = Request::builder()
-            .method("GET")
-            .uri("/v1/events")
-            .header("Host", &self.authority)
-            .header("Accept", "text/event-stream")
-            .header("Authorization", authorization);
-        if let Some(id) = last_event_id {
-            request = request.header("Last-Event-ID", id);
-        }
-        let request = request.body(Body::empty()).map_err(network)?;
-        let mut response = tokio::time::timeout(REQUEST_BUDGET, self.sender.send_request(request))
-            .await
-            .map_err(|_| Error::new(ErrorCode::Timeout))?
-            .map_err(network)?;
-        let status = response.status().as_u16();
-        if (200..300).contains(&status) {
-            return Ok(response);
-        }
-        let retry = retry_after_ms(
-            response
-                .headers()
-                .get("retry-after")
-                .and_then(|h| h.to_str().ok()),
-        );
-        let mut bytes = Vec::new();
-        let _ = tokio::time::timeout(REQUEST_BUDGET, async {
-            while let Some(Ok(chunk)) = response.body_mut().data().await {
-                if bytes.len() + chunk.len() > 64 * 1024 {
-                    break;
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-        })
-        .await;
-        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        Err(Error::from_response(status, &value, retry, "/v1/events"))
-    }
     pub async fn call(
         &mut self,
         method: &str,
@@ -258,7 +194,8 @@ impl Connection {
         revision: Option<&str>,
         key: Option<&str>,
     ) -> Result<Value> {
-        if !host_session_path(path) {
+        if !path.starts_with("/v1/host") || path.contains(['\r', '\n', '#']) || path.contains("..")
+        {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
         if self.bootstrap
@@ -331,7 +268,14 @@ impl Connection {
                 if let Some(error) = overload(&v) {
                     return Err(error);
                 }
-                let error = Error::from_response(status, &v, retry, path);
+                let error = Error::wire(
+                    status,
+                    v.pointer("/error/code")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    retry,
+                )
+                .with_wire_reason(v.pointer("/error/reason").unwrap_or(&Value::Null));
                 if let Some(scheduler) = self.scheduler.as_ref() {
                     observe_error(scheduler, &error);
                 }
@@ -352,127 +296,26 @@ struct Session {
     token: Zeroizing<String>,
     expires: i64,
 }
-struct CardRead {
-    scope: u64,
-    at: std::time::Instant,
-    observed: i64,
-    value: Value,
-}
 pub struct HostSession {
     pub host: VestaHost,
     pub signer: Arc<dyn DeviceSigner>,
     session: Mutex<Option<Session>>,
-    cards: Mutex<Option<CardRead>>,
     pub endpoint: Endpoint,
     endpoints: std::sync::RwLock<Vec<String>>,
     /// Set during a planned Host update cutover so brief disconnects retry silently.
     restarting_until: StdMutex<Option<std::time::Instant>>,
-    /// Capabilities from the last `GET /v1/host`, with when they were read.
-    capabilities: StdMutex<Option<(std::time::Instant, Arc<Vec<String>>)>>,
-    /// The one events stream for this Host, created on first use.
-    events: StdMutex<Option<Arc<crate::host_events::HostEvents>>>,
 }
 impl HostSession {
-    /// The shared Host events controller. Every window subscribes to the same one.
-    pub fn events(self: &Arc<Self>) -> Arc<crate::host_events::HostEvents> {
-        self.events_with(Default::default())
-    }
-    pub(crate) fn events_with(
-        self: &Arc<Self>,
-        timing: crate::host_events::Timing,
-    ) -> Arc<crate::host_events::HostEvents> {
-        let mut slot = self.events.lock().unwrap_or_else(|e| e.into_inner());
-        slot.get_or_insert_with(|| {
-            crate::host_events::HostEvents::new(Arc::downgrade(self), timing)
-        })
-        .clone()
-    }
     pub fn new(host: VestaHost, signer: Arc<dyn DeviceSigner>, endpoint: Endpoint) -> Arc<Self> {
         Arc::new(Self {
             endpoints: std::sync::RwLock::new(host.endpoints.clone()),
             host,
             signer,
             session: Mutex::new(None),
-            cards: Mutex::new(None),
             endpoint,
             restarting_until: StdMutex::new(None),
-            capabilities: StdMutex::new(None),
-            events: StdMutex::new(None),
         })
     }
-    /// Keep the capability list of a `GET /v1/host` reply.
-    pub fn remember_capabilities(&self, info: &Value) {
-        let list = info["capabilities"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        if let Ok(mut slot) = self.capabilities.lock() {
-            *slot = Some((std::time::Instant::now(), Arc::new(list)));
-        }
-    }
-    /// Whether the Host advertises `capability`. A Host update can change the
-    /// list, so it is read again after a minute. A failed read answers false,
-    /// which keeps callers on routes every Host has.
-    pub async fn supports(&self, capability: &str) -> bool {
-        let cached = self
-            .capabilities
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(60) && !self.is_restarting());
-        let list = match cached {
-            Some((_, list)) => list,
-            None => match self.call("GET", "/v1/host", None, None, None).await {
-                Ok(info) => {
-                    self.remember_capabilities(&info);
-                    match self.capabilities.lock().ok().and_then(|slot| slot.clone()) {
-                        Some((_, list)) => list,
-                        None => return false,
-                    }
-                }
-                Err(_) => return false,
-            },
-        };
-        list.iter().any(|item| item == capability)
-    }
-    /// Share recent background observations across launcher windows.
-    pub async fn server_cards(
-        &self,
-        background: bool,
-        scope: u64,
-    ) -> Result<(std::time::Instant, i64, Value)> {
-        let mut cache = self.cards.lock().await;
-        if let Some(recent) = cache.as_ref().filter(|read| {
-            background && read.scope == scope && read.at.elapsed() < Duration::from_secs(8)
-        }) {
-            return Ok((recent.at, recent.observed, recent.value.clone()));
-        }
-        let value = match self.call("GET", "/v1/servers", None, None, None).await {
-            Ok(value)
-                if value["items"].is_array() && value.get("next").is_some_and(Value::is_null) =>
-            {
-                json!({"servers": value["items"], "nextCursor": null, "legacy": false})
-            }
-            Ok(_) => return Err(Error::new(ErrorCode::Unsupported)),
-            Err(error) => return Err(error),
-        };
-        let observed = crate::now_ms();
-        let at = std::time::Instant::now();
-        *cache = Some(CardRead {
-            scope,
-            at,
-            observed,
-            value: value.clone(),
-        });
-        Ok((at, observed, value))
-    }
-
     pub fn mark_restarting(&self, duration: Duration) {
         if let Ok(mut slot) = self.restarting_until.lock() {
             *slot = Some(std::time::Instant::now() + duration);
@@ -808,46 +651,6 @@ mod tests {
         assert!(HostStore::load(root.path()).is_err());
     }
     #[test]
-    fn host_session_reaches_host_servers_removed_servers_and_catalogue_only() {
-        let id = "11111111-1111-4111-8111-111111111111";
-        for ok in [
-            "/v1/host".to_owned(),
-            "/v1/host/storage/plans".into(),
-            "/v1/servers".into(),
-            format!("/v1/servers/{id}"),
-            "/v1/removed-servers".into(),
-            "/v1/removed-servers?cursor=abc".into(),
-            format!("/v1/removed-servers/{id}/restore"),
-            // `server-create-v1`, `catalogue-v1`, `host-people-v1`, `host-audit-v1`.
-            format!("/v1/host/operations/create-{id}/apply"),
-            "/v1/host/folders?folderToken=a%2Bb&cursor=c".into(),
-            "/v1/host/people".into(),
-            "/v1/host/roles/capabilities".into(),
-            "/v1/host/audit?cursor=1.c.2".into(),
-            "/v1/catalogue/minecraft".into(),
-            "/v1/catalogue/software?minecraftVersion=26.1".into(),
-            "/v1/events".into(),
-        ] {
-            assert!(host_session_path(&ok), "{ok}");
-        }
-        for bad in [
-            "/v1/eventsx",
-            "/v1/events/1",
-            "/v1/events?after=1",
-            "/v1/serversx",
-            "/v1/removed-serversx/1",
-            "/v1/cataloguex",
-            "/v1/catalogue/../host",
-            "/v1/servers/../host",
-            "/v1/servers#x",
-            "/v1/servers/\r\nX: y",
-            "/api/v3/status",
-            "v1/host",
-        ] {
-            assert!(!host_session_path(bad), "{bad}");
-        }
-    }
-    #[test]
     fn host_updating_error_is_detected_for_transparent_reconnect() {
         let err = Error::wire(503, "host_updating", Some(2000));
         assert!(is_host_updating_error(&err));
@@ -861,30 +664,17 @@ mod tests {
         let e = Endpoint::host("[::1]").unwrap().for_server(id).unwrap();
         assert_eq!(e.display(), "[::1]:25500");
         for suffix in [
-            "manage/startup",
-            "manage/default-access",
-            "manage/users?offset=0&limit=100",
-            "manage/roles/capabilities",
+            "manage/files/download?path=world%2Flevel.dat",
+            "manage/console/stream",
+            "manage/metrics/stream",
+            "status",
         ] {
             assert_eq!(
                 e.route(&format!("/api/v3/{suffix}")).unwrap().path(),
                 format!("/v1/servers/{id}/{}", suffix.split('?').next().unwrap())
             );
         }
-        for suffix in [
-            "auth/session",
-            "manage",
-            "manage/files/download?path=world%2Flevel.dat",
-            "manage/console/stream",
-            "manage/metrics/stream",
-            "manage/server/status",
-            "status",
-            "pack/status",
-            "discovery",
-        ] {
-            let error = e.route(&format!("/api/v3/{suffix}")).unwrap_err();
-            assert_eq!(error.code, ErrorCode::Unsupported, "{suffix}");
-        }
+        assert!(e.route("/api/v3/auth/session").is_err());
         assert!(e.route("/api/v3/manage/../auth").is_err());
         assert!(e.for_server("a/b").is_err());
         for bad in [
@@ -928,9 +718,9 @@ mod tests {
                     if let Ok(tls) = acceptor.accept(tcp).await {
                         let _=hyper::server::conn::Http::new().serve_connection(tls,service_fn(move|req:Request<Body>|{
                 let value=if req.uri().path().starts_with("/v1/servers/") {
-                assert_eq!(req.uri().path(),"/v1/servers/11111111-1111-4111-8111-111111111111");
+                assert_eq!(req.uri().path(),"/v1/servers/11111111-1111-4111-8111-111111111111/manage/server/status");
                 assert_eq!(req.headers()["authorization"],"Bearer token-1");
-                json!({"serverId":"11111111-1111-4111-8111-111111111111","name":"Fixture","role":"viewer","principalId":"account","capabilities":["public.info"],"players":{},"lifecycle":"offline"})
+                json!({"api_version":"3","data":{"managed":true}})
             } else if req.uri().path().ends_with("challenge"){json!({"challengeId":"challenge","nonce":"nonce","expiresAt":(chrono::Utc::now()+chrono::Duration::seconds(60)).to_rfc3339()})}else{let n=count.fetch_add(1,Ordering::SeqCst);json!({"hostId":"host","deviceId":"device","accountId":"account","session":format!("token-{n}"),"expiresAt":(chrono::Utc::now()+chrono::Duration::minutes(15)).to_rfc3339()})};
                 async move{Ok::<_,std::convert::Infallible>(Response::new(Body::from(value.to_string())))}
             })).await;
@@ -991,8 +781,8 @@ mod tests {
             session.clone(),
         );
         assert_eq!(
-            client.workspace_summary(true).await.unwrap().unwrap().name,
-            "Fixture"
+            client.get("server/status", true, "").await.unwrap()["managed"],
+            true
         );
         task.abort();
     }

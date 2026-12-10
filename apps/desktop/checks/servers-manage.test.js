@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createFixtureServers } from '../src/features/servers/fixtures';
 import { createManageFixtures } from '../src/features/servers/fixtures-manage';
-import { restoreUndoPoint } from '../src/features/servers/backup-jobs';
 
 test('preview role edits enforce the shared version and retain custom IDs across renames', async () => {
   const client = createFixtureServers({ latencyMs: 0 });
@@ -100,28 +99,6 @@ describe('[backups] restores are explicit and safe', () => {
     const stopped = await servers.backups('fixture-creative', null).catch((error) => error);
     expect(stopped).toMatchObject({ code: 'forbidden' });
   });
-  test('native Hosts restore in one request, offer the safety snapshot as Undo, and delete a backup', async () => {
-    const servers = api();
-    const [, point, other] = await servers.backupSnapshots('fixture-survival', 'daily');
-    await expect(servers.backupRestoreNow('fixture-survival', point.id, [], 'n1')).rejects.toMatchObject({ code: 'stale_target' });
-    const [survival] = (await servers.list()).filter((entry) => entry.connection.id === 'fixture-survival');
-    await servers.lifecycle('fixture-survival', 'stop', survival.status.generation, 'stop-1');
-    await settle(3_600);
-    const started = await servers.backupRestoreNow('fixture-survival', point.id, [], 'n2');
-    expect(restoreUndoPoint(started)).toBeNull();
-    await settle(2_600);
-    const done = (await servers.backups('fixture-survival', null)).jobs.find((job) => job.id === started.id);
-    expect(done).toMatchObject({ kind: 'restore_in_place', state: 'succeeded' });
-    const undo = restoreUndoPoint(done);
-    expect(undo).toMatch(/^[0-9a-f]{32}$/);
-    expect((await servers.backupHistory('fixture-survival')).head).toBe(point.id);
-    await servers.backupRestoreNow('fixture-survival', undo, [], 'n3');
-    await settle(2_600);
-    expect((await servers.backupHistory('fixture-survival')).head).toBe(undo);
-    await servers.backupDelete('fixture-survival', other.id, 'd1');
-    expect((await servers.backupHistory('fixture-survival')).points.some((entry) => entry.id === other.id)).toBe(false);
-    await expect(servers.backupDelete('fixture-survival', other.id, 'd2')).rejects.toMatchObject({ code: 'not_found' });
-  }, 15_000);
   test('a stopped-only profile refuses to back up a running server; online backups produce a restore point', async () => {
     const servers = api();
     const failing = await servers.backupRun('fixture-survival', 'before-updates', 'b1');

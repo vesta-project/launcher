@@ -57,19 +57,12 @@ export interface PackInstallRequest {analyze?:boolean;source:PackInstallSource}
 export interface PackInstallFile {operation?: string;path:string;sha256:string;expectedSha256:string|null;conflict:'project_version'|'same_filename'|'unidentified_jar'|null}
 export interface SoftwareSwitchTarget {software:string;minecraftVersion:string;loaderVersion:string|null}
 export interface PackInstallWarning { code: string; rule: string; item: string; detail: string }
-export interface PackInstallPlan { deferred?: boolean;softwareSwitch?:{from:SoftwareSwitchTarget;to:SoftwareSwitchTarget}|null;removed?: [string,string][];planId:string;confirmationToken:string;expiresAtMs:number;minecraftVersion:string;software:string;loaderVersion:string|null;softwareSwitchRequired:boolean;valid:boolean;files:PackInstallFile[];skipped:string[];warnings:(string | PackInstallWarning)[];backupRecommended:boolean;
-  /** `server-pack-v1`: reviewing the plan is the confirmation; nothing to acknowledge. */
-  reviewConfirms?: boolean;
-  /** `server-pack-v1`: what happens to the world. */
-  world?: 'keep' | 'write' | 'replace' | 'unknown' | null;
-  /** `server-pack-v1`: worlds moved aside for the pack's own (never deleted). */
-  worldsMovedAside?: { folder: string; movedTo: string }[]}
+export interface PackInstallPlan { deferred?: boolean;softwareSwitch?:{from:SoftwareSwitchTarget;to:SoftwareSwitchTarget}|null;removed?: [string,string][];planId:string;confirmationToken:string;expiresAtMs:number;minecraftVersion:string;software:string;loaderVersion:string|null;softwareSwitchRequired:boolean;valid:boolean;files:PackInstallFile[];skipped:string[];warnings:(string | PackInstallWarning)[];backupRecommended:boolean}
 export interface PackInstallApply {acknowledgeWarnings?:boolean;acknowledgeSoftwareSwitch?:boolean;planId:string;confirmationToken:string;choices:{path:string;choice:'replace'|'keep'}[];setAsModpack:boolean}
 export interface PackInstallOutcome {decisions?: string[];serverModpack?: ServerModpackLink | null;softwareJobId?:string|null;state:'installed'|'queued'|'staged_until_restart';pendingIds:string[];modpackRevision:string|null}
 const call = <T>(command: string, args: Record<string, unknown>) => invoke<T>(command, args);
 export interface PublishedRevision { revision: string; publishedAt: number; publishedBy: string | null; requiredUpdate: boolean; entryCount: number | null; overrideCount: number | null; providerVersion: string | null }
 export const serversPackNative = {
-  serverModpackLink: (connectionId: ConnectionId) => call<ServerModpackLink | null>('server_modpack_link', { connectionId }),
   serverModpackUpdate: (connectionId:ConnectionId) => call<ServerModpackUpdate>('server_modpack_update',{connectionId}),
   clientPackMode: (connectionId:ConnectionId,request:ClientPackConfig,intentId:string) => call<ClientPackConfig>('server_client_pack_mode',{connectionId,request,intentId}),
   serverModpackUnlink: (connectionId:ConnectionId,removeOwnedFiles:boolean,intentId:string) => call<PackInstallOutcome>('server_modpack_unlink',{connectionId,request:{removeOwnedFiles},intentId}),

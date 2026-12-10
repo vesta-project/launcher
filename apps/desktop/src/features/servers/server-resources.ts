@@ -92,9 +92,7 @@ export async function warmSoftwareMetadata(id: string, software: SoftwareId, wan
 /** Live server content (mods, plugins, datapacks) with staged changes. Listing does no provider IO. */
 export const contentResource = serverResource('content', (id, summary: boolean | undefined) => serverCommand((client) => client.content(id, summary)));
 /** What a content mutation can change: the inventory, and the world's datapack state. */
-export const CONTENT_RESOURCES = ['content', 'world', 'server-modpack-link'] as const;
-
-export const serverModpackLinkResource = serverResource('server-modpack-link', (id) => serverCommand((client) => client.serverModpackLink(id)));
+export const CONTENT_RESOURCES = ['content', 'world'] as const;
 /**
  * The pack workspace (server modpack link + client pack), shared so Resources can mark the
  * rows the server modpack owns. Needs `pack.edit`; the Modpack area seeds it on every read.

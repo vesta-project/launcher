@@ -50,7 +50,6 @@ const HOST_ABILITIES: [string, string, string, boolean][] = [
   ['host.presets.manage', 'Manage role presets', 'Save, edit and apply role presets.', true],
   ['host.servers.create', 'Create servers', 'Create new servers on this Host.', true],
   ['host.servers.remove', 'Remove servers', 'Remove a server you can access. It can be brought back.', true],
-  ['host.servers.purge', 'Delete removed servers', 'Delete removed servers for good. Removing alone keeps a server restorable.', true],
   ['host.settings.edit', 'Change Host settings', 'Rename the Host and change its settings.', true],
   ['owner.recovery', 'Owner recovery', 'Recover ownership of this Host.', false],
   ['agent.install', 'Install Vesta Server', 'Install or update Vesta Server.', false],
@@ -418,21 +417,14 @@ export function createManageFixtures(host: ManageHost, defaultAccessScenario?: s
         .sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
       return clone({ head: current.head, points });
     },
-    async backupPointMetadata(connectionId: ConnectionId, pointId: string) {
-      await host.wait(200);
-      host.requireCapability(host.server(connectionId), 'backups.view');
-      const line = state(connectionId).lineage.get(pointId) ?? fail('not_found');
-      return { label: line.label, kept: line.kept, revision: JSON.stringify(line) };
-    },
-    /** Update the metadata revision the caller read. */
-    async backupPointUpdate(connectionId: ConnectionId, pointId: string, request: { label?: string | null; kept?: boolean }, expectedRevision: string, _intentId: string): Promise<BackupPoint> {
+    /** PATCH backups/points/<id>: a name, and whether retention may drop it. */
+    async backupPointUpdate(connectionId: ConnectionId, pointId: string, request: { label?: string | null; kept?: boolean }, _intentId: string): Promise<BackupPoint> {
       await host.wait(200);
       const target = host.server(connectionId);
       host.requireOnline(target);
       host.requireCapability(target, 'backups.restore');
       const current = state(connectionId);
       const line = current.lineage.get(pointId) ?? fail('not_found');
-      if (JSON.stringify(line) !== expectedRevision) fail('stale_target');
       if (request.label !== undefined) {
         const label = request.label?.trim() || null;
         if (label && label.length > 60) fail('invalid_input');
@@ -440,40 +432,6 @@ export function createManageFixtures(host: ManageHost, defaultAccessScenario?: s
       }
       if (request.kept !== undefined) line.kept = request.kept;
       return (await this.backupHistory(connectionId)).points.find((point) => point.id === pointId) ?? fail('not_found');
-    },
-    /** One-step restore in place, as `server-backups-v1` Hosts take it: safety snapshot, then restore. */
-    async backupRestoreNow(connectionId: ConnectionId, snapshot: string, _paths: string[], _intentId: string): Promise<BackupJob> {
-      await host.wait();
-      const target = host.server(connectionId);
-      host.requireOnline(target);
-      host.requireCapability(target, 'backups.restore');
-      if (target.snapshot.status?.state !== 'stopped') fail('stale_target');
-      const current = state(connectionId);
-      const point = [...Object.entries(current.snapshots).flatMap(([profile, list]) => list.map((entry) => ({ ...entry, profile }))), ...current.safetyPoints]
-        .find((entry) => entry.id === snapshot) ?? fail('not_found');
-      const created = job(connectionId, point.profile, 'restore_in_place');
-      created.snapshotId = snapshot;
-      const safetyId = hex(32);
-      progress(created, () => {
-        created.result = { safetySnapshotId: safetyId, filesWritten: 3_204, filesRemoved: 18 };
-        current.safetyPoints.unshift({ id: safetyId, time: new Date().toISOString(), safety: true, profile: point.profile });
-        current.lineage.set(safetyId, { parentId: current.head, label: null, kept: false });
-        current.head = snapshot;
-      });
-      return clone(created);
-    },
-    async backupDelete(connectionId: ConnectionId, snapshot: string, _intentId: string): Promise<void> {
-      await host.wait(200);
-      const target = host.server(connectionId);
-      host.requireOnline(target);
-      host.requireCapability(target, 'backups.configure');
-      const current = state(connectionId);
-      if (current.lineage.get(snapshot)?.kept) fail('conflict');
-      const before = current.safetyPoints.length + Object.values(current.snapshots).flat().length;
-      current.safetyPoints = current.safetyPoints.filter((entry) => entry.id !== snapshot);
-      for (const profile of Object.keys(current.snapshots)) current.snapshots[profile] = current.snapshots[profile]!.filter((entry) => entry.id !== snapshot);
-      if (current.safetyPoints.length + Object.values(current.snapshots).flat().length === before) fail('not_found');
-      current.lineage.delete(snapshot);
     },
     async backupResolveRecovery(connectionId: ConnectionId, jobId: string): Promise<BackupJob> {
       await host.wait();

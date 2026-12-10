@@ -7,16 +7,18 @@ import { prefetchServerResource, readServerResource } from '../../features/serve
 import { initialChoice, selectable } from '../../features/servers/software-flow';
 import { gameStopped } from '../../features/servers/hosting-model';
 import {
-  accessSourcesResource, backupStorageResource, backupsResource, bansResource, brandingResource, devicesResource, invitationsResource,
+  accessSourcesResource, backupStorageResource, contentResource, backupsResource, bansResource, brandingResource, devicesResource, invitationsResource,
   motdPolicyResource, operationsResource, operatorsResource, propertiesResource, sleepPolicyResource, softwareJobsResource, softwareResource, startupResource, javaInventoryResource,
-  usersResource, whitelistResource, worldResource, warmSoftwareMetadata,
+  usersResource, whitelistResource, worldResource, warmSoftwareMetadata, packWorkspaceResource, metricsHistoryResource,
 } from '../../features/servers/server-resources';
 import { workflowsResource } from './automation/resources';
 import { warmRoles } from '../../features/servers/access-resources';
 import { agentReachable } from '../../features/servers/shell-model';
 import type { ServerSnapshot } from '../../features/servers/native';
-import { serverSnapshot, warmServerWorkspace } from '../../features/servers/store';
+import { serverSnapshot } from '../../features/servers/store';
+import { needsPackWorkspace } from './pack/get-modpack';
 import { prefetchListing } from '../../features/servers/file-listing';
+import { warmContentMetadata } from '../../features/servers/content-metadata';
 
 type Prefetcher = (snapshot: ServerSnapshot) => void;
 const prefetchers = new Map<string, Prefetcher>();
@@ -28,7 +30,7 @@ export function registerServerPrefetch(target: string, prefetch: Prefetcher) {
 
 export function prefetchServerTarget(snapshot: ServerSnapshot, target: string) {
   const needs: Record<string, readonly string[]> = {
-    overview: ['tasks.view'], files: ['files.list'],
+    overview: ['tasks.view', 'pack.edit', 'metrics.view'], files: ['files.list'], resources: ['files.list', 'pack.edit'], pack: ['pack.edit'],
     backups: ['backups.view', 'backups.configure'], general: ['config.view'], gameplay: ['config.view'], world: ['config.view'], advanced: ['config.view'],
     software: ['content.install'], java: ['content.install'], power: ['config.view'], players: ['players.view'],
     access: ['principals.view', 'roles.create', 'roles.manage', 'invitations.create', 'devices.revoke', 'access-sources.manage'], schedules: ['automation.view'],
@@ -38,9 +40,26 @@ export function prefetchServerTarget(snapshot: ServerSnapshot, target: string) {
 
 const can = (snapshot: ServerSnapshot, capability: string) => anyVisible(snapshot.capabilities, [capability]);
 
-registerServerPrefetch('overview', (snapshot) => prefetchServerResource(snapshot.connection.id, operationsResource));
+// The Overview waits for the client pack answer and draws Performance from history, so both warm too.
+registerServerPrefetch('overview', (snapshot) => {
+  const id = snapshot.connection.id;
+  if (can(snapshot, 'tasks.view')) prefetchServerResource(id, operationsResource);
+  if (needsPackWorkspace(snapshot)) prefetchServerResource(id, packWorkspaceResource);
+  if (can(snapshot, 'metrics.view')) prefetchServerResource(id, metricsHistoryResource, '1h');
+});
 // Files opens on the game root; the shared listing cache dedupes repeat hovers.
 registerServerPrefetch('files', (snapshot) => prefetchListing(snapshot.connection.id, ''));
+registerServerPrefetch('resources', (snapshot) => {
+  // The inventory, then its provider names/icons (local records, then providers), so the list
+  // opens with names instead of filenames that later re-sort.
+  if (can(snapshot, 'files.list')) void readServerResource(snapshot.connection.id, contentResource).then((inventory) => warmContentMetadata(inventory.items)).catch(() => {});
+  if (can(snapshot, 'pack.edit')) prefetchServerResource(snapshot.connection.id, packWorkspaceResource);
+});
+registerServerPrefetch('pack', (snapshot) => {
+  if (can(snapshot, 'pack.edit')) {
+    prefetchServerResource(snapshot.connection.id, packWorkspaceResource);
+  }
+});
 
 registerServerPrefetch('backups', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, backupsResource);
@@ -65,6 +84,7 @@ registerServerPrefetch('software', (snapshot) => {
     if (choice.software && state.catalog.some(entry => entry.software === choice.software && selectable(entry))) void warmSoftwareMetadata(snapshot.connection.id, choice.software, choice.minecraft);
   }).catch(() => {});
   prefetchServerResource(snapshot.connection.id, softwareJobsResource);
+  if (can(snapshot, 'pack.edit')) prefetchServerResource(snapshot.connection.id, packWorkspaceResource);
 });
 registerServerPrefetch('java', (snapshot) => {
   prefetchServerResource(snapshot.connection.id, softwareResource);
@@ -98,8 +118,7 @@ registerServerPrefetch('schedules', (snapshot) => {
 /** Server cards and rail pins (data-preload-server = connection id) warm the page they open on. */
 export function prefetchServerOpen(connectionId: string) {
   const snapshot = serverSnapshot(connectionId);
-  if (snapshot?.card) warmServerWorkspace(connectionId);
-  else if (snapshot) prefetchServerTarget(snapshot, 'overview');
+  if (snapshot) prefetchServerTarget(snapshot, 'overview');
 }
 
 const HOVER_DELAY_MS = 120;

@@ -15,7 +15,6 @@ import type { ReviewPlan } from './pack-install-review';
 import { invalidateServerResources, seedServerResource } from './resources';
 import { CONTENT_RESOURCES, packWorkspaceResource } from './server-resources';
 import { serverCommand } from './store';
-import { offerWorldUndo } from './world-undo';
 
 /** A link or update review of the server's own modpack. */
 export interface InstallRequestSource {
@@ -245,9 +244,8 @@ export async function runInstall(id: ConnectionId, run: InstallRun): Promise<voi
       const intents = memo(worldIntents, id);
       const reset = run.resetWorld;
       try {
-        const fresh = await serverCommand((api) => api.newWorld(id, reset.revision, reset.name, intents.idFor(reset)));
+        await serverCommand((api) => api.newWorld(id, reset.revision, reset.name, intents.idFor(reset)));
         intents.settle();
-        if (typeof fresh?.revision === 'string') offerWorldUndo(id, reset.name, fresh.revision);
       } catch (reason) { intents.settle(reason as ServerCommandError); invalidateServerResources(id, ['world']); throw reason; }
     }
     if (!live()) return;

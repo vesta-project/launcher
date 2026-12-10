@@ -837,19 +837,6 @@ pub async fn server_modpack_unlink(
 }
 
 #[tauri::command]
-pub async fn server_modpack_link(
-    app: AppHandle,
-    manager: Manager<'_>,
-    connection_id: String,
-) -> Result<Option<ServerModpackLink>> {
-    manager
-        .management_read(&app, &connection_id, |client| async move {
-            client.server_modpack_link().await
-        })
-        .await
-}
-
-#[tauri::command]
 pub async fn server_modpack_update(
     app: AppHandle,
     manager: Manager<'_>,

@@ -57,8 +57,8 @@ export type PropertiesDraft = ReturnType<typeof usePropertiesDraft>;
 
 /**
  * One section's edits to `server.properties`. Each section keeps its own draft, so a save only
- * sends the keys edited there. Saves are bound to the file's hash. Weakening changes show a
- * warning while edited; older servers also ask for their confirmation, shown by `Confirm`.
+ * sends the keys edited there. Saves are bound to the file's hash and weakening changes go
+ * through the agent's confirmation, shown by `Confirm`.
  */
 export function usePropertiesDraft(snapshot: () => ServerSnapshot) {
   const id = stableConnectionId(snapshot);
@@ -80,9 +80,6 @@ export function usePropertiesDraft(snapshot: () => ServerSnapshot) {
   const set = (key: string, next: PropertyValue) => { editRevision.begin(); setDraft((current) => ({ ...current, [key]: next })); };
   const changes = createMemo(() => diffChanges(typed(), draft()), { name: 'server-properties:changes' });
   const changeCount = () => Object.keys(changes()).length;
-  /** Edited keys that weaken the server's protection. Newer Hosts apply them on save with no
-   *  second step, so the warning shows while editing. */
-  const weakening = createMemo(() => (changeCount() ? weakeningKeys(typed(), changes()) : []), { name: 'server-properties:weakening' });
   const problems = createMemo(() => Object.fromEntries(Object.entries(draft()).flatMap(([key, next]) => {
     const def = propertyDef(key);
     const problem = def && !(def.secret && next === '') ? valueProblem(def, next) : null;
@@ -145,9 +142,6 @@ export function usePropertiesDraft(snapshot: () => ServerSnapshot) {
     <>
       <Show when={!canEdit()}><p data-vesta="server-callout" data-tone="neutral">{t('server-settings.view-only')}</p></Show>
       <Show when={stale()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('server-settings.stale')}</p></Show>
-      <Show when={weakening().length > 0 && !pending()}>
-        <p data-vesta="server-callout" data-tone="warning" role="status">{t('server-settings.weakening')}</p>
-      </Show>
       <EditConflictNotice id={id()} resource="properties" show={editRevision.conflict()} current={file.value()} onReview={() => { setPending(null); editRevision.review(); }} />
       <ServerErrorNote error={error() ?? file.error()} onRetry={() => void file.refresh()} />
     </>

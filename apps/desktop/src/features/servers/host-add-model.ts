@@ -679,9 +679,8 @@ export function addProblem(reason: unknown, mode: AddMode = 'import'): MessageId
   return mode !== 'import' ? CREATE_INSTEAD[line] ?? line : line;
 }
 
-/** A failed apply that a fresh check fixes: the plan aged out or something changed.
- *  `precondition_failed` is a v1 Host refusing a review digest that is no longer current. */
+/** A failed apply that a fresh check fixes: the plan aged out or something changed. */
 export const needsFreshPlan = (reason: unknown) => {
   const code = typeof reason === 'string' ? reason : toServerError(reason).reason;
-  return ['plan_expired', 'confirmation_invalid', 'precondition_failed', 'plan_blocked', 'source_changed', 'idempotency_conflict', 'conflict', 'replan_required'].includes(code ?? '');
+  return ['plan_expired', 'confirmation_invalid', 'plan_blocked', 'source_changed', 'idempotency_conflict', 'conflict', 'replan_required'].includes(code ?? '');
 };

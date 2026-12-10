@@ -153,11 +153,9 @@ pub async fn server_storage(
     connection_id: String,
 ) -> Result<serde_json::Value> {
     manager
-        .management_read(
-            &app,
-            &connection_id,
-            |c| async move { c.server_storage().await },
-        )
+        .management_read(&app, &connection_id, |c| async move {
+            vesta_server_client::model::from_wire(c.get("storage", true, "storage.view").await?)
+        })
         .await
 }
 #[tauri::command]

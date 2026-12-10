@@ -5,12 +5,10 @@ import { route } from '../../app/router';
 import { transitionTo } from '../../app/transition';
 import { t } from '../../localization';
 import { initials, serverArt } from '../../features/servers/art';
-import { cardMinecraftFact, lifecycleControls, quickAction, statusDot } from '../../features/servers/model';
+import { lifecycleControls, minecraftFact, quickAction, statusDot } from '../../features/servers/model';
 import { pinnedServers, serverIcon, updateServer } from '../../features/servers/store';
-import { KillDialog, killMenuLabel, runKillFromMenu } from './kill';
+import { KillDialog } from './kill';
 import { hostListsOff } from '../../features/servers/power';
-import { hostIdOf } from '../../features/servers/host-model';
-import { hostReach } from '../../features/servers/hosts-store';
 import { actionIcons, actionLabels, useLifecycle } from './lifecycle';
 import { Icon } from '../../components/icon';
 import { PinBadge, type PinState } from '../../components/pin-badge';
@@ -26,14 +24,13 @@ import './servers.css';
 export function serverPinState(snapshot: ServerSnapshot, installing: boolean): PinState | undefined {
   if (hostListsOff(snapshot)) return 'off';
   if (installing) return 'busy';
-  const hostId = hostIdOf(snapshot);
-  const dot = statusDot(snapshot, hostId ? hostReach(hostId) : undefined);
+  const dot = statusDot(snapshot);
   if (dot === 'online') return 'running';
   if (dot === 'sleeping') return 'sleeping';
   if (dot === 'starting') return 'busy';
   if (dot !== 'problem') return undefined;
   // Stopping reads as a warning on cards, but it is ordinary work in progress here.
-  if (cardMinecraftFact(snapshot).message === 'servers.minecraft.stopping') return 'busy';
+  if (minecraftFact(snapshot.status, snapshot.publicLifecycle).message === 'servers.minecraft.stopping') return 'busy';
   return 'problem';
 }
 
@@ -49,13 +46,13 @@ export function RailServerPins() {
             const quick = () => (hostListsOff(snapshot()) ? null : quickAction(snapshot()));
             const busy = () => !!lifecycle.busy() || lifecycleControls(snapshot()).progress !== null;
             const label = () => `${snapshot().connection.name}
-${t(cardMinecraftFact(snapshot()).message)}`;
+${t(minecraftFact(snapshot().status).message)}`;
             return (
               <>
               <ContextMenu
                 trigger={(contextProps) => (
                   <Tooltip
-                    content={<Metadata parts={[snapshot().connection.name, t(cardMinecraftFact(snapshot()).message)]} />}
+                    content={<Metadata parts={[snapshot().connection.name, t(minecraftFact(snapshot().status).message)]} />}
                     placement="right"
                     trigger={(triggerProps) => (
                       <a
@@ -87,7 +84,7 @@ ${t(cardMinecraftFact(snapshot()).message)}`;
                   <ContextMenuItem icon={<Icon name="icons/actions/stop" />} disabled={busy()} onSelect={() => void lifecycle.submit('stop')}>{t('servers.lifecycle.stop')}</ContextMenuItem>
                 </Show>
                 <Show when={lifecycleControls(snapshot()).primary === 'kill'}>
-                  <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => runKillFromMenu(snapshot(), () => setKilling(true))}>{killMenuLabel(snapshot())}</ContextMenuItem>
+                  <ContextMenuItem icon={<Icon name="icons/actions/stop" />} tone="danger" onSelect={() => setKilling(true)}>{t('servers.lifecycle.kill')}</ContextMenuItem>
                 </Show>
                 <ContextMenuItem icon={<Icon name="icons/rail/servers" />} onSelect={() => transitionTo(href())}>{t('servers.open')}</ContextMenuItem>
                 <ContextMenuItem icon={<Icon name="icons/content/terminal" />} onSelect={() => transitionTo(`${href()}/console`)}>{t('servers.tab.console')}</ContextMenuItem>

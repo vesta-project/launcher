@@ -26,8 +26,6 @@ pub(crate) struct Request {
 }
 pub(crate) struct Response {
     pub raw: reqwest::Response,
-    /// From a native `/v1/servers/{id}/...` route: bare JSON, no v3 envelope headers.
-    pub native: bool,
     transport: Arc<Transport>,
     deadline: Instant,
     _control: Option<Admission>,
@@ -68,13 +66,9 @@ impl Response {
         Ok(bytes)
     }
     pub async fn json(self, limit: usize) -> Result<Value> {
-        let native = self.native;
         let bytes = self.bytes(limit).await?;
         let mut value: Value =
             serde_json::from_slice(&bytes).map_err(|_| Error::new(ErrorCode::Unsupported))?;
-        if native {
-            return Ok(value);
-        }
         if value["api_version"] != "3" || value.get("data").is_none() {
             return Err(Error::new(ErrorCode::Unsupported));
         }
@@ -153,7 +147,6 @@ impl Transport {
         }
         let response = Response {
             raw,
-            native: crate::endpoint::native_path(&input.path),
             transport: self.clone(),
             deadline,
             _control: control,
@@ -173,7 +166,16 @@ impl Transport {
             {
                 return Err(error);
             }
-            let error = Error::from_response(status.as_u16(), &value, retry, &input.path);
+            let error = Error::wire(
+                status.as_u16(),
+                value
+                    .pointer("/error/code")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                retry,
+            )
+            .with_wire_reason(value.pointer("/error/reason").unwrap_or(&Value::Null))
+            .with_pack_issue(value.pointer("/error/issue").unwrap_or(&Value::Null));
             observe_error(&self.scheduler, &error);
             return Err(error);
         }
@@ -181,22 +183,6 @@ impl Transport {
     }
 }
 impl Client {
-    pub(crate) async fn redeem_pack_ticket(
-        &self,
-        input: &Request,
-        ticket: &str,
-    ) -> Result<Response> {
-        let deadline = Instant::now() + TRANSFER_BUDGET;
-        // The first request may have consumed the ticket, even if it returned
-        // overload. Any later download must start with a fresh ticket.
-        timeout_at(
-            deadline,
-            self.transport.file_request_once(input, ticket, deadline),
-        )
-        .await
-        .map_err(|_| Error::new(ErrorCode::Timeout))?
-    }
-
     pub(crate) async fn file_request(&self, input: Request) -> Result<Response> {
         let budget = if input.bulk {
             TRANSFER_BUDGET

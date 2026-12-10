@@ -10,8 +10,7 @@ import {
 import type { ServerCommandError } from '../../../features/servers/native';
 import type { PackInstallApply, PackInstallSource } from '../../../features/servers/native-pack';
 import { isActivePhase } from '../../../features/servers/pack-install-job';
-import { cancelInstall, dismissInstallResult, packInstallJob, packJobPhase, preparationCancelled, preparePlan, preparedPlan, retryInstall, runInstall } from '../../../features/servers/pack-install-store';
-import { planOutOfDate } from '../../../features/servers/host-removed';
+import { cancelInstall, dismissInstallResult, packInstallJob, packJobPhase, preparationCancelled, preparePlan, preparedPlan, runInstall } from '../../../features/servers/pack-install-store';
 import { useServerResource } from '../../../features/servers/resources';
 import { backupsResource, softwareResource, worldResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
@@ -44,8 +43,6 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
   const [backupFirst, setBackupFirst] = createSignal(false, { name: 'pack-review:backup-first' });
   const [resetWorld, setResetWorld] = createSignal<{ name: string; revision: string } | null>(null, { name: 'pack-review:reset-world' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'pack-review:error' });
-  /** The Host's plan changed or ran out at apply, so it was made again. */
-  const [refreshed, setRefreshed] = createSignal(false, { name: 'pack-review:refreshed' });
   let disposed = false;
   let sequence = 0;
   onCleanup(() => { disposed = true; });
@@ -85,17 +82,7 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
     }
   };
   // Selecting a version reads runtime metadata; archive analysis waits for Install.
-  createEffect(() => sourceKey(source()), () => { setResetWorld(null); setRefreshed(false); if (!untrack(outcome)) void planNow(); }, { name: 'pack-review:plan-source' });
-  // A reviewed plan the Host moved past (412) or that ran out (410) is made again and said in one line.
-  createEffect(() => {
-    const state = job();
-    return phase() === 'failed' && state.failedAt === 'install' && !state.uncertain && !!plan()?.reviewConfirms && planOutOfDate(state.error);
-  }, (stale) => {
-    if (!stale) return;
-    retryInstall(area.id());
-    setRefreshed(true);
-    void planNow(true);
-  }, { name: 'pack-review:plan-refreshed' });
+  createEffect(() => sourceKey(source()), () => { setResetWorld(null); if (!untrack(outcome)) void planNow(); }, { name: 'pack-review:plan-source' });
   let softwareRevision: string | undefined;
   createEffect(() => software.value()?.revision, (revision) => {
     const previous = softwareRevision; softwareRevision = revision;
@@ -144,7 +131,7 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
     }
     const body = reviewApplyRequest(reviewed, picks(), acknowledged(), warningsAcknowledged());
     if (!body || blocker() || (reviewNeedsWarningConsent(reviewed) && !warningsAcknowledged())) return;
-    setError(null); setRefreshed(false);
+    setError(null);
     const profile = backupFirst() ? backupProfile() : null;
     void runInstall(area.id(), { body, backupProfile: profile ?? null, resetWorld: untrack(resetWorld), softwareSwitch: !!switchTo() });
   };
@@ -161,7 +148,7 @@ export function useInstallReview(requestSource: () => InstallRequestSource) {
   const done = () => dismissInstallResult(area.id());
 
   return {
-    source, setSource, plan, error, refreshed, planNow, current, switchTo, blocker, request,
+    source, setSource, plan, error, planNow, current, switchTo, blocker, request,
     acknowledged, acknowledgeSwitch, warningsAcknowledged, setWarningsAcknowledged,
     backupFirst, setBackupFirst, backupProfile, resetWorld, canResetWorld, chooseResetWorld, worldTooNew,
     worldVersion: () => world.value()?.minecraftVersion ?? null,

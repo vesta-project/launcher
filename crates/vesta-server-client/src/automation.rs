@@ -477,9 +477,6 @@ impl Client {
         &self,
         after: Option<&str>,
     ) -> Result<Paged<WorkflowSummary>> {
-        if self.automation_v1().await {
-            return self.automation_workflows_v1(after).await;
-        }
         page(
             self.get(
                 &page_route("automation/workflows", after, false, 100)?,
@@ -492,9 +489,6 @@ impl Client {
         )
     }
     pub async fn automation_workflow(&self, workflow_id: &str) -> Result<WorkflowDetail> {
-        if self.automation_v1().await {
-            return self.automation_workflow_v1(workflow_id).await;
-        }
         let value = self
             .get(
                 &format!("automation/workflows/{}", id(workflow_id)?),
@@ -510,11 +504,6 @@ impl Client {
         enabled: bool,
         intent: &str,
     ) -> Result<WorkflowMutation> {
-        if self.automation_v1().await {
-            return self
-                .automation_workflow_create_v1(&draft, enabled, intent)
-                .await;
-        }
         let mut body = draft.wire()?;
         body["enabled"] = json!(enabled);
         decode(
@@ -535,11 +524,6 @@ impl Client {
         draft: WorkflowDraft,
         intent: &str,
     ) -> Result<WorkflowMutation> {
-        if self.automation_v1().await {
-            return self
-                .automation_workflow_update_v1(workflow_id, expected_revision(expected)?, &draft)
-                .await;
-        }
         let mut body = draft.wire()?;
         body["expected_revision"] = json!(expected_revision(expected)?);
         decode(
@@ -559,11 +543,6 @@ impl Client {
         expected: u64,
         intent: &str,
     ) -> Result<()> {
-        if self.automation_v1().await {
-            return self
-                .automation_workflow_delete_v1(workflow_id, expected_revision(expected)?)
-                .await;
-        }
         self.management_mutate(
             Method::DELETE,
             &format!("automation/workflows/{}", id(workflow_id)?),
@@ -581,15 +560,6 @@ impl Client {
         enabled: bool,
         intent: &str,
     ) -> Result<WorkflowMutation> {
-        if self.automation_v1().await {
-            return self
-                .automation_workflow_patch_v1(
-                    workflow_id,
-                    expected_revision(expected)?,
-                    json!({"enabled": enabled}),
-                )
-                .await;
-        }
         decode(
             self.management_mutate(
                 Method::POST,
@@ -606,9 +576,6 @@ impl Client {
         workflow_id: &str,
         intent: &str,
     ) -> Result<ManualRunResult> {
-        if self.automation_v1().await {
-            return self.automation_workflow_run_v1(workflow_id, intent).await;
-        }
         decode(
             self.management_mutate(
                 Method::POST,
@@ -625,11 +592,6 @@ impl Client {
         workflow_id: &str,
         after: Option<&str>,
     ) -> Result<Paged<RunSummary>> {
-        if self.automation_v1().await {
-            return self
-                .automation_runs_v1(Some(workflow_id), after, false)
-                .await;
-        }
         page(
             self.get(
                 &page_route(
@@ -647,9 +609,6 @@ impl Client {
         )
     }
     pub async fn automation_runs(&self, after: Option<&str>) -> Result<Paged<RunSummary>> {
-        if self.automation_v1().await {
-            return self.automation_runs_v1(None, after, false).await;
-        }
         page(
             self.get(
                 &page_route("automation/runs", after, false, 100)?,
@@ -666,9 +625,6 @@ impl Client {
         workflow_id: Option<&str>,
         after: Option<&str>,
     ) -> Result<Paged<RunSummary>> {
-        if self.automation_v1().await {
-            return self.automation_runs_v1(workflow_id, after, true).await;
-        }
         let route = match workflow_id {
             Some(workflow) => format!("automation/workflows/{}/runs", id(workflow)?),
             None => "automation/runs".to_owned(),
@@ -685,9 +641,6 @@ impl Client {
         )
     }
     pub async fn automation_run(&self, run_id: &str) -> Result<RunDetail> {
-        if self.automation_v1().await {
-            return self.automation_run_v1(run_id).await;
-        }
         let value = self
             .get(
                 &format!("automation/runs/{}", id(run_id)?),
@@ -702,9 +655,6 @@ impl Client {
         run_id: &str,
         after: Option<&str>,
     ) -> Result<Paged<RunStep>> {
-        if self.automation_v1().await {
-            return self.automation_run_steps_v1(run_id, after).await;
-        }
         page(
             self.get(
                 &page_route(
@@ -722,9 +672,6 @@ impl Client {
         )
     }
     pub async fn automation_run_discard(&self, run_id: &str, intent: &str) -> Result<()> {
-        if self.automation_v1().await {
-            return self.automation_run_discard_v1(run_id, intent).await;
-        }
         // The agent atomically checks suspended state; a preflight read would race.
         self.management_mutate(
             Method::POST,

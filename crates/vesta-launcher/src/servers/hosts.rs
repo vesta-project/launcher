@@ -116,12 +116,7 @@ fn host_server_record(
                 pinned: false,
                 added_at_ms: vesta_server_client::now_ms(),
                 last_connected_at_ms: None,
-                auth_revision: Some(
-                    server["authRevision"]
-                        .as_str()
-                        .unwrap_or(&host.auth_revision)
-                        .to_owned(),
-                ),
+                auth_revision: Some(host.auth_revision.clone()),
             },
             state: Default::default(),
             info: None,
@@ -138,93 +133,24 @@ fn host_server_record(
             join_address: None,
             backups_configured: None,
             public_lifecycle: None,
-            card: None,
         },
         device_id: host.device_id.clone(),
         key_reference: host.key_reference.clone(),
         account_uuid: account,
     })
 }
-/// Apply an authorized Host list as one store update, keeping local names and pins.
-fn merge_host_cards(
-    store: &mut Store,
-    host_id: &str,
-    account: &str,
-    mut incoming: std::collections::BTreeMap<String, Record>,
-) -> (bool, bool) {
-    let mut persist = false;
-    let mut changed = false;
-    for record in &mut store.connections {
-        let connection = &record.snapshot.connection;
-        let id = connection.id.clone();
-        if connection.sign_in_method != "host"
-            || !id.split_once(':').is_some_and(|(host, _)| host == host_id)
-            || !account_matches(record.account_uuid.as_deref(), Some(account))
-        {
-            continue;
-        }
-        let Some(fresh) = incoming.remove(&id) else {
-            if store.hidden_host_connections.insert(id) {
-                record.snapshot.info = None;
-                record.snapshot.status = None;
-                record.snapshot.pack = None;
-                record.snapshot.card = None;
-                record.snapshot.public_lifecycle = None;
-                record.snapshot.join_address = None;
-                record.snapshot.backups_configured = None;
-                record.snapshot.status_observed_at_ms = None;
-                record.snapshot.capabilities = CapabilityView {
-                    source: "unknown".into(),
-                    roles: None,
-                    granted: vec![],
-                    refused: vec![],
-                };
-                persist = true;
-            }
-            continue;
-        };
-        let was_hidden = store.hidden_host_connections.remove(&id);
-        if was_hidden
-            || connection.role != fresh.snapshot.connection.role
-            || record.device_id != fresh.device_id
-            || connection.auth_revision != fresh.snapshot.connection.auth_revision
-        {
-            let mut fresh = fresh;
-            fresh.snapshot.connection.name = connection.name.clone();
-            fresh.snapshot.connection.pinned = connection.pinned;
-            fresh.snapshot.connection.added_at_ms = connection.added_at_ms;
-            *record = fresh;
-            persist = true;
-        } else if record.snapshot.card.is_some() || fresh.snapshot.card.is_some() {
-            record.snapshot.card = fresh.snapshot.card;
-            changed = true;
-        }
+/// Adds a machine's server once. A server that is already saved keeps what the person chose
+/// for it (its pin, its name), however often the machine is asked for its servers.
+fn keep_or_add(store: &mut Store, record: Record) {
+    let id = &record.snapshot.connection.id;
+    if !store
+        .connections
+        .iter()
+        .any(|r| &r.snapshot.connection.id == id)
+    {
+        store.connections.push(record);
     }
-    for (id, mut fresh) in incoming {
-        // A Host connection ID is stable across account changes. Replace the
-        // old account's data, carrying over only device-local display choices.
-        if let Some(record) = store
-            .connections
-            .iter_mut()
-            .find(|r| r.snapshot.connection.id == id)
-        {
-            fresh
-                .snapshot
-                .connection
-                .name
-                .clone_from(&record.snapshot.connection.name);
-            fresh.snapshot.connection.pinned = record.snapshot.connection.pinned;
-            fresh.snapshot.connection.added_at_ms = record.snapshot.connection.added_at_ms;
-            *record = fresh;
-        } else {
-            store.connections.push(fresh);
-        }
-        store.hidden_host_connections.remove(&id);
-        persist = true;
-    }
-    (persist, changed || persist)
 }
-
 impl ServerManager {
     pub async fn hosts_list(&self) -> Result<Vec<VestaHost>> {
         Ok(self.host_store.lock().await.hosts.clone())
@@ -916,8 +842,6 @@ impl ServerManager {
         self.edit_store(|s| {
             s.connections
                 .retain(|r| !r.snapshot.connection.id.starts_with(&format!("{id}:")));
-            s.hidden_host_connections
-                .retain(|connection| !connection.starts_with(&format!("{id}:")));
             Ok(())
         })
         .await?;
@@ -928,7 +852,6 @@ impl ServerManager {
         *store = next;
         drop(store);
         self.host_sessions.lock().await.remove(id);
-        self.host_card_reads.lock().await.remove(id);
         if let Ok(mut live) = self.live.lock() {
             live.retain(|key, slot| {
                 if key.starts_with(&format!("{id}:")) {
@@ -962,7 +885,6 @@ impl ServerManager {
         if info["hostId"] != id || info["fingerprint"] != session.host.fingerprint {
             return Err(Error::new(ErrorCode::FingerprintMismatch));
         }
-        session.remember_capabilities(&info);
         let mut store = self.host_store.lock().await;
         let mut next = store.clone();
         if let Some(host) = next.hosts.iter_mut().find(|h| h.id == id) {
@@ -975,74 +897,40 @@ impl ServerManager {
         *store = next;
         Ok(info)
     }
-    pub async fn host_servers(&self, app: &AppHandle, id: &str, background: bool) -> Result<Value> {
-        let account =
-            selected_account().ok_or_else(|| Error::new(ErrorCode::CredentialsRejected))?;
-        let scope = account_scope();
-        let account_id = &account;
-        let ((at, observed, response), session) = self
+    pub async fn host_servers(&self, app: &AppHandle, id: &str) -> Result<Value> {
+        let (response, session) = self
             .host_using(app, id, |session| async move {
-                if !account_matches(Some(&session.host.account_id), Some(account_id)) {
-                    return Err(Error::new(ErrorCode::CredentialsRejected));
-                }
-                Ok((session.server_cards(background, scope).await?, session))
+                Ok((
+                    session
+                        .call("GET", "/v1/host/servers", None, None, None)
+                        .await?,
+                    session,
+                ))
             })
             .await?;
         let servers = response["servers"].as_array().ok_or_else(internal)?;
-        let mut incoming = std::collections::BTreeMap::new();
+        // Machine servers belong to the account that was signed in when they were listed.
+        let account = selected_account();
         for server in servers {
             let target = ServerRef {
                 host_id: id.into(),
                 server_id: string(server, "serverId")?,
             };
-            let mut record =
-                host_server_record(&session.host, &target, server, Some(account.clone()))?;
-            if response["legacy"] == false {
-                record.snapshot.card = Some(ServerCardObservation {
-                    lifecycle: server["lifecycle"].as_str().map(str::to_owned),
-                    players: from_wire(server["players"].clone())?,
-                    minecraft_version: server["minecraftVersion"].as_str().map(str::to_owned),
-                    observed_at_ms: observed,
-                });
-            }
-            if incoming.insert(target.connection_id(), record).is_some() {
-                return Err(internal());
-            }
-        }
-        let _gate = self.host_gate.lock().await;
-        if account_scope() != scope
-            || !account_matches(Some(&session.host.account_id), Some(&account))
-            || !self.host_store.lock().await.hosts.iter().any(|host| {
-                host.id == id
-                    && host.device_id == session.host.device_id
-                    && host.account_id == session.host.account_id
+            let record = host_server_record(&session.host, &target, server, account.clone())?;
+            self.edit_store(|s| {
+                keep_or_add(s, record);
+                Ok(())
             })
-        {
-            return Err(Error::new(ErrorCode::CredentialsRejected));
-        }
-        if let Some(error) = &self.initialization_error {
-            return Err(error.clone());
-        }
-        let mut reads = self.host_card_reads.lock().await;
-        if let Some(previous) = reads.get(id) {
-            match at.cmp(previous) {
-                std::cmp::Ordering::Less => return Err(Error::new(ErrorCode::StaleTarget)),
-                std::cmp::Ordering::Equal => return Ok(response),
-                std::cmp::Ordering::Greater => {}
+            .await?;
+            let mut store = self.host_store.lock().await;
+            let mut next = store.clone();
+            if !next.servers.contains(&target) {
+                next.servers.push(target);
+                next.save(&self.root)?;
+                *store = next;
             }
         }
-        let mut store = self.store.clone().lock_owned().await;
-        let mut next = store.clone();
-        let (persist, changed) = merge_host_cards(&mut next, id, &account, incoming);
-        if persist {
-            Store::commit(store, next, self.root.clone()).await?;
-        } else if changed {
-            *store = next;
-        }
-        reads.insert(id.to_owned(), at);
-        if changed {
-            self.changed(app);
-        }
+        self.changed(app);
         Ok(response)
     }
 }
@@ -1057,63 +945,30 @@ mod tests {
         }))
         .unwrap()
     }
-    const ACCOUNT: &str = "00000000-0000-0000-0000-000000000001";
-    fn cards() -> std::collections::BTreeMap<String, Record> {
-        ["srv-1", "srv-2"]
-            .into_iter()
-            .map(|server_id| {
-                let target = ServerRef {
-                    host_id: "host-one".into(),
-                    server_id: server_id.into(),
-                };
-                let record = host_server_record(
-                    &host(),
-                    &target,
-                    &json!({"name":"Server","role":"owner"}),
-                    Some(ACCOUNT.into()),
-                )
-                .unwrap();
-                (target.connection_id(), record)
-            })
-            .collect()
+    fn record(server_id: &str) -> Record {
+        let target = ServerRef {
+            host_id: "host-one".into(),
+            server_id: server_id.into(),
+        };
+        let listed = json!({"serverId": server_id, "name": "Survival", "role": "owner"});
+        host_server_record(&host(), &target, &listed, None).unwrap()
     }
     #[test]
     fn a_new_server_on_a_machine_is_not_pinned() {
-        let added = cards().remove("host-one:srv-1").unwrap();
+        let added = record("srv-1");
         assert!(!added.snapshot.connection.pinned);
         assert_eq!(added.snapshot.connection.sign_in_method, "host");
         assert_eq!(added.snapshot.connection.id, "host-one:srv-1");
     }
     #[test]
-    fn omission_hides_private_data_and_restore_keeps_local_preferences() {
-        let mut store = Store::default();
-        merge_host_cards(&mut store, "host-one", ACCOUNT, cards());
-        let id = store.connections[0].snapshot.connection.id.clone();
-        store.connections[0].snapshot.connection.pinned = true;
-        store.connections[0].snapshot.join_address = Some("example.invalid:25565".into());
-        let mut visible = cards();
-        visible.remove(&id);
-        assert_eq!(
-            merge_host_cards(&mut store, "host-one", ACCOUNT, visible),
-            (true, true)
-        );
-        assert!(store.hidden_host_connections.contains(&id));
-        assert!(store.connections[0].snapshot.join_address.is_none());
-        assert_eq!(
-            merge_host_cards(&mut store, "host-one", ACCOUNT, cards()),
-            (true, true)
-        );
-        assert!(!store.hidden_host_connections.contains(&id));
-        assert!(store.connections[0].snapshot.connection.pinned);
-    }
-
-    #[test]
     fn listing_a_machine_again_keeps_the_pin_choice() {
         let mut store = Store::default();
-        merge_host_cards(&mut store, "host-one", ACCOUNT, cards());
+        keep_or_add(&mut store, record("srv-1"));
+        keep_or_add(&mut store, record("srv-2"));
         store.connections[0].snapshot.connection.pinned = true;
         store.connections[0].snapshot.connection.name = "Renamed here".into();
-        merge_host_cards(&mut store, "host-one", ACCOUNT, cards());
+        keep_or_add(&mut store, record("srv-1"));
+        keep_or_add(&mut store, record("srv-2"));
         assert_eq!(store.connections.len(), 2);
         assert!(store.connections[0].snapshot.connection.pinned);
         assert_eq!(

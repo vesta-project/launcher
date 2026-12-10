@@ -109,9 +109,6 @@ impl Client {
         if !request.valid() {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        if self.native(crate::players_v1::METRICS).await {
-            return decode(self.metrics_history_v1(&request).await?);
-        }
         let mut path = format!(
             "metrics?series={}&from={}&to={}&resolution={}&max_points={}",
             request.series.join(","),

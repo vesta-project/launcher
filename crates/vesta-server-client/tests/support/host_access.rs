@@ -5,7 +5,7 @@ use vesta_server_client::{
     management::{DefaultAccessSettings, RoleCapability, ServerVisibility},
 };
 
-pub(super) async fn host_session(a: &Agent) -> Arc<HostSession> {
+async fn host_session(a: &Agent) -> Arc<HostSession> {
     let host = VestaHost {
         id: "host-1".into(),
         name: "Host".into(),
@@ -26,71 +26,10 @@ pub(super) async fn host_session(a: &Agent) -> Arc<HostSession> {
 }
 
 #[tokio::test]
-async fn host_metadata_reads_use_native_summary_on_a_cold_client() {
-    let _owner = OWNER.lock().await;
-    let a = Agent::start().await;
-    let session = host_session(&a).await;
-    let server = "11111111-1111-4111-8111-111111111111";
-    let endpoint = Endpoint::host(&a.address)
-        .unwrap()
-        .for_server(server)
-        .unwrap();
-    let transport = Transport::for_host(endpoint, session.clone()).unwrap();
-    let client = Client::for_host(transport, server.into(), session);
-    let path = format!("/v1/servers/{server}");
-    let retired = [
-        format!("{path}/manage/server"),
-        format!("{path}/manage/server/status"),
-        format!("{path}/manage/session"),
-        format!("{path}/status"),
-    ];
-    for route in &retired {
-        a.reply("GET", route, 410, json!({"code":"legacy_endpoint_removed"}));
-    }
-    a.set(
-        "GET",
-        &path,
-        json!({
-            "serverId": server, "name": "Fixture", "role": "viewer", "principalId": "account-1",
-            "capabilities": ["public.info"], "lifecycle": "offline", "players": {},
-            "gamePort": 25565, "joinAddress": "game.example.test:25565", "backupsConfigured": false
-        }),
-    );
-
-    let info = client.info().await.unwrap();
-    assert_eq!(info.server_id, server);
-    assert_eq!(
-        info.join_address.as_deref(),
-        Some("game.example.test:25565")
-    );
-    assert_eq!(info.game_port, Some(25565));
-    assert_eq!(info.backups_configured, Some(false));
-    assert_eq!(client.public_lifecycle().await.unwrap(), "offline");
-    assert_eq!(
-        client.capabilities(None).await.unwrap().granted,
-        ["public.info"]
-    );
-    assert_eq!(
-        client.status(true).await.unwrap_err().code,
-        ErrorCode::Forbidden
-    );
-    assert_eq!(
-        client.get("server", true, "").await.unwrap_err().code,
-        ErrorCode::Unsupported
-    );
-    assert!(!a.calls(&path).is_empty());
-    for route in &retired {
-        assert!(a.calls(route).is_empty(), "{route}");
-    }
-}
-
-#[tokio::test]
 async fn server_default_access_round_trips_and_reports_conflicts() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;
     let session = host_session(&a).await;
-    // A Host without server-settings-v1 keeps the per-route default-access reads.
-    a.set("GET", "/v1/host", json!({"capabilities":[]}));
     let server_id = "11111111-1111-4111-8111-111111111111";
     let endpoint = Endpoint::host(&a.address)
         .unwrap()
@@ -165,107 +104,75 @@ async fn server_default_access_round_trips_and_reports_conflicts() {
     );
 }
 
-/// A native `/v1/host/*` reply: bare JSON or a problem.
-fn native(a: &Agent, method: &str, route: &str, status: u16, value: Value) {
-    a.state
-        .lock()
-        .unwrap()
-        .native
-        .insert((method.into(), route.into()), (status, value, None));
-}
-
-fn forbidden() -> Value {
-    json!({"type":"urn:vesta:problem:management_forbidden","title":"Forbidden","status":403,"code":"management_forbidden","requestId":"r"})
-}
-
 #[tokio::test]
-async fn host_people_and_memberships_keep_decimal_revisions_in_if_match() {
+async fn host_people_and_memberships_use_the_envelope_and_decimal_versions() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;
     let session = host_session(&a).await;
-    let catalog = "/v1/host/roles/capabilities";
-    native(
-        &a,
-        "GET",
-        catalog,
-        200,
-        json!({"items":[
+    let catalog = "/v1/host/manage/capabilities";
+    a.set("GET", catalog, json!({"capabilities":[
         {"id":"host.view","label":"See the Host","description":"d","group":"Host","layer":"host","delegable":true},
-        {"id":"files.read","label":"Read files","description":"d","group":"Files","layer":"server","delegable":true}],"next":null}),
-    );
+        {"id":"files.read","label":"Read files","description":"d","group":"Files","layer":"server","delegable":true}]}));
     let entries = session.host_capability_catalog().await.unwrap();
     assert_eq!(entries[0].layer.as_deref(), Some("host"));
     assert_eq!(entries[1].layer.as_deref(), Some("server"));
     assert!(a.calls(catalog)[0].body.is_null());
 
-    let people = "/v1/host/people";
-    native(
-        &a,
+    let people = "/v1/host/manage/people";
+    a.set(
         "GET",
         people,
-        200,
-        json!({"items":[
-        {"accountId":"acc-owner","name":"PlayerOne","role":"primary_owner","capabilities":[]},
-        {"accountId":"acc-rae","name":null,"role":null,"capabilities":["host.view"]}],"next":null,"revision":"9007199254740993"}),
+        json!({"version":"9007199254740993","people":[
+        {"account_id":"acc-owner","name":"PlayerOne","role":"primary_owner","capabilities":[]},
+        {"account_id":"acc-rae","name":null,"role":null,"capabilities":["host.view"]}]}),
     );
     let listed = session.host_people().await.unwrap();
     assert_eq!(listed.version, "9007199254740993");
     assert_eq!(listed.people[0].role.as_deref(), Some("primary_owner"));
     assert_eq!(listed.people[1].name, None);
 
-    let grants = "/v1/host/people/acc-rae/capabilities";
-    native(
-        &a,
-        "PUT",
-        grants,
-        200,
-        json!({"person":{"accountId":"acc-rae","name":null,"role":null,"capabilities":[]},"revision":"9007199254740994"}),
-    );
+    let grants = "/v1/host/manage/people/acc-rae/capabilities";
+    a.set("PUT", grants, json!({"version":"9007199254740994","person":{"account_id":"acc-rae","name":null,"role":null,"capabilities":[]}}));
     let saved = session
         .host_person_capabilities("acc-rae", vec![], &listed.version, "grant-1")
         .await
         .unwrap();
     assert!(saved.person.capabilities.is_empty());
-    assert_eq!(saved.version, "9007199254740994");
     let call = a.calls(grants).pop().unwrap();
-    // The revision rides in If-Match, not in the body.
-    assert_eq!(call.body, json!({"capabilities":[]}));
-    assert_eq!(call.if_match.as_deref(), Some("\"9007199254740993\""));
+    assert_eq!(
+        call.body,
+        json!({"expected_version":"9007199254740993","capabilities":[]})
+    );
     assert_eq!(call.key.as_deref(), Some("grant-1"));
 
-    let memberships = "/v1/host/people/acc-rae/memberships";
-    native(
-        &a,
+    let memberships = "/v1/host/manage/people/acc-rae/memberships";
+    a.set(
         "GET",
         memberships,
-        200,
-        json!({"items":[
-        {"serverId":"srv-1","name":"Lobby","roleId":"moderator","inherited":false},
-        {"serverId":"srv-2","name":"Creative","roleId":null,"inherited":false}],"next":null,"revision":"9007199254740994"}),
+        json!({"version":"9007199254740994","memberships":[
+        {"server_id":"srv-1","name":"Lobby","role_id":"moderator","inherited":false},
+        {"server_id":"srv-2","name":"Creative","role_id":null,"inherited":false}]}),
     );
     let rows = session.host_person_memberships("acc-rae").await.unwrap();
-    assert_eq!(rows.version, "9007199254740994");
     assert_eq!(rows.memberships[0].role_id.as_deref(), Some("moderator"));
     assert_eq!(rows.memberships[1].role_id, None);
 
-    let one = "/v1/host/people/acc-rae/memberships/srv-1";
-    native(
-        &a,
+    let one = "/v1/host/manage/people/acc-rae/memberships/srv-1";
+    a.set(
         "PUT",
         one,
-        200,
-        json!({"serverId":"srv-1","roleId":null,"revision":"9007199254740995"}),
+        json!({"version":"9007199254740995","server_id":"srv-1","role_id":null}),
     );
     let cleared = session
         .host_person_membership("acc-rae", "srv-1", None, "9007199254740994", "clear")
         .await
         .unwrap();
     assert_eq!(cleared.role_id, None);
-    assert_eq!(cleared.version, "9007199254740995");
     // An explicit null clears the grant; it must not be dropped from the body.
-    let call = a.calls(one).pop().unwrap();
-    assert_eq!(call.body, json!({"roleId":null}));
-    assert_eq!(call.if_match.as_deref(), Some("\"9007199254740994\""));
+    assert_eq!(
+        a.calls(one).pop().unwrap().body,
+        json!({"expected_version":"9007199254740994","role_id":null})
+    );
     session
         .host_person_membership(
             "acc-rae",
@@ -276,9 +183,9 @@ async fn host_people_and_memberships_keep_decimal_revisions_in_if_match() {
         )
         .await
         .unwrap();
-    assert_eq!(a.calls(one).pop().unwrap().body["roleId"], "viewer");
+    assert_eq!(a.calls(one).pop().unwrap().body["role_id"], "viewer");
 
-    native(&a, "PUT", one, 403, forbidden());
+    a.reply("PUT", one, 403, json!({"code":"management_forbidden"}));
     let error = session
         .host_person_membership("acc-rae", "srv-1", Some("administrator"), "9", "too-high")
         .await
@@ -287,27 +194,18 @@ async fn host_people_and_memberships_keep_decimal_revisions_in_if_match() {
         (error.code, error.reason.as_deref()),
         (ErrorCode::Forbidden, Some("management_forbidden"))
     );
-    native(
-        &a,
-        "PUT",
-        grants,
-        412,
-        json!({"type":"urn:vesta:problem:precondition_failed","title":"Precondition Failed","status":412,"code":"precondition_failed","requestId":"r"}),
-    );
+    a.reply("PUT", grants, 412, json!({"code":"precondition_failed"}));
     let error = session
         .host_person_capabilities("acc-rae", vec!["host.view".into()], "1", "stale")
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::StaleTarget);
-    // Ids and revisions are checked before anything is sent.
+    // Ids and versions are checked before anything is sent.
     assert!(session.host_person_memberships("../x").await.is_err());
     assert!(session
         .host_person_capabilities("acc", vec![], "v1", "k")
         .await
         .is_err());
-    // The old management routes are never used.
-    assert!(a.calls("/v1/host/manage/people").is_empty());
-    assert!(a.calls("/v1/host/manage/capabilities").is_empty());
 }
 
 #[tokio::test]
@@ -315,52 +213,34 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;
     let session = host_session(&a).await;
-    let presets = "/v1/host/roles";
-    let preset = json!({"id":"helpers","name":"Helpers","rank":30,"capabilities":[{"capability":"files.read","scope":"*"}],"defaultForNewServers":false,"applicable":true});
-    native(
-        &a,
-        "GET",
-        presets,
-        200,
-        json!({"items":[preset, {"id":"boss","name":"Boss","rank":95,"capabilities":[],"defaultForNewServers":false,"applicable":false}],"next":null,"revision":"20"}),
-    );
+    let presets = "/v1/host/manage/role-presets";
+    let preset = json!({"id":"helpers","name":"Helpers","rank":30,"capabilities":[{"capability":"files.read","scope":"*"}],"default_for_new_servers":false,"applicable":true});
+    a.set("GET", presets, json!({"version":"20","presets":[preset, {"id":"boss","name":"Boss","rank":95,"capabilities":[],"default_for_new_servers":false,"applicable":false}]}));
     let listed = session.role_presets().await.unwrap();
-    assert_eq!(listed.version, "20");
     assert!(listed.presets[0].applicable && !listed.presets[1].applicable);
 
-    native(
-        &a,
-        "POST",
-        presets,
-        201,
-        json!({"role":preset,"revision":"21"}),
-    );
+    a.set("POST", presets, json!({"version":"21","preset":preset}));
     session
         .role_preset_create("srv-1", "helpers", None, "20", "save")
         .await
         .unwrap();
-    let call = a.calls(presets).pop().unwrap();
-    assert_eq!(call.body, json!({"serverId":"srv-1","roleId":"helpers"}));
-    assert_eq!(call.if_match.as_deref(), Some("\"20\""));
+    assert_eq!(
+        a.calls(presets).pop().unwrap().body,
+        json!({"expected_version":"20","server_id":"srv-1","role_id":"helpers"})
+    );
     session
         .role_preset_create("srv-1", "helpers", Some(true), "20", "save-default")
         .await
         .unwrap();
     assert_eq!(
-        a.calls(presets).pop().unwrap().body["defaultForNewServers"],
+        a.calls(presets).pop().unwrap().body["default_for_new_servers"],
         true
     );
 
-    let path = "/v1/host/roles/helpers";
+    let path = "/v1/host/manage/role-presets/helpers";
     let mut renamed = preset.clone();
     renamed["name"] = json!("Crew");
-    native(
-        &a,
-        "PATCH",
-        path,
-        200,
-        json!({"role":renamed,"revision":"22"}),
-    );
+    a.set("PATCH", path, json!({"version":"22","preset":renamed}));
     let patch = RolePresetPatch {
         name: Some("Crew".into()),
         capabilities: Some(vec![RoleCapability {
@@ -378,12 +258,10 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
             .name,
         "Crew"
     );
-    let call = a.calls(path).pop().unwrap();
     assert_eq!(
-        call.body,
-        json!({"name":"Crew","capabilities":[{"capability":"files.read","scope":"*"}]})
+        a.calls(path).pop().unwrap().body,
+        json!({"expected_version":"21","name":"Crew","capabilities":[{"capability":"files.read","scope":"*"}]})
     );
-    assert_eq!(call.if_match.as_deref(), Some("\"21\""));
     assert_eq!(
         session
             .role_preset_update("helpers", RolePresetPatch::default(), "21", "empty")
@@ -393,14 +271,8 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
         ErrorCode::InvalidInput
     );
 
-    let apply = "/v1/host/roles/helpers/apply";
-    native(
-        &a,
-        "POST",
-        apply,
-        200,
-        json!({"serverId":"srv-2","serverRole":{"id":"helpers","name":"Crew","rank":30,"builtin":false,"editable":true,"modified":false,"capabilities":[]},"revision":"23"}),
-    );
+    let apply = "/v1/host/manage/role-presets/helpers/apply";
+    a.set("POST", apply, json!({"version":"23","role":{"id":"helpers","name":"Crew","rank":30,"builtin":false,"editable":true,"modified":false,"capabilities":[]}}));
     let applied = session
         .role_preset_apply("helpers", "srv-2", "22", "apply")
         .await
@@ -409,10 +281,11 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
         (applied.role.id.as_str(), applied.role.editable),
         ("helpers", Some(true))
     );
-    let call = a.calls(apply).pop().unwrap();
-    assert_eq!(call.body, json!({"serverId":"srv-2"}));
-    assert_eq!(call.if_match.as_deref(), Some("\"22\""));
-    native(&a, "POST", apply, 403, forbidden());
+    assert_eq!(
+        a.calls(apply).pop().unwrap().body,
+        json!({"expected_version":"22","server_id":"srv-2"})
+    );
+    a.reply("POST", apply, 403, json!({"code":"management_forbidden"}));
     assert_eq!(
         session
             .role_preset_apply("helpers", "srv-2", "23", "nope")
@@ -423,13 +296,7 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
         Some("management_forbidden")
     );
 
-    native(
-        &a,
-        "DELETE",
-        path,
-        200,
-        json!({"id":"helpers","revision":"24"}),
-    );
+    a.set("DELETE", path, json!({"version":"24","id":"helpers"}));
     assert_eq!(
         session
             .role_preset_delete("helpers", "23", "delete")
@@ -438,10 +305,10 @@ async fn role_presets_round_trip_and_apply_to_a_server() {
             .id,
         "helpers"
     );
-    let call = a.calls(path).pop().unwrap();
-    assert_eq!(call.body, Value::Null);
-    assert_eq!(call.if_match.as_deref(), Some("\"23\""));
-    assert!(a.calls("/v1/host/manage/role-presets").is_empty());
+    assert_eq!(
+        a.calls(path).pop().unwrap().body,
+        json!({"expected_version":"23"})
+    );
 }
 
 #[tokio::test]

@@ -1,6 +1,5 @@
-//! Host management (`/v1/host/people` and `/v1/host/roles`): who can do what on the whole
-//! Host, their role on each server, and the role presets new servers start with. Only these
-//! DTOs cross IPC.
+//! Host management (`/v1/host/manage`): who can do what on the whole Host, their role on
+//! each server, and the role presets new servers start with. Only these DTOs cross IPC.
 use crate::{
     host::HostSession,
     management::{RoleCapability, RoleCapabilityInfo, RoleSummary},
@@ -78,6 +77,14 @@ fn segment(text: &str) -> Result<&str> {
     }
     Ok(text)
 }
+/// The management envelope wraps every successful reply in `data`.
+fn data<T: serde::de::DeserializeOwned>(mut value: Value) -> Result<T> {
+    let inner = value
+        .get_mut("data")
+        .map(Value::take)
+        .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
+    from_wire(inner)
+}
 fn version(expected: &str) -> Result<&str> {
     if expected.is_empty() || expected.len() > 32 || !expected.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Error::new(ErrorCode::InvalidInput));
@@ -85,56 +92,24 @@ fn version(expected: &str) -> Result<&str> {
     Ok(expected)
 }
 
-/// A `host-people-v1` reply as the old payload: the list under its old name and the Host
-/// `revision` as the `version` the pages hold.
-fn renamed(mut value: Value, list: Option<&str>) -> Value {
-    if let Some(object) = value.as_object_mut() {
-        if let Some(list) = list {
-            let items = object.remove("items").unwrap_or(Value::Null);
-            object.remove("next");
-            object.insert(list.to_owned(), items);
-        }
-        if let Some(revision) = object.remove("revision") {
-            object.insert("version".into(), revision);
-        }
-    }
-    value
-}
-fn renamed_field(mut value: Value, from: &str, to: &str) -> Value {
-    if let Some(object) = value.as_object_mut() {
-        if let Some(field) = object.remove(from) {
-            object.insert(to.to_owned(), field);
-        }
-    }
-    renamed(value, None)
-}
-
 impl HostSession {
-    /// A call on `/v1/host/people` or `/v1/host/roles` with the Host revision, when the page
-    /// holds one, as a strong `If-Match`.
-    async fn v1(
+    async fn manage(
         &self,
         method: &str,
-        path: &str,
+        route: &str,
         body: Option<Value>,
-        expected: Option<&str>,
         key: Option<&str>,
     ) -> Result<Value> {
-        let tag = expected
-            .map(|expected| version(expected).map(|v| format!("\"{v}\"")))
-            .transpose()?;
-        self.call(method, path, body, tag.as_deref(), key).await
+        self.call(method, &format!("/v1/host/manage/{route}"), body, None, key)
+            .await
     }
     /// The full ability catalog. The Host page shows `layer:"host"`, a server page `server`.
     pub async fn host_capability_catalog(&self) -> Result<Vec<RoleCapabilityInfo>> {
-        let value = self
-            .v1("GET", "/v1/host/roles/capabilities", None, None, None)
-            .await?;
-        from_wire(value["items"].clone())
+        let value: Value = data(self.manage("GET", "capabilities", None, None).await?)?;
+        from_wire(value["capabilities"].clone())
     }
     pub async fn host_people(&self) -> Result<HostPeople> {
-        let value = self.v1("GET", "/v1/host/people", None, None, None).await?;
-        from_wire(renamed(value, Some("people")))
+        data(self.manage("GET", "people", None, None).await?)
     }
     /// Replaces every explicit Host grant the person has. An empty list clears them.
     pub async fn host_person_capabilities(
@@ -144,21 +119,26 @@ impl HostSession {
         expected: &str,
         key: &str,
     ) -> Result<HostPersonOutcome> {
-        let value = self
-            .v1(
+        data(
+            self.manage(
                 "PUT",
-                &format!("/v1/host/people/{}/capabilities", segment(account)?),
-                Some(json!({ "capabilities": capabilities })),
-                Some(expected),
+                &format!("people/{}/capabilities", segment(account)?),
+                Some(json!({"expected_version":version(expected)?,"capabilities":capabilities})),
                 Some(key),
             )
-            .await?;
-        from_wire(renamed(value, None))
+            .await?,
+        )
     }
     pub async fn host_person_memberships(&self, account: &str) -> Result<HostMemberships> {
-        let path = format!("/v1/host/people/{}/memberships", segment(account)?);
-        let value = self.v1("GET", &path, None, None, None).await?;
-        from_wire(renamed(value, Some("memberships")))
+        data(
+            self.manage(
+                "GET",
+                &format!("people/{}/memberships", segment(account)?),
+                None,
+                None,
+            )
+            .await?,
+        )
     }
     /// Sets the person's role on one server, or clears it with `None`.
     pub async fn host_person_membership(
@@ -170,25 +150,22 @@ impl HostSession {
         key: &str,
     ) -> Result<HostMembershipOutcome> {
         let role = role.map(segment).transpose()?;
-        let path = format!(
-            "/v1/host/people/{}/memberships/{}",
-            segment(account)?,
-            segment(server)?
-        );
-        let value = self
-            .v1(
+        data(
+            self.manage(
                 "PUT",
-                &path,
-                Some(json!({ "roleId": role })),
-                Some(expected),
+                &format!(
+                    "people/{}/memberships/{}",
+                    segment(account)?,
+                    segment(server)?
+                ),
+                Some(json!({"expected_version":version(expected)?,"role_id":role})),
                 Some(key),
             )
-            .await?;
-        from_wire(renamed(value, None))
+            .await?,
+        )
     }
     pub async fn role_presets(&self) -> Result<RolePresets> {
-        let value = self.v1("GET", "/v1/host/roles", None, None, None).await?;
-        from_wire(renamed(value, Some("presets")))
+        data(self.manage("GET", "role-presets", None, None).await?)
     }
     /// Saves a copy of one server role as a preset.
     pub async fn role_preset_create(
@@ -199,20 +176,14 @@ impl HostSession {
         expected: &str,
         key: &str,
     ) -> Result<RolePresetOutcome> {
-        let mut body = json!({"serverId":segment(server)?,"roleId":segment(role)?});
+        let mut body = json!({"expected_version":version(expected)?,"server_id":segment(server)?,"role_id":segment(role)?});
         if let Some(flag) = default_for_new_servers {
-            body["defaultForNewServers"] = json!(flag);
+            body["default_for_new_servers"] = json!(flag);
         }
-        let value = self
-            .v1(
-                "POST",
-                "/v1/host/roles",
-                Some(body),
-                Some(expected),
-                Some(key),
-            )
-            .await?;
-        from_wire(renamed_field(value, "role", "preset"))
+        data(
+            self.manage("POST", "role-presets", Some(body), Some(key))
+                .await?,
+        )
     }
     pub async fn role_preset_update(
         &self,
@@ -224,19 +195,28 @@ impl HostSession {
         if patch.is_empty() {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        let value = self
-            .v1(
+        let mut body = json!({"expected_version":version(expected)?});
+        if let Some(name) = patch.name {
+            body["name"] = json!(name);
+        }
+        if let Some(rank) = patch.rank {
+            body["rank"] = json!(rank);
+        }
+        if let Some(capabilities) = patch.capabilities {
+            body["capabilities"] = json!(capabilities);
+        }
+        if let Some(flag) = patch.default_for_new_servers {
+            body["default_for_new_servers"] = json!(flag);
+        }
+        data(
+            self.manage(
                 "PATCH",
-                &format!("/v1/host/roles/{}", segment(id)?),
-                Some(
-                    serde_json::to_value(&patch)
-                        .map_err(|_| Error::new(ErrorCode::InvalidInput))?,
-                ),
-                Some(expected),
+                &format!("role-presets/{}", segment(id)?),
+                Some(body),
                 Some(key),
             )
-            .await?;
-        from_wire(renamed_field(value, "role", "preset"))
+            .await?,
+        )
     }
     /// Existing copies stay on their servers.
     pub async fn role_preset_delete(
@@ -245,16 +225,15 @@ impl HostSession {
         expected: &str,
         key: &str,
     ) -> Result<RolePresetDeleted> {
-        let value = self
-            .v1(
+        data(
+            self.manage(
                 "DELETE",
-                &format!("/v1/host/roles/{}", segment(id)?),
-                None,
-                Some(expected),
+                &format!("role-presets/{}", segment(id)?),
+                Some(json!({"expected_version":version(expected)?})),
                 Some(key),
             )
-            .await?;
-        from_wire(renamed(value, None))
+            .await?,
+        )
     }
     /// Creates the preset as a custom role on the server, or updates the copy already there.
     pub async fn role_preset_apply(
@@ -264,16 +243,15 @@ impl HostSession {
         expected: &str,
         key: &str,
     ) -> Result<RolePresetApplied> {
-        let value = self
-            .v1(
+        data(
+            self.manage(
                 "POST",
-                &format!("/v1/host/roles/{}/apply", segment(id)?),
-                Some(json!({ "serverId": segment(server)? })),
-                Some(expected),
+                &format!("role-presets/{}/apply", segment(id)?),
+                Some(json!({"expected_version":version(expected)?,"server_id":segment(server)?})),
                 Some(key),
             )
-            .await?;
-        from_wire(renamed_field(value, "serverRole", "role"))
+            .await?,
+        )
     }
 }
 

@@ -7,14 +7,15 @@
 //   vesta.fixtures.import = 'none' (nothing found automatically)
 //   vesta.fixtures.signin = 'no-access' (the account has no role on attic-pc) | 'approval' (attic-pc wants a link code)
 //   vesta.fixtures.create = see fixtures-create.ts
-//   vesta.fixtures.remove = 'busy' (the server has a job running, so removing it waits) | 'old' (a machine without API v1 removal)
+//   vesta.fixtures.remove = 'busy' (the server has a job running, so removing it waits) | 'old' (a machine that can't remove from here)
+//                           | 'basic' (removes, but has no removed list, deleting for good or storage yet)
 //   vesta.fixtures.hostaccess = 'delegate' (you are not an owner of people-server; see fixtures-host-access.ts)
 //   vesta.fixtures.defaultaccess = 'old' (feature absent), 'public' (already public), or 'delegate' (role only)
 import { createCreateFixtures, realFixtureClock, type FixtureClock } from './fixtures-create';
 import { createHostAccessFixtures } from './fixtures-host-access';
 import { fixtureDisabled } from './fixtures-manage';
 import type { OnAgentStart } from './native-presence';
-import type { hostsNative, Folder, FolderCheck, HostDevice, HostDiscovery, HostInfo, HostServer, HostStorage, ImportJob, ImportReview, LinkResult, NewDeviceSignIn, RemovedServer, ServerRemovedV1, ServerRestored, StorageCleaned, StoragePlan, StoragePlanChange, StoragePlanTarget, VestaHost } from './native-hosts';
+import type { hostsNative, Folder, FolderCheck, HostDevice, HostDiscovery, HostInfo, HostServer, HostStorage, ImportJob, ImportReview, LinkResult, NewDeviceSignIn, RemovedServer, ServerRestored, VestaHost } from './native-hosts';
 
 export type HostsApi = typeof hostsNative;
 
@@ -83,25 +84,14 @@ const clean = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '');
 interface FixtureJob extends ImportJob { startedAt: number; folder: string; name: string; port: number | null; memory: number | null; checks: number }
 
 export function createHostFixtures(options: { hosts?: string | null; found?: string | null; signin?: string | null; create?: string | null; remove?: string | null; hostaccess?: string | null; defaultAccess?: string | null } = {}, clock: FixtureClock = realFixtureClock): HostsApi {
-  const removals = new Map<string, ServerRemovedV1>();
+  const removals = new Map<string, { serverId: string; removedAt: string; restoreUntil: string }>();
   /** Servers removed in this session, so restoring brings back what was there. */
   const parked = new Map<string, HostServer>();
   // An older machine doesn't list removal, so the launcher never offers it there.
   const capabilities = () => (options.remove === 'old' ? CAPABILITIES
-    : [...CAPABILITIES, 'removed-servers-v1', 'storage-cleanup-v1', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement',
-      'server-power-v1', 'server-operations-v1', 'server-settings-v1', 'server-files-v1', 'server-backups-v1', 'server-worlds-v1',
+    : options.remove === 'basic' ? [...CAPABILITIES, 'server-remove']
+    : [...CAPABILITIES, 'server-remove', 'removed-servers', 'server-purge', 'storage', 'removed-server-retention', 'host-access', 'role-presets', 'server-enablement',
       ...(options.defaultAccess === 'old' ? [] : ['public-access'])]);
-  // `removed-servers-v1`: each removal's revision, and the storage cleanup plans handed out.
-  let removalCount = 0;
-  const revisions = new Map<string, string>();
-  const revisionOf = (serverId: string) => {
-    if (!revisions.has(serverId)) revisions.set(serverId, (++removalCount).toString(16).padStart(32, '0'));
-    return revisions.get(serverId)!;
-  };
-  const plans = new Map<string, { hostId: string; plan: StoragePlan; result: StorageCleaned | null }>();
-  /** Trash per server, and logs older than the plan's cutoff; cleaning sets them to 0. */
-  const trashBytes = new Map<string, number>([['Lobby', 240 * 1024 ** 2], ['Survival', 1.2 * 1024 ** 3]]);
-  const oldLogBytes = new Map<string, number>([['Lobby', 96 * 1024 ** 2], ['Survival', 310 * 1024 ** 2]]);
   const retention = new Map<string, number>();
   const restores = new Map<string, ServerRestored>();
   const GB = 1024 ** 3;
@@ -137,7 +127,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       servers: named.map((name, index) => {
         const bytes = (sizes[index] ?? 0.4) * GB;
         return { serverId: list[index]?.serverId ?? (name === 'Lobby' ? 'srv-lobby' : `srv-${index}`), name, volumeId: 'data', bytes,
-          parts: { worlds: bytes * 0.5, backups: bytes * 0.3, content: bytes * 0.12, logs: bytes * 0.03, software: bytes * 0.03, trash: trashBytes.get(name) ?? 0, other: bytes * 0.02 } };
+          parts: { worlds: bytes * 0.5, backups: bytes * 0.3, content: bytes * 0.12, logs: bytes * 0.03, software: bytes * 0.03, trash: 0, other: bytes * 0.02 } };
       }),
       removed: { count: gone.length, bytes: gone.reduce((sum, server) => sum + (server.bytes ?? 0), 0) },
       backups: { bytes: 4.8 * GB, outsideServers: 1 },
@@ -236,34 +226,10 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     return job && host(hostId) ? Promise.resolve(advance(hostId, job)) : reject('not_found', 'import_job_not_found');
   };
 
-  // `storage-cleanup-v1`: what the targets would free right now, server by server.
-  const planChanges = (hostId: string, targets: StoragePlanTarget[]): StoragePlanChange[] => {
-    const storage = storageOf(hostId);
-    const pick = <T extends { serverId: string }>(list: T[], id: string) => (id === 'all' ? list : list.filter((entry) => entry.serverId === id));
-    return targets.flatMap((target): StoragePlanChange[] => {
-      if (target.kind === 'cache') {
-        const cache = storage.caches.find((entry) => entry.kind.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) === target.cache);
-        return [{ target, bytes: cache?.removable ? cache.bytes : 0, ...(cache && !cache.removable ? { skipped: 'inUse' as const } : {}) }];
-      }
-      if (target.kind === 'trash') return pick(storage.servers, target.serverId).map(({ serverId, name }) => ({ target: { kind: 'trash', serverId }, name, bytes: trashBytes.get(name) ?? 0 }));
-      if (target.kind === 'logs') return pick(storage.servers, target.serverId).map(({ serverId, name }) => ({ target: { ...target, serverId }, name, bytes: oldLogBytes.get(name) ?? 0 }));
-      return pick(removedOf(hostId).filter((server) => server.state === 'restorable'), target.serverId).map(({ serverId, name, bytes }) => ({ target: { kind: 'removed', serverId }, name, bytes: bytes ?? 0 }));
-    });
-  };
-  /** Stands in for the machine's SHA-256: the same changes give the same digest. */
-  const digestOf = (changes: StoragePlanChange[]) => {
-    const text = JSON.stringify(changes);
-    let a = 0x811c9dc5, b = 0x01000193;
-    for (let index = 0; index < text.length; index++) { a = Math.imul(a ^ text.charCodeAt(index), 16777619) >>> 0; b = Math.imul(b + text.charCodeAt(index), 2654435761) >>> 0; }
-    return (a.toString(16) + b.toString(16)).padStart(16, '0').repeat(4);
-  };
-
-  const api: HostsApi = {
+  return {
     discover: async () => { await clock.wait(700); return lan.map((entry) => ({ ...entry })); },
     probe: async (address) => { await clock.wait(400); return find(address) ?? reject('unreachable'); },
     list: async () => hosts.map((entry) => ({ ...entry, endpoints: [...entry.endpoints] })),
-    // The pretend machines have no events stream, so previews keep today's polling.
-    events: async (_hostId, onMessage) => { onMessage({ type: 'health', health: 'unsupported' }); return () => {}; },
     remove: async (hostId) => {
       const index = hosts.findIndex((entry) => entry.id === hostId);
       if (index < 0) return reject('not_found');
@@ -359,9 +325,9 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     },
     owners: async (hostId) => {
       const found = await need(hostId);
-      return { items: [{ accountId: found.accountId, role: 'primary_owner', name: 'PlayerOne' }, { accountId: 'owner-rae', role: 'owner', name: null }], next: null };
+      return { owners: [{ accountId: found.accountId, role: 'primary_owner', name: 'PlayerOne' }, { accountId: 'owner-rae', role: 'owner', name: null }] };
     },
-    devices: async (hostId) => { await need(hostId); return { items: [...(devices.get(hostId) ?? [])], next: null }; },
+    devices: async (hostId) => { await need(hostId); return { devices: [...(devices.get(hostId) ?? [])], nextCursor: null }; },
     linkCode: async (hostId) => { await need(hostId); const linkId = `issued-${clock.now()}`; links.set(linkId, { state: 'waiting', polls: 0 }); return { linkId, code: 'R2D2C3P0BB8X', expiresAt: new Date(clock.now() + 600_000).toISOString() }; },
     linkStatus: async (hostId, id) => {
       await need(hostId);
@@ -493,7 +459,7 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     createCancel: creating.createCancel,
     createResume: creating.createResume,
     createStart: creating.createStart,
-    removeServerV1: async (hostId, serverId, idempotencyKey) => {
+    removeServer: async (hostId, serverId, confirmName, idempotencyKey) => {
       await need(hostId);
       await clock.wait(700);
       const done = removals.get(idempotencyKey);
@@ -502,34 +468,44 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       const list = servers.get(hostId) ?? [];
       // The machine server the servers fixtures open as its owner lives there, not in this list.
       const name = list.find((server) => server.serverId === serverId)?.name ?? (serverId === 'srv-lobby' ? 'Lobby' : null);
-      if (!name) return reject('not_found', 'server_not_found');
+      if (!name) return reject('not_found', 'not_found');
+      if (confirmName !== name) return reject('invalid_input', 'confirm_name_mismatch');
       if (options.remove === 'busy') return reject('server_busy', 'server_busy');
       servers.set(hostId, list.filter((server) => server.serverId !== serverId));
-      // Removing again later is a new removal, with a new revision.
-      revisions.delete(serverId);
       const removedAt = new Date(clock.now());
       const gone = list.find((server) => server.serverId === serverId);
-      const receipt = { removalId: serverId, serverId, revision: revisionOf(serverId), removedAt: removedAt.toISOString(),
-        purgeAfter: new Date(removedAt.getTime() + (retention.get(hostId) ?? 7) * 86_400_000).toISOString() };
+      const receipt = { serverId, removedAt: removedAt.toISOString(), restoreUntil: new Date(removedAt.getTime() + (retention.get(hostId) ?? 7) * 86_400_000).toISOString() };
       removals.set(idempotencyKey, receipt);
-      removedOf(hostId).unshift({ serverId, name, removedAt: receipt.removedAt, restoreUntil: receipt.purgeAfter, removedBy: 'fixture-account', state: 'restorable',
-        bytes: 1.8 * GB, minecraftVersion: gone?.minecraftVersion ?? '1.21.4', software: gone?.software ?? null });
-      if (gone) parked.set(serverId, gone);
+      if (capabilities().includes('removed-servers')) {
+        removedOf(hostId).unshift({ serverId, name, removedAt: receipt.removedAt, restoreUntil: receipt.restoreUntil, removedBy: 'fixture-account', state: 'restorable',
+          bytes: 1.8 * GB, minecraftVersion: gone?.minecraftVersion ?? '1.21.4', software: gone?.software ?? null });
+        if (gone) parked.set(serverId, gone);
+      }
       return receipt;
     },
-    removedServersV1: async (hostId) => {
+    purgeServer: async (hostId, serverId, confirmName) => {
+      await need(hostId);
+      await clock.wait(700);
+      const list = servers.get(hostId) ?? [];
+      const name = list.find((server) => server.serverId === serverId)?.name ?? (serverId === 'srv-lobby' ? 'Lobby' : null);
+      if (!name) return reject('not_found', 'not_found');
+      if (confirmName !== name) return reject('invalid_input', 'confirm_name_mismatch');
+      if (options.remove === 'busy') return reject('server_busy', 'server_busy');
+      servers.set(hostId, list.filter((server) => server.serverId !== serverId));
+      return { serverId, purgeStartedAt: new Date(clock.now()).toISOString(), bytes: 1.8 * GB };
+    },
+    removedServers: async (hostId) => {
       await need(hostId);
       await clock.wait(300);
-      return { servers: removedOf(hostId).map((server) => ({ ...server, revision: revisionOf(server.serverId) })), nextCursor: null };
+      return { servers: removedOf(hostId).map((server) => ({ ...server })), nextCursor: null };
     },
-    restoreServerV1: async (hostId, serverId, revision, idempotencyKey) => {
+    restoreServer: async (hostId, serverId, idempotencyKey) => {
       await need(hostId);
       await clock.wait(900);
       const done = restores.get(idempotencyKey);
       if (done) return done;
       const list = removedOf(hostId);
       const found = list.find((server) => server.serverId === serverId);
-      if (found && revision && revision !== revisionOf(serverId)) return reject('stale_target', 'precondition_failed');
       if (!found) return reject('not_found', 'gone');
       if (found.state === 'purging') return reject('invalid_input', 'purging');
       const active = servers.get(hostId) ?? [];
@@ -541,58 +517,21 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       active.push({ ...(back ?? { serverId, state: 'stopped', role: 'owner', minecraftVersion: found.minecraftVersion, software: found.software }), name, gamePort, state: 'stopped' } as HostServer);
       servers.set(hostId, active);
       removed.set(hostId, list.filter((server) => server.serverId !== serverId));
-      revisions.delete(serverId);
       const receipt = { serverId, name, gamePort, restoredAt: new Date(clock.now()).toISOString() };
       restores.set(idempotencyKey, receipt);
       return receipt;
     },
-    purgeRemovedServerV1: async (hostId, serverId, revision, _keepBackups, _idempotencyKey) => {
+    purgeRemovedServer: async (hostId, serverId, confirmName) => {
       await need(hostId);
-      if (!hostCapabilities(hostId).includes('host.servers.purge')) return reject('forbidden', 'forbidden');
-      const found = removedOf(hostId).find((server) => server.serverId === serverId);
-      if (!found) return reject('not_found', 'removal_not_found');
-      if (found.state === 'purging') return reject('conflict', 'purging');
-      if (revision !== revisionOf(serverId)) return reject('stale_target', 'precondition_failed');
       await clock.wait(700);
+      const list = removedOf(hostId);
+      const found = list.find((server) => server.serverId === serverId);
+      if (!found) return reject('not_found', 'gone');
+      if (confirmName !== found.name) return reject('invalid_input', 'confirm_name_mismatch');
       found.state = 'purging';
       // The fixture finishes the purge a few seconds later.
       void clock.wait(4000).then(() => removed.set(hostId, removedOf(hostId).filter((server) => server.serverId !== serverId)));
       return { serverId, purgeStartedAt: new Date(clock.now()).toISOString(), bytes: found.bytes };
-    },
-    storagePlan: async (hostId, targets) => {
-      await need(hostId);
-      await clock.wait(400);
-      if (!targets.length) return reject('invalid_input', 'invalid_request');
-      const changes = planChanges(hostId, targets);
-      const plan: StoragePlan = { planId: crypto.randomUUID(), digest: digestOf(changes), expiresAt: clock.now() + 10 * 60_000, changes,
-        bytes: changes.reduce((sum, change) => sum + (change.skipped ? 0 : change.bytes), 0) };
-      plans.set(plan.planId, { hostId, plan, result: null });
-      return plan;
-    },
-    applyStoragePlan: async (hostId, planId, digest) => {
-      await need(hostId);
-      await clock.wait(900);
-      const stored = plans.get(planId);
-      if (!stored || stored.hostId !== hostId) return reject('not_found', 'plan_not_found');
-      if (stored.plan.expiresAt <= clock.now()) return reject('confirmation_expired', 'plan_expired');
-      if (digest !== stored.plan.digest) return reject('stale_target', 'precondition_failed');
-      if (stored.result) return stored.result;
-      const targets = stored.plan.changes.map((change) => change.target);
-      if (digestOf(planChanges(hostId, targets)) !== stored.plan.digest) return reject('stale_target', 'plan_stale');
-      for (const change of stored.plan.changes) {
-        if (change.skipped || !change.bytes || !change.name) continue;
-        if (change.target.kind === 'trash') trashBytes.set(change.name, 0);
-        if (change.target.kind === 'logs') oldLogBytes.set(change.name, 0);
-        if (change.target.kind === 'removed') {
-          const serverId = change.target.serverId;
-          const found = removedOf(hostId).find((server) => server.serverId === serverId);
-          if (found) found.state = 'purging';
-          void clock.wait(4000).then(() => removed.set(hostId, removedOf(hostId).filter((server) => server.serverId !== serverId)));
-        }
-      }
-      const result: StorageCleaned = { planId, changes: stored.plan.changes, bytes: stored.plan.bytes };
-      stored.result = result;
-      return result;
     },
     storage: async (hostId) => { await need(hostId); await clock.wait(200); return storageOf(hostId); },
     capabilityCatalog: (hostId) => need(hostId).then(() => access.capabilityCatalog(hostId)),
@@ -678,5 +617,4 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
       };
     },
   };
-  return api;
 }

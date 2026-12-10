@@ -64,8 +64,6 @@ const packReasons: Record<string, { message: MessageId; action: RecoveryAction }
   pack_prune_recovery_required: { message: 'server-pack.error-pack-prune-recovery-required', action: 'none' },
   pack_custom_content_disabled: { message: 'server-pack.error-pack-custom-content-disabled', action: 'none' },
   pack_storage_low: { message: 'server-hosting.reason-storage-low', action: 'none' },
-  // v1 backups and worlds: restores and world switches need Minecraft stopped.
-  game_running: { message: 'server-hosting.stop-first', action: 'none' },
   content_pack_download_unavailable: { message: 'server-pack.download-unavailable', action: 'none' },
   content_pack_metadata_invalid: { message: 'server-pack.metadata-invalid', action: 'retry' },
   content_pack_download_failed: { message: 'server-pack.download-failed', action: 'retry' },

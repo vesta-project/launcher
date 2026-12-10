@@ -1,5 +1,4 @@
 import { sameReviewedPlan } from '../../../features/servers/review-plan';
-import { planOutOfDate } from '../../../features/servers/host-removed';
 import { Button, Checkbox, Combobox, Dialog, Progress, Skeleton, toast } from '@vesta/ui';
 import type { JSX } from '@solidjs/web';
 import { For, Show, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
@@ -123,8 +122,7 @@ export function SoftwareSection(props: { snapshot: ServerSnapshot }) {
                   </Show>
                 </div>
               }>
-                {/* Native Hosts send no installation id; their software revision changes on every switch. */}
-                <For each={[state().current ? state().current!.installationId || `rev-${state().revision}` : 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
+                <For each={[state().current?.installationId ?? 'original']} keyed={(entry) => entry}>{() => <ChangeFlow snapshot={props.snapshot} state={state()} jobRunning={busy()} onAccepted={accepted} java={java.value()} javaActions={javaActions} />}</For>
               </Show>
             </SettingsPanel>
             <SoftwareOutcome state={state()} job={isJavaJob(outcome()) ? undefined : outcome()} />
@@ -232,8 +230,6 @@ export function ChangeFlow(props: {
   const [acknowledged, setAcknowledged] = createSignal(false, { name: 'server-software:ack' });
   const [legacyAcknowledged, setLegacyAcknowledged] = createSignal(false, { name: 'server-software:ack-legacy' });
   const [busy, setBusy] = createSignal(false, { name: 'server-software:busy' });
-  /** The plan was made again because the Host's copy changed or ran out (v1 Hosts). */
-  const [refreshed, setRefreshed] = createSignal(false, { name: 'server-software:refreshed' });
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-software:error' });
   const intents = new IntentMemo();
   const offered = () => props.state.catalog.some((entry) => entry.software === software() && selectable(entry));
@@ -283,13 +279,11 @@ export function ChangeFlow(props: {
 
   const remaining = () => Math.max(0, Math.floor(((plan()?.expiresAtMs ?? 0) - now()) / 1000));
   const expired = () => !!plan() && remaining() === 0;
-  /** v1 Hosts: the review is the confirmation, so warnings are listed, not ticked. */
-  const confirms = () => !!plan()?.reviewConfirms;
   const legacy = () => !!plan()?.warnings.includes('legacy_checksum');
-  const otherWarnings = () => plan()?.warnings.filter((code) => confirms() || code !== 'legacy_checksum') ?? [];
+  const otherWarnings = () => plan()?.warnings.filter((code) => code !== 'legacy_checksum') ?? [];
   const compat = () => (plan() ? javaCompatibility(plan()!) : null);
   const canApply = () => !!plan() && !busy() && softwareChangeAllowed(props.snapshot) && compat()?.state !== 'incompatible'
-    && (confirms() || ((!plan()!.warnings.length || acknowledged()) && (!legacy() || legacyAcknowledged())));
+    && (!plan()!.warnings.length || acknowledged()) && (!legacy() || legacyAcknowledged());
 
   const pick = (value: string) => { setSoftware(value as SoftwareId); setError(null); };
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -304,7 +298,7 @@ export function ChangeFlow(props: {
   onCleanup(() => clearTimeout(hoverTimer));
   const discard = () => {
     const reset = initialChoice(props.state.catalog, props.state.current, props.snapshot.info?.minecraftVersion || null);
-    setSoftware(reset.software); setWanted(reset.minecraft); setPickedRelease(null); setPlan(null); setError(null); setRefreshed(false);
+    setSoftware(reset.software); setWanted(reset.minecraft); setPickedRelease(null); setPlan(null); setError(null);
   };
   const review = async () => {
     const chosen = software(); const chosenVersion = minecraft();
@@ -330,15 +324,12 @@ export function ChangeFlow(props: {
       setPlan(null);
       await review();
       current = plan();
-      if (!current || !sameReviewedPlan(previous, current)) {
-        if (current && previous.reviewConfirms) setRefreshed(true);
-        return;
-      }
+      if (!current || !sameReviewedPlan(previous, current)) return;
       setAcknowledged(ack); setLegacyAcknowledged(legacyAck);
     }
     const payload = { planId: current.planId, ack: acknowledged(), legacy: legacyAcknowledged() };
     const intentId = intents.idFor(payload);
-    setBusy(true); setError(null); setRefreshed(false);
+    setBusy(true); setError(null);
     try {
       const job = await serverCommand((client) => client.softwareApply(id(), payload.planId, payload.ack, payload.legacy, intentId));
       intents.settle();
@@ -348,13 +339,6 @@ export function ChangeFlow(props: {
     } catch (reason) {
       const failure = reason as ServerCommandError;
       intents.settle(failure);
-      if (current.reviewConfirms && planOutOfDate(failure)) {
-        // The Host's plan changed (412) or ran out (410): make it again and say so.
-        setPlan(null);
-        await review();
-        if (plan()) setRefreshed(true);
-        return;
-      }
       setError(failure);
       if (failure.code === 'confirmation_expired') setPlan(null);
     } finally { setBusy(false); }
@@ -408,7 +392,6 @@ export function ChangeFlow(props: {
         {(current) => (
           <section data-vesta="server-software-review" aria-label={t('server-hosting.review-title')}>
             <h4>{t('server-hosting.review-title')}</h4>
-            <Show when={refreshed()}><p data-vesta="server-callout" data-tone="warning" role="status">{t('server-hosting.plan-refreshed')}</p></Show>
             <Show when={compat()}>{(java) => <JavaCompat compat={java()} inventory={props.java} actions={props.javaActions} locked={busy() || props.jobRunning} stopped={gameStopped(props.snapshot)} onReplan={() => void review()} />}</Show>
             <p data-vesta="server-callout" data-tone="warning">{t('server-hosting.backup-first')}</p>
             <Show when={otherWarnings().length || current().risks.length}>
@@ -417,16 +400,16 @@ export function ChangeFlow(props: {
                 <For each={current().risks}>{(code) => <li>{t(riskCopy(code))}</li>}</For>
               </ul>
             </Show>
-            <Show when={!confirms() && current().warnings.length}>
+            <Show when={current().warnings.length}>
               <Checkbox checked={acknowledged()} onChange={setAcknowledged} disabled={busy()} label={t('server-hosting.acknowledge')} />
             </Show>
-            <Show when={!confirms() && legacy()}>
+            <Show when={legacy()}>
               <Checkbox checked={legacyAcknowledged()} onChange={setLegacyAcknowledged} disabled={busy()} label={t('server-hosting.warning-legacy-checksum')} />
             </Show>
             <Hint when={!softwareChangeAllowed(props.snapshot)}>{t('server-hosting.stop-first')}</Hint>
             <div data-vesta="server-software-actions">
               <Button tone="accent" disabled={!canApply()} onClick={() => void apply()}>{t('server-hosting.apply')}</Button>
-              <Button variant="ghost" disabled={busy()} onClick={() => { setPlan(null); setError(null); setRefreshed(false); }}>{t('server-hosting.back')}</Button>
+              <Button variant="ghost" disabled={busy()} onClick={() => { setPlan(null); setError(null); }}>{t('server-hosting.back')}</Button>
 
             </div>
           </section>

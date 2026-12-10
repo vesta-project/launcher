@@ -1,8 +1,6 @@
 //! Allowlisted hosting DTOs and native-only software approval tokens.
 use super::*;
 use serde::{Deserialize, Serialize};
-#[path = "software_v1.rs"]
-mod software_v1;
 macro_rules! dto {($name:ident { $($field:ident:$ty:ty),* $(,)? })=>{
     #[derive(Clone,Debug,Serialize,Deserialize)] #[serde(rename_all="camelCase",deny_unknown_fields)]
     pub struct $name { $(pub $field:$ty),* }
@@ -56,9 +54,6 @@ pub struct CustomJarPlan {
     pub custom_jar: Option<CustomJar>,
     pub main_class: Option<String>,
     pub risks: Vec<String>,
-    /// The review is the confirmation (`server-software-v1`).
-    #[serde(default)]
-    pub review_confirms: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,9 +140,6 @@ pub struct SoftwarePlan {
     pub java_switch: Option<JavaSwitch>,
     pub warnings: Vec<String>,
     pub risks: Vec<String>,
-    /// The review is the confirmation (`server-software-v1`): no acknowledgements.
-    #[serde(default)]
-    pub review_confirms: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -229,8 +221,6 @@ struct Approval {
 #[derive(Default)]
 pub(super) struct State {
     approvals: Mutex<HashMap<String, Approval>>,
-    /// `server-software-v1` plans: id and digest, by plan id or rollback intent.
-    v1_plans: Mutex<HashMap<String, software_v1::Kept>>,
 }
 fn invalid() -> Error {
     Error::new(ErrorCode::InvalidInput)
@@ -289,16 +279,10 @@ pub struct EulaState {
 }
 impl Client {
     pub async fn eula(&self) -> Result<EulaState> {
-        if self.native(crate::settings_v1::EULA).await {
-            return self.eula_v1().await;
-        }
         from_wire(self.get("eula", true, "config.view").await?)
     }
     pub async fn set_eula(&self, accepted: bool, intent: &str) -> Result<EulaState> {
         let key = self.intent_key(intent)?;
-        if self.native(crate::settings_v1::EULA).await {
-            return self.set_eula_v1(accepted).await;
-        }
         from_wire(
             self.request(
                 Method::POST,
@@ -318,9 +302,6 @@ impl Client {
         expected_revision: String,
     ) -> Result<CustomJarPlan> {
         let expected = expected_revision.parse::<u64>().map_err(|_| invalid())?;
-        if self.software_v1().await {
-            return self.custom_jar_plan_v1(path, &expected.to_string()).await;
-        }
         let route = if path.is_some() {
             "software/custom-jar/plan"
         } else {
@@ -361,9 +342,6 @@ impl Client {
     }
     pub async fn custom_jar_apply(&self, id: String, intent: &str) -> Result<SoftwareJob> {
         let key = self.intent_key(intent)?;
-        if self.software_v1().await {
-            return self.software_apply_v1(&id, intent).await;
-        }
         let mut approvals = self.hosting.approvals.lock().await;
         let approval = approvals
             .get_mut(&format!("custom:{id}"))
@@ -388,38 +366,21 @@ impl Client {
         confirm_world: String,
         intent: &str,
     ) -> Result<ServerWorld> {
-        if self
-            .new_world_v1(&expected_revision, intent)
-            .await?
-            .is_some()
-        {
-            return self.world().await;
-        }
         let value = self.management_mutate(Method::POST, "world/new", Some(json!({"seed":"", "expected_revision":expected_revision,"confirm_world":confirm_world})), intent, "config.edit").await?;
         from_wire(value.get("world").cloned().ok_or_else(invalid)?)
     }
     pub async fn world(&self) -> Result<ServerWorld> {
-        if self.worlds_v1() {
-            return self.world_v1().await;
-        }
         from_wire(self.get("world", true, "config.view").await?)
     }
     pub async fn software(&self) -> Result<SoftwareState> {
-        if self.software_v1().await {
-            return self.software_state_v1().await;
-        }
         let mut value = self.get("software", true, "content.install").await?;
         revision(&mut value, "revision")?;
         from_wire(value)
     }
     pub async fn software_versions(&self, id: &str) -> Result<SoftwareVersions> {
-        let id = software(id)?;
-        if self.software_v1().await {
-            return self.software_versions_v1(id).await;
-        }
         from_wire(
             self.get(
-                &format!("software/versions?software={id}"),
+                &format!("software/versions?software={}", software(id)?),
                 true,
                 "content.install",
             )
@@ -435,13 +396,13 @@ impl Client {
         {
             return Err(invalid());
         }
-        let id = software(id)?;
-        if self.software_v1().await {
-            return self.software_releases_v1(id, version).await;
-        }
         from_wire(
             self.get(
-                &format!("software/releases?software={id}&version={version}"),
+                &format!(
+                    "software/releases?software={}&version={}",
+                    software(id)?,
+                    version
+                ),
                 true,
                 "content.install",
             )
@@ -455,9 +416,6 @@ impl Client {
             || request.experimental == Some(true)
         {
             return Err(invalid());
-        }
-        if self.software_v1().await {
-            return self.software_plan_v1(request).await;
         }
         let mut body = wire(serde_json::to_value(request).map_err(|_| invalid())?);
         body["experimental"] = json!(false);
@@ -506,10 +464,6 @@ impl Client {
         intent: &str,
     ) -> Result<SoftwareJob> {
         let key = self.intent_key(intent)?;
-        // Natively the reviewed plan is the confirmation; nothing to acknowledge.
-        if self.software_v1().await {
-            return self.software_apply_v1(&id, intent).await;
-        }
         let binding = format!("{key}:{warnings}:{legacy}");
         let mut approvals = self.hosting.approvals.lock().await;
         let approval = approvals
@@ -530,9 +484,6 @@ impl Client {
         from_wire(value)
     }
     pub async fn software_jobs(&self, interactive: bool) -> Result<Vec<SoftwareJob>> {
-        if self.software_v1().await {
-            return self.software_jobs_v1(interactive).await;
-        }
         let value = self
             .get("software/jobs", interactive, "content.install")
             .await?;
@@ -546,11 +497,6 @@ impl Client {
     pub async fn software_rollback(&self, expected: String, intent: &str) -> Result<SoftwareJob> {
         let expected = expected.parse::<u64>().map_err(|_| invalid())?;
         let key = self.intent_key(intent)?;
-        if self.software_v1().await {
-            return self
-                .software_rollback_v1(&expected.to_string(), intent)
-                .await;
-        }
         let name = format!("rollback:{intent}");
         let binding = format!("{key}:{expected}");
         let mut approvals = self.hosting.approvals.lock().await;
@@ -807,12 +753,6 @@ pub struct ServerJavaInventory {
 }
 impl Client {
     pub async fn java_inventory(&self) -> Result<ServerJavaInventory> {
-        if self.java_v1().await {
-            return self
-                .java_inventory_v1()
-                .await
-                .map(|(inventory, _)| inventory);
-        }
         from_wire(self.get("java", true, "content.install").await?)
     }
     pub async fn java_select(
@@ -828,9 +768,6 @@ impl Client {
         {
             return Err(invalid());
         }
-        if self.java_v1().await {
-            return self.java_select_v1(runtime_id, custom_path).await;
-        }
         from_wire(
             self.management_mutate(
                 Method::POST,
@@ -842,13 +779,9 @@ impl Client {
             .await?,
         )
     }
-    /// Download a managed Java without selecting it.
     pub async fn java_download(&self, major: u32, intent: &str) -> Result<SoftwareJob> {
         if !(8..=99).contains(&major) {
             return Err(invalid());
-        }
-        if self.java_v1().await {
-            return self.java_download_v1(major, intent).await;
         }
         from_wire(
             self.management_mutate(
@@ -895,13 +828,6 @@ impl Client {
             || !expected_revision.bytes().all(|b| b.is_ascii_hexdigit())
         {
             return Err(invalid());
-        }
-        if self
-            .datapack_offline_v1(&pack_id, enabled, &expected_revision, intent)
-            .await?
-            .is_some()
-        {
-            return self.world().await;
         }
         self.management_mutate(
             Method::POST,

@@ -615,9 +615,6 @@ pub struct PendingIntent {
 #[serde(rename_all = "camelCase")]
 pub struct Store {
     pub connections: Vec<Record>,
-    /// Keep local preferences for servers omitted from this account's latest Host list.
-    #[serde(default)]
-    pub hidden_host_connections: std::collections::BTreeSet<String>,
     pub intents: Vec<PendingIntent>,
     // Retain keys for enrollment with an uncertain response. No pairing code.
     #[serde(default)]
@@ -687,11 +684,7 @@ impl Store {
         Self::commit(current, next, root.to_owned()).await?;
         Ok(result)
     }
-    pub(super) async fn commit(
-        mut current: OwnedMutexGuard<Self>,
-        next: Self,
-        root: PathBuf,
-    ) -> Result<()> {
+    async fn commit(mut current: OwnedMutexGuard<Self>, next: Self, root: PathBuf) -> Result<()> {
         // The blocking owner commits both disk and memory even if the command
         // future is dropped. Other writers cannot overtake an abandoned save.
         tokio::task::spawn_blocking(move || {
@@ -708,12 +701,6 @@ impl Store {
         mut snapshot: ServerSnapshot,
     ) -> Result<(ServerSnapshot, bool)> {
         let mut current = shared.clone().lock_owned().await;
-        if current
-            .hidden_host_connections
-            .contains(&snapshot.connection.id)
-        {
-            return Err(Error::new(ErrorCode::NotFound));
-        }
         let record = current
             .connections
             .iter_mut()
@@ -734,7 +721,6 @@ impl Store {
         let new = snapshot.status.as_ref().and_then(|s| s.generation.as_ref());
         snapshot.restart_required =
             record.snapshot.restart_required && !(new.is_some() && new != old);
-        snapshot.card = record.snapshot.card.clone();
         let connected = snapshot.connection.last_connected_at_ms;
         let reported_name = snapshot.connection.name.clone();
         snapshot.connection = record.snapshot.connection.clone();
@@ -762,7 +748,6 @@ impl Store {
         Ok((snapshot, changed))
     }
     pub fn remove_connection(&mut self, id: &str) -> Result<()> {
-        self.hidden_host_connections.remove(id);
         let record = self
             .connections
             .iter()
@@ -939,9 +924,6 @@ impl Store {
                 r.snapshot.connection.id == i.connection_id && r.snapshot.connection.memory_only
             })
         });
-        for record in &mut persisted.connections {
-            record.snapshot.card = None;
-        }
         let bytes = serde_json::to_vec(&persisted).map_err(save_failed)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(Error::new(ErrorCode::ServerBusy));

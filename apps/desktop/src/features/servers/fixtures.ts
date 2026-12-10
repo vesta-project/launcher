@@ -533,26 +533,6 @@ export function createFixtureServers(options: { seeded?: boolean; latencyMs?: nu
       return clone(operation);
     },
 
-    async forceStop(connectionId, expectedGeneration, intentId) {
-      await wait();
-      const target = server(connectionId);
-      const replayed = replay(target, intentId, { forceStop: expectedGeneration });
-      if (replayed) return replayed;
-      requireOnline(target);
-      requireCapability(target, 'lifecycle.force_kill');
-      const current = target.snapshot.status;
-      const starting = current?.state === 'running' && current.readiness !== 'ready' && current.readiness !== 'degraded';
-      if (current?.generation !== expectedGeneration || (current.state !== 'stopping' && current.state !== 'draining' && !starting)) fail('stale_target');
-      const operation = record(target, 'lifecycle.kill', { kind: 'lifecycle', action: 'kill', targetGeneration: expectedGeneration, resultGeneration: null });
-      remember(target, intentId, { forceStop: expectedGeneration }, operation);
-      setTimeout(() => {
-        setState(target, 'stopped', null);
-        target.online = [];
-        advance(target, operation, 'succeeded');
-      }, 800);
-      return clone(operation);
-    },
-
     async killPrepare(connectionId, expectedGeneration, intentId) {
       await wait();
       const target = server(connectionId);

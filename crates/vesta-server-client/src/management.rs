@@ -43,7 +43,6 @@ pub struct BackupResult {
 }
 dto!(BackupPoint { id: String, time: String, profile: Option<String>, safety: bool, parent_id: Option<String>, label: Option<String>, kept: bool });
 dto!(BackupHistory { head: Option<String>, points: Vec<BackupPoint> });
-dto!(BackupPointMetadata { label: Option<String>, kept: bool, revision: String });
 fn present_backup_label<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<Option<String>>, D::Error> {
@@ -274,7 +273,7 @@ fn field(value: &Value, key: &str) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| Error::new(ErrorCode::Unsupported))
 }
-pub(crate) fn segment(text: &str) -> Result<&str> {
+pub(super) fn segment(text: &str) -> Result<&str> {
     if text.is_empty()
         || text.len() > 256
         || !text
@@ -332,18 +331,14 @@ impl Client {
         if offset > 1_000_000 {
             return Err(Error::new(ErrorCode::InvalidInput));
         }
-        let page: UsersPage = if self.native(crate::players_v1::MEMBERS).await {
-            self.users_v1(offset).await?
-        } else {
-            decode(
-                self.get(
-                    &format!("users?offset={offset}&limit=100"),
-                    true,
-                    "principals.view",
-                )
-                .await?,
-            )?
-        };
+        let page: UsersPage = decode(
+            self.get(
+                &format!("users?offset={offset}&limit=100"),
+                true,
+                "principals.view",
+            )
+            .await?,
+        )?;
         let mut cache = self.management.names.lock().await;
         if offset == 0 && page.next_offset.is_none() {
             *cache = Some((
@@ -359,7 +354,7 @@ impl Client {
         }
         Ok(page)
     }
-    pub(crate) async fn names(&self) -> HashMap<String, String> {
+    async fn names(&self) -> HashMap<String, String> {
         // Refresh at most once per minute, including denied lookups. Never expose IDs as names.
         let mut cache = self.management.names.lock().await;
         if let Some((at, names)) = cache.as_ref() {
@@ -369,19 +364,15 @@ impl Client {
         }
         let mut names = HashMap::new();
         let mut offset = 0;
-        let native = self.native(crate::players_v1::MEMBERS).await;
         for _ in 0..10 {
-            let page = if native {
-                self.users_v1(offset).await
-            } else {
-                self.get(
+            let page = self
+                .get(
                     &format!("users?offset={offset}&limit=100"),
                     true,
                     "principals.view",
                 )
                 .await
-                .and_then(decode::<UsersPage>)
-            };
+                .and_then(decode::<UsersPage>);
             let Ok(page) = page else {
                 break;
             };
@@ -397,9 +388,6 @@ impl Client {
         names
     }
     pub async fn backups(&self, before: Option<&str>) -> Result<BackupOverview> {
-        if self.backups_v1() {
-            return self.backups_overview_v1(before).await;
-        }
         let route = before
             .map(|b| query("backups", "before", b))
             .transpose()?
@@ -418,9 +406,6 @@ impl Client {
         self.backup_job_with_priority(id, true).await
     }
     pub async fn backup_job_with_priority(&self, id: &str, interactive: bool) -> Result<BackupJob> {
-        if self.backups_v1() {
-            return self.backup_detail_v1(id, interactive).await;
-        }
         let value = self
             .get(
                 &format!("backups/jobs/{}", segment(id)?),
@@ -452,28 +437,28 @@ impl Client {
         Ok(job)
     }
     pub async fn backup_history(&self) -> Result<BackupHistory> {
-        if self.backups_v1() {
-            return self.backup_history_v1().await;
-        }
         decode(self.get("backups/history", true, "backups.view").await?)
     }
     pub async fn backup_point_update(
         &self,
         id: &str,
         request: BackupPointUpdate,
-        expected_revision: &str,
         intent: &str,
     ) -> Result<BackupPoint> {
-        if !self.backups_v1() {
-            return Err(Error::new(ErrorCode::Unsupported));
-        }
-        self.backup_point_update_v1(id, request, expected_revision, intent)
-            .await
+        let body =
+            serde_json::to_value(request).map_err(|_| Error::new(ErrorCode::InvalidInput))?;
+        decode(
+            self.management_mutate(
+                Method::PATCH,
+                &format!("backups/points/{}", segment(id)?),
+                Some(body),
+                intent,
+                "backups.restore",
+            )
+            .await?,
+        )
     }
     pub async fn backup_snapshots(&self, profile: &str) -> Result<Vec<BackupSnapshot>> {
-        if self.backups_v1() {
-            return self.backup_snapshots_v1(profile).await;
-        }
         let mut snapshots = Vec::new();
         let mut pages = 0;
         for (route, safety) in [
@@ -531,9 +516,6 @@ impl Client {
         Ok(snapshots)
     }
     pub async fn backup_snapshot(&self, profile: &str, id: &str) -> Result<BackupSnapshotDetail> {
-        if self.backups_v1() {
-            return self.backup_snapshot_v1(profile, id).await;
-        }
         if id.len() != 32
             || !id
                 .bytes()
@@ -549,9 +531,6 @@ impl Client {
         decode(value["snapshot"].clone())
     }
     pub async fn backup_storage(&self) -> Result<BackupStorage> {
-        if self.backups_v1() {
-            return self.backup_storage_v1().await;
-        }
         let mut value = self.get("backups/storage", true, "backups.view").await?;
         value["stopped"] = value["backups_stopped"].clone();
         decode(value)
@@ -568,10 +547,6 @@ impl Client {
             "restore" => "backups.restore",
             _ => return Err(Error::new(ErrorCode::InvalidInput)),
         };
-        if let Some(job) = self.backup_submit_v1(action, &body, intent).await? {
-            self.names().await;
-            return Ok(job);
-        }
         let value = self
             .management_mutate(
                 Method::POST,
@@ -593,10 +568,6 @@ impl Client {
         body: Value,
         intent: &str,
     ) -> Result<RestorePreparation> {
-        // Host connections restore in one native request; the token flow is standalone-only.
-        if self.backups_v1() {
-            return Err(Error::new(ErrorCode::Unsupported));
-        }
         let key = self.intent_key(intent)?;
         {
             let mut used = self.management.prepares.lock().await;
@@ -662,9 +633,6 @@ impl Client {
     }
     pub async fn backup_restore_confirm(&self, id: &str) -> Result<BackupJob> {
         segment(id)?;
-        if self.backups_v1() {
-            return Err(Error::new(ErrorCode::Unsupported));
-        }
         let c = self
             .management
             .confirmations
@@ -701,16 +669,6 @@ impl Client {
     pub async fn backup_resolve_recovery(&self, id: &str) -> Result<BackupJob> {
         segment(id)?;
         // This IPC has no intentId. A job-scoped key represents its single resolution intent.
-        // Native Hosts settle it on the operation: keep the current files, as before.
-        if self
-            .backup_keep_current_v1(id, &format!("backup-recovery:{id}"))
-            .await?
-        {
-            return self
-                .backup_job(id)
-                .await
-                .map_err(|_| Error::new(ErrorCode::OutcomeUnknown));
-        }
         self.management_mutate(
             Method::POST,
             &format!("backups/jobs/{id}/resolve-recovery"),
@@ -724,22 +682,13 @@ impl Client {
             .map_err(|_| Error::new(ErrorCode::OutcomeUnknown))
     }
     pub async fn roles(&self) -> Result<Vec<RoleSummary>> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return Ok(self.roles_view_v1().await?.roles);
-        }
         let value = self.get("roles", true, "principals.view").await?;
         decode(value["roles"].clone())
     }
     pub async fn roles_view(&self) -> Result<RolesView> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self.roles_view_v1().await;
-        }
         decode(self.get("roles", true, "principals.view").await?)
     }
     pub async fn role_capabilities(&self) -> Result<Vec<RoleCapabilityInfo>> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self.role_capabilities_v1().await;
-        }
         let value = self.get("roles/capabilities", true, "").await?;
         decode(value["capabilities"].clone())
     }
@@ -749,13 +698,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleWriteOutcome> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            let body =
-                json!({"name":draft.name,"rank":draft.rank,"capabilities":draft.capabilities});
-            return self
-                .role_write_v1(Method::POST, "/roles", Some(body), expected, intent)
-                .await;
-        }
         decode(self.management_mutate(
             Method::POST,
             "roles",
@@ -781,20 +723,6 @@ impl Client {
         if let Some(capabilities) = patch.capabilities {
             body["capabilities"] = json!(capabilities);
         }
-        if self.native(crate::players_v1::MEMBERS).await {
-            if let Some(fields) = body.as_object_mut() {
-                fields.remove("expected_version");
-            }
-            return self
-                .role_write_v1(
-                    Method::PATCH,
-                    &format!("/roles/{}", segment(id)?),
-                    Some(body),
-                    expected,
-                    intent,
-                )
-                .await;
-        }
         decode(
             self.management_mutate(
                 Method::PATCH,
@@ -812,9 +740,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleDeleteOutcome> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self.role_delete_v1(segment(id)?, expected, intent).await;
-        }
         decode(
             self.management_mutate(
                 Method::DELETE,
@@ -833,17 +758,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<RoleWriteOutcome> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self
-                .role_write_v1(
-                    Method::POST,
-                    &format!("/roles/{}/reset", segment(id)?),
-                    None,
-                    expected,
-                    intent,
-                )
-                .await;
-        }
         decode(
             self.management_mutate(
                 Method::POST,
@@ -856,35 +770,16 @@ impl Client {
         )
     }
     /// GET enabled: whether the server is on, and whether this caller may switch it.
-    /// On a Host with `server-settings-v1` the version is the settings revision.
     pub async fn server_enabled(&self) -> Result<ServerEnabled> {
-        let mut view: ServerEnabled = decode(self.get("enabled", true, "").await?)?;
-        if let Some(settings) = self.native_settings().await? {
-            view.enabled = settings["enabled"]
-                .as_bool()
-                .ok_or_else(|| Error::new(ErrorCode::Unsupported))?;
-            view.version = field(&settings, "revision")?;
-        }
-        Ok(view)
+        decode(self.get("enabled", true, "").await?)
     }
-    /// Turn the server on or off. Turning off stops a running game; the server keeps everything.
+    /// PATCH enabled. Turning off stops a running game; the server keeps everything.
     pub async fn set_server_enabled(
         &self,
         enabled: bool,
         expected: &str,
         intent: &str,
     ) -> Result<ServerEnabledOutcome> {
-        if self.native("server-settings-v1").await {
-            let settings = self
-                .patch_settings(json!({"enabled": enabled}), expected)
-                .await?;
-            return Ok(ServerEnabledOutcome {
-                version: field(&settings, "revision")?,
-                enabled: settings["enabled"]
-                    .as_bool()
-                    .ok_or_else(|| Error::new(ErrorCode::Unsupported))?,
-            });
-        }
         decode(
             self.management_mutate(
                 Method::PATCH,
@@ -903,17 +798,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<ServerUser> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self
-                .member_change_v1(
-                    segment(id)?,
-                    "overrides",
-                    json!({"overrides": overrides}),
-                    expected,
-                    intent,
-                )
-                .await;
-        }
         decode(
             self.management_mutate(
                 Method::PUT,
@@ -926,20 +810,6 @@ impl Client {
         )
     }
     pub async fn user_roles(&self, id: &str, body: Value, intent: &str) -> Result<ServerUser> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            // The revision travels in If-Match; the body names the change.
-            let expected = field(&body, "expected_version")
-                .map_err(|_| Error::new(ErrorCode::InvalidInput))?;
-            let change = json!({
-                "add": body.get("add").cloned().unwrap_or_else(|| json!([])),
-                "remove": body.get("remove").cloned().unwrap_or_else(|| json!([])),
-            });
-            let user = self
-                .member_change_v1(segment(id)?, "roles", change, &expected, intent)
-                .await;
-            *self.management.names.lock().await = None;
-            return user;
-        }
         let value = self
             .management_mutate(
                 Method::PUT,
@@ -953,24 +823,6 @@ impl Client {
         decode(value)
     }
     pub async fn devices(&self) -> Result<Vec<ServerDevice>> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            // Per-server device lists are not offered by Hosts.
-            return match self
-                .request(
-                    Method::GET,
-                    &self.native_route("/devices"),
-                    None,
-                    None,
-                    true,
-                    "devices.revoke",
-                )
-                .await
-            {
-                Err(e) if route_missing(&e) => Err(Error::new(ErrorCode::Unsupported)),
-                Err(e) => Err(e),
-                Ok(_) => Err(Error::new(ErrorCode::Unsupported)),
-            };
-        }
         match self.device_pages().await {
             Ok(v) => Ok(v),
             Err(e) if route_missing(&e) => self.legacy_devices().await,
@@ -1055,9 +907,6 @@ impl Client {
         Ok(())
     }
     pub async fn invitations(&self) -> Result<Vec<Invitation>> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self.invitations_v1().await;
-        }
         let mut result = Vec::new();
         let mut offset = 0;
         for _ in 0..4 {
@@ -1104,11 +953,6 @@ impl Client {
         multi_use: bool,
         max_uses: Option<u32>,
     ) -> Result<IssuedInvitation> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self
-                .invitation_create_v1(role, expires_minutes, intent, multi_use, max_uses)
-                .await;
-        }
         let mut body = json!({"role":role,"expires_minutes":expires_minutes});
         if multi_use {
             body["multi_use"] = json!(true);
@@ -1131,9 +975,6 @@ impl Client {
         decode(value)
     }
     pub async fn invitation_revoke(&self, id: &str, intent: &str) -> Result<()> {
-        if self.native(crate::players_v1::MEMBERS).await {
-            return self.invitation_revoke_v1(segment(id)?, intent).await;
-        }
         self.management_mutate(
             Method::DELETE,
             &format!("invitations/{}", segment(id)?),
@@ -1145,25 +986,16 @@ impl Client {
         Ok(())
     }
     pub async fn access_sources(&self) -> Result<AccessSources> {
-        if self.transport.endpoint.is_host_server() {
-            return self.access_sources_v1().await;
-        }
         access(
             self.get("access-sources", true, "access-sources.manage")
                 .await?,
         )
     }
-    /// On a Host with `server-settings-v1` the values and version come from
-    /// the settings view; the eligible roles still come from this route.
     pub async fn default_access(&self) -> Result<DefaultAccess> {
-        let view: DefaultAccess = decode(
+        decode(
             self.get("default-access", true, "access-sources.manage")
                 .await?,
-        )?;
-        match self.native_settings().await? {
-            Some(settings) => with_default_access(view, &settings),
-            None => Ok(view),
-        }
+        )
     }
     pub async fn set_default_access(
         &self,
@@ -1171,24 +1003,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<DefaultAccess> {
-        if self.native("server-settings-v1").await {
-            // Read the roles first: once the write lands, a failed read
-            // must not report the saved change as failed.
-            let before: DefaultAccess = decode(
-                self.get("default-access", true, "access-sources.manage")
-                    .await?,
-            )?;
-            let after = self
-                .patch_settings(
-                    json!({"defaultAccess": {
-                        "defaultRoleId": settings.default_role_id,
-                        "visibility": settings.visibility,
-                    }}),
-                    expected,
-                )
-                .await?;
-            return with_default_access(before, &after);
-        }
         decode(
             self.management_mutate(
                 Method::PUT,
@@ -1206,9 +1020,6 @@ impl Client {
         expected: &str,
         intent: &str,
     ) -> Result<AccessSources> {
-        if self.transport.endpoint.is_host_server() {
-            return self.access_sources_update_v1(patch, expected, intent).await;
-        }
         access(
             self.management_mutate(
                 Method::PATCH,
@@ -1238,9 +1049,6 @@ impl Client {
         minimum: &str,
         intent: &str,
     ) -> Result<PackOutcome> {
-        if self.native(super::pack::PACK_V1).await {
-            return self.pack_minimum_v1(expected, minimum).await;
-        }
         decode(
             self.management_mutate(
                 Method::POST,
@@ -1264,74 +1072,6 @@ fn access(value: Value) -> Result<AccessSources> {
         };
     }
     decode(settings)
-}
-
-fn access_document(mut value: Value) -> Result<AccessSources> {
-    // Native documents use `revision`; the IPC type keeps `version`.
-    if value.get("version").is_none() {
-        value["version"] = value["revision"].take();
-    }
-    if value.get("autoWhitelistRoles").is_none() && value.get("auto_whitelist_roles").is_none() {
-        let sync = value["syncWhitelist"]
-            .as_bool()
-            .or_else(|| value["sync_whitelist"].as_bool())
-            == Some(true);
-        value["autoWhitelistRoles"] = if sync { json!(["*"]) } else { json!([]) };
-    }
-    decode(value)
-}
-
-impl Client {
-    pub(crate) async fn access_sources_v1(&self) -> Result<AccessSources> {
-        access_document(
-            self.native_get("/access-sources", true, "access-sources.manage")
-                .await?,
-        )
-    }
-
-    pub(crate) async fn access_sources_update_v1(
-        &self,
-        patch: &AccessPatch,
-        expected: &str,
-        intent: &str,
-    ) -> Result<AccessSources> {
-        let mut body = json!({});
-        if let Some(value) = &patch.anonymous {
-            body["anonymous"] = json!(value);
-        }
-        if let Some(value) = &patch.new_user {
-            body["newUser"] = json!(value);
-        }
-        if let Some(value) = &patch.whitelist {
-            body["whitelist"] = json!(value);
-        }
-        if let Some(value) = patch.whitelist_enabled {
-            body["whitelistEnabled"] = json!(value);
-        }
-        if let Some(value) = patch.sync_whitelist {
-            body["syncWhitelist"] = json!(value);
-        }
-        if let Some(roles) = &patch.auto_whitelist_roles {
-            body["autoWhitelistRoles"] = json!(roles);
-        }
-        if let Some(value) = &patch.password {
-            body["password"] = json!(value);
-        }
-        if body.as_object().is_some_and(|object| object.is_empty()) {
-            return Err(Error::new(ErrorCode::InvalidInput));
-        }
-        access_document(
-            self.native_json(
-                Method::PATCH,
-                "/access-sources",
-                Some(body),
-                Some(intent),
-                Some(expected),
-            )
-            .await?
-            .ok_or_else(|| Error::new(ErrorCode::Unsupported))?,
-        )
-    }
 }
 fn next_offset(value: &Value, current: u32) -> Result<Option<u32>> {
     match value.get("next_offset") {
@@ -1420,21 +1160,4 @@ mod backup_history_tests {
         }
         assert!(serde_json::from_str::<BackupPointUpdate>(r#"{"future":true}"#).is_err());
     }
-}
-/// Put the settings view's default access and revision over a route reply.
-fn with_default_access(mut view: DefaultAccess, settings: &Value) -> Result<DefaultAccess> {
-    let unsupported = || Error::new(ErrorCode::Unsupported);
-    let access = settings
-        .get("defaultAccess")
-        .filter(|access| access.is_object())
-        .ok_or_else(unsupported)?;
-    view.default_role_id = match &access["defaultRoleId"] {
-        Value::Null => None,
-        Value::String(id) => Some(id.clone()),
-        _ => return Err(unsupported()),
-    };
-    view.visibility =
-        serde_json::from_value(access["visibility"].clone()).map_err(|_| unsupported())?;
-    view.version = field(settings, "revision")?;
-    Ok(view)
 }

@@ -38,7 +38,7 @@ export function OverviewGraphs(props: { snapshot: ServerSnapshot; id: Connection
   const history = useServerResource(() => props.id, metricsHistoryResource, { args: range, enabled: reachable });
   // Max players comes from server.properties, when this role may read it.
   const properties = useServerResource(() => props.id, propertiesResource, {
-    enabled: () => reachable() && props.snapshot.status?.playerMax == null && gate(props.snapshot.capabilities, 'config.view') === 'allowed',
+    enabled: () => reachable() && gate(props.snapshot.capabilities, 'config.view') === 'allowed',
   });
   const samples = () => serverMetrics(props.id);
   const series = createMemo(() => {
@@ -62,7 +62,7 @@ export function OverviewGraphs(props: { snapshot: ServerSnapshot; id: Connection
     return raw && /^\d+$/.test(raw) ? Number(raw) : null;
   };
   const playerLimit = () => {
-    const value = props.snapshot.status?.playerMax ?? properties.value()?.values['max-players'];
+    const value = properties.value()?.values['max-players'];
     return typeof value === 'number' && value > 0 ? value : null;
   };
   const running = () => props.snapshot.status?.state === 'running';

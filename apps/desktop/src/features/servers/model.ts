@@ -187,30 +187,11 @@ export function lifecycleControls(snapshot: ServerSnapshot): LifecycleControls {
 /** Small status dot for the rail and server list. */
 export type Dot = 'online' | 'starting' | 'sleeping' | 'stopped' | 'problem' | 'offline' | 'unknown';
 
-export function currentCard(snapshot: ServerSnapshot) {
-  const card = snapshot.card;
-  return card && card.observedAtMs >= (snapshot.statusObservedAtMs ?? 0) ? card : undefined;
-}
-
-export function cardMinecraftFact(snapshot: ServerSnapshot): Fact {
-  const card = currentCard(snapshot);
-  return card ? minecraftFact(null, card.lifecycle) : minecraftFact(snapshot.status, snapshot.publicLifecycle);
-}
-
-export function cardPlayersFact(snapshot: ServerSnapshot, nowMs: number): Fact {
-  const card = currentCard(snapshot);
-  if (!card) return playersFact(snapshot.status, nowMs);
-  const count = card.players.online;
-  return count === null ? { tone: 'neutral', message: 'servers.players.unknown' }
-    : { tone: 'neutral', message: 'servers.players.count', args: { count }, seen: age(card.observedAtMs, nowMs) };
-}
-
-export function statusDot(snapshot: ServerSnapshot, hostReach?: 'checking' | 'online' | 'offline'): Dot {
+export function statusDot(snapshot: ServerSnapshot): Dot {
   if (snapshot.state.access === 'fingerprint_changed' || snapshot.state.access === 'credentials_rejected') return 'problem';
-  const card = hostReach && currentCard(snapshot);
-  if (hostReach === 'offline' || (!card && snapshot.state.phase === 'unreachable')) return 'offline';
-  if (card ? !card.lifecycle : snapshot.state.phase !== 'online' || (!snapshot.status && !snapshot.publicLifecycle)) return 'unknown';
-  const fact = card ? cardMinecraftFact(snapshot) : minecraftFact(snapshot.status, snapshot.publicLifecycle);
+  if (snapshot.state.phase === 'unreachable') return 'offline';
+  if (snapshot.state.phase !== 'online' || (!snapshot.status && !snapshot.publicLifecycle)) return 'unknown';
+  const fact = minecraftFact(snapshot.status, snapshot.publicLifecycle);
   if (fact.tone === 'danger' || fact.tone === 'warning') return 'problem';
   if (fact.message === 'servers.minecraft.ready') return 'online';
   if (fact.message === 'servers.minecraft.sleeping') return 'sleeping';

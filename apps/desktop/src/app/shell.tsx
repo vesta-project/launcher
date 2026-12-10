@@ -26,7 +26,6 @@ import { GlobalChangelogDialog } from '../pages/settings/sections/changelog-dial
 import { ServersPage } from '../pages/servers/servers-page';
 import { useServerStatusSync, useServerSync } from '../features/servers/store';
 import { useHostSync } from '../features/servers/hosts-store';
-import { useHostEvents } from '../features/servers/host-events';
 import { locale, t } from '../localization';
 import { Rail } from './rail';
 import { currentPath, route } from './router';
@@ -71,7 +70,6 @@ export function Shell() {
     },
   );
   useHostSync(t, locale);
-  useHostEvents();
   useInstanceShortcutRuntime();
   useMouseBack();
   createEffect(currentPath, endStaleMorph, { name: 'endStaleMorph' });

@@ -199,10 +199,6 @@ describe('[protected files] edit state machine', () => {
     expect(state).toEqual({ step: 'applying', text: 'mine', expected: 'sha-old', token: 'tok' });
     expect(protectedEditReducer(state, protectedResultEvent({ kind: 'applied', sha256: 'x', restartNeeded: true }))).toBe(IDLE);
   });
-  test('a Host that writes in one step applies the first save with no confirmation', () => {
-    const preparing = run([{ type: 'save', text: 'mine', expected: 'sha-old' }]);
-    expect(protectedEditReducer(preparing, protectedResultEvent({ kind: 'applied', sha256: 'x', restartNeeded: true }))).toBe(IDLE);
-  });
   test('cancelling the confirmation writes nothing', () => {
     expect(run([{ type: 'save', text: 'm', expected: 'a' }, { type: 'prepared', token: 't', expiresAtMs: 9 }, { type: 'cancel' }])).toBe(IDLE);
   });

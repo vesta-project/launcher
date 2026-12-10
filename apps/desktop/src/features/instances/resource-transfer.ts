@@ -274,11 +274,7 @@ export interface TransferPorts {
   project: (source: string, projectId: string) => Promise<ResourceProject>;
   /** Resolves once the resource is really installed. */
   installInstance: (instanceId: string, project: ResourceProject, version: ResourceVersion, type: ResourceType, replaceId?: number) => Promise<unknown>;
-  /**
-   * Resolves once the server has accepted the install. `false` means it is only queued (it
-   * applies when the game next stops), so a move keeps the original until then.
-   */
-  installServer: (connectionId: string, request: { provider: 'modrinth' | 'curseforge'; projectId: string; versionId: string; kind: ServerContentKind; path?: string; expectedSha256?: string }) => Promise<boolean | void>;
+  installServer: (connectionId: string, request: { provider: 'modrinth' | 'curseforge'; projectId: string; versionId: string; kind: ServerContentKind; path?: string; expectedSha256?: string }) => Promise<unknown>;
   /** Copies files into an instance in one import and resolves with its result. */
   importFiles: (instanceId: string, origins: TransferOrigin[]) => Promise<ImportOutcome>;
   /** Uploads one item's file to a server path; `expectedSha256` null creates only. */
@@ -294,8 +290,6 @@ export async function runTransfer(
   const choose = typeof policy === 'function' ? policy : () => policy;
   const result: TransferResult = { copied: [], moved: [], skipped: [] };
   const landed: TransferItem[] = [];
-  // Accepted but not written yet: counted as copied, so a move never removes their originals.
-  const queued = new Set<TransferItem>();
   const skip = (item: TransferItem, reason: MessageId) => result.skipped.push({ item, reason });
   const imports: TransferItem[] = [];
   const taken = new Set(target.kind === 'server' ? (target.items ?? []).map((entry) => entry.path) : []);
@@ -329,11 +323,10 @@ export async function runTransfer(
           const version = await pickVersion();
           if (!version) { skip(item, 'browse.target-reason-no-version'); continue; }
           // An update keeps the existing file name; the server checks the hash it replaces.
-          const applied = await ports.installServer(target.id, {
+          await ports.installServer(target.id, {
             provider: project.source as 'modrinth' | 'curseforge', projectId: project.id, versionId: version.id, kind: serverContentKinds[item.kind],
             ...(existing ? { path: existing.path, expectedSha256: existing.sha256! } : {}),
           });
-          if (applied === false) queued.add(item);
         } else {
           let path = existing && picked === 'replace' ? existing.path : serverPath(item, target);
           if (existing && picked === 'keep') {
@@ -359,7 +352,7 @@ export async function runTransfer(
     // counts, so a move removes these originals only when every one landed.
     if (!failed && outcome.added + outcome.duplicates === imports.length) landed.push(...imports);
   }
-  for (const item of landed) (mode === 'move' && item.movable && !queued.has(item) ? result.moved : result.copied).push(item);
+  for (const item of landed) (mode === 'move' && item.movable ? result.moved : result.copied).push(item);
   if (result.moved.length) await ports.remove(result.moved);
   return result;
 }

@@ -1,4 +1,4 @@
-import { Badge, Button, Dialog, IconButton, TextField, toast } from '@vesta/ui';
+import { Badge, Button, IconButton, TextField, toast } from '@vesta/ui';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { Icon } from '../../../components/icon';
 import { LIVE, cleanLabel, graphRows, labelProblem, laneCount, liveIsBranch, withLineage, type BackupHistory as BackupHistoryData, type BackupPoint, type GraphRow } from '../../../features/servers/backup-graph-model';
@@ -6,10 +6,9 @@ import { gate } from '../../../features/servers/capabilities';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import { errorMessage } from '../../../features/servers/errors';
 import { age, newIntentId } from '../../../features/servers/model';
-import type { ConnectionId, ServerSnapshot } from '../../../features/servers/native';
+import type { ServerSnapshot } from '../../../features/servers/native';
 import type { BackupJob } from '../../../features/servers/native-manage';
-import type { BackupPointUpdate } from '../../../features/servers/native-backup-history';
-import { invalidateServerResources, seedServerResource, useServerResource } from '../../../features/servers/resources';
+import { seedServerResource, useServerResource } from '../../../features/servers/resources';
 import { backupHistoryResource } from '../../../features/servers/server-resources';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { t } from '../../../localization';
@@ -25,34 +24,9 @@ const x = (lane: number) => 10 + lane * LANE;
  * Continuing from an older backup grows a new branch, and the world it left stays as one, so any
  * point can be picked up again. The live world is the top row, and its ancestry is accented.
  */
-/** Native Hosts restore in one step (`oneStep`), not while the game runs (`restoreBlocked` says why), and can delete a backup. */
-type HistoryActions = {
-  onRestore: (point: BackupPoint) => void;
-  onStarted: (job: BackupJob) => void;
-  oneStep?: boolean;
-  restoreBlocked?: string | null;
-  canDelete?: boolean;
-  onDeleted?: () => void;
-};
-
-export function BackupHistory(props: { snapshot: ServerSnapshot } & HistoryActions) {
+export function BackupHistory(props: { snapshot: ServerSnapshot; onRestore: (point: BackupPoint) => void; onStarted: (job: BackupJob) => void }) {
   const connection = stableConnectionId(() => props.snapshot);
   const history = useServerResource(connection, backupHistoryResource);
-  const [deleting, setDeleting] = createSignal<BackupPoint | null>(null, { name: 'backup-history:deleting' });
-  const [removing, setRemoving] = createSignal(false, { name: 'backup-history:removing' });
-  const remove = async (point: BackupPoint) => {
-    setRemoving(true);
-    try {
-      await serverCommand((client) => client.backupDelete(connection(), point.id, newIntentId()));
-      const current = history.value();
-      if (current) seedServerResource(connection(), backupHistoryResource, { ...current, points: current.points.filter((entry) => entry.id !== point.id) });
-      invalidateServerResources(connection(), ['backup-snapshots']);
-      toast.show({ title: t('servers.backups.deleted'), tone: 'neutral' });
-      setDeleting(null);
-      props.onDeleted?.();
-    } catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'danger' }); }
-    finally { setRemoving(false); }
-  };
   const rows = createMemo(() => (history.value() ? graphRows(history.value()!) : []), { name: 'backup-history:rows' });
   const lanes = () => laneCount(rows());
   const flat = () => { const value = history.value(); return !!value && value.head === null && value.points.every((point) => point.parentId === null) && value.points.length > 1; };
@@ -65,22 +39,10 @@ export function BackupHistory(props: { snapshot: ServerSnapshot } & HistoryActio
         <Show when={history.value()!.points.length} fallback={<p data-vesta="server-muted" class="server-panel-note">{t('servers.backups.no-points')}</p>}>
           <ol data-vesta="backup-graph" style={{ '--graph-width': `${lanes() * LANE + 4}px` }}>
             <For each={rows()} keyed={(row) => row.id}>
-              {(row) => <Row snapshot={props.snapshot} row={row()} history={history.value()!} onUpdated={(next) => seedServerResource(connection(), backupHistoryResource, next)} onRestore={props.onRestore} onStarted={props.onStarted}
-                oneStep={props.oneStep} restoreBlocked={props.restoreBlocked} canDelete={props.canDelete} onDelete={setDeleting} />}
+              {(row) => <Row snapshot={props.snapshot} row={row()} history={history.value()!} onUpdated={(next) => seedServerResource(connection(), backupHistoryResource, next)} onRestore={props.onRestore} onStarted={props.onStarted} />}
             </For>
           </ol>
         </Show>
-      </Show>
-      <Show when={deleting()} keyed>
-        {(point) => (
-          <Dialog closeLabel={t('nav.close')} open dismissible={!removing()} size="sm"
-            onOpenChange={(open) => { if (!open && !removing()) setDeleting(null); }}
-            title={t('servers.backups.delete-title')} description={t('servers.backups.delete-description')}
-            footer={<>
-              <Button variant="ghost" disabled={removing()} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button>
-              <Button tone="danger" disabled={removing()} onClick={() => void remove(point)}>{t('servers.backups.delete')}</Button>
-            </>} />
-        )}
       </Show>
     </section>
   );
@@ -100,13 +62,11 @@ function Lines(props: { row: GraphRow }) {
   );
 }
 
-function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHistoryData; onUpdated: (next: BackupHistoryData) => void; onDelete: (point: BackupPoint) => void } & Omit<HistoryActions, 'onDeleted'>) {
+function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHistoryData; onUpdated: (next: BackupHistoryData) => void; onRestore: (point: BackupPoint) => void; onStarted: (job: BackupJob) => void }) {
   const now = useServersClock();
   const connection = stableConnectionId(() => props.snapshot);
   const canRestore = () => gate(props.snapshot.capabilities, 'backups.restore') === 'allowed';
-  const [name, setName] = createSignal('', { name: 'backup-row:name' });
-  type PointEdit = { connectionId: ConnectionId; pointId: string; revision: string };
-  const [editing, setEditing] = createSignal<PointEdit | null>(null, { name: 'backup-row:editing' });
+  const [naming, setNaming] = createSignal<string | null>(null, { name: 'backup-row:naming' });
   const [busy, setBusy] = createSignal(false, { name: 'backup-row:busy' });
   const when = (time: string) => { const ago = age(Date.parse(time), now()); return t('servers.ago', { time: t(ago.message, { count: ago.count }) }); };
   const head = () => { const value = props.history; return value ? withLineage(value).points.find((point) => point.id === withLineage(value).head) ?? null : null; };
@@ -119,36 +79,13 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
       : point.label ? t('servers.backups.live-tip-named', { name: point.label }) : t('servers.backups.live-tip', { time: when(point.time) });
   };
 
-  const update = async (draft: PointEdit, request: BackupPointUpdate) => {
-    const next = await serverCommand((client) =>
-      client.backupPointUpdate(draft.connectionId, draft.pointId, request, draft.revision, newIntentId()));
-    if (connection() !== draft.connectionId) return;
-    const current = props.history;
-    props.onUpdated({ ...current, points: current.points.map((entry) => (entry.id === next.id ? next : entry)) });
-    setEditing(null);
-  };
-  const openPoint = async (point: BackupPoint, rename: boolean) => {
-    const connectionId = connection();
+  const update = async (point: BackupPoint, request: { label?: string | null; kept?: boolean }) => {
     setBusy(true);
     try {
-      const metadata = await serverCommand((client) => client.backupPointMetadata(connectionId, point.id));
-      if (connection() !== connectionId) return;
-      const draft = { connectionId, pointId: point.id, revision: metadata.revision };
-      if (rename) {
-        setName(metadata.label ?? '');
-        setEditing(draft);
-      } else {
-        await update(draft, { kept: !point.kept });
-      }
-    } catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'danger' }); }
-    finally { setBusy(false); }
-  };
-  const saveName = async () => {
-    const draft = editing();
-    if (!draft || busy() || labelProblem(name())) return;
-    setBusy(true);
-    try {
-      await update(draft, { label: cleanLabel(name()) });
+      const next = await serverCommand((client) => client.backupPointUpdate(connection(), point.id, request, newIntentId()));
+      const current = props.history;
+      props.onUpdated({ ...current, points: current.points.map((entry) => (entry.id === next.id ? next : entry)) });
+      setNaming(null);
     } catch (reason) { toast.show({ title: t(errorMessage(reason)), tone: 'danger' }); }
     finally { setBusy(false); }
   };
@@ -174,7 +111,7 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
         {(point) => (
           <>
             <div data-vesta="backup-commit-body">
-              <Show when={editing() !== null} fallback={
+              <Show when={naming() !== null} fallback={
                 <p data-vesta="backup-commit-title">
                   <strong data-tip={new Date(point().time).toLocaleString()}>{point().label ?? when(point().time)}</strong>
                   <Show when={point().profile}>{(profile) => <Badge size="sm" variant="soft" tone="neutral">{profile()}</Badge>}</Show>
@@ -182,11 +119,11 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
                   <Show when={point().kept}><span data-vesta="backup-commit-kept" data-tip={t('servers.backups.keep-help')}><Icon name="icons/actions/pin" size={12} />{t('servers.backups.kept')}</span></Show>
                 </p>
               }>
-                <form data-vesta="backup-commit-rename" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
-                  <TextField size="sm" aria-label={t('servers.backups.rename')} placeholder={t('servers.backups.label-placeholder')} value={name()} onChange={setName}
-                    error={labelProblem(name()) ? t(labelProblem(name())!) : undefined} disabled={busy()} />
-                  <Button size="sm" type="submit" tone="accent" disabled={busy() || !!labelProblem(name())}>{t('servers.backups.save-label')}</Button>
-                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
+                <form data-vesta="backup-commit-rename" onSubmit={(event) => { event.preventDefault(); if (!labelProblem(naming()!)) void update(point(), { label: cleanLabel(naming()!) }); }}>
+                  <TextField size="sm" aria-label={t('servers.backups.rename')} placeholder={t('servers.backups.label-placeholder')} value={naming()!} onChange={setNaming}
+                    error={labelProblem(naming()!) ? t(labelProblem(naming()!)!) : undefined} disabled={busy()} />
+                  <Button size="sm" type="submit" tone="accent" disabled={busy() || !!labelProblem(naming()!)}>{t('servers.backups.save-label')}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy()} onClick={() => setNaming(null)}>{t('common.cancel')}</Button>
                 </form>
               </Show>
               <p data-vesta="backup-commit-meta">
@@ -194,18 +131,14 @@ function Row(props: { snapshot: ServerSnapshot; row: GraphRow; history: BackupHi
                 <Show when={point().label}><span>{when(point().time)}</span></Show>
               </p>
             </div>
-            <Show when={canRestore() && editing() === null}>
+            <Show when={canRestore() && naming() === null}>
               <div data-vesta="backup-commit-actions">
-                <IconButton size="sm" variant="ghost" label={t('servers.backups.rename')} icon={<Icon name="icons/actions/edit" size={14} />} disabled={busy()} onClick={() => void openPoint(point(), true)} />
+                <IconButton size="sm" variant="ghost" label={t('servers.backups.rename')} icon={<Icon name="icons/actions/edit" size={14} />} disabled={busy()} onClick={() => setNaming(point().label ?? '')} />
                 <IconButton size="sm" variant="ghost" label={t(point().kept ? 'servers.backups.unkeep' : 'servers.backups.keep')} aria-pressed={point().kept ? "true" : "false"}
-                  icon={<Icon name="icons/actions/pin" size={14} />} disabled={busy()} onClick={() => void openPoint(point(), false)} />
+                  icon={<Icon name="icons/actions/pin" size={14} />} disabled={busy()} onClick={() => void update(point(), { kept: !point().kept })} />
                 <Button size="sm" variant="ghost" onClick={() => void copy(point())}>{t('servers.backups.restore-copy')}</Button>
                 <Show when={!(props.row.live && point().id === head()?.id && !liveIsBranch(props.history))}>
-                  <Button size="sm" variant="outline" icon={<Icon name="icons/content/history" size={14} />} disabled={!!props.restoreBlocked}
-                    data-tip={props.restoreBlocked ?? undefined} onClick={() => props.onRestore(point())}>{t(props.oneStep ? 'servers.backups.confirm-restore' : 'servers.backups.restore')}</Button>
-                </Show>
-                <Show when={props.canDelete && !point().kept}>
-                  <IconButton size="sm" variant="ghost" label={t('servers.backups.delete')} icon={<Icon name="icons/actions/delete" size={14} />} disabled={busy()} onClick={() => props.onDelete(point())} />
+                  <Button size="sm" variant="outline" icon={<Icon name="icons/content/history" size={14} />} onClick={() => props.onRestore(point())}>{t('servers.backups.restore')}</Button>
                 </Show>
               </div>
             </Show>

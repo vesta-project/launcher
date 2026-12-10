@@ -10,9 +10,6 @@ import { applyResourceChanges, invalidateServerResources, releaseServerResources
 import { serversApi, type ServersApi } from './service';
 import { forgetServerContact, withContact } from './contact';
 import { activeAccount } from '../accounts/accounts';
-import { legacyHostCards, loadHostServers } from './hosts-store';
-import { hostIdOf } from './host-model';
-import { hostStreamLive } from './host-stream-health';
 import type { ConnectionId, MetricsSample, ServerCommandError, ServerOperation, ServerSnapshot, ServerTopic } from './native';
 
 /** One lazily created signal per connection id. */
@@ -79,10 +76,10 @@ const refreshes = new Map<ConnectionId, Promise<void>>();
 export const serverRefreshing = (id: ConnectionId) => refreshing.get(id);
 
 /** One explicit observation per server, even when several views request it. */
-export function refreshServer(id: ConnectionId, background = false, prefetch = false): Promise<void> {
+export function refreshServer(id: ConnectionId, background = false): Promise<void> {
   const pending = refreshes.get(id);
   if (pending) {
-    if (!background && !prefetch) refreshing.update(id, () => true);
+    if (!background) refreshing.update(id, () => true);
     return pending;
   }
   const previous = untrack(() => snapshots.get(id));
@@ -91,7 +88,7 @@ export function refreshServer(id: ConnectionId, background = false, prefetch = f
       const current = untrack(() => snapshots.get(id));
       if (refreshes.get(id) !== request || !current) return;
       if (current === previous) putSnapshot(snapshot);
-      if (!background && !prefetch && untrack(() => icons.get(id)) !== undefined) {
+      if (!background && untrack(() => icons.get(id)) !== undefined) {
         await loadServerIcon(id, false);
       }
     })
@@ -102,7 +99,7 @@ export function refreshServer(id: ConnectionId, background = false, prefetch = f
       }
     });
   refreshes.set(id, request);
-  if (!background && !prefetch) refreshing.update(id, () => true);
+  if (!background) refreshing.update(id, () => true);
   return request;
 }
 const METRIC_HISTORY = 90;
@@ -233,15 +230,7 @@ export async function refreshServers() {
 }
 
 const CARD_STATUS_INTERVAL_MS = 10_000;
-/** While a machine's events stream is live, its card read is only a safety net. */
-const CARD_SAFETY_INTERVAL_MS = 60_000;
 const CARD_STATUS_CONCURRENCY = 4;
-
-export function warmServerWorkspace(id: ConnectionId) {
-  const snapshot = untrack(() => snapshots.get(id));
-  if (!snapshot?.card || Date.now() - (snapshot.statusObservedAtMs ?? 0) < CARD_STATUS_INTERVAL_MS) return;
-  void refreshServer(id, false, true).catch(() => {});
-}
 const sameIds = (a: readonly ConnectionId[], b: readonly ConnectionId[]) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 /** Keep card and rail snapshots current using bounded reads. An open workspace owns the live stream. */
@@ -252,70 +241,35 @@ export function useServerStatusSync(showList: () => boolean, workspace: () => Co
       .map((snapshot) => snapshot.connection.id)
       .filter((id) => id !== selected);
   }, { name: 'server-card-status:demand', equals: sameIds });
-  const nextReads = new Map<string, number>();
-  /** Keys whose next read was pushed out because their machine's stream was live. */
-  const relaxed = new Set<string>();
+  const nextReads = new Map<ConnectionId, number>();
   let inFlight = 0;
   let closed = false;
-  let account = untrack(activeAccount)?.uuid;
-  const active = new Set<string>();
-  function targets(ids: readonly ConnectionId[]) {
-    const reads = new Map<string, () => Promise<unknown>>();
-    for (const id of ids) {
-      const snapshot = untrack(() => snapshots.get(id));
-      if (!snapshot || snapshot.state.access === 'fingerprint_changed' || snapshot.state.access === 'credentials_rejected') continue;
-      const host = hostIdOf(snapshot);
-      if (host && !legacyHostCards(host)) {
-        reads.set(host, () => loadHostServers(host, true));
-      } else {
-        reads.set(id, () => refreshServer(id, true));
-      }
-    }
-    return reads;
-  }
   function poll(ids: readonly ConnectionId[]) {
     if (closed || inFlight >= CARD_STATUS_CONCURRENCY) return;
     const now = Date.now();
-    const reads = targets(ids);
-    const queued = [...reads].sort(([a], [b]) => (nextReads.get(a) ?? 0) - (nextReads.get(b) ?? 0));
-    for (const [key, read] of queued) {
+    const queued = [...ids].sort((a, b) => (nextReads.get(a) ?? 0) - (nextReads.get(b) ?? 0));
+    for (const id of queued) {
       if (inFlight >= CARD_STATUS_CONCURRENCY) break;
-      // Keys are machine ids or connection ids; only a machine has a stream.
-      const live = untrack(() => hostStreamLive(key));
-      // The stream dropped: the read it pushed out comes back to today's pace.
-      const due = nextReads.get(key);
-      if (relaxed.has(key) && !live) {
-        relaxed.delete(key);
-        if (due !== undefined) nextReads.set(key, due - (CARD_SAFETY_INTERVAL_MS - CARD_STATUS_INTERVAL_MS));
-      }
-      if (active.has(key) || (nextReads.get(key) ?? 0) > now) continue;
-      const state = untrack(() => snapshots.get(key))?.state;
-      if (refreshes.has(key) || Math.max(state?.rateLimitedUntilMs ?? 0, state?.retryAtMs ?? 0) > now) continue;
-      const next = now + (live ? CARD_SAFETY_INTERVAL_MS : CARD_STATUS_INTERVAL_MS);
-      if (live) relaxed.add(key);
-      nextReads.set(key, next);
+      if (refreshes.has(id) || (nextReads.get(id) ?? 0) > now) continue;
+      const snapshot = untrack(() => snapshots.get(id));
+      if (!snapshot || snapshot.state.access === 'fingerprint_changed' || snapshot.state.access === 'credentials_rejected') continue;
+      const { rateLimitedUntilMs, retryAtMs } = snapshot.state;
+      if (Math.max(rateLimitedUntilMs ?? 0, retryAtMs ?? 0) > now) continue;
+      const next = now + CARD_STATUS_INTERVAL_MS;
+      nextReads.set(id, next);
       inFlight++;
-      active.add(key);
-      const owner = account;
-      void read().catch((error: ServerCommandError) => {
-        if (owner === account && nextReads.get(key) === next && error.retryAfterMs) {
-          nextReads.set(key, Math.max(next, Date.now() + error.retryAfterMs));
+      void refreshServer(id, true).catch((error: ServerCommandError) => {
+        if (nextReads.get(id) === next && error.retryAfterMs) {
+          nextReads.set(id, Math.max(next, Date.now() + error.retryAfterMs));
         }
       }).finally(() => {
         inFlight--;
-        active.delete(key);
         poll(untrack(demand));
       });
     }
   }
-  createEffect(() => [activeAccount()?.uuid, demand()] as const, ([selected, ids]) => {
-    if (account !== selected) {
-      account = selected;
-      nextReads.clear();
-      relaxed.clear();
-    }
-    const reads = targets(ids);
-    for (const key of nextReads.keys()) if (!reads.has(key)) nextReads.delete(key);
+  createEffect(demand, (ids) => {
+    for (const id of nextReads.keys()) if (!ids.includes(id)) nextReads.delete(id);
     poll(ids);
     if (ids.length === 0) return;
     const timer = setInterval(() => poll(untrack(demand)), 1000);

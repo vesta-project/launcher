@@ -174,7 +174,6 @@ servers-kill-confirm = Force kill now ({ $count } s)
 servers-kill-no-longer-needed = Minecraft has already stopped. No force kill is needed.
 servers-kill-description-starting = Minecraft is still starting. Force kill ends the process immediately.
 servers-kill-already-up = Minecraft finished starting. Use Stop instead.
-servers-kill-now = Force kill
 
 # Operations
 servers-operation-accepted = Accepted by server
@@ -233,11 +232,6 @@ servers-moderate-reason = Reason (optional)
 servers-moderate-apply = Apply
 servers-moderate-confirm = Confirm ({ $count } s)
 servers-moderate-op-warning = Operators can run powerful in-game commands. The server asks you to confirm.
-servers-moderate-op-warning-direct = Operators can run powerful in-game commands.
-servers-moderate-whitelist-removed = { $name } is off the whitelist.
-servers-moderate-operator-removed = { $name } is no longer an operator.
-servers-moderate-unbanned = { $name } is unbanned.
-servers-moderate-undone = Undone.
 
 # Trust and access
 servers-trust-changed-title = This server's certificate changed
@@ -498,15 +492,6 @@ servers-backups-confirm-restore = Continue from here
 servers-backups-restore-started = Restore started
 servers-backups-recovery = A restore was interrupted, so Minecraft can't start until you decide. Keep the files as they are now, or run a full restore again.
 servers-backups-resolve = Keep current files
-servers-backups-restoring = Going back to { $time }…
-servers-backups-restored = Your world is back to { $time }.
-servers-backups-restore-undone = Undone. Your world is as it was.
-servers-backups-delete = Delete
-servers-backups-delete-title = Delete this backup?
-servers-backups-delete-description = It's gone for good. Your other backups stay.
-servers-backups-deleted = Backup deleted
-servers-world-fresh-started = Started a fresh world. The old one is kept.
-servers-world-switched-back = Back to { $name }.
 
 servers-activity-pages = Activity pages
 servers-activity-newer = Newer
@@ -1023,12 +1008,18 @@ servers-host-set-up-help = When it finishes it shows a setup code. Choose Connec
 ## Removing a server from its Vesta Server, owners only
 
 servers-host-remove-menu = Remove from { $machine }
+servers-host-remove-title = Remove { $name }?
+servers-host-remove-description = Vesta Server stops it and removes it from { $machine }. You can bring it back from the machine's settings within { $time }.
+servers-host-remove-type = Type { $name } to confirm
 servers-host-remove-action = Remove server
+servers-host-remove-removing = Removing
 servers-host-remove-done = { $name } was removed from { $machine }
 servers-host-remove-done-help = You can bring it back within { $time }.
-servers-host-remove-undo-now = Undo
-servers-host-remove-removing-name = Removing { $name }
+servers-host-remove-forever = Delete for good now
+servers-host-remove-forever-help = Skip the wait and free the space now. This can't be undone.
+servers-host-remove-undo = Restore
 servers-host-remove-your-machine = your Vesta Server
+servers-host-remove-error-name = That isn't the name exactly. Check capital letters and spaces.
 servers-host-remove-error-busy = { $name } is busy with a job on { $machine }. Try again when it finishes.
 servers-host-remove-error-forbidden = Only owners of { $machine } can remove its servers.
 servers-host-remove-error-older = Removing servers from here needs a newer Vesta Server. Update it on { $machine }.

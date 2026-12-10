@@ -133,41 +133,6 @@ impl Error {
         }).map(Box::new);
         self
     }
-    pub(crate) fn response_code(body: &serde_json::Value) -> &str {
-        body.get("code")
-            .and_then(serde_json::Value::as_str)
-            .or_else(|| {
-                body.pointer("/error/code")
-                    .and_then(serde_json::Value::as_str)
-            })
-            .or_else(|| body.get("error").and_then(serde_json::Value::as_str))
-            .unwrap_or("")
-    }
-
-    pub(crate) fn from_response(
-        status: u16,
-        body: &serde_json::Value,
-        retry: Option<u64>,
-        path: &str,
-    ) -> Self {
-        let field = |name: &str| {
-            body.get("error")
-                .and_then(|error| error.get(name))
-                .or_else(|| body.get(name))
-                .unwrap_or(&serde_json::Value::Null)
-        };
-        let mut error = Self::wire_for_route(status, Self::response_code(body), retry, path)
-            .with_wire_reason(field("reason"))
-            .with_provider_details(field("details"))
-            .with_pack_issue(field("issue"));
-        if error.code == ErrorCode::Conflict {
-            error.current = field("current")
-                .as_object()
-                .map(|_| field("current").clone());
-        }
-        error
-    }
-
     pub fn wire_for_route(status: u16, code: &str, retry: Option<u64>, path: &str) -> Self {
         let mut error = Self::wire(status, code, retry);
         // Pre-inventory permission adapters recognized these paths but rejected
@@ -226,11 +191,7 @@ impl Error {
             "software_runtime_unavailable" | "software_disabled" => Unsupported,
             "software_busy" | "pack_storage_low" => ServerBusy,
             "software_plan_expired" | "software_confirmation_invalid" => ConfirmationExpired,
-            // v1 storage cleanup: the reviewed plan ran out; make a new one.
-            "plan_expired" if status == 410 => ConfirmationExpired,
             "software_revision_conflict" | "world_state_conflict" => StaleTarget,
-            // v1 files: something now occupies the path a trashed copy came from.
-            "restore_target_exists" => StaleTarget,
             "recovery_required" if status == 409 => OutcomeUnknown,
             "backup_busy" => ServerBusy,
             "backups_not_configured" => BackupsNotConfigured,
@@ -345,7 +306,7 @@ dto!(SupervisorStatus {
 });
 dto!(ServerStatus {
     state: String, lifecycle: Option<String>, generation: Option<String>,
-    player_count: Option<u32>, player_max: Option<u32>, player_count_known: bool, player_count_observed_at_ms: Option<i64>,
+    player_count: Option<u32>, player_count_known: bool, player_count_observed_at_ms: Option<i64>,
     player_roster_revision: Option<String>,
     sleep_blocker: Option<crate::presence::SleepBlocker>,
     sleep_available: Option<bool>, on_agent_start: Option<String>,
@@ -360,33 +321,14 @@ dto!(ServerInfo {
     pack_version: String,
     game_port: Option<u16>, backups_configured: Option<bool>, join_address: Option<String>
 });
-dto!(PackStatus { hosted_revision: Option<String>, minimum_revision: Option<String>, status: String, mode: Option<String> });
+dto!(PackStatus { hosted_revision: Option<String>, minimum_revision: Option<String>, status: String });
 dto!(CapabilityView { source: String, granted: Vec<String>, refused: Vec<String>, roles: Option<Vec<String>> });
-dto!(PlayerCounts { online: Option<u32>, max: Option<u32> });
-dto!(ServerCardObservation {
-    lifecycle: Option<String>, players: PlayerCounts, minecraft_version: Option<String>, observed_at_ms: i64,
-});
-dto!(WorkspacePack { available: bool, mode: Option<String> });
-dto!(WorkspaceSummary {
-    server_id: String, name: String, role: String, principal_id: String,
-    capabilities: Vec<String>, lifecycle: Option<String>, game_port: Option<u16>,
-    join_address: Option<String>, players: PlayerCounts, status: Option<WorkspaceStatus>,
-    minecraft_version: Option<String>, agent_version: Option<String>, pack_version: Option<String>, backups_configured: Option<bool>,
-    pack: Option<WorkspacePack>,
-});
-dto!(WorkspaceStatus {
-    state: String, readiness: String, readiness_reason: Option<String>, readiness_evidence: String,
-    generation: Option<String>, uptime_seconds: Option<String>, sleep_available: Option<bool>,
-    supervision: String, supervisor: Option<SupervisorStatus>,
-    on_agent_start: Option<String>, sleep_blocker: Option<crate::presence::SleepBlocker>,
-    player_roster_revision: Option<String>, player_count_observed_at_ms: Option<i64>,
-});
 dto!(ServerSnapshot {
     connection: ServerConnection, state: ConnectionState, info: Option<ServerInfo>,
     status: Option<ServerStatus>, status_observed_at_ms: Option<i64>, pack: Option<PackStatus>,
     capabilities: CapabilityView, restart_required: bool,
     join_address: Option<String>, backups_configured: Option<bool>,
-    public_lifecycle: Option<String>, card: Option<ServerCardObservation>,
+    public_lifecycle: Option<String>,
 });
 dto!(Discovery {
     discovery_id: String, endpoint: String, server_id: String, fingerprint: String,
@@ -494,56 +436,6 @@ fn operation_state<'de, D: serde::Deserializer<'de>>(
         Ok(value)
     } else {
         Err(serde::de::Error::custom("unknown operation state"))
-    }
-}
-impl WorkspaceSummary {
-    pub fn server_info(&self) -> ServerInfo {
-        ServerInfo {
-            server_id: self.server_id.clone(),
-            name: self.name.clone(),
-            agent_version: self.agent_version.clone().unwrap_or_default(),
-            minecraft_version: self.minecraft_version.clone().unwrap_or_default(),
-            pack_version: self.pack_version.clone().unwrap_or_default(),
-            game_port: self.game_port,
-            backups_configured: self.backups_configured,
-            join_address: self.join_address.clone(),
-        }
-    }
-
-    pub fn capability_view(&self) -> CapabilityView {
-        CapabilityView {
-            source: "session".into(),
-            roles: Some(vec![match self.role.as_str() {
-                "primary_owner" => "owner".into(),
-                "admin" => "administrator".into(),
-                _ => self.role.clone(),
-            }]),
-            granted: self.capabilities.clone(),
-            refused: vec![],
-        }
-    }
-
-    pub fn server_status(&self) -> Option<ServerStatus> {
-        let status = self.status.as_ref()?;
-        Some(ServerStatus {
-            state: status.state.clone(),
-            lifecycle: self.lifecycle.clone(),
-            generation: status.generation.clone(),
-            player_count: self.players.online,
-            player_max: self.players.max,
-            player_count_known: self.players.online.is_some(),
-            player_count_observed_at_ms: status.player_count_observed_at_ms,
-            player_roster_revision: status.player_roster_revision.clone(),
-            sleep_blocker: status.sleep_blocker.clone(),
-            sleep_available: status.sleep_available,
-            on_agent_start: status.on_agent_start.clone(),
-            uptime_seconds: status.uptime_seconds.clone(),
-            readiness: status.readiness.clone(),
-            readiness_reason: status.readiness_reason.clone(),
-            readiness_evidence: status.readiness_evidence.clone(),
-            supervision: status.supervision.clone(),
-            supervisor: status.supervisor.clone(),
-        })
     }
 }
 impl ServerStatus {
@@ -761,24 +653,6 @@ pub fn from_wire<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Re
 mod provider_error_tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn problem_and_legacy_refusals_share_the_closed_error_model() {
-        for body in [
-            json!({"type":"urn:vesta:problem:server_not_found","title":"Not Found","status":404,"code":"server_not_found","requestId":"request"}),
-            json!({"api_version":"3","error":{"code":"server_not_found"},"request_id":"request"}),
-            json!({"error":"server_not_found"}),
-        ] {
-            let error = Error::from_response(404, &body, None, "/v1/servers/example");
-            assert_eq!(error.code, ErrorCode::NotFound);
-            assert_eq!(error.reason.as_deref(), Some("server_not_found"));
-        }
-        let problem = json!({"status":409,"code":"conflict","reason":"game_port_in_use","current":{"revision":"2"}});
-        let error = Error::from_response(409, &problem, None, "/v1/servers/example");
-        assert_eq!(error.code, ErrorCode::Conflict);
-        assert_eq!(error.reason.as_deref(), Some("game_port_in_use"));
-        assert_eq!(error.current, Some(json!({"revision":"2"})));
-    }
     #[test]
     fn session_renewal_covers_session_failures_without_retrying_permission_denials() {
         for reason in [
@@ -833,20 +707,6 @@ mod provider_error_tests {
         assert_eq!(state.retry_at_ms, Some(7000));
         state.observe_request_failure(&Error::new(ErrorCode::CredentialsRejected), 1000);
         assert_eq!(state.access, "credentials_rejected");
-    }
-    #[test]
-    fn storage_cleanup_plan_errors_keep_their_reason() {
-        let expired = Error::wire(410, "plan_expired", None);
-        assert_eq!(expired.code, ErrorCode::ConfirmationExpired);
-        assert_eq!(expired.reason.as_deref(), Some("plan_expired"));
-        let stale = Error::wire(412, "plan_stale", None);
-        assert_eq!(stale.code, ErrorCode::StaleTarget);
-        assert_eq!(stale.reason.as_deref(), Some("plan_stale"));
-        // Import and create plans keep their own status.
-        assert_eq!(
-            Error::wire(409, "plan_expired", None).code,
-            ErrorCode::Conflict
-        );
     }
     #[test]
     fn pack_reasons_and_public_file_details_survive_ipc() {

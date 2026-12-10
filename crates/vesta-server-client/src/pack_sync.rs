@@ -57,11 +57,8 @@ pub struct Release {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedRelease {
-    #[serde(alias = "payloadBase64")]
     pub payload_base64: String,
-    #[serde(alias = "certificateBase64")]
     pub certificate_base64: String,
-    #[serde(alias = "signatureBase64")]
     pub signature_base64: String,
 }
 impl Release {
@@ -141,12 +138,7 @@ impl SignedRelease {
 impl Client {
     pub async fn pack_sync_release(&self, installed: u64) -> Result<Release> {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
-        let suffix = format!("/pack/sync?installed={installed}&nonce={nonce}");
-        let path = if self.transport.endpoint.is_host_server() {
-            self.native_route(&suffix)
-        } else {
-            format!("/api/v3/manage{suffix}")
-        };
+        let path = format!("/api/v3/manage/pack/sync?installed={installed}&nonce={nonce}");
         let value = self
             .file_request(Request {
                 method: reqwest::Method::GET,
@@ -177,63 +169,22 @@ impl Client {
         {
             return Err(failure("pack_server_binding_mismatch"));
         }
-        let selected_revision = revision(&release.revision)?;
-        let sha256 = &release.sha256;
-        if sha256.len() != 64
-            || !sha256
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return Err(failure("pack_integrity_failure"));
-        }
-        let selector = format!("?revision={selected_revision}&sha256={sha256}");
-        let paired = self.transport.endpoint.is_host_server();
-        let artifact = self.native_route("/pack/artifact");
-        let path = if paired {
-            format!("{artifact}{selector}")
-        } else {
-            format!("/api/v3/manage/pack/artifact{selector}")
-        };
-        let request = Request {
-            method: reqwest::Method::GET,
-            path,
-            body: vec![],
-            headers: Default::default(),
-            key: None,
-            bulk: true,
-        };
-        let response = if paired {
-            let mut issued = self
-                .file_request(Request {
-                    method: reqwest::Method::POST,
-                    path: self.native_route("/pack/ticket"),
-                    body: vec![],
-                    headers: Default::default(),
-                    key: None,
-                    bulk: false,
-                })
-                .await?
-                .json(4 * 1024)
-                .await?;
-            if issued["artifactUrl"] != artifact {
-                return Err(failure("pack_server_binding_mismatch"));
-            }
-            let ticket = match issued["ticket"].take() {
-                serde_json::Value::String(ticket) => zeroize::Zeroizing::new(ticket),
-                _ => return Err(failure("pack_integrity_failure")),
-            };
-            if ticket.len() != 43
-                || !ticket
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            {
-                return Err(failure("pack_integrity_failure"));
-            }
-            self.redeem_pack_ticket(&request, &ticket).await?
-        } else {
-            self.file_request(request).await?
-        };
-        let bytes = response.bytes(MAX_ARCHIVE).await?;
+        let path = format!(
+            "/api/v3/manage/pack/artifact?revision={}&sha256={}",
+            release.revision, release.sha256
+        );
+        let bytes = self
+            .file_request(Request {
+                method: reqwest::Method::GET,
+                path,
+                body: vec![],
+                headers: Default::default(),
+                key: None,
+                bulk: true,
+            })
+            .await?
+            .bytes(MAX_ARCHIVE)
+            .await?;
         if bytes.len() as u64 != revision(&release.size)?
             || hex::encode(Sha256::digest(&bytes)) != release.sha256
         {
@@ -245,137 +196,6 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn host_pack_download_is_pinned_and_spends_one_ticket() {
-        use crate::{auth::Ed25519Signer, endpoint::Endpoint, host::HostSession, host::VestaHost};
-        use hyper::{service::service_fn, Body, Response};
-        use serde_json::json;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let _admission = crate::scheduler::ADMISSION_TEST_LOCK.lock().await;
-        let server = "0f9c2a6e-58b1-4f43-9d0e-3c9a1f6b2d7e";
-        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let pin = crate::trust::leaf_fingerprint(cert.cert.der());
-        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![cert.cert.der().clone()],
-            rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into(),
-        )
-        .unwrap();
-        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let endpoint = Endpoint::host(&address).unwrap();
-        let host = HostSession::new(
-            VestaHost {
-                id: "host".into(),
-                name: "Fixture".into(),
-                fingerprint: pin.clone(),
-                endpoints: vec![address],
-                device_id: "device".into(),
-                account_id: "account".into(),
-                key_reference: "test".into(),
-                auth_revision: "1".into(),
-            },
-            Arc::new(Ed25519Signer::from_seed([3; 32])),
-            endpoint.clone(),
-        );
-        host.install(&json!({
-            "hostId": "host", "deviceId": "device", "accountId": "account",
-            "session": "host-session", "expiresAt": (chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339(),
-        })).await.unwrap();
-        let transport = crate::transport::Transport::new(
-            endpoint.for_server(server).unwrap(),
-            Some(pin.clone()),
-        )
-        .unwrap();
-        let client = Client::for_host(transport, server.into(), host);
-        let bytes = b"pinned pack";
-        let hash = hex::encode(Sha256::digest(bytes));
-        let release = Release {
-            allow_custom_content: false,
-            server_id: server.into(),
-            fingerprint: pin,
-            revision: "3".into(),
-            minimum_revision: "1".into(),
-            sha256: hash.clone(),
-            size: bytes.len().to_string(),
-            format: "zip".into(),
-            installed_revision: "2".into(),
-            status: SyncStatus::UpdateAvailable,
-            nonce: "0".repeat(32),
-        };
-        let requests = Arc::new(AtomicUsize::new(0));
-        let seen = requests.clone();
-        let task = tokio::spawn(async move {
-            loop {
-                let (tcp, _) = listener.accept().await.unwrap();
-                let (acceptor, seen, hash) = (acceptor.clone(), seen.clone(), hash.clone());
-                tokio::spawn(async move {
-                    let tls = acceptor.accept(tcp).await.unwrap();
-                    let service = service_fn(move |req: hyper::Request<Body>| {
-                        let sequence = seen.fetch_add(1, Ordering::SeqCst);
-                        let test_ticket = "t".repeat(43);
-                        let artifact_path = format!("/v1/servers/{server}/pack/artifact");
-                        let reply = match sequence {
-                            0 | 2 => {
-                                assert_eq!(req.method(), hyper::Method::POST);
-                                assert_eq!(
-                                    req.uri().path(),
-                                    format!("/v1/servers/{server}/pack/ticket")
-                                );
-                                assert_eq!(req.headers()["authorization"], "Bearer host-session");
-                                Response::new(Body::from(
-                                    json!({
-                                        "ticket": test_ticket, "artifactUrl": artifact_path,
-                                    })
-                                    .to_string(),
-                                ))
-                            }
-                            1 | 3 => {
-                                assert_eq!(req.method(), hyper::Method::GET);
-                                assert_eq!(req.uri().path(), artifact_path);
-                                assert_eq!(
-                                    req.uri().query(),
-                                    Some(format!("revision=3&sha256={hash}").as_str())
-                                );
-                                assert_eq!(
-                                    req.headers()["authorization"],
-                                    format!("Bearer {test_ticket}")
-                                );
-                                if sequence == 1 {
-                                    Response::new(Body::from(bytes.as_slice()))
-                                } else {
-                                    Response::builder()
-                                        .status(503)
-                                        .body(Body::from(r#"{"code":"download_busy"}"#))
-                                        .unwrap()
-                                }
-                            }
-                            _ => panic!("the artifact ticket was retried"),
-                        };
-                        async { Ok::<_, std::convert::Infallible>(reply) }
-                    });
-                    let _ = hyper::server::conn::Http::new()
-                        .serve_connection(tls, service)
-                        .await;
-                });
-            }
-        });
-        assert_eq!(client.pack_sync_download(&release).await.unwrap(), bytes);
-        let refused = client.pack_sync_download(&release).await.unwrap_err();
-        assert_eq!(refused.code, ErrorCode::ServerBusy);
-        assert_eq!(requests.load(Ordering::SeqCst), 4);
-        task.abort();
-    }
-
     fn signed(nonce: &str) -> (SignedRelease, String) {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();

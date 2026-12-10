@@ -141,23 +141,6 @@ pub async fn server_lifecycle(
     })
     .await
 }
-/// Force stop in one request. Only Hosts that advertise `server-power-v1`.
-#[tauri::command]
-pub async fn server_force_stop(
-    app: AppHandle,
-    manager: Manager<'_>,
-    connection_id: String,
-    expected_generation: String,
-    intent_id: String,
-) -> Result<ServerOperation> {
-    lifecycle_deadline(async {
-        manager
-            .inner()
-            .force_stop(&app, &connection_id, &expected_generation, &intent_id)
-            .await
-    })
-    .await
-}
 #[tauri::command]
 pub async fn server_kill_prepare(
     manager: Manager<'_>,

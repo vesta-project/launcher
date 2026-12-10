@@ -18,9 +18,6 @@ import {
   type ConflictChoice,
 } from '../../../features/servers/files-model';
 import { IntentMemo, age, newIntentId } from '../../../features/servers/model';
-import { hostIdOf } from '../../../features/servers/host-model';
-import { hostInfo } from '../../../features/servers/hosts-store';
-import { ConfirmDialog } from '../../../components/confirm-dialog';
 import { serverCommand, useServersClock } from '../../../features/servers/store';
 import { stableConnectionId } from '../../../features/servers/connection-id';
 import type { FileEntry, Page, ServerCommandError, ServerSnapshot, TrashEntry, UploadCandidate } from '../../../features/servers/native';
@@ -907,16 +904,7 @@ function UploadDialog(props: {
   );
 }
 
-/** Whether this server's Host can remove a trashed copy for good. */
-const trashDeletes = (snapshot: ServerSnapshot) => {
-  const host = hostIdOf(snapshot);
-  return !!host && !!hostInfo(host)?.capabilities?.includes('server-files-v1');
-};
-
-/**
- * This device's trash entries on the server, each restorable to its original path. Newer
- * Hosts can also delete one for good: a single row action, so a plain confirm is enough.
- */
+/** This device's trash entries on the server, each restorable to its original path. */
 function TrashView(props: { snapshot: ServerSnapshot; onRestored: () => void }) {
   const now = useServersClock();
   const id = stableConnectionId(() => props.snapshot);
@@ -925,9 +913,6 @@ function TrashView(props: { snapshot: ServerSnapshot; onRestored: () => void }) 
   const [error, setError] = createSignal<ServerCommandError | null>(null, { name: 'server-trash:error' });
   const [restoring, setRestoring] = createSignal<string | null>(null, { name: 'server-trash:restoring' });
   const canRestore = () => folderActions(props.snapshot.capabilities).newFile;
-  const canDeleteForever = () => gate(props.snapshot.capabilities, 'files.delete') === 'allowed' && trashDeletes(props.snapshot);
-  const [confirming, setConfirming] = createSignal<TrashEntry | null>(null, { name: 'server-trash:confirming' });
-  const [deleting, setDeleting] = createSignal(false, { name: 'server-trash:deleting' });
   const load = async () => {
     setLoading(true); setError(null);
     try { setItems((await serverCommand((client) => client.trashList(id(), null))).items); }
@@ -946,22 +931,6 @@ function TrashView(props: { snapshot: ServerSnapshot; onRestored: () => void }) 
       const failure = reason as ServerCommandError;
       toast.show({ title: t(failure.code === 'stale_target' ? 'server-files.restore-exists' : errorMessage(failure)), tone: 'danger' });
     } finally { setRestoring(null); }
-  };
-  const deleteForever = async (entry: TrashEntry) => {
-    setDeleting(true);
-    try {
-      await serverCommand((client) => client.trashDelete(id(), entry.id));
-    } catch (reason) {
-      const failure = reason as ServerCommandError;
-      // Already gone (another device, or it expired): the outcome the user asked for.
-      if (failure.code !== 'not_found') {
-        toast.show({ title: t(errorMessage(failure)), tone: 'danger' });
-        return;
-      }
-    } finally { setDeleting(false); }
-    setConfirming(null);
-    setItems((rows) => rows.filter((row) => row.id !== entry.id));
-    toast.show({ title: t('server-files.deleted-forever', { name: baseName(entry.path) }), tone: 'success' });
   };
   const ago = (ms: number) => { const value = age(ms, now()); return t(value.message, { count: value.count }); };
 
@@ -986,9 +955,6 @@ function TrashView(props: { snapshot: ServerSnapshot; onRestored: () => void }) 
                     <Show when={canRestore()}>
                       <Button size="sm" variant="ghost" disabled={restoring() === entry.id} onClick={() => void restore(entry)}>{t('server-files.restore')}</Button>
                     </Show>
-                    <Show when={canDeleteForever()}>
-                      <Button size="sm" variant="ghost" tone="danger" disabled={restoring() === entry.id} onClick={() => setConfirming(entry)}>{t('server-files.delete-forever')}</Button>
-                    </Show>
                   </span>
                 </div>
               )}
@@ -996,16 +962,6 @@ function TrashView(props: { snapshot: ServerSnapshot; onRestored: () => void }) 
           </div>
         </Show>
       </Show>
-      <ConfirmDialog
-        open={!!confirming()}
-        title={t('server-files.delete-forever-title', { name: baseName(confirming()?.path ?? '') })}
-        description={t('server-files.delete-forever-description')}
-        confirmLabel={t('server-files.delete-forever')}
-        tone="danger"
-        busy={deleting()}
-        onConfirm={() => { const entry = confirming(); if (entry) void deleteForever(entry); }}
-        onCancel={() => setConfirming(null)}
-      />
     </div>
   );
 }
