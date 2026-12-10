@@ -238,8 +238,8 @@ export const hostsNative = {
   info: (hostId: string) => request<HostInfo>(hostId, 'info'),
   /** Owners only: rename the machine or change how new devices get in. */
   update: (hostId: string, body: HostUpdate) => request<HostUpdateOutcome>(hostId, 'update', { body }),
-  owners: (hostId: string) => request<{ owners: HostOwner[] }>(hostId, 'owners'),
-  devices: (hostId: string) => request<{ devices: HostDevice[]; nextCursor: string | null }>(hostId, 'devices'),
+  owners: (hostId: string) => request<{ items: HostOwner[]; next: string | null }>(hostId, 'owners'),
+  devices: (hostId: string) => request<{ items: HostDevice[]; next: string | null }>(hostId, 'devices'),
   linkCode: (hostId: string, targetAccountId: string) => request<{ linkId: string; code: string; expiresAt: string }>(hostId, 'link_code', { body: { targetAccountId } }),
   linkStatus: (hostId: string, id: string) => request<LinkResult>(hostId, 'link_status', { id }),
   linkApprove: (hostId: string, id: string, requestHash: string) => request<void>(hostId, 'link_approve', { id, body: { requestHash } }),

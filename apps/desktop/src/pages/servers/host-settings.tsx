@@ -74,11 +74,11 @@ function HostSettingsContent(props: { host: VestaHost }) {
   const loadDevices = async () => {
     try {
       const reply = await hostCommand((client) => client.devices(id()));
-      setDevices(reply.devices.filter((device) => !device.revoked));
+      setDevices(reply.items.filter((device) => !device.revoked));
     } catch (reason) { setError(toServerError(reason)); }
   };
   const loadOwners = async () => {
-    try { setOwners((await hostCommand((client) => client.owners(id()))).owners); }
+    try { setOwners((await hostCommand((client) => client.owners(id()))).items); }
     catch (reason) { setError(toServerError(reason)); }
   };
   const load = async () => {

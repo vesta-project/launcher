@@ -363,9 +363,9 @@ export function createHostFixtures(options: { hosts?: string | null; found?: str
     },
     owners: async (hostId) => {
       const found = await need(hostId);
-      return { owners: [{ accountId: found.accountId, role: 'primary_owner', name: 'PlayerOne' }, { accountId: 'owner-rae', role: 'owner', name: null }] };
+      return { items: [{ accountId: found.accountId, role: 'primary_owner', name: 'PlayerOne' }, { accountId: 'owner-rae', role: 'owner', name: null }], next: null };
     },
-    devices: async (hostId) => { await need(hostId); return { devices: [...(devices.get(hostId) ?? [])], nextCursor: null }; },
+    devices: async (hostId) => { await need(hostId); return { items: [...(devices.get(hostId) ?? [])], next: null }; },
     linkCode: async (hostId) => { await need(hostId); const linkId = `issued-${clock.now()}`; links.set(linkId, { state: 'waiting', polls: 0 }); return { linkId, code: 'R2D2C3P0BB8X', expiresAt: new Date(clock.now() + 600_000).toISOString() }; },
     linkStatus: async (hostId, id) => {
       await need(hostId);
