@@ -3,16 +3,20 @@
 // preparing/draining blockers with cancel, calm cutover reconnect state, automatic
 // rollback notice, pending supervisor updates, and Host-level update automation policy.
 import { Button, Progress, Select, Switch } from '@vesta/ui';
-import { For, Match, Show, Switch as PhaseSwitch, createEffect, createSignal } from 'solid-js';
+import { For, Match, Show, Switch as PhaseSwitch, createEffect, createSignal, untrack } from 'solid-js';
 import { Icon } from '../../components/icon';
 import { SettingRow } from '../../components/setting-row';
 import { t } from '../../localization';
 import { toServerError } from '../../features/servers/errors';
+import { hostUpdateNotice, type HostUpdateNotice } from '../../features/servers/host-events';
+import { hostStreamLive } from '../../features/servers/host-stream-health';
 import { hostCommand, hostInfo } from '../../features/servers/hosts-store';
 import type { ServerCommandError } from '../../features/servers/native';
 import type {
+  ActiveWorkSummary,
   HostUpdateChannel,
   HostUpdateMode,
+  HostUpdatePhase,
   HostUpdatePolicyPatch,
   HostUpdateStatus,
 } from '../../features/servers/native-hosts';
@@ -22,6 +26,8 @@ import './host-updates.css';
 
 const ACTIVE_POLL_MS = 1000;
 const SUPERVISOR_POLL_MS = 5000;
+/** While the machine's events stream is live, polling is only a safety net. */
+const SAFETY_POLL_MS = 60_000;
 
 export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) {
   const [status, setStatus] = createSignal<HostUpdateStatus | null>(null, { name: 'host-updates:status' });
@@ -52,10 +58,79 @@ export function HostUpdatesPanel(props: { hostId: string; canManage: boolean }) 
     if (visible) void load();
   });
 
+  // Events sent while the stream was down are gone: read the status again once it is back.
+  let wasLive = untrack(() => hostStreamLive(props.hostId));
+  createEffect(() => hostStreamLive(props.hostId), (live) => {
+    const back = live && !wasLive;
+    wasLive = live;
+    if (back && shown()) void load();
+  });
+
+  /** Apply one `host.update` event the machine's stream delivered. */
+  const applyNotice = (notice: HostUpdateNotice) => {
+    const data = notice.data ?? {};
+    const target = (value: unknown) => (typeof value === 'string' ? value : undefined);
+    const patchPhase = (phase: (current: HostUpdateStatus) => HostUpdatePhase | undefined) => {
+      const current = status();
+      const next = current && phase(current);
+      if (!next) return void load();
+      setStatus({ ...current, phase: next });
+      setError(null);
+    };
+    switch (notice.event) {
+      case 'update.status':
+        // A full status, the same body `update_status` reads.
+        if (typeof data.currentVersion === 'string' && data.phase) {
+          setStatus(data as unknown as HostUpdateStatus);
+          setError(null);
+        } else void load();
+        break;
+      case 'update.staging_progress': {
+        const targetVersion = target(data.targetVersion);
+        if (typeof data.progressBytes !== 'number' || !targetVersion) break;
+        const totalBytes = typeof data.totalBytes === 'number' ? data.totalBytes : null;
+        patchPhase((current) => current.phase.phase === 'idle' || current.phase.phase === 'staging'
+          ? { phase: 'staging', targetVersion, progressBytes: data.progressBytes as number, totalBytes }
+          : undefined);
+        break;
+      }
+      case 'update.draining': {
+        const targetVersion = target(data.targetVersion);
+        if (!targetVersion || !Array.isArray(data.blockers)) break;
+        patchPhase((current) => {
+          if (current.phase.phase === 'cutover') return undefined;
+          const startedAtMs = current.phase.phase === 'preparing' ? current.phase.startedAtMs : Date.now();
+          return { phase: 'preparing', targetVersion, startedAtMs, blockers: data.blockers as ActiveWorkSummary[] };
+        });
+        break;
+      }
+      case 'host.restarting': {
+        const targetVersion = target(data.toVersion);
+        if (targetVersion) patchPhase(() => ({ phase: 'cutover', targetVersion }));
+        break;
+      }
+      case 'update.completed':
+      case 'update.rolled_back':
+        // The outcome rides on the status: read it, and the new version with it.
+        void load();
+        break;
+    }
+  };
+  // An event that was already there when the panel opened is older than the read it just made.
+  let seen = untrack(() => hostUpdateNotice(props.hostId));
+  createEffect(() => hostUpdateNotice(props.hostId), (notice) => {
+    if (!notice || notice === seen) return;
+    seen = notice;
+    if (shown()) applyNotice(notice);
+  });
+
+  // The stream tells us about changes while it is live; poll only as a safety net then.
+  // Down or unsupported, poll at the normal pace. Idle with nothing pending needs no poll.
   createEffect(
     () => {
-      if (isActivePhase()) return ACTIVE_POLL_MS;
-      return status()?.pendingSupervisors.length ? SUPERVISOR_POLL_MS : 0;
+      const live = hostStreamLive(props.hostId);
+      if (isActivePhase()) return live ? SAFETY_POLL_MS : ACTIVE_POLL_MS;
+      return status()?.pendingSupervisors.length ? (live ? SAFETY_POLL_MS : SUPERVISOR_POLL_MS) : 0;
     },
     (interval) => {
       if (!interval) return;

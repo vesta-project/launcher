@@ -1,7 +1,7 @@
 // One events stream per machine, shared by every window (native owns the connection,
 // the cursor and reconnecting). This keeps cards, the machine's server list and cached
 // server settings current, and tells pollers when they can slow down.
-import { createEffect, onCleanup, untrack } from 'solid-js';
+import { createEffect, createSignal, onCleanup, untrack } from 'solid-js';
 import { activeAccount } from '../accounts/accounts';
 import { FILE_LISTING_RESOURCE } from './file-listing';
 import { setHostStreamHealth } from './host-stream-health';
@@ -30,6 +30,20 @@ const CACHED: Record<string, readonly string[]> = {
 };
 /** Cache names for a resource the machine says changed. Unknown names refresh everything for that server. */
 export const cachedReadsFor = (resource: string): readonly string[] | undefined => CACHED[resource];
+
+/** The latest `host.update` the machine sent: an `update.*` or `host.restarting` event name and its data. */
+export interface HostUpdateNotice { event: string; data: Record<string, unknown> | null }
+const [notices, setNotices] = createSignal<Record<string, HostUpdateNotice>>({}, { name: 'vestaHostUpdateNotices' });
+/** The latest update event for one machine, or undefined before any arrived on this stream. Each event is a new object. */
+export const hostUpdateNotice = (hostId: string): HostUpdateNotice | undefined => notices()[hostId];
+function forgetNotice(hostId: string) {
+  setNotices((current) => {
+    if (!(hostId in current)) return current;
+    const copy = { ...current };
+    delete copy[hostId];
+    return copy;
+  });
+}
 
 const LIST_COALESCE_MS = 250;
 const listReads = new Map<string, ReturnType<typeof setTimeout>>();
@@ -77,8 +91,14 @@ export function applyHostEvent(hostId: string, kind: string, data: Record<string
         invalidateServerResources(`${hostId}:${serverId}`, names);
       }
       break;
+    case 'host.update':
+      // The machine page reads the latest one through `hostUpdateNotice`.
+      if (typeof data?.event === 'string') {
+        const notice: HostUpdateNotice = { event: data.event, data: (data.data ?? null) as HostUpdateNotice['data'] };
+        setNotices((current) => ({ ...current, [hostId]: notice }));
+      }
+      break;
     // operation.* reach the open workspace through native, which reads the full operation.
-    // host.update has its own reader on the machine page.
   }
 }
 
@@ -94,6 +114,7 @@ export function useHostEvents() {
     listener.close?.();
     listeners.delete(hostId);
     setHostStreamHealth(hostId, undefined);
+    forgetNotice(hostId);
   };
   const start = (hostId: string) => {
     const listener: Listener = { closed: false, readies: 0 };
