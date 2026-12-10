@@ -498,16 +498,19 @@ async fn a_host_that_cannot_answer_the_summary_is_an_error_not_a_fallback() {
     only_native(&a);
 }
 
-/// A Host without the new capabilities keeps the old routes.
+/// A Host missing the feature cannot fall back to a retired worker route.
 #[tokio::test]
-async fn older_hosts_keep_the_manage_routes_for_settings() {
+async fn unadvertised_host_settings_refuse_the_retired_manage_route() {
     let _owner = OWNER.lock().await;
     let a = Agent::start().await;
     let client = client_with(&a, json!([])).await;
     let old = format!("{}/manage/eula", base());
-    a.set("GET", &old, json!({"accepted": false}));
-    assert!(!client.eula().await.unwrap().accepted);
-    assert_eq!(a.calls(&old).len(), 1);
+    a.reply("GET", &old, 410, json!({"code": "legacy_endpoint_removed"}));
+    assert_eq!(
+        client.eula().await.unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+    assert!(a.calls(&old).is_empty());
     assert!(a.calls(&format!("{}/eula", base())).is_empty());
 }
 
