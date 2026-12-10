@@ -165,6 +165,15 @@ describe('resource transfer', () => {
     expect(result.skipped.map((entry) => entry.reason)).toEqual(['transfer.reason-failed']);
     expect(log).toEqual([]);
   });
+  test('an install the server only queued counts as a copy and keeps the original', async () => {
+    const log = [];
+    const result = await runTransfer([item('a'), item('b')], server(), 'move', ports(log, {
+      installServer: async (_id, request) => { log.push(['server', request.projectId]); return request.projectId !== 'p-a'; },
+    }));
+    expect(result.copied.map((entry) => entry.ref)).toEqual([item('a').ref]);
+    expect(result.moved.map((entry) => entry.ref)).toEqual([item('b').ref]);
+    expect(log.filter((entry) => entry[0] === 'remove')).toEqual([['remove', item('b').ref]]);
+  });
   test('server items keep their verified identity and modpack files stay put', () => {
     const owned = serverItem('c', entry('mods/m.jar', { modpackOwned: true, provider: { provider: 'curseforge', projectId: '7', versionId: '8' } }));
     expect(owned).toMatchObject({ movable: false, project: { source: 'curseforge', id: '7' }, versionId: '8', ref: 'mods/m.jar' });

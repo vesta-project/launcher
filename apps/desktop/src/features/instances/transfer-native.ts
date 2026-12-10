@@ -68,6 +68,8 @@ export const transferPorts = (remove: TransferPorts['remove']): TransferPorts =>
   installServer: async (id, request) => {
     const change = await serverCommand((api) => api.contentInstall(id, request, newIntentId()));
     if (change.error || change.state === 'cancelled') throw new Error(change.error ?? 'cancelled');
+    // A running server queues the install until its next stop: not landed yet.
+    return change.state === 'applied';
   },
   importFiles,
   uploadFile,
